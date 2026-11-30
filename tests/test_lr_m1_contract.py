@@ -78,6 +78,7 @@ as a document, and its verdict word ``refused``, is M4's. The Python names are i
 
 from __future__ import annotations
 
+import fcntl
 import importlib.metadata
 import json
 import math
@@ -494,7 +495,7 @@ def _replay(staging: Path) -> None:
         (staging / f"{name}.out").write_bytes(ran.out)
         (staging / f"{name}.code").write_text(f"{ran.code}\n{ran.err}", encoding="utf-8")
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         for name, ran in zip(READS, pool.map(lambda name: prove(reads, *COMMANDS[name]["argv"]), READS), strict=True):
             keep(name, ran)
     for name, entry in COMMANDS.items():
@@ -503,20 +504,17 @@ def _replay(staging: Path) -> None:
 
 
 def _shared(factory: pytest.TempPathFactory, name: str, build: Callable[[Path], None]) -> Path:
-    """A folder built once per test session and shared between xdist workers: built beside, then
-    renamed into place; a worker that loses the race uses the winner's."""
+    """A folder built once per test session and shared between xdist workers: the first worker
+    to ask builds it, and the others wait for it and use it."""
     base = factory.getbasetemp()
     root = base.parent if base.name.startswith("popen-gw") else base
     final = root / f"lr-m1-{name}"
-    if final.is_dir():
-        return final
-    staging = Path(tempfile.mkdtemp(prefix=f".lr-m1-{name}-", dir=root))
-    build(staging)
-    try:
-        os.rename(staging, final)
-    except OSError:
-        shutil.rmtree(staging, ignore_errors=True)
-    assert final.is_dir()
+    with (root / f".lr-m1-{name}.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not final.is_dir():
+            staging = Path(tempfile.mkdtemp(prefix=f".lr-m1-{name}-", dir=root))
+            build(staging)
+            os.rename(staging, final)
     return final
 
 
