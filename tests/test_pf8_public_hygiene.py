@@ -99,6 +99,7 @@ whole suite run (r10).
 from __future__ import annotations
 
 import ast
+import contextlib
 import fcntl
 import hashlib
 import html
@@ -128,6 +129,7 @@ from pathlib import Path
 import pytest
 
 import test_pf1_look as PF1
+from pf6_support import kill_group, read_to_end
 
 ROOT = Path(__file__).resolve().parents[1]
 THIS_FILE = "tests/test_pf8_public_hygiene.py"
@@ -622,47 +624,42 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x
 def app_home_screen(cwd: Path, home: Path, waits_for: Iterable[str]) -> tuple[int | None, str]:
     """The terminal app opened with no arguments on a 120 x 40 pseudo-terminal, read until one of
     ``waits_for`` is on the screen (or 60 s), then ``q``: the exit code and the screen's text
-    without escapes."""
+    without escapes. The terminal is read by ``read_to_end``, its far end held until the app has
+    exited, within one deadline of 70 s (the 60 s wait and 10 s for ``q``)."""
     master, slave = os.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
     env = {k: v for k, v in PF1.child_env(home).items() if k not in ("CI", "COLUMNS", "LINES")}
     env["TERM"] = "xterm-256color"
-    proc = subprocess.Popen([sys.executable, "-m", "poisson_prove"], cwd=cwd, env=env, stdin=slave, stdout=slave,
+    argv = [sys.executable, "-m", "poisson_prove"]
+    proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave,
                             stderr=slave, start_new_session=True, preexec_fn=PF1.default_sigint)
-    os.close(slave)
-    chunks: list[bytes] = []
+    held = {"app": slave}
+    raw = {"app": bytearray()}
     wanted = [w for w in waits_for if w]
+    started = time.monotonic()
+    quit_sent = False
 
     def screen() -> str:
-        return ANSI.sub("", b"".join(chunks).decode("utf-8", "replace"))
+        return ANSI.sub("", raw["app"].decode("utf-8", "replace"))
 
-    def read(until: Callable[[], bool], limit: float) -> None:
-        deadline = time.monotonic() + limit
-        while time.monotonic() < deadline and not until():
-            ready, _, _ = select.select([master], [], [], 0.1)
-            if ready:
-                try:
-                    data = os.read(master, 65536)
-                except OSError:
-                    return
-                if not data:
-                    return
-                chunks.append(data)
-            elif proc.poll() is not None:
-                return
+    def quit_when_shown() -> None:
+        nonlocal quit_sent
+        if not quit_sent and (any(w in screen() for w in wanted) or time.monotonic() - started > 60):
+            os.write(master, b"q")
+            quit_sent = True
 
     try:
-        read(lambda: any(w in screen() for w in wanted), 60)
-        if proc.poll() is None:
-            os.write(master, b"q")
-            read(lambda: proc.poll() is not None, 10)
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=10)
+        read_to_end(proc, argv, readers={master: "app"}, held=held, raw=raw, timeout=70, while_running=quit_when_shown)
+        proc.wait(timeout=10)
     finally:
-        os.close(master)
+        running = proc.poll() is None
+        if running:
+            kill_group(proc)
+        for fd in (*held.values(), master):
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        if running:
+            proc.wait(timeout=10)
     return proc.returncode, screen()
 
 
