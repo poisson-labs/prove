@@ -1,0 +1,5 @@
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:08.401519Z", "kind": "planned", "detail": {"run_id": "20261128T153308Z-4ae0", "rollouts": 600, "backend": "local", "cost": "your agent's own calls are not priced (kinds.toml declares no [cost]); this machine adds nothing"}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:08.401684Z", "kind": "started", "detail": {"run_id": "20261128T153308Z-4ae0"}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:08.401748Z", "kind": "progress", "detail": {"done": 1, "kept": 1, "errored": 0, "total": 600}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:08.439808Z", "kind": "progress", "detail": {"done": 600, "kept": 600, "errored": 0, "total": 600}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:08.439921Z", "kind": "finished", "detail": {"status": "complete", "kept": 600}}

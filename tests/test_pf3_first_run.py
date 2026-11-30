@@ -750,7 +750,9 @@ def test_pf3_5_the_packaged_quickstart_is_written_byte_for_byte_and_is_the_only_
         path = ROOT / rel
         if path.name.endswith("quickstart.toml") or (path.stat().st_size == len(packaged) and path.read_bytes() == packaged):
             copies.append(rel)
-    assert sorted(copies) == ["src/poisson_prove/examples/quickstart.toml"], copies
+    # The lab release, M1 (M1B-8, ruled 2026-11-30): the 0.5.0 corpus keeps the spec its quickstart
+    # pair was swept from, as test data, byte for byte; it is the one other copy allowed.
+    assert sorted(copies) == ["src/poisson_prove/examples/quickstart.toml", "tests/fixtures/stability-0.5.0/work/prove.toml"], copies
     assert not (ROOT / "examples" / "quickstart.toml").exists()
 
 

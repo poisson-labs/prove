@@ -1,0 +1,10 @@
+{
+  "schema": "poisson-prove.runs/1",
+  "verdict": "ok",
+  "sentence": "no runs in empty-runs",
+  "store": "empty-runs",
+  "runs": [],
+  "next": [
+    "poisson-prove --store empty-runs sweep SPEC.toml --target pkg.module:rollout"
+  ]
+}

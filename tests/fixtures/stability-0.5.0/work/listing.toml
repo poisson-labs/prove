@@ -1,0 +1,15 @@
+target = "stability_targets:rollout"
+target_id = "stability"
+t_unit = "steps"
+replicates = 10
+
+[axes.scenario]
+type = "categorical"
+values = ["refund", "search"]
+
+[axes.difficulty]
+type = "continuous"
+values = [0.4]
+
+[declare]
+failures = ["timeout", "violated"]

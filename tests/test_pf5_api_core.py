@@ -220,11 +220,15 @@ PUBLIC: dict[str, frozenset[str]] = {
     "poisson_prove.store": frozenset({
         "Store", "RunManifest", "EpisodeRecord", "RunTally", "config_hash", "StoreError", "SchemaMismatch",
     }),
+    # The lab release, M1 (LR-15): ``DEFAULT_Q`` is public, the level a comparison is read at.
     "poisson_prove.stats": frozenset({
-        "wilson", "WilsonInterval", "WILSON_LEVEL", "POWER", "kaplan_meier", "KMCurve", "aalen_johansen",
+        "wilson", "WilsonInterval", "WILSON_LEVEL", "POWER", "DEFAULT_Q", "kaplan_meier", "KMCurve", "aalen_johansen",
         "CIFCurve", "bh", "holm", "interval_rd", "interval_rd_paired", "mde_two_proportion", "fisher_test",
         "mcnemar_test", "logrank_test",
     }),
+    # The lab release, M1 (LR-13): ``plain`` is public for its two constants; ``build_summary``
+    # leaves its ``__all__``.
+    "poisson_prove.plain": frozenset({"CONFIDENCE_THRESHOLDS", "TOO_SMALL_TO_TELL"}),
     "poisson_prove.compare": frozenset({
         "diff", "check", "runs", "resolve", "Comparison", "CheckResult", "RunInfo", "Refusal",
     }),
@@ -236,9 +240,9 @@ PUBLIC: dict[str, frozenset[str]] = {
 }
 
 #: The private modules (the core among them), each named private in
-#: ``docs/python.md``.
+#: ``docs/python.md``. The lab release, M1 (LR-13): ``plain`` is no longer one of them.
 PRIVATE_MODULES = (
-    "executor", "executor_modal", "executor_cloud", "sampler", "diff", "tree", "report", "viewer", "plain",
+    "executor", "executor_modal", "executor_cloud", "sampler", "diff", "tree", "report", "viewer",
     "paired", "capture", "chaos_catalog", "survival", "cli", "_compat", "_resolve", "_cloud_submit", "core",
 )
 

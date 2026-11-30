@@ -92,6 +92,9 @@ times.
 - `WilsonInterval`: what `wilson` returns: `lo`, `hi`, `level`, `z` and `method`.
 - `WILSON_LEVEL`: the level of every share's interval a surface shows, 0.95 unless changed.
 - `POWER`: the power every detection limit is stated at, 0.8, said as "caught 4 times in 5".
+- `DEFAULT_Q`: the level a comparison is read at when `--q` is not given, 0.05: the false
+  discovery rate of the flags and the family-wise level of the verdict. `diff`, `check` and
+  `compare.diff` use this same value.
 - `kaplan_meier`: the Kaplan-Meier survival curve, with Greenwood's variance.
 - `KMCurve`: what `kaplan_meier` returns: the event times, survival, variance and counts.
 - `aalen_johansen`: each event's cumulative incidence when several events compete.
@@ -110,7 +113,7 @@ times.
 import numpy as np
 from poisson_prove import stats
 
-print(stats.wilson(3, 20), stats.wilson(3, 20, level=0.9).z, stats.WILSON_LEVEL, stats.POWER)
+print(stats.wilson(3, 20), stats.wilson(3, 20, level=0.9).z, stats.WILSON_LEVEL, stats.POWER, stats.DEFAULT_Q)
 print(stats.fisher_test(11, 30, 2, 30), stats.mcnemar_test(9, 0))
 t_a, t_b = np.array([1.0, 2.0, 3.0, 4.0]), np.array([2.0, 3.0, 5.0, 6.0])
 seen = np.array([True, True, False, True])
@@ -138,6 +141,84 @@ Reading runs from Python.
 - `StoreError`: a store that cannot be read or written as asked.
 - `SchemaMismatch`: a run written in a schema this Prove does not read.
 
+### Reading a run
+
+A tool reads stored conversations with four calls. They are part of what
+[stays the same](stability.md#the-python-names).
+
+- `Store(root)`: the store folder at `root`. Opening it writes nothing; reading leaves it as it was.
+- `Store.runs()`: the ids of the runs in the store, as a list of strings.
+- `Store.manifest(run_id)`: the run's `RunManifest`. Its fields: `run_id`, `target_id`,
+  `t_unit`, `run_salt`, `axis_types`, `backend`, `environment`, `retain_traces_for`, `status`,
+  `created_at`, `poisson_prove_version`, `schema_version`, `declared`, `name` and `note`. Inside
+  `environment`, `import_path` is the target the sweep ran, as `module:function`, and
+  `sweep.replicates` (`environment["sweep"]["replicates"]`) its replicates. Two runs of a pair
+  share one `run_salt`.
+- `Store.read(run_id, *, meta=True, keys=None, trace=None)`: the run's rows as a pandas
+  DataFrame, one row per conversation, sorted by `config_hash` and then `replicate_index`, with
+  the fourteen columns below. `meta=False` leaves out `meta` and `backend_meta`. `keys`, a set of
+  `(config_hash, replicate_index)` pairs, reads only those rows. `trace` says how much of a stored
+  trace comes back: `trace="full"` (the default with `meta=True`) puts it in `meta["trace"]`;
+  `"envelope"` gives the spans without what each step observed, in a column of its own named
+  `trace`; `"none"` gives no trace.
+
+Get plain dicts with `to_dict("records")`: one dict per row, with `None`, never NaN, where the
+table says `None`. Reading rows needs pandas, which Poisson Prove requires; no extra is needed.
+
+| Column | Type | Null |
+|---|---|---|
+| `run_id` | `str` | never |
+| `config_hash` | `str`, 16 hex characters | never |
+| `config` | `dict`, each axis name to its value | never |
+| `seed` | `int` | never |
+| `replicate_index` | `int` | never |
+| `outcome` | `str` | `None` for a row that errored |
+| `t` | `float` | NaN for a row with no time |
+| `horizon` | `float` | NaN when none |
+| `confidence` | `float` | NaN when none |
+| `meta` | `dict`; with `trace="full"`, `meta["trace"]` is the stored trace where the row has one | never |
+| `error` | `str` | `None` for a row with an outcome |
+| `wall_time` | `float` | never |
+| `backend_meta` | `dict` | never |
+| `case_id` | `str` | `None` when the rollout named no case |
+
+A stored trace, as a dict, has `spans`, a list in the order the rollout recorded them. Each span
+has `span_id`, `parent_id`, `kind`, `name`, `start_ns`, `end_ns`, `input`, `output`, `tokens`,
+`confidence`, `error`, `code`, `attrs`, `operation`, `step_name`, `outcome`, `outcome_by`,
+`attempt`, `gate`, `truncated` and `bytes_original`, the fields of `poisson_prove.trace.Span`.
+
+Where the facts a tool usually wants are in a row:
+
+| The fact | Where it is in a row |
+|---|---|
+| the scenario, or any other axis value | `config["<axis name>"]`; no column is named for an axis |
+| the seed | `seed` |
+| the replicate | `replicate_index` |
+| how it ended | `outcome`, a string, or `None` for a row that errored; then `error` says why |
+| the step it ended at | `t`, in the unit the manifest's `t_unit` names; `horizon` beside it |
+| the tools called | the spans of kind `tool` in `meta["trace"]["spans"]`, in stored order |
+| who decided an outcome | a span's `outcome_by`, one of `OUTCOME_BY`, beside that span's `outcome` |
+| whether steps were recorded at all | `"trace" in meta`: a row with no stored trace has no such key, which is not the same as a trace with no `tool` span |
+
+`outcome_by` belongs to a span. Prove does not say which span decided the conversation's
+outcome.
+
+<!-- docs-check: run -->
+```python
+from poisson_prove import compare
+from poisson_prove.store import Store
+
+store = Store("prove-runs")
+run_id = compare.resolve("prove-runs", "latest")
+manifest = store.manifest(run_id)
+print(manifest.run_salt, manifest.environment["import_path"], manifest.t_unit)
+rows = store.read(run_id).to_dict("records")
+first = rows[0]
+print(len(rows), first["config"], first["seed"], first["replicate_index"], first["outcome"], first["t"])
+tools = [span["name"] for span in first["meta"].get("trace", {}).get("spans", []) if span["kind"] == "tool"]
+print("trace" in first["meta"], tools)
+```
+
 ## `poisson_prove.trace`
 
 Building and reading traces. Its names, as its `__all__` lists them: `Span`, `Trace`,
@@ -153,7 +234,7 @@ Building and reading traces. Its names, as its `__all__` lists them: `Span`, `Tr
 - `TRUNCATED_KEY`: the key a cut observation's wrapper carries.
 - `LOGPROBS_KEY`: the attribute that holds a model call's token log-probabilities.
 - `GATE`: the attribute that marks a step as a gate.
-- `OUTCOME_BY`: the attribute that names what decided an episode's outcome.
+- `OUTCOME_BY`: who judged a span's `outcome`: `code`, `llm`, `self` or `human`.
 - `SOURCES`: the places a trace can come from, such as `record` and `otel`.
 - `DROP_REASONS`: the reasons a span can be left out of a stored trace.
 - `ATTRIBUTE_ALIASES`: the map from other tools' attribute names to Prove's.
@@ -185,10 +266,33 @@ Stamping spans in a traced agent (needs the `agent` extra).
 The keyless example: `rollout`, a mock tool-using agent, and `rollout_patched`, the same agent
 retrying a failed call once.
 
+## `poisson_prove.plain`
+
+The labels the serve page and the dashboard put on a comparison. Two constants are public;
+`build_summary`, which writes the page's opening sentences, is private and may change in any
+release.
+
+- `CONFIDENCE_THRESHOLDS`: pairs of an upper bound and a label, bounds ascending: a cell's `q`
+  strictly below a bound takes that label, first match wins, and a `q` at or above the last bound
+  has no label. Today `((0.001, "very sure"), (0.01, "sure"), (0.05, "fairly sure"))`.
+- `TOO_SMALL_TO_TELL`: the detection limit, as a fraction, at or above which the absence of a
+  finding is labelled "too small to tell". Today 0.5.
+
+A value of either constant, and of `stats.DEFAULT_Q`, changes only with a `Changed` entry in the
+CHANGELOG.
+
+<!-- docs-check: run -->
+```python
+from poisson_prove.plain import CONFIDENCE_THRESHOLDS, TOO_SMALL_TO_TELL
+
+q = 0.004
+print(next((label for bound, label in CONFIDENCE_THRESHOLDS if q < bound), None), TOO_SMALL_TO_TELL)
+```
+
 ## Private modules
 
 These are private and may change in any release: `executor`, `executor_modal`, `executor_cloud`,
-`sampler`, `diff`, `tree`, `report`, `viewer`, `plain`, `paired`, `capture`, `chaos_catalog`,
+`sampler`, `diff`, `tree`, `report`, `viewer`, `paired`, `capture`, `chaos_catalog`,
 `survival` (its functions are public through `stats`), `cli`, `_compat`, `_resolve`,
 `_cloud_submit`, `_cloud_head`, `_cloud_record`, `_prices_cloud`, `_where`, `_where_checks`, and
 `core`, the core every face sits on.

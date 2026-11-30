@@ -1,0 +1,82 @@
+{
+  "axis_types": {
+    "difficulty": "continuous",
+    "scenario": "categorical"
+  },
+  "backend": "local",
+  "created_at": "2026-11-28T15:33:12.208096Z",
+  "declared": {
+    "failures": [
+      "timeout",
+      "violated"
+    ],
+    "gates": [],
+    "outcomes": [],
+    "steps": []
+  },
+  "environment": {
+    "design_mde": {
+      "base_rate": 0.0,
+      "conditions": 2,
+      "direction": "rise",
+      "events": 2,
+      "family": 4,
+      "flaggable": false,
+      "level": 0.0125,
+      "mde": null,
+      "power": 0.8,
+      "q": 0.05,
+      "test": "mcnemar"
+    },
+    "import_path": "stability_targets:rollout",
+    "max_mde_accepted": 1.0,
+    "platform": "macOS-26.3-arm64-arm-64bit",
+    "poisson_prove_version": "0.5.0",
+    "python": "3.11.15 (main, May 10 2026, 19:23:07) [Clang 22.1.3 ]",
+    "sweep": {
+      "axis_types": {
+        "difficulty": "continuous",
+        "scenario": "categorical"
+      },
+      "configs": [
+        {
+          "difficulty": 0.4,
+          "scenario": "refund"
+        },
+        {
+          "difficulty": 0.4,
+          "scenario": "search"
+        }
+      ],
+      "duplicates_dropped": 0,
+      "replicates": 6,
+      "retain_traces_for": null,
+      "t_unit": "steps",
+      "target_id": "stability"
+    }
+  },
+  "name": "tiny-b",
+  "poisson_prove_version": "0.5.0",
+  "produced_by": {
+    "backend": "local",
+    "from": [
+      {
+        "name": "tiny.toml",
+        "sha256": "2cda7d8e333322c7bcac0de6a9c7a2a32ea50cabc6071731209038937797ba43"
+      },
+      {
+        "name": "stability_targets",
+        "sha256": "df2e82c454ac074ce63732fa8c3fa1d75749c90f6235634ee812f7239307b960"
+      }
+    ],
+    "tool": "poisson-prove",
+    "version": "0.5.0"
+  },
+  "retain_traces_for": null,
+  "run_id": "20261128T153312Z-7ebb",
+  "run_salt": "7e57ab1e7e57ab1e",
+  "schema_version": 1,
+  "status": "complete",
+  "t_unit": "steps",
+  "target_id": "stability"
+}

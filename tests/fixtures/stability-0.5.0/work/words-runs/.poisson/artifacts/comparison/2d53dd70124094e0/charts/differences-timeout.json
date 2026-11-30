@@ -1,0 +1,66 @@
+{
+  "schema": "poisson-prove.chart/1",
+  "event": "timeout",
+  "condition": null,
+  "kind": "differences",
+  "title": "Per-condition differences: timeout, after minus before, with its 97.5% interval (Tango; false coverage (Benjamini-Yekutieli); the paired test (McNemar))",
+  "caption": "The change in each condition's share of timeout, after minus before, with the interval on the change at 97.5%; flagged rows in their direction's colour, the rest dim.",
+  "columns": [
+    "condition",
+    "verdict",
+    "delta",
+    "lo",
+    "hi",
+    "q"
+  ],
+  "rows": [
+    [
+      "difficulty 0.4 · scenario checkout",
+      "unchanged",
+      0.0,
+      -0.024503906743455928,
+      0.024503906743455928,
+      1.0
+    ],
+    [
+      "difficulty 0.2 · scenario refund",
+      "unchanged",
+      0.0,
+      -0.024503906743455928,
+      0.024503906743455928,
+      1.0
+    ],
+    [
+      "difficulty 0.4 · scenario search",
+      "unchanged",
+      0.0,
+      -0.024503906743455928,
+      0.024503906743455928,
+      1.0
+    ],
+    [
+      "difficulty 0.2 · scenario checkout",
+      "unchanged",
+      0.0,
+      -0.024503906743455928,
+      0.024503906743455928,
+      1.0
+    ],
+    [
+      "difficulty 0.2 · scenario search",
+      "unchanged",
+      0.0,
+      -0.024503906743455928,
+      0.024503906743455928,
+      1.0
+    ],
+    [
+      "difficulty 0.4 · scenario refund",
+      "unchanged",
+      0.0,
+      -0.024503906743455928,
+      0.024503906743455928,
+      1.0
+    ]
+  ]
+}

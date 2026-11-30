@@ -74,7 +74,7 @@ examples:
 - `--method` and `--q Q` are `diff`'s: the per-condition test (the paired one by default for runs
   paired at sweep time) and the false discovery rate of the flags, 0.05 by default.
 - `--json` prints the verdict and the comparison as one JSON document, `poisson-prove.check/1`,
-  with `passed` and `fail_on` beside the comparison's own keys.
+  with `passed` and `fail_on` beside the comparison's own keys. The keys a tool may rely on are in [What stays the same](../stability.md).
 - `--save` saves the check into the store, under `.poisson/artifacts/`.
 - `--store PATH` is the store folder; `--plain` prints plain text on a terminal too; `--debug`
   adds the traceback of an unexpected failure.

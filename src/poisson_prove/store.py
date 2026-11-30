@@ -819,8 +819,8 @@ class Store:
     ) -> pd.DataFrame:
         """The run's rows, every part concatenated, sorted by ``(config_hash, replicate_index)``.
 
-        ``meta=True``: the thirteen columns, ``config``, ``meta`` and ``backend_meta`` decoded.
-        ``meta=False``: the eleven columns that are not ``meta``/``backend_meta``, ``config``
+        ``meta=True``: the fourteen columns, ``config``, ``meta`` and ``backend_meta`` decoded.
+        ``meta=False``: the twelve columns that are not ``meta``/``backend_meta``, ``config``
         decoded; the two JSON columns are projected away at the Parquet reader and never
         decoded. ``keys``: only the rows whose ``(config_hash, replicate_index)`` is in the set;
         the hash half is pushed to the reader as an ``in`` predicate, the pair is masked here.

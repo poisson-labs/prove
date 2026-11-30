@@ -2,9 +2,9 @@
 
 These are the functions Prove's comparisons are computed with: the same numbers, given the same
 counts or times. ``wilson`` returns its interval with the level it was built at and the normal
-quantile it used. ``WILSON_LEVEL`` and ``POWER`` are the two settings every surface reads when it
-computes, never copies: the level of the shares' intervals, and the power every detection limit is
-stated at.
+quantile it used. ``WILSON_LEVEL``, ``POWER`` and ``DEFAULT_Q`` are the three settings every
+surface reads when it computes, never copies: the level of the shares' intervals, the power every
+detection limit is stated at, and the level a comparison is read at when none is given.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from poisson_prove.survival import CIFCurve, KMCurve
 
 __all__ = [
     "CIFCurve",
+    "DEFAULT_Q",
     "KMCurve",
     "POWER",
     "WILSON_LEVEL",
@@ -42,6 +43,11 @@ __all__ = [
 
 #: The level of every Wilson interval a surface shows unless it asks for another.
 WILSON_LEVEL: float = 0.95
+
+#: The level a comparison is read at when ``--q`` is not given: the false discovery rate of the
+#: flags and the family-wise level of the verdict. ``diff``, ``check`` and ``compare`` default to
+#: it.
+DEFAULT_Q: float = 0.05
 
 #: The power every detection limit is stated at: "caught 4 times in 5". Read by each surface
 #: when it computes, as ``WILSON_LEVEL`` is.

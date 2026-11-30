@@ -36,7 +36,7 @@ examples:
 ## Options
 
 - `--json` prints the list as one JSON document, `poisson-prove.runs/1`, each run with its
-  `run_id`, `run_name`, status and counts, and its `note` when it has one.
+  `run_id`, `run_name`, status and counts, and its `note` when it has one. The keys a tool may rely on are in [What stays the same](../stability.md).
 - `--store PATH` lists another store than `./prove-runs` (or `$POISSON_PROVE_STORE`); `--plain`
   prints plain text on a terminal too; `--debug` adds the traceback of an unexpected failure.
 
