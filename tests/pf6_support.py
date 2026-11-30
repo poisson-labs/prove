@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -25,6 +26,7 @@ import os
 import re
 import select
 import shutil
+import signal
 import stat
 import struct
 import subprocess
@@ -33,7 +35,7 @@ import termios
 import time
 import traceback
 import warnings
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from io import StringIO
 from pathlib import Path
@@ -317,6 +319,126 @@ def _winsize(fd: int, cols: int, rows: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
+#: How long one wait on the streams lasts while none is ready. A wait that ends with nothing ready
+#: ends no stream.
+_TICK = 0.05
+
+
+def kill_group(proc: subprocess.Popen[bytes]) -> None:
+    """Kill the child's process group, so a process it started goes too; a child that is not the
+    leader of a group of its own is killed alone."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+
+
+def read_to_end(
+    proc: subprocess.Popen[bytes],
+    argv: Sequence[str],
+    *,
+    readers: Mapping[int, str],
+    held: dict[str, int],
+    raw: Mapping[str, bytearray],
+    timeout: float,
+    screens: Mapping[str, Any] | None = None,
+    streams: Mapping[str, Any] | None = None,
+    while_running: Callable[[], None] | None = None,
+) -> None:
+    """Read everything the child writes to its terminals and pipes, until each stream has ended.
+    Every pseudo-terminal reader of the tests reads through this: ``run_pty`` here,
+    ``test_json_stdout._on_a_pty`` and ``test_pf8_public_hygiene.app_home_screen``.
+
+    ``readers`` maps each descriptor this process reads (a terminal's controlling end, or a pipe)
+    to its stream's name, and what each gives is kept in ``raw`` under that name. ``held`` is this
+    process's own copy of each terminal's far end (the end the child was given), by the terminal's
+    name, kept open from before the child started until it has exited, so that the child's exit is
+    never the far end's last close. On macOS that last close waits about 0.6 s for output not yet
+    read and then throws it away, and the controlling end reads as ended, so a reader that a loaded
+    machine held back that long would lose the tail of what the child wrote last. A terminal named
+    in ``streams`` is also fed to that emulator, whose screen in ``screens`` a timeout shows.
+
+    While the child runs, every stream is waited on with a short ``select`` and read when ready,
+    and ``while_running`` is called after each wait. Once the child has exited, each terminal is
+    read until a read would block, while its far end is still held: everything the child wrote
+    there is queued by then. The held far ends are then closed (and taken out of ``held``), and
+    every stream is read to its end. A terminal ends at ``b""``, or at ``EIO``, which is how Linux
+    ends one whose far end is closed, after the bytes still on their way. A pipe ends at ``b""``.
+    A wait with nothing ready ends nothing, and any other ``OSError`` is raised.
+
+    One deadline, ``timeout`` seconds from the call, covers all of it. Past it, the child's process
+    group is killed (``kill_group``) and ``AssertionError`` is raised, with the arguments, the
+    streams that had not ended, each terminal's screen and the text each pipe gave."""
+    screens = screens or {}
+    streams = streams or {}
+    terminals = set(held)
+    deadline = time.monotonic() + timeout
+    open_fds = set(readers)
+
+    def check_deadline() -> None:
+        if time.monotonic() <= deadline:
+            return
+        running = proc.poll() is None
+        kill_group(proc)
+        parts = [f"timed out after {timeout} s: {list(argv)}",
+                 "not ended: " + ", ".join(sorted(readers[fd] for fd in open_fds))]
+        if running:
+            parts.append("the command had not exited")
+        for name in sorted(set(readers.values())):
+            if name in screens:
+                rows = [line.rstrip() for line in screens[name].display]
+                while rows and not rows[-1]:
+                    rows.pop()
+                parts.append(f"screen {name}:\n" + "\n".join(rows))
+            else:
+                parts.append(f"{'terminal' if name in terminals else 'pipe'} {name}: {raw[name].decode('utf-8', 'replace')[-2000:]!r}")
+        raise AssertionError("\n".join(parts))
+
+    def read(fd: int) -> bool:
+        """Read one chunk from ``fd`` into its stream; False once the stream has ended."""
+        try:
+            chunk = os.read(fd, 65536)
+        except BlockingIOError:
+            raise
+        except OSError as e:
+            if e.errno != errno.EIO or readers[fd] not in terminals:
+                raise
+            chunk = b""
+        if not chunk:
+            open_fds.discard(fd)
+            return False
+        raw[readers[fd]].extend(chunk)
+        if readers[fd] in streams:
+            streams[readers[fd]].feed(chunk)
+        return True
+
+    def wait_and_read() -> None:
+        check_deadline()
+        ready, _, _ = select.select(sorted(open_fds), [], [], _TICK)
+        for fd in ready:
+            read(fd)
+
+    while proc.poll() is None:
+        wait_and_read()
+        if while_running is not None:
+            while_running()
+    for fd, name in readers.items():
+        if fd in open_fds and name in held:
+            os.set_blocking(fd, False)
+            try:
+                while read(fd):
+                    check_deadline()
+            except BlockingIOError:
+                pass
+            finally:
+                os.set_blocking(fd, True)
+    for name in list(held):
+        os.close(held.pop(name))
+    while open_fds:
+        wait_and_read()
+
+
 def run_pty(
     argv: list[str],
     *,
@@ -370,9 +492,7 @@ def run_pty(
         stdin=in_fd, stdout=out_fd, stderr=err_fd, close_fds=True,
     )
     # This process keeps its own copy of each terminal's far end open until the child has gone and
-    # every byte it wrote there has been read. On macOS the last close of that end waits about 0.6 s
-    # for the output still unread and then throws it away, so a reader that a loaded machine holds
-    # back that long would lose the tail of what the child wrote last.
+    # every byte it wrote there has been read (``read_to_end``).
     held = {name: user for name, (_, user) in terminals.items()}
     readers: dict[int, str] = {controller: name for name, (controller, _) in terminals.items()}
     if proc.stdout is not None:
@@ -386,78 +506,38 @@ def run_pty(
     pending = list(steps)
     seen: list[list[str]] = []
     step_started = time.monotonic()
-    deadline = time.monotonic() + timeout
-    open_fds = set(readers)
 
-    def timed_out() -> None:
-        if time.monotonic() > deadline:
-            raise AssertionError(f"timed out after {timeout} s; screen: {screens.get('main', screens.get('errors')).display if screens else raw}")
-
-    def read(fd: int) -> bool:
-        """Read one chunk from ``fd``; False at its end: EOF, or EIO, which is how Linux ends a
-        terminal whose far end is closed."""
-        try:
-            chunk = os.read(fd, 65536)
-        except BlockingIOError:
-            raise
-        except OSError:
-            chunk = b""
-        if not chunk:
-            open_fds.discard(fd)
-            return False
-        raw[readers[fd]] += chunk
-        if readers[fd] in streams:
-            streams[readers[fd]].feed(chunk)
-        return True
+    def take_steps() -> None:
+        nonlocal step_started
+        if pending and typed_into is not None:
+            step = pending[0]
+            shown = "\n".join(screens["main" if "main" in screens else next(iter(screens))].display)
+            waited = time.monotonic() - step_started
+            wanted = (step.until,) if isinstance(step.until, str) else step.until or ()
+            if all(w in shown for w in wanted) and waited >= step.delay:
+                seen.append(list(screens["main" if "main" in screens else next(iter(screens))].display))
+                os.write(typed_into, step.send)
+                pending.pop(0)
+                step_started = time.monotonic()
 
     try:
-        while open_fds and proc.poll() is None:
-            timed_out()
-            ready, _, _ = select.select(list(open_fds), [], [], 0.05)
-            for fd in ready:
-                read(fd)
-            if pending and typed_into is not None:
-                step = pending[0]
-                shown = "\n".join(screens["main" if "main" in screens else next(iter(screens))].display)
-                waited = time.monotonic() - step_started
-                wanted = (step.until,) if isinstance(step.until, str) else step.until or ()
-                if all(w in shown for w in wanted) and waited >= step.delay:
-                    seen.append(list(screens["main" if "main" in screens else next(iter(screens))].display))
-                    os.write(typed_into, step.send)
-                    pending.pop(0)
-                    step_started = time.monotonic()
-        # The child has gone. Read what it left in each terminal while this process still holds the
-        # far end (a read that would block has had all of it on macOS), then let go of that end and
-        # read every terminal and pipe to its end, within the same deadline: on Linux a terminal's
-        # last bytes can still be on their way after the child has gone, and come before the EIO.
-        for fd, name in readers.items():
-            if fd in open_fds and name in held:
-                os.set_blocking(fd, False)
-                try:
-                    while read(fd):
-                        pass
-                except BlockingIOError:
-                    pass
-                finally:
-                    os.set_blocking(fd, True)
-        for name in list(held):
-            os.close(held.pop(name))
-        while open_fds:
-            timed_out()
-            ready, _, _ = select.select(list(open_fds), [], [], 0.05)
-            for fd in ready:
-                read(fd)
+        read_to_end(proc, argv, readers=readers, held=held, raw=raw, timeout=timeout, screens=screens,
+                    streams=streams, while_running=take_steps)
         code = proc.wait(timeout=10)
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+        # Every end is closed before the wait: on macOS a child whose controlling terminal still
+        # holds output nobody has read cannot finish exiting, even killed.
+        running = proc.poll() is None
+        if running:
+            kill_group(proc)
         for user in held.values():
             with contextlib.suppress(OSError):
                 os.close(user)
         for controller, _ in terminals.values():
             with contextlib.suppress(OSError):
                 os.close(controller)
+        if running:
+            proc.wait()
     assert not pending, f"steps left untaken: {pending}; screen: {screens['main'].display if 'main' in screens else raw}"
 
     def text(name: str) -> str:

@@ -1199,6 +1199,11 @@ DECLARED = {
     "nothing declared": "",
 }
 TODAYS = "inferred: no event was given, so the event set is {events}, the failures and successes the runs declared"
+#: The pairs' first sweeps take this salt, and their paired sweeps inherit it, so every pair is the
+#: same each time (#74). With a fresh salt, the "nothing declared" pair's resolved and unresolved
+#: came out tied about once in 240 (82 of 20,000 salts simulated), and diff then refuses to guess.
+#: At this salt that pair holds resolved 121, unresolved 65, timeout 28 and blocked 26.
+PAIR_SALT = "0123456789abcdef"
 
 
 @pytest.fixture(scope="module")
@@ -1212,7 +1217,7 @@ def pairs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
         repo.mkdir()
         (repo / "prove.toml").write_text(PAIR_SPEC + declare, encoding="utf-8")
         (repo / "prove_rollout.py").write_text(OUTCOMES.format(resolved="0.55"), encoding="utf-8")
-        before = pf11.run_child(repo, base / "before", "sweep", "--yes", "--max-mde", "1", timeout=300)
+        before = pf11.run_child(repo, base / "before", "sweep", "--yes", "--max-mde", "1", "--salt", PAIR_SALT, timeout=300)
         assert before.code == 0, before.result
         (repo / "prove_rollout.py").write_text(OUTCOMES.format(resolved="0.35"), encoding="utf-8")
         after = pf11.run_child(repo, base / "after", "sweep", "--yes", "--max-mde", "1", "--pair-with", "latest", timeout=300)
@@ -1272,6 +1277,37 @@ def test_l2_with_an_event_named_or_with_no_kind_declared_nothing_is_said_to_be_l
     (line,) = inferred_lines(other.out)
     assert "the most frequent outcome" in line and "left out" not in line, line
     assert json.loads(diffed(pairs["nothing declared"], tmp_path / "other-json", "--json").out).get("left_out") in (None, [])
+
+
+#: A rollout whose outcome is set by the ticket alone: every run holds as many rows resolved as
+#: unresolved, whatever its salt.
+TIED = """\
+from poisson_prove import Episode
+
+
+def rollout(cfg, seed):
+    outcome = "resolved" if cfg["ticket"] == "refund" else "unresolved"
+    return Episode(outcome=outcome, t=3, horizon=20, meta={"case_id": cfg["ticket"]})
+"""
+
+
+def test_l2_with_the_most_frequent_outcome_tied_and_no_event_named_diff_refuses_and_offers_event(tmp_path: Path) -> None:
+    """The refusal #74's pair met by chance, met every time: two paired runs whose resolved and
+    unresolved tie at 120 rows each. With nothing declared and no event named, diff does not guess."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "prove.toml").write_text(PAIR_SPEC, encoding="utf-8")
+    (repo / "prove_rollout.py").write_text(TIED, encoding="utf-8")
+    before = pf11.run_child(repo, tmp_path / "before", "sweep", "--yes", "--max-mde", "1", timeout=300)
+    assert before.code == 0, before.result
+    after = pf11.run_child(repo, tmp_path / "after", "sweep", "--yes", "--max-mde", "1", "--pair-with", "latest", timeout=300)
+    assert after.code == 0, after.result
+    tied = diffed(repo, tmp_path / "tied")
+    assert tied.code == 1 and tied.out == "", tied.result
+    (error,) = [line for line in tied.err.splitlines() if line.startswith("error: ")]
+    assert error.startswith("error: cannot infer the event set: most frequent outcome is tied between resolved, unresolved"), error
+    assert error.endswith("outcome counts: resolved=120, unresolved=120"), error
+    assert tied.result.nexts == ["poisson-prove diff A B --event NAME"], tied.err
 
 
 def test_l2_report_prints_the_line_diff_prints_and_a_report_of_one_run_names_what_it_left_out(pairs: dict[str, Path], tmp_path: Path) -> None:
