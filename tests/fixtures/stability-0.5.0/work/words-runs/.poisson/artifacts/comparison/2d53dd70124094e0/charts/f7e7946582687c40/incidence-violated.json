@@ -1,0 +1,55 @@
+{
+  "schema": "poisson-prove.chart/1",
+  "event": "violated",
+  "condition": "f7e7946582687c40",
+  "kind": "incidence",
+  "title": "Cumulative incidence of violated, each run: difficulty 0.4 · scenario refund",
+  "caption": "The share of each run's episodes in difficulty 0.4 · scenario refund that had ended in violated by each time, before in grey and after in violet, to the horizon (8 steps).",
+  "columns": [
+    "t",
+    "before",
+    "after"
+  ],
+  "rows": [
+    [
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      1.0,
+      0.07,
+      0.13
+    ],
+    [
+      2.0,
+      0.13,
+      0.225
+    ],
+    [
+      3.0,
+      0.175,
+      0.3
+    ],
+    [
+      4.0,
+      0.25,
+      0.43
+    ],
+    [
+      5.0,
+      0.31,
+      0.53
+    ],
+    [
+      6.0,
+      0.375,
+      0.655
+    ],
+    [
+      8.0,
+      0.375,
+      0.655
+    ]
+  ]
+}

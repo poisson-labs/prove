@@ -1,0 +1,23 @@
+{
+  "schema": "poisson-prove.sweep/1",
+  "verdict": "ok",
+  "sentence": "the rollout ran once and returned \"violated\" in 0.0 s",
+  "try": {
+    "condition": {
+      "scenario": "refund",
+      "difficulty": 0.4
+    },
+    "seed": 2054874605,
+    "outcome": "violated",
+    "t": 1.0,
+    "horizon": 8.0,
+    "meta": {},
+    "seconds": 2.2041029296815395e-05,
+    "printed": 0,
+    "model_calls": null,
+    "tokens": null
+  },
+  "next": [
+    "poisson-prove sweep listing.toml --max-mde 1 --store no-runs"
+  ]
+}

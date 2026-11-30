@@ -1,0 +1,54 @@
+{
+  "schema": "poisson-prove.sweep/1",
+  "verdict": "done",
+  "sentence": "20 rollouts in run \"resumed\" (complete) in 0.0 s",
+  "run_id": "20261128T153342Z-729b",
+  "run_name": "resumed",
+  "plan": {
+    "rollouts": 15,
+    "cells": 2,
+    "replicates": 10,
+    "backend": "local",
+    "target": "stability_targets:rollout",
+    "cost": "your agent's own calls are not priced (listing.toml declares no [cost]); this machine adds nothing",
+    "lines": [
+      "target  stability_targets:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: timeout, violated",
+      "Sweep: 2 axes · 2 cells · N=10 → 20 rollouts",
+      "Backend: local · target: stability · t_unit: steps",
+      "Cost: your agent's own calls are not priced (listing.toml declares no [cost]); this machine adds nothing",
+      "Resuming \"resumed\": 5 stored, 15 to run"
+    ]
+  },
+  "cost": {
+    "compute_usd": 0.0,
+    "agent_usd_per_rollout": null,
+    "agent_usd": null,
+    "agent_basis": null,
+    "total_usd": null,
+    "cap_usd": null
+  },
+  "design_mde": {
+    "mde": 0.6732,
+    "base_rate": 0.0,
+    "direction": "rise",
+    "test": "fisher",
+    "level": 0.0125,
+    "family": 4,
+    "conditions": 2,
+    "events": 2,
+    "q": 0.05,
+    "power": 0.8,
+    "flaggable": true
+  },
+  "status": "complete",
+  "rows": 20,
+  "with_outcome": 20,
+  "no_outcome": 0,
+  "timed_out": 0,
+  "wall_time_s": 0.0024240839993581176,
+  "stopped_by": null,
+  "next": [
+    "poisson-prove sweep listing.toml --pair-with resumed --max-mde 1 --store listing-runs"
+  ]
+}

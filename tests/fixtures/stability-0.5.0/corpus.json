@@ -1,0 +1,722 @@
+{
+  "printed_by": {
+    "poisson-prove": "0.5.0",
+    "record_sha256": "3502ef3461eb7cf2abefdccf78210f27eced950e8b9ca12743e8e21eb78ec154",
+    "python": "3.11.15",
+    "platform": "macOS-26.3-arm64-arm-64bit",
+    "system": "Darwin",
+    "machine": "arm64",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "pandas": "3.1.1",
+    "pyarrow": "26.0.1"
+  },
+  "env": {
+    "NO_COLOR": "1",
+    "PYTHONIOENCODING": "utf-8"
+  },
+  "commands": [
+    {
+      "name": "diff-quickstart",
+      "argv": [
+        "diff",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-quickstart.json"
+    },
+    {
+      "name": "diff-quickstart-fisher",
+      "argv": [
+        "diff",
+        "--json",
+        "--store",
+        "quickstart-runs",
+        "--method",
+        "fisher_bh"
+      ],
+      "exit": 0,
+      "document": "documents/diff-quickstart-fisher.json"
+    },
+    {
+      "name": "diff-quickstart-mcnemar",
+      "argv": [
+        "diff",
+        "--json",
+        "--store",
+        "quickstart-runs",
+        "--method",
+        "mcnemar_bh"
+      ],
+      "exit": 0,
+      "document": "documents/diff-quickstart-mcnemar.json"
+    },
+    {
+      "name": "diff-quickstart-logrank",
+      "argv": [
+        "diff",
+        "--json",
+        "--store",
+        "quickstart-runs",
+        "--method",
+        "logrank_bh"
+      ],
+      "exit": 0,
+      "document": "documents/diff-quickstart-logrank.json"
+    },
+    {
+      "name": "diff-quickstart-event",
+      "argv": [
+        "diff",
+        "--json",
+        "--store",
+        "quickstart-runs",
+        "--event",
+        "violated"
+      ],
+      "exit": 0,
+      "document": "documents/diff-quickstart-event.json"
+    },
+    {
+      "name": "diff-quickstart-q",
+      "argv": [
+        "diff",
+        "--json",
+        "--store",
+        "quickstart-runs",
+        "--q",
+        "0.01"
+      ],
+      "exit": 0,
+      "document": "documents/diff-quickstart-q.json"
+    },
+    {
+      "name": "diff-quickstart-all-methods",
+      "argv": [
+        "diff",
+        "--json",
+        "--store",
+        "quickstart-runs",
+        "--methods",
+        "all"
+      ],
+      "exit": 0,
+      "document": "documents/diff-quickstart-all-methods.json"
+    },
+    {
+      "name": "diff-quickstart-reversed",
+      "argv": [
+        "diff",
+        "latest",
+        "previous",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-quickstart-reversed.json"
+    },
+    {
+      "name": "check-worse-passed",
+      "argv": [
+        "check",
+        "--event",
+        "violated",
+        "--fail-on",
+        "worse",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 0,
+      "document": "documents/check-worse-passed.json"
+    },
+    {
+      "name": "check-worse-failed",
+      "argv": [
+        "check",
+        "latest",
+        "previous",
+        "--event",
+        "violated",
+        "--fail-on",
+        "worse",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 4,
+      "document": "documents/check-worse-failed.json"
+    },
+    {
+      "name": "check-any-failed",
+      "argv": [
+        "check",
+        "--event",
+        "violated",
+        "--fail-on",
+        "any",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 4,
+      "document": "documents/check-any-failed.json"
+    },
+    {
+      "name": "check-higher-passed",
+      "argv": [
+        "check",
+        "--event",
+        "violated",
+        "--fail-on",
+        "higher",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 0,
+      "document": "documents/check-higher-passed.json"
+    },
+    {
+      "name": "check-higher-failed",
+      "argv": [
+        "check",
+        "latest",
+        "previous",
+        "--event",
+        "violated",
+        "--fail-on",
+        "higher",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 4,
+      "document": "documents/check-higher-failed.json"
+    },
+    {
+      "name": "check-lower-failed",
+      "argv": [
+        "check",
+        "--event",
+        "violated",
+        "--fail-on",
+        "lower",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 4,
+      "document": "documents/check-lower-failed.json"
+    },
+    {
+      "name": "check-lower-passed",
+      "argv": [
+        "check",
+        "latest",
+        "previous",
+        "--event",
+        "violated",
+        "--fail-on",
+        "lower",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 0,
+      "document": "documents/check-lower-passed.json"
+    },
+    {
+      "name": "check-default",
+      "argv": [
+        "check",
+        "--event",
+        "violated",
+        "--event",
+        "timeout",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 4,
+      "document": "documents/check-default.json"
+    },
+    {
+      "name": "runs-quickstart",
+      "argv": [
+        "runs",
+        "--json",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 0,
+      "document": "documents/runs-quickstart.json"
+    },
+    {
+      "name": "diff-safer",
+      "argv": [
+        "diff",
+        "base",
+        "safer",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-safer.json"
+    },
+    {
+      "name": "diff-worse",
+      "argv": [
+        "diff",
+        "base",
+        "worse",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-worse.json"
+    },
+    {
+      "name": "diff-trade",
+      "argv": [
+        "diff",
+        "base",
+        "trade",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-trade.json"
+    },
+    {
+      "name": "diff-graded",
+      "argv": [
+        "diff",
+        "base",
+        "graded",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-graded.json"
+    },
+    {
+      "name": "diff-no-significant-change",
+      "argv": [
+        "diff",
+        "base",
+        "same",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-no-significant-change.json"
+    },
+    {
+      "name": "diff-different-salts",
+      "argv": [
+        "diff",
+        "base",
+        "fresh",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-different-salts.json"
+    },
+    {
+      "name": "diff-fewer-conditions",
+      "argv": [
+        "diff",
+        "base",
+        "fewer-conditions",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-fewer-conditions.json"
+    },
+    {
+      "name": "diff-fewer-replicates",
+      "argv": [
+        "diff",
+        "base",
+        "fewer-replicates",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-fewer-replicates.json"
+    },
+    {
+      "name": "diff-notes",
+      "argv": [
+        "diff",
+        "noted-before",
+        "noted-after",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-notes.json"
+    },
+    {
+      "name": "diff-too-small-to-tell",
+      "argv": [
+        "diff",
+        "tiny-a",
+        "tiny-b",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-too-small-to-tell.json"
+    },
+    {
+      "name": "check-any-passed",
+      "argv": [
+        "check",
+        "base",
+        "same",
+        "--event",
+        "violated",
+        "--fail-on",
+        "any",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/check-any-passed.json"
+    },
+    {
+      "name": "check-notes",
+      "argv": [
+        "check",
+        "noted-before",
+        "noted-after",
+        "--event",
+        "violated",
+        "--json",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0,
+      "document": "documents/check-notes.json"
+    },
+    {
+      "name": "diff-kindless-lower",
+      "argv": [
+        "diff",
+        "base",
+        "lower",
+        "--json",
+        "--store",
+        "kindless-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-kindless-lower.json"
+    },
+    {
+      "name": "diff-kindless-higher",
+      "argv": [
+        "diff",
+        "base",
+        "higher",
+        "--event",
+        "violated",
+        "--json",
+        "--store",
+        "kindless-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-kindless-higher.json"
+    },
+    {
+      "name": "diff-kindless-mixed",
+      "argv": [
+        "diff",
+        "base",
+        "mixed",
+        "--json",
+        "--store",
+        "kindless-runs"
+      ],
+      "exit": 0,
+      "document": "documents/diff-kindless-mixed.json"
+    },
+    {
+      "name": "check-kindless-any-failed",
+      "argv": [
+        "check",
+        "base",
+        "lower",
+        "--event",
+        "violated",
+        "--fail-on",
+        "any",
+        "--json",
+        "--store",
+        "kindless-runs"
+      ],
+      "exit": 4,
+      "document": "documents/check-kindless-any-failed.json"
+    },
+    {
+      "name": "sweep-plan-with-cost",
+      "argv": [
+        "sweep",
+        "prove.toml",
+        "--dry-run",
+        "--json",
+        "--store",
+        "no-runs"
+      ],
+      "exit": 0,
+      "document": "documents/sweep-plan-with-cost.json"
+    },
+    {
+      "name": "sweep-plan-no-cost",
+      "argv": [
+        "sweep",
+        "kinds.toml",
+        "--dry-run",
+        "--json",
+        "--store",
+        "no-runs"
+      ],
+      "exit": 0,
+      "document": "documents/sweep-plan-no-cost.json"
+    },
+    {
+      "name": "sweep-plan-paired",
+      "argv": [
+        "sweep",
+        "kinds.toml",
+        "--dry-run",
+        "--json",
+        "--store",
+        "words-runs",
+        "--target",
+        "stability_targets:rollout_safer",
+        "--pair-with",
+        "base"
+      ],
+      "exit": 0,
+      "document": "documents/sweep-plan-paired.json"
+    },
+    {
+      "name": "sweep-plan-one-conversation",
+      "argv": [
+        "sweep",
+        "one.toml",
+        "--dry-run",
+        "--json",
+        "--store",
+        "no-runs",
+        "--max-mde",
+        "1"
+      ],
+      "exit": 0,
+      "document": "documents/sweep-plan-one-conversation.json"
+    },
+    {
+      "name": "runs-empty",
+      "argv": [
+        "runs",
+        "--json",
+        "--store",
+        "empty-runs"
+      ],
+      "exit": 0,
+      "document": "documents/runs-empty.json"
+    },
+    {
+      "name": "sweep-done",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--yes",
+        "--json",
+        "--batch-size",
+        "4096",
+        "--store",
+        "listing-runs",
+        "--name",
+        "noted",
+        "--max-mde",
+        "1",
+        "--note",
+        "the first run of the list"
+      ],
+      "exit": 0,
+      "document": "documents/sweep-done.json"
+    },
+    {
+      "name": "sweep-done-paired",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--yes",
+        "--json",
+        "--batch-size",
+        "4096",
+        "--store",
+        "listing-runs",
+        "--name",
+        "paired",
+        "--max-mde",
+        "1",
+        "--target",
+        "stability_targets:rollout_safer",
+        "--pair-with",
+        "noted"
+      ],
+      "exit": 0,
+      "document": "documents/sweep-done-paired.json"
+    },
+    {
+      "name": "_listing-resumed-start",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--yes",
+        "--json",
+        "--batch-size",
+        "4096",
+        "--store",
+        "listing-runs",
+        "--name",
+        "resumed",
+        "--max-mde",
+        "1",
+        "--max-rollouts",
+        "5"
+      ],
+      "exit": 3,
+      "document": null
+    },
+    {
+      "name": "sweep-done-resumed",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--resume",
+        "resumed",
+        "--yes",
+        "--json",
+        "--batch-size",
+        "4096",
+        "--store",
+        "listing-runs",
+        "--max-mde",
+        "1"
+      ],
+      "exit": 0,
+      "document": "documents/sweep-done-resumed.json"
+    },
+    {
+      "name": "sweep-stopped-max-rollouts",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--yes",
+        "--json",
+        "--batch-size",
+        "4096",
+        "--store",
+        "listing-runs",
+        "--name",
+        "partial",
+        "--max-mde",
+        "1",
+        "--max-rollouts",
+        "5"
+      ],
+      "exit": 3,
+      "document": "documents/sweep-stopped-max-rollouts.json"
+    },
+    {
+      "name": "sweep-stopped-every-rollout-raised",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--yes",
+        "--json",
+        "--batch-size",
+        "4096",
+        "--store",
+        "listing-runs",
+        "--name",
+        "raised",
+        "--max-mde",
+        "1",
+        "--target",
+        "stability_targets:rollout_raises"
+      ],
+      "exit": 3,
+      "document": "documents/sweep-stopped-every-rollout-raised.json"
+    },
+    {
+      "name": "_listing-stopped-early",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--yes",
+        "--json",
+        "--batch-size",
+        "4096",
+        "--store",
+        "listing-runs",
+        "--name",
+        "stopped-early",
+        "--max-mde",
+        "1",
+        "--max-rollouts",
+        "5"
+      ],
+      "exit": 3,
+      "document": null
+    },
+    {
+      "name": "sweep-try",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--try",
+        "--yes",
+        "--json",
+        "--store",
+        "no-runs",
+        "--max-mde",
+        "1"
+      ],
+      "exit": 0,
+      "document": "documents/sweep-try.json"
+    },
+    {
+      "name": "runs-listing",
+      "argv": [
+        "runs",
+        "--json",
+        "--store",
+        "listing-runs"
+      ],
+      "exit": 0,
+      "document": "documents/runs-listing.json"
+    }
+  ]
+}

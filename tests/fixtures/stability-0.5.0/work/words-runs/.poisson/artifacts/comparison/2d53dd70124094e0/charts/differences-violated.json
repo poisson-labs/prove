@@ -1,0 +1,66 @@
+{
+  "schema": "poisson-prove.chart/1",
+  "event": "violated",
+  "condition": null,
+  "kind": "differences",
+  "title": "Per-condition differences: violated, after minus before, with its 97.5% interval (Tango; false coverage (Benjamini-Yekutieli); the paired test (McNemar))",
+  "caption": "The change in each condition's share of violated, after minus before, with the interval on the change at 97.5%; flagged rows in their direction's colour, the rest dim.",
+  "columns": [
+    "condition",
+    "verdict",
+    "delta",
+    "lo",
+    "hi",
+    "q"
+  ],
+  "rows": [
+    [
+      "difficulty 0.4 · scenario checkout",
+      "worse",
+      0.04,
+      0.014515936986805832,
+      0.08395211883934617,
+      0.01875
+    ],
+    [
+      "difficulty 0.2 · scenario refund",
+      "worse",
+      0.29,
+      0.22392901154186773,
+      0.36636262929038377,
+      8.326672684688674e-17
+    ],
+    [
+      "difficulty 0.4 · scenario search",
+      "worse",
+      0.055,
+      0.028588116378164462,
+      0.10322036062351131,
+      0.00390625
+    ],
+    [
+      "difficulty 0.2 · scenario checkout",
+      "worse",
+      0.05,
+      0.02427089791937146,
+      0.09688097623920697,
+      0.005859375
+    ],
+    [
+      "difficulty 0.2 · scenario search",
+      "worse",
+      0.035,
+      0.00963845652052311,
+      0.07733700400857385,
+      0.03125
+    ],
+    [
+      "difficulty 0.4 · scenario refund",
+      "worse",
+      0.28,
+      0.2148993779737196,
+      0.355882340993401,
+      1.6653345369377348e-16
+    ]
+  ]
+}

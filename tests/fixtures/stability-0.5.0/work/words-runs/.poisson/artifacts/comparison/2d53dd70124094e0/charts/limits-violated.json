@@ -1,0 +1,66 @@
+{
+  "schema": "poisson-prove.chart/1",
+  "event": "violated",
+  "condition": null,
+  "kind": "limits",
+  "title": "Limits against the threshold: violated, the smallest rise ▲ and fall ▼ one condition alone would be flagged for, 4 times in 5, if it alone changed, from where it was, against the threshold 0.200 (the paired test (McNemar), q 0.05 over 12 tests)",
+  "caption": "Each condition's detection limit in each direction for violated beside the threshold; the unchanged rows, which the verdict asks about, are bold.",
+  "columns": [
+    "condition",
+    "verdict",
+    "rise",
+    "fall",
+    "threshold",
+    "could_tell"
+  ],
+  "rows": [
+    [
+      "difficulty 0.4 · scenario checkout",
+      "worse",
+      0.1905,
+      0.17370000000000002,
+      0.2,
+      "not asked"
+    ],
+    [
+      "difficulty 0.2 · scenario refund",
+      "worse",
+      0.1753,
+      0.136,
+      0.2,
+      "not asked"
+    ],
+    [
+      "difficulty 0.4 · scenario search",
+      "worse",
+      0.1904,
+      0.1801,
+      0.2,
+      "not asked"
+    ],
+    [
+      "difficulty 0.2 · scenario checkout",
+      "worse",
+      0.1695,
+      0.126,
+      0.2,
+      "not asked"
+    ],
+    [
+      "difficulty 0.2 · scenario search",
+      "worse",
+      0.17250000000000001,
+      0.1312,
+      0.2,
+      "not asked"
+    ],
+    [
+      "difficulty 0.4 · scenario refund",
+      "worse",
+      0.1903,
+      0.1721,
+      0.2,
+      "not asked"
+    ]
+  ]
+}

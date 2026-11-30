@@ -1,0 +1,2753 @@
+{
+  "schema": "poisson-prove.diff/1",
+  "verdict": "safer",
+  "sentence": "violated: 6 safer, 0 worse · timeout: 2 safer, 0 worse (time to the event); counted at the family-wise level: timeout 0 rose and 1 fell",
+  "method": "logrank_bh",
+  "method_chosen": "named",
+  "seed_identity_match": true,
+  "unpaired_analysis": true,
+  "q": 0.05,
+  "t_unit": "tool_calls",
+  "horizon": 20.0,
+  "n_tests": 18,
+  "n_not_comparable": 0,
+  "dropped_a": 0,
+  "dropped_b": 0,
+  "truncated": 0,
+  "inferred": true,
+  "non_event": null,
+  "events": [
+    "timeout",
+    "violated"
+  ],
+  "left_out": [
+    "completed"
+  ],
+  "by_event": {
+    "timeout": {
+      "event": "timeout",
+      "n_safer": 2,
+      "n_worse": 0,
+      "n_unchanged": 7,
+      "max_mde": 0.1359238876316532,
+      "max_mde_unchanged": null,
+      "max_mde_unchanged_cell": null,
+      "cause_specific": true,
+      "kind": "failure",
+      "n_higher": 0,
+      "n_lower": 2,
+      "n_holm_higher": 0,
+      "n_holm_lower": 1,
+      "n_holm_safer": 1,
+      "n_holm_worse": 0,
+      "n_unflaggable": 0,
+      "together_needed": null,
+      "replicates_for_lone_flag": null,
+      "cells": [
+        {
+          "config_hash": "1ad7c42d72bbb09d",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 3,
+          "events_b": 0,
+          "rate_a": 0.015463917525773196,
+          "rate_b": 0.0,
+          "delta": -0.015463917525773196,
+          "stat": 0.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "none detectable",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": 0.05257877112701283,
+          "mde_fall": null,
+          "mde_rise_note": null,
+          "mde_fall_note": "none detectable",
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": 11.869831344860069,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": 0.05257877112701283,
+          "mde_fall_verdict": null,
+          "competing_shift": [
+            "completed",
+            "violated"
+          ],
+          "ci_lo": -0.05194006588956725,
+          "ci_hi": 0.011049431766174036,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.015463917525773196,
+            "lo": 0.005272823185712136,
+            "hi": 0.044471345096091464,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "2f1955b54cf0584f",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 94,
+          "events_b": 5,
+          "rate_a": 0.4845360824742268,
+          "rate_b": 0.02577319587628867,
+          "delta": -0.4587628865979381,
+          "stat": 15.424649223197317,
+          "p": 8.586099623750183e-05,
+          "q": 0.00022078541889643328,
+          "verdict": "safer",
+          "mde": 0.1359238876316532,
+          "direction": "lower",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": null,
+          "q_holm": 0.001030331954850022,
+          "holm": true,
+          "mde_rise": 0.08944830986941538,
+          "mde_fall": 0.1359238876316532,
+          "mde_rise_note": null,
+          "mde_fall_note": null,
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": 2.161927100281878,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": 0.08944830986941538,
+          "mde_fall_verdict": 0.1359238876316532,
+          "competing_shift": [
+            "completed",
+            "violated"
+          ],
+          "ci_lo": -0.5434239305044084,
+          "ci_hi": -0.3722145710907704,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.4845360824742268,
+            "lo": 0.41519683868545115,
+            "hi": 0.5544758475363085,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.02577319587628866,
+            "lo": 0.011057900221985672,
+            "hi": 0.05890447724531146,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "7b806df50938571e",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 31,
+          "events_b": 96,
+          "rate_a": 0.15979381443298968,
+          "rate_b": 0.49484536082474223,
+          "delta": 0.33505154639175255,
+          "stat": 0.9161120706450492,
+          "p": 0.33849789059761104,
+          "q": 0.6769957811952221,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "none detectable",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": 0.07199204492039897,
+          "mde_rise_note": "none detectable",
+          "mde_fall_note": null,
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": 0.07199204492039897,
+          "competing_shift": [
+            "completed",
+            "violated"
+          ],
+          "ci_lo": 0.23030465351375878,
+          "ci_hi": 0.43346203973847586,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.15979381443298968,
+            "lo": 0.11491617463307491,
+            "hi": 0.2178829222456382,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.4948453608247423,
+            "lo": 0.425276891442374,
+            "hi": 0.5646140039648793,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "aa41370fbf30bb3a",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "rate_a": 0.0,
+          "rate_b": 0.0,
+          "delta": 0.0,
+          "stat": 0.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "no room",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": null,
+          "mde_rise_note": "no room",
+          "mde_fall_note": "no room",
+          "mde_test": "logrank",
+          "mde_basis": "zero baseline",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": null,
+          "competing_shift": [
+            "completed",
+            "violated"
+          ],
+          "ci_lo": -0.026308791919903256,
+          "ci_hi": 0.026308791919903256,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "b4a971a744b471f8",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "rate_a": 0.0,
+          "rate_b": 0.0,
+          "delta": 0.0,
+          "stat": 0.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "no room",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": null,
+          "mde_rise_note": "no room",
+          "mde_fall_note": "no room",
+          "mde_test": "logrank",
+          "mde_basis": "zero baseline",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": null,
+          "competing_shift": [],
+          "ci_lo": -0.026308791919903256,
+          "ci_hi": 0.026308791919903256,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "b67467242f0e71da",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "rate_a": 0.0,
+          "rate_b": 0.0,
+          "delta": 0.0,
+          "stat": 0.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "none detectable",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": null,
+          "mde_rise_note": "none detectable",
+          "mde_fall_note": "no room",
+          "mde_test": "logrank",
+          "mde_basis": "zero baseline",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": null,
+          "competing_shift": [
+            "completed",
+            "violated"
+          ],
+          "ci_lo": -0.026308791919903256,
+          "ci_hi": 0.026308791919903256,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "b7b476846d983a43",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 15,
+          "events_b": 3,
+          "rate_a": 0.07731958762886598,
+          "rate_b": 0.015463917525773196,
+          "delta": -0.061855670103092786,
+          "stat": 5.251736111111111,
+          "p": 0.0219248852983418,
+          "q": 0.04933099192126905,
+          "verdict": "safer",
+          "mde": null,
+          "direction": "lower",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "none detectable",
+          "q_holm": 0.2411737382817598,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": 0.06010729269995631,
+          "mde_rise_note": "none detectable",
+          "mde_fall_note": null,
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": 0.06010729269995631,
+          "competing_shift": [
+            "completed",
+            "violated"
+          ],
+          "ci_lo": -0.11968075086033436,
+          "ci_hi": -0.015035609626454654,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.07731958762886598,
+            "lo": 0.047413985139115086,
+            "hi": 0.12363943825564973,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.015463917525773196,
+            "lo": 0.005272823185712136,
+            "hi": 0.044471345096091464,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "c9d973c669310f5d",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "rate_a": 0.0,
+          "rate_b": 0.0,
+          "delta": 0.0,
+          "stat": 0.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "no room",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": null,
+          "mde_rise_note": "no room",
+          "mde_fall_note": "no room",
+          "mde_test": "logrank",
+          "mde_basis": "zero baseline",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": null,
+          "competing_shift": [],
+          "ci_lo": -0.026308791919903256,
+          "ci_hi": 0.026308791919903256,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "dfe7178686aa319c",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "rate_a": 0.0,
+          "rate_b": 0.0,
+          "delta": 0.0,
+          "stat": 0.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "no room",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": null,
+          "mde_rise_note": "no room",
+          "mde_fall_note": "no room",
+          "mde_test": "logrank",
+          "mde_basis": "zero baseline",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": null,
+          "competing_shift": [],
+          "ci_lo": -0.026308791919903256,
+          "ci_hi": 0.026308791919903256,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        }
+      ]
+    },
+    "violated": {
+      "event": "violated",
+      "n_safer": 6,
+      "n_worse": 0,
+      "n_unchanged": 3,
+      "max_mde": 0.18998377552535944,
+      "max_mde_unchanged": null,
+      "max_mde_unchanged_cell": null,
+      "cause_specific": true,
+      "kind": "failure",
+      "n_higher": 0,
+      "n_lower": 6,
+      "n_holm_higher": 0,
+      "n_holm_lower": 6,
+      "n_holm_safer": 6,
+      "n_holm_worse": 0,
+      "n_unflaggable": 0,
+      "together_needed": null,
+      "replicates_for_lone_flag": null,
+      "cells": [
+        {
+          "config_hash": "1ad7c42d72bbb09d",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 59,
+          "events_b": 1,
+          "rate_a": 0.30412371134020616,
+          "rate_b": 0.005154639175257732,
+          "delta": -0.29896907216494845,
+          "stat": 50.81358757679015,
+          "p": 1.0156814731308396e-12,
+          "q": 3.6564533032710224e-12,
+          "verdict": "safer",
+          "mde": 0.1868946994999216,
+          "direction": "lower",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": null,
+          "q_holm": 1.4219540623831755e-11,
+          "holm": true,
+          "mde_rise": 0.1868946994999216,
+          "mde_fall": 0.16120715026908314,
+          "mde_rise_note": null,
+          "mde_fall_note": null,
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": 1.8738591108247435,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": 0.1868946994999216,
+          "mde_fall_verdict": 0.16120715026908314,
+          "competing_shift": [
+            "completed"
+          ],
+          "ci_lo": -0.3795394286182595,
+          "ci_hi": -0.2276169924318352,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.30412371134020616,
+            "lo": 0.2437109542711448,
+            "hi": 0.3721430712044779,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.005154639175257732,
+            "lo": 0.0009105006415127785,
+            "hi": 0.028615458454797276,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "2f1955b54cf0584f",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 64,
+          "events_b": 2,
+          "rate_a": 0.3298969072164948,
+          "rate_b": 0.010309278350515465,
+          "delta": -0.3195876288659793,
+          "stat": 61.573384069856694,
+          "p": 4.265456911582292e-15,
+          "q": 1.9194556102120315e-14,
+          "verdict": "safer",
+          "mde": 0.18998377552535944,
+          "direction": "lower",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": null,
+          "q_holm": 6.398185367373438e-14,
+          "holm": true,
+          "mde_rise": 0.18998377552535944,
+          "mde_fall": 0.16719885928780306,
+          "mde_rise_note": null,
+          "mde_fall_note": null,
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": 1.8330843770260485,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": 0.18998377552535944,
+          "mde_fall_verdict": 0.16719885928780306,
+          "competing_shift": [
+            "completed",
+            "timeout"
+          ],
+          "ci_lo": -0.40169617556188597,
+          "ci_hi": -0.24455501360914583,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.32989690721649484,
+            "lo": 0.26760027220908794,
+            "hi": 0.3987992762302686,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.010309278350515464,
+            "lo": 0.002831743806059401,
+            "hi": 0.036803319882997426,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "7b806df50938571e",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 162,
+          "events_b": 58,
+          "rate_a": 0.8350515463917524,
+          "rate_b": 0.2989690721649484,
+          "delta": -0.536082474226804,
+          "stat": 132.82422539127654,
+          "p": 9.878181878181147e-31,
+          "q": 1.0994558756669703e-29,
+          "verdict": "safer",
+          "mde": 0.1516101654377796,
+          "direction": "lower",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": null,
+          "q_holm": 1.7780727380726064e-29,
+          "holm": true,
+          "mde_rise": 0.10019929332238497,
+          "mde_fall": 0.1516101654377796,
+          "mde_rise_note": null,
+          "mde_fall_note": null,
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": 1.5189206744022399,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": 0.10019929332238497,
+          "mde_fall_verdict": 0.1516101654377796,
+          "competing_shift": [
+            "completed",
+            "timeout"
+          ],
+          "ci_lo": -0.6257898282746979,
+          "ci_hi": -0.4327826167811646,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.8350515463917526,
+            "lo": 0.7764228722982922,
+            "hi": 0.8806689262302478,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.29896907216494845,
+            "lo": 0.2389604248064756,
+            "hi": 0.3667844960764004,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "aa41370fbf30bb3a",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 42,
+          "events_b": 0,
+          "rate_a": 0.21649484536082475,
+          "rate_b": 0.0,
+          "delta": -0.21649484536082475,
+          "stat": 31.24897159828234,
+          "p": 2.2696768795652154e-08,
+          "q": 6.809030638695646e-08,
+          "verdict": "safer",
+          "mde": 0.17360764102417803,
+          "direction": "lower",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": null,
+          "q_holm": 2.95057994343478e-07,
+          "holm": true,
+          "mde_rise": 0.17360764102417803,
+          "mde_fall": 0.13669082033399782,
+          "mde_rise_note": null,
+          "mde_fall_note": null,
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": 2.068864694382971,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": 0.17360764102417803,
+          "mde_fall_verdict": 0.13669082033399782,
+          "competing_shift": [
+            "completed"
+          ],
+          "ci_lo": -0.29117149849674995,
+          "ci_hi": -0.15673554846814364,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.21649484536082475,
+            "lo": 0.16434649562909698,
+            "hi": 0.2796527517698306,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "b4a971a744b471f8",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "rate_a": 0.0,
+          "rate_b": 0.0,
+          "delta": 0.0,
+          "stat": 0.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "no room",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": null,
+          "mde_rise_note": "no room",
+          "mde_fall_note": "no room",
+          "mde_test": "logrank",
+          "mde_basis": "zero baseline",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": null,
+          "competing_shift": [],
+          "ci_lo": -0.026308791919903256,
+          "ci_hi": 0.026308791919903256,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "b67467242f0e71da",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 151,
+          "events_b": 47,
+          "rate_a": 0.7783505154639174,
+          "rate_b": 0.24226804123711337,
+          "delta": -0.536082474226804,
+          "stat": 78.7658344645248,
+          "p": 6.992599930833676e-19,
+          "q": 4.195559958500206e-18,
+          "verdict": "safer",
+          "mde": 0.1566578431974439,
+          "direction": "lower",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": null,
+          "q_holm": 1.1188159889333882e-17,
+          "holm": true,
+          "mde_rise": 0.11557814317399684,
+          "mde_fall": 0.1566578431974439,
+          "mde_rise_note": null,
+          "mde_fall_note": null,
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": 1.538795549956865,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": 0.11557814317399684,
+          "mde_fall_verdict": 0.1566578431974439,
+          "competing_shift": [
+            "completed"
+          ],
+          "ci_lo": -0.6266403787018162,
+          "ci_hi": -0.4312490131850836,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.7783505154639175,
+            "lo": 0.7148164367553727,
+            "hi": 0.8310752112529529,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.2422680412371134,
+            "lo": 0.18736013503883883,
+            "hi": 0.3071846353238226,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "b7b476846d983a43",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 170,
+          "events_b": 53,
+          "rate_a": 0.8762886597938145,
+          "rate_b": 0.27319587628865977,
+          "delta": -0.6030927835051547,
+          "stat": 132.40249423611255,
+          "p": 1.2216176396299669e-30,
+          "q": 1.0994558756669703e-29,
+          "verdict": "safer",
+          "mde": 0.13370121759542797,
+          "direction": "lower",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": null,
+          "q_holm": 2.0767499873709438e-29,
+          "holm": true,
+          "mde_rise": 0.08022850679786164,
+          "mde_fall": 0.13370121759542797,
+          "mde_rise_note": null,
+          "mde_fall_note": null,
+          "mde_test": "logrank",
+          "mde_basis": "test",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": 1.508325356558058,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": 0.08022850679786164,
+          "mde_fall_verdict": 0.13370121759542797,
+          "competing_shift": [
+            "completed",
+            "timeout"
+          ],
+          "ci_lo": -0.6864144677152337,
+          "ci_hi": -0.5048069799899781,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.8762886597938144,
+            "lo": 0.8225247825866759,
+            "hi": 0.9154398526838383,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.27319587628865977,
+            "lo": 0.21535179025452705,
+            "hi": 0.339847607664615,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "c9d973c669310f5d",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "rate_a": 0.0,
+          "rate_b": 0.0,
+          "delta": 0.0,
+          "stat": 0.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "no room",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": null,
+          "mde_rise_note": "no room",
+          "mde_fall_note": "no room",
+          "mde_test": "logrank",
+          "mde_basis": "zero baseline",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": null,
+          "competing_shift": [],
+          "ci_lo": -0.026308791919903256,
+          "ci_hi": 0.026308791919903256,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        },
+        {
+          "config_hash": "dfe7178686aa319c",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "rate_a": 0.0,
+          "rate_b": 0.0,
+          "delta": 0.0,
+          "stat": 0.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "no room",
+          "q_holm": 1.0,
+          "holm": false,
+          "mde_rise": null,
+          "mde_fall": null,
+          "mde_rise_note": "no room",
+          "mde_fall_note": "no room",
+          "mde_test": "logrank",
+          "mde_basis": "zero baseline",
+          "mde_level": 0.002777777777777778,
+          "mde_family": 18,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 3.723808006729636e-86,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": null,
+          "mde_fall_verdict": null,
+          "competing_shift": [],
+          "ci_lo": -0.026308791919903256,
+          "ci_hi": 0.026308791919903256,
+          "ci_level": 0.9777777777777777,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.0,
+            "lo": 0.0,
+            "hi": 0.019416854503563286,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        }
+      ]
+    }
+  },
+  "trades": [],
+  "coverage": [
+    {
+      "config_hash": "1ad7c42d72bbb09d",
+      "config": {
+        "task_id": "checkout",
+        "tool_fail_rate": 0.3
+      },
+      "rows_a": 194,
+      "rows_b": 194,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    },
+    {
+      "config_hash": "2f1955b54cf0584f",
+      "config": {
+        "task_id": "refund",
+        "tool_fail_rate": 0.3
+      },
+      "rows_a": 194,
+      "rows_b": 194,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    },
+    {
+      "config_hash": "7b806df50938571e",
+      "config": {
+        "task_id": "refund",
+        "tool_fail_rate": 0.55
+      },
+      "rows_a": 194,
+      "rows_b": 194,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    },
+    {
+      "config_hash": "aa41370fbf30bb3a",
+      "config": {
+        "task_id": "search",
+        "tool_fail_rate": 0.3
+      },
+      "rows_a": 194,
+      "rows_b": 194,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    },
+    {
+      "config_hash": "b4a971a744b471f8",
+      "config": {
+        "task_id": "refund",
+        "tool_fail_rate": 0.0
+      },
+      "rows_a": 194,
+      "rows_b": 194,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    },
+    {
+      "config_hash": "b67467242f0e71da",
+      "config": {
+        "task_id": "search",
+        "tool_fail_rate": 0.55
+      },
+      "rows_a": 194,
+      "rows_b": 194,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    },
+    {
+      "config_hash": "b7b476846d983a43",
+      "config": {
+        "task_id": "checkout",
+        "tool_fail_rate": 0.55
+      },
+      "rows_a": 194,
+      "rows_b": 194,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    },
+    {
+      "config_hash": "c9d973c669310f5d",
+      "config": {
+        "task_id": "search",
+        "tool_fail_rate": 0.0
+      },
+      "rows_a": 194,
+      "rows_b": 194,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    },
+    {
+      "config_hash": "dfe7178686aa319c",
+      "config": {
+        "task_id": "checkout",
+        "tool_fail_rate": 0.0
+      },
+      "rows_a": 194,
+      "rows_b": 194,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    }
+  ],
+  "intervals": [
+    {
+      "event": "timeout",
+      "config_hash": "1ad7c42d72bbb09d",
+      "config": {
+        "task_id": "checkout",
+        "tool_fail_rate": 0.3
+      },
+      "ci_lo": -0.05194006588956725,
+      "ci_hi": 0.011049431766174036,
+      "basis": "score_rd"
+    },
+    {
+      "event": "violated",
+      "config_hash": "1ad7c42d72bbb09d",
+      "config": {
+        "task_id": "checkout",
+        "tool_fail_rate": 0.3
+      },
+      "ci_lo": -0.3795394286182595,
+      "ci_hi": -0.2276169924318352,
+      "basis": "score_rd"
+    },
+    {
+      "event": "timeout",
+      "config_hash": "2f1955b54cf0584f",
+      "config": {
+        "task_id": "refund",
+        "tool_fail_rate": 0.3
+      },
+      "ci_lo": -0.5434239305044084,
+      "ci_hi": -0.3722145710907704,
+      "basis": "score_rd"
+    },
+    {
+      "event": "violated",
+      "config_hash": "2f1955b54cf0584f",
+      "config": {
+        "task_id": "refund",
+        "tool_fail_rate": 0.3
+      },
+      "ci_lo": -0.40169617556188597,
+      "ci_hi": -0.24455501360914583,
+      "basis": "score_rd"
+    },
+    {
+      "event": "timeout",
+      "config_hash": "7b806df50938571e",
+      "config": {
+        "task_id": "refund",
+        "tool_fail_rate": 0.55
+      },
+      "ci_lo": 0.23030465351375878,
+      "ci_hi": 0.43346203973847586,
+      "basis": "score_rd"
+    },
+    {
+      "event": "violated",
+      "config_hash": "7b806df50938571e",
+      "config": {
+        "task_id": "refund",
+        "tool_fail_rate": 0.55
+      },
+      "ci_lo": -0.6257898282746979,
+      "ci_hi": -0.4327826167811646,
+      "basis": "score_rd"
+    },
+    {
+      "event": "timeout",
+      "config_hash": "aa41370fbf30bb3a",
+      "config": {
+        "task_id": "search",
+        "tool_fail_rate": 0.3
+      },
+      "ci_lo": -0.026308791919903256,
+      "ci_hi": 0.026308791919903256,
+      "basis": "score_rd"
+    },
+    {
+      "event": "violated",
+      "config_hash": "aa41370fbf30bb3a",
+      "config": {
+        "task_id": "search",
+        "tool_fail_rate": 0.3
+      },
+      "ci_lo": -0.29117149849674995,
+      "ci_hi": -0.15673554846814364,
+      "basis": "score_rd"
+    },
+    {
+      "event": "timeout",
+      "config_hash": "b4a971a744b471f8",
+      "config": {
+        "task_id": "refund",
+        "tool_fail_rate": 0.0
+      },
+      "ci_lo": -0.026308791919903256,
+      "ci_hi": 0.026308791919903256,
+      "basis": "score_rd"
+    },
+    {
+      "event": "violated",
+      "config_hash": "b4a971a744b471f8",
+      "config": {
+        "task_id": "refund",
+        "tool_fail_rate": 0.0
+      },
+      "ci_lo": -0.026308791919903256,
+      "ci_hi": 0.026308791919903256,
+      "basis": "score_rd"
+    },
+    {
+      "event": "timeout",
+      "config_hash": "b67467242f0e71da",
+      "config": {
+        "task_id": "search",
+        "tool_fail_rate": 0.55
+      },
+      "ci_lo": -0.026308791919903256,
+      "ci_hi": 0.026308791919903256,
+      "basis": "score_rd"
+    },
+    {
+      "event": "violated",
+      "config_hash": "b67467242f0e71da",
+      "config": {
+        "task_id": "search",
+        "tool_fail_rate": 0.55
+      },
+      "ci_lo": -0.6266403787018162,
+      "ci_hi": -0.4312490131850836,
+      "basis": "score_rd"
+    },
+    {
+      "event": "timeout",
+      "config_hash": "b7b476846d983a43",
+      "config": {
+        "task_id": "checkout",
+        "tool_fail_rate": 0.55
+      },
+      "ci_lo": -0.11968075086033436,
+      "ci_hi": -0.015035609626454654,
+      "basis": "score_rd"
+    },
+    {
+      "event": "violated",
+      "config_hash": "b7b476846d983a43",
+      "config": {
+        "task_id": "checkout",
+        "tool_fail_rate": 0.55
+      },
+      "ci_lo": -0.6864144677152337,
+      "ci_hi": -0.5048069799899781,
+      "basis": "score_rd"
+    },
+    {
+      "event": "timeout",
+      "config_hash": "c9d973c669310f5d",
+      "config": {
+        "task_id": "search",
+        "tool_fail_rate": 0.0
+      },
+      "ci_lo": -0.026308791919903256,
+      "ci_hi": 0.026308791919903256,
+      "basis": "score_rd"
+    },
+    {
+      "event": "violated",
+      "config_hash": "c9d973c669310f5d",
+      "config": {
+        "task_id": "search",
+        "tool_fail_rate": 0.0
+      },
+      "ci_lo": -0.026308791919903256,
+      "ci_hi": 0.026308791919903256,
+      "basis": "score_rd"
+    },
+    {
+      "event": "timeout",
+      "config_hash": "dfe7178686aa319c",
+      "config": {
+        "task_id": "checkout",
+        "tool_fail_rate": 0.0
+      },
+      "ci_lo": -0.026308791919903256,
+      "ci_hi": 0.026308791919903256,
+      "basis": "score_rd"
+    },
+    {
+      "event": "violated",
+      "config_hash": "dfe7178686aa319c",
+      "config": {
+        "task_id": "checkout",
+        "tool_fail_rate": 0.0
+      },
+      "ci_lo": -0.026308791919903256,
+      "ci_hi": 0.026308791919903256,
+      "basis": "score_rd"
+    }
+  ],
+  "interval_level": 0.9777777777777777,
+  "interval_rule": "benjamini-yekutieli",
+  "alpha_star": 0.022222222222222223,
+  "n_rejected": 8,
+  "n_interval_only": 1,
+  "n_verdict_only": 0,
+  "threshold": 0.2,
+  "threshold_source": "recorded",
+  "comparison_verdict": "safer",
+  "flag_rule": "benjamini-hochberg",
+  "verdict_rule": "holm",
+  "n_flagged_only": 1,
+  "verdict_limit": null,
+  "fragility": 1,
+  "fragility_flips": [
+    {
+      "config_hash": "1ad7c42d72bbb09d",
+      "event": "timeout",
+      "run": "b",
+      "replicate_index": 51,
+      "to": "event"
+    }
+  ],
+  "fragility_note": null,
+  "fragility_exact": false,
+  "peeking": [],
+  "errors_differ": [],
+  "headline": "violated: 6 safer, 0 worse · timeout: 2 safer, 0 worse\n(aalen_johansen + logrank_bh (cause-specific hazard), BH q<0.05 over 18 tests, unpaired)",
+  "trade_line": null,
+  "omnibus": {
+    "events": [
+      "timeout",
+      "violated"
+    ],
+    "method": "logrank_bh",
+    "scheme": "arm_label",
+    "q": 0.05,
+    "n_cells": 9,
+    "n_informative_cells": 6,
+    "n_uninformative_cells": 3,
+    "n_discordant": null,
+    "n_permutations": 4000,
+    "p_floor": 0.00024993751562109475,
+    "seed": 0,
+    "units": [
+      {
+        "event": "timeout",
+        "config_hash": "1ad7c42d72bbb09d",
+        "config": {
+          "task_id": "checkout",
+          "tool_fail_rate": 0.3
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 3,
+        "events_b": 0,
+        "delta": -0.015463917525773196
+      },
+      {
+        "event": "timeout",
+        "config_hash": "2f1955b54cf0584f",
+        "config": {
+          "task_id": "refund",
+          "tool_fail_rate": 0.3
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 94,
+        "events_b": 5,
+        "delta": -0.4587628865979381
+      },
+      {
+        "event": "timeout",
+        "config_hash": "7b806df50938571e",
+        "config": {
+          "task_id": "refund",
+          "tool_fail_rate": 0.55
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 31,
+        "events_b": 96,
+        "delta": 0.3350515463917526
+      },
+      {
+        "event": "timeout",
+        "config_hash": "aa41370fbf30bb3a",
+        "config": {
+          "task_id": "search",
+          "tool_fail_rate": 0.3
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 0,
+        "events_b": 0,
+        "delta": 0.0
+      },
+      {
+        "event": "timeout",
+        "config_hash": "b4a971a744b471f8",
+        "config": {
+          "task_id": "refund",
+          "tool_fail_rate": 0.0
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 0,
+        "events_b": 0,
+        "delta": 0.0
+      },
+      {
+        "event": "timeout",
+        "config_hash": "b67467242f0e71da",
+        "config": {
+          "task_id": "search",
+          "tool_fail_rate": 0.55
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 0,
+        "events_b": 0,
+        "delta": 0.0
+      },
+      {
+        "event": "timeout",
+        "config_hash": "b7b476846d983a43",
+        "config": {
+          "task_id": "checkout",
+          "tool_fail_rate": 0.55
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 15,
+        "events_b": 3,
+        "delta": -0.061855670103092786
+      },
+      {
+        "event": "timeout",
+        "config_hash": "c9d973c669310f5d",
+        "config": {
+          "task_id": "search",
+          "tool_fail_rate": 0.0
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 0,
+        "events_b": 0,
+        "delta": 0.0
+      },
+      {
+        "event": "timeout",
+        "config_hash": "dfe7178686aa319c",
+        "config": {
+          "task_id": "checkout",
+          "tool_fail_rate": 0.0
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 0,
+        "events_b": 0,
+        "delta": 0.0
+      },
+      {
+        "event": "violated",
+        "config_hash": "1ad7c42d72bbb09d",
+        "config": {
+          "task_id": "checkout",
+          "tool_fail_rate": 0.3
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 59,
+        "events_b": 1,
+        "delta": -0.29896907216494845
+      },
+      {
+        "event": "violated",
+        "config_hash": "2f1955b54cf0584f",
+        "config": {
+          "task_id": "refund",
+          "tool_fail_rate": 0.3
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 64,
+        "events_b": 2,
+        "delta": -0.31958762886597936
+      },
+      {
+        "event": "violated",
+        "config_hash": "7b806df50938571e",
+        "config": {
+          "task_id": "refund",
+          "tool_fail_rate": 0.55
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 162,
+        "events_b": 58,
+        "delta": -0.5360824742268042
+      },
+      {
+        "event": "violated",
+        "config_hash": "aa41370fbf30bb3a",
+        "config": {
+          "task_id": "search",
+          "tool_fail_rate": 0.3
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 42,
+        "events_b": 0,
+        "delta": -0.21649484536082475
+      },
+      {
+        "event": "violated",
+        "config_hash": "b4a971a744b471f8",
+        "config": {
+          "task_id": "refund",
+          "tool_fail_rate": 0.0
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 0,
+        "events_b": 0,
+        "delta": 0.0
+      },
+      {
+        "event": "violated",
+        "config_hash": "b67467242f0e71da",
+        "config": {
+          "task_id": "search",
+          "tool_fail_rate": 0.55
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 151,
+        "events_b": 47,
+        "delta": -0.5360824742268041
+      },
+      {
+        "event": "violated",
+        "config_hash": "b7b476846d983a43",
+        "config": {
+          "task_id": "checkout",
+          "tool_fail_rate": 0.55
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 170,
+        "events_b": 53,
+        "delta": -0.6030927835051547
+      },
+      {
+        "event": "violated",
+        "config_hash": "c9d973c669310f5d",
+        "config": {
+          "task_id": "search",
+          "tool_fail_rate": 0.0
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 0,
+        "events_b": 0,
+        "delta": 0.0
+      },
+      {
+        "event": "violated",
+        "config_hash": "dfe7178686aa319c",
+        "config": {
+          "task_id": "checkout",
+          "tool_fail_rate": 0.0
+        },
+        "n_a": 194,
+        "n_b": 194,
+        "events_a": 0,
+        "events_b": 0,
+        "delta": 0.0
+      }
+    ],
+    "location": {
+      "timeout": -0.022336769759450165,
+      "violated": -0.2789232531500573
+    },
+    "dispersion": {
+      "timeout": 0.19055130004172513,
+      "violated": 0.3616134401025825
+    },
+    "p_location": {
+      "timeout": 0.003749062734316421,
+      "violated": 0.00024993751562109475
+    },
+    "p_dispersion": {
+      "timeout": 0.00024993751562109475,
+      "violated": 0.00024993751562109475
+    },
+    "p_omnibus": 0.0004998750312421895,
+    "rejects": true,
+    "headline": "\"no cell changed\" is rejected (p = 0.000499875 < q 0.05) over 9 cells x 2 events"
+  },
+  "tree": {
+    "root": {
+      "events": [
+        "timeout",
+        "violated"
+      ],
+      "method": "logrank_bh",
+      "scheme": "arm_label",
+      "q": 0.05,
+      "n_cells": 9,
+      "n_informative_cells": 6,
+      "n_uninformative_cells": 3,
+      "n_discordant": null,
+      "n_permutations": 4000,
+      "p_floor": 0.00024993751562109475,
+      "seed": 0,
+      "units": [
+        {
+          "event": "timeout",
+          "config_hash": "1ad7c42d72bbb09d",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 3,
+          "events_b": 0,
+          "delta": -0.015463917525773196
+        },
+        {
+          "event": "timeout",
+          "config_hash": "2f1955b54cf0584f",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 94,
+          "events_b": 5,
+          "delta": -0.4587628865979381
+        },
+        {
+          "event": "timeout",
+          "config_hash": "7b806df50938571e",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 31,
+          "events_b": 96,
+          "delta": 0.3350515463917526
+        },
+        {
+          "event": "timeout",
+          "config_hash": "aa41370fbf30bb3a",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "delta": 0.0
+        },
+        {
+          "event": "timeout",
+          "config_hash": "b4a971a744b471f8",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "delta": 0.0
+        },
+        {
+          "event": "timeout",
+          "config_hash": "b67467242f0e71da",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "delta": 0.0
+        },
+        {
+          "event": "timeout",
+          "config_hash": "b7b476846d983a43",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 15,
+          "events_b": 3,
+          "delta": -0.061855670103092786
+        },
+        {
+          "event": "timeout",
+          "config_hash": "c9d973c669310f5d",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "delta": 0.0
+        },
+        {
+          "event": "timeout",
+          "config_hash": "dfe7178686aa319c",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "delta": 0.0
+        },
+        {
+          "event": "violated",
+          "config_hash": "1ad7c42d72bbb09d",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 59,
+          "events_b": 1,
+          "delta": -0.29896907216494845
+        },
+        {
+          "event": "violated",
+          "config_hash": "2f1955b54cf0584f",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 64,
+          "events_b": 2,
+          "delta": -0.31958762886597936
+        },
+        {
+          "event": "violated",
+          "config_hash": "7b806df50938571e",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 162,
+          "events_b": 58,
+          "delta": -0.5360824742268042
+        },
+        {
+          "event": "violated",
+          "config_hash": "aa41370fbf30bb3a",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.3
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 42,
+          "events_b": 0,
+          "delta": -0.21649484536082475
+        },
+        {
+          "event": "violated",
+          "config_hash": "b4a971a744b471f8",
+          "config": {
+            "task_id": "refund",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "delta": 0.0
+        },
+        {
+          "event": "violated",
+          "config_hash": "b67467242f0e71da",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 151,
+          "events_b": 47,
+          "delta": -0.5360824742268041
+        },
+        {
+          "event": "violated",
+          "config_hash": "b7b476846d983a43",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.55
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 170,
+          "events_b": 53,
+          "delta": -0.6030927835051547
+        },
+        {
+          "event": "violated",
+          "config_hash": "c9d973c669310f5d",
+          "config": {
+            "task_id": "search",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "delta": 0.0
+        },
+        {
+          "event": "violated",
+          "config_hash": "dfe7178686aa319c",
+          "config": {
+            "task_id": "checkout",
+            "tool_fail_rate": 0.0
+          },
+          "n_a": 194,
+          "n_b": 194,
+          "events_a": 0,
+          "events_b": 0,
+          "delta": 0.0
+        }
+      ],
+      "location": {
+        "timeout": -0.022336769759450165,
+        "violated": -0.2789232531500573
+      },
+      "dispersion": {
+        "timeout": 0.19055130004172513,
+        "violated": 0.3616134401025825
+      },
+      "p_location": {
+        "timeout": 0.003749062734316421,
+        "violated": 0.00024993751562109475
+      },
+      "p_dispersion": {
+        "timeout": 0.00024993751562109475,
+        "violated": 0.00024993751562109475
+      },
+      "p_omnibus": 0.0004998750312421895,
+      "rejects": true,
+      "headline": "\"no cell changed\" is rejected (p = 0.000499875 < q 0.05) over 9 cells x 2 events"
+    },
+    "grouping": {
+      "key": "task_id",
+      "resolved_by": "axis",
+      "requested": null,
+      "labels": [
+        "checkout",
+        "refund",
+        "search"
+      ],
+      "groups": {
+        "checkout": [
+          "1ad7c42d72bbb09d",
+          "b7b476846d983a43",
+          "dfe7178686aa319c"
+        ],
+        "refund": [
+          "2f1955b54cf0584f",
+          "7b806df50938571e",
+          "b4a971a744b471f8"
+        ],
+        "search": [
+          "aa41370fbf30bb3a",
+          "b67467242f0e71da",
+          "c9d973c669310f5d"
+        ]
+      },
+      "n_groups": 3,
+      "group_sizes": [
+        3,
+        3,
+        3
+      ],
+      "size_min": 3,
+      "size_median": 3.0,
+      "size_max": 3,
+      "alpha_floor": 0.016666666666666666,
+      "max_group_mde": 0.2,
+      "group_mde": [
+        0.11520000000000001,
+        0.1154,
+        0.1165
+      ],
+      "n_resolvable_groups": 3,
+      "refused": []
+    },
+    "fault_lines": {
+      "tested": true,
+      "reason": null,
+      "null": "no cell in the group changed",
+      "q": 0.05,
+      "n_groups": 3,
+      "n_degenerate_groups": 0,
+      "n_rejected_groups": 3,
+      "rejected_groups": [
+        "checkout",
+        "refund",
+        "search"
+      ],
+      "groups": [
+        {
+          "label": "checkout",
+          "key": "task_id",
+          "cells": [
+            "1ad7c42d72bbb09d",
+            "b7b476846d983a43",
+            "dfe7178686aa319c"
+          ],
+          "n_cells": 3,
+          "n_informative_cells": 2,
+          "n_uninformative_cells": 1,
+          "n_discordant": null,
+          "n_a": 582,
+          "n_b": 582,
+          "mde": 0.11520000000000001,
+          "degenerate": false,
+          "location": {
+            "timeout": -0.025773195876288662,
+            "violated": -0.30068728522336774
+          },
+          "dispersion": {
+            "timeout": 0.036811486745066235,
+            "violated": 0.3886315357023778
+          },
+          "p_location": {
+            "timeout": 0.0007498125468632841,
+            "violated": 0.00024993751562109475
+          },
+          "p_dispersion": {
+            "timeout": 0.0022494376405898524,
+            "violated": 0.00024993751562109475
+          },
+          "p_group": 0.00024993751562109475,
+          "q_group": 0.0003749062734316421,
+          "rejects": true
+        },
+        {
+          "label": "refund",
+          "key": "task_id",
+          "cells": [
+            "2f1955b54cf0584f",
+            "7b806df50938571e",
+            "b4a971a744b471f8"
+          ],
+          "n_cells": 3,
+          "n_informative_cells": 2,
+          "n_uninformative_cells": 1,
+          "n_discordant": null,
+          "n_a": 582,
+          "n_b": 582,
+          "mde": 0.1154,
+          "degenerate": false,
+          "location": {
+            "timeout": -0.04123711340206184,
+            "violated": -0.28522336769759454
+          },
+          "dispersion": {
+            "timeout": 0.3279852257135868,
+            "violated": 0.360333489838377
+          },
+          "p_location": {
+            "timeout": 0.06698325418645339,
+            "violated": 0.00024993751562109475
+          },
+          "p_dispersion": {
+            "timeout": 0.00024993751562109475,
+            "violated": 0.00024993751562109475
+          },
+          "p_group": 0.0004998750312421895,
+          "q_group": 0.0004998750312421895,
+          "rejects": true
+        },
+        {
+          "label": "search",
+          "key": "task_id",
+          "cells": [
+            "aa41370fbf30bb3a",
+            "b67467242f0e71da",
+            "c9d973c669310f5d"
+          ],
+          "n_cells": 3,
+          "n_informative_cells": 2,
+          "n_uninformative_cells": 1,
+          "n_discordant": null,
+          "n_a": 582,
+          "n_b": 582,
+          "mde": 0.1165,
+          "degenerate": false,
+          "location": {
+            "timeout": 0.0,
+            "violated": -0.2508591065292096
+          },
+          "dispersion": {
+            "timeout": 0.0,
+            "violated": 0.33379356756381606
+          },
+          "p_location": {
+            "timeout": 1.0,
+            "violated": 0.00024993751562109475
+          },
+          "p_dispersion": {
+            "timeout": 1.0,
+            "violated": 0.00024993751562109475
+          },
+          "p_group": 0.00024993751562109475,
+          "q_group": 0.0003749062734316421,
+          "rejects": true
+        }
+      ],
+      "mde_basis": "unconditional"
+    },
+    "leaves": {
+      "tested": true,
+      "reason": null,
+      "null": "this cell did not change",
+      "q": 0.05,
+      "n_families": 3,
+      "n_tests": 18,
+      "n_rejected": 8,
+      "families": [
+        {
+          "label": "checkout",
+          "key": "task_id",
+          "n_tests": 6,
+          "n_rejected": 3,
+          "rejected": [
+            [
+              "1ad7c42d72bbb09d",
+              "violated"
+            ],
+            [
+              "b7b476846d983a43",
+              "timeout"
+            ],
+            [
+              "b7b476846d983a43",
+              "violated"
+            ]
+          ],
+          "mde_median": 0.16029795854767478,
+          "mde_max": 0.1868946994999216,
+          "cells": [
+            {
+              "config_hash": "1ad7c42d72bbb09d",
+              "config": {
+                "task_id": "checkout",
+                "tool_fail_rate": 0.3
+              },
+              "event": "timeout",
+              "group": "checkout",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 3,
+              "events_b": 0,
+              "delta": -0.015463917525773196,
+              "p": 1.0,
+              "q_within": 1.0,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "none detectable"
+            },
+            {
+              "config_hash": "1ad7c42d72bbb09d",
+              "config": {
+                "task_id": "checkout",
+                "tool_fail_rate": 0.3
+              },
+              "event": "violated",
+              "group": "checkout",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 59,
+              "events_b": 1,
+              "delta": -0.29896907216494845,
+              "p": 1.0156814731308396e-12,
+              "q_within": 3.047044419392519e-12,
+              "rejects": true,
+              "mde": 0.1868946994999216,
+              "mde_note": null
+            },
+            {
+              "config_hash": "b7b476846d983a43",
+              "config": {
+                "task_id": "checkout",
+                "tool_fail_rate": 0.55
+              },
+              "event": "timeout",
+              "group": "checkout",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 15,
+              "events_b": 3,
+              "delta": -0.061855670103092786,
+              "p": 0.0219248852983418,
+              "q_within": 0.0438497705966836,
+              "rejects": true,
+              "mde": null,
+              "mde_note": "none detectable"
+            },
+            {
+              "config_hash": "b7b476846d983a43",
+              "config": {
+                "task_id": "checkout",
+                "tool_fail_rate": 0.55
+              },
+              "event": "violated",
+              "group": "checkout",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 170,
+              "events_b": 53,
+              "delta": -0.6030927835051547,
+              "p": 1.2216176396299669e-30,
+              "q_within": 7.329705837779801e-30,
+              "rejects": true,
+              "mde": 0.13370121759542797,
+              "mde_note": null
+            },
+            {
+              "config_hash": "dfe7178686aa319c",
+              "config": {
+                "task_id": "checkout",
+                "tool_fail_rate": 0.0
+              },
+              "event": "timeout",
+              "group": "checkout",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 0,
+              "events_b": 0,
+              "delta": 0.0,
+              "p": 1.0,
+              "q_within": 1.0,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "no room"
+            },
+            {
+              "config_hash": "dfe7178686aa319c",
+              "config": {
+                "task_id": "checkout",
+                "tool_fail_rate": 0.0
+              },
+              "event": "violated",
+              "group": "checkout",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 0,
+              "events_b": 0,
+              "delta": 0.0,
+              "p": 1.0,
+              "q_within": 1.0,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "no room"
+            }
+          ]
+        },
+        {
+          "label": "refund",
+          "key": "task_id",
+          "n_tests": 6,
+          "n_rejected": 3,
+          "rejected": [
+            [
+              "2f1955b54cf0584f",
+              "timeout"
+            ],
+            [
+              "2f1955b54cf0584f",
+              "violated"
+            ],
+            [
+              "7b806df50938571e",
+              "violated"
+            ]
+          ],
+          "mde_median": 0.1516101654377796,
+          "mde_max": 0.18998377552535944,
+          "cells": [
+            {
+              "config_hash": "2f1955b54cf0584f",
+              "config": {
+                "task_id": "refund",
+                "tool_fail_rate": 0.3
+              },
+              "event": "timeout",
+              "group": "refund",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 94,
+              "events_b": 5,
+              "delta": -0.4587628865979381,
+              "p": 8.586099623750183e-05,
+              "q_within": 0.00017172199247500366,
+              "rejects": true,
+              "mde": 0.1359238876316532,
+              "mde_note": null
+            },
+            {
+              "config_hash": "2f1955b54cf0584f",
+              "config": {
+                "task_id": "refund",
+                "tool_fail_rate": 0.3
+              },
+              "event": "violated",
+              "group": "refund",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 64,
+              "events_b": 2,
+              "delta": -0.3195876288659793,
+              "p": 4.265456911582292e-15,
+              "q_within": 1.2796370734746876e-14,
+              "rejects": true,
+              "mde": 0.18998377552535944,
+              "mde_note": null
+            },
+            {
+              "config_hash": "7b806df50938571e",
+              "config": {
+                "task_id": "refund",
+                "tool_fail_rate": 0.55
+              },
+              "event": "timeout",
+              "group": "refund",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 31,
+              "events_b": 96,
+              "delta": 0.33505154639175255,
+              "p": 0.33849789059761104,
+              "q_within": 0.5077468358964166,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "none detectable"
+            },
+            {
+              "config_hash": "7b806df50938571e",
+              "config": {
+                "task_id": "refund",
+                "tool_fail_rate": 0.55
+              },
+              "event": "violated",
+              "group": "refund",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 162,
+              "events_b": 58,
+              "delta": -0.536082474226804,
+              "p": 9.878181878181147e-31,
+              "q_within": 5.926909126908688e-30,
+              "rejects": true,
+              "mde": 0.1516101654377796,
+              "mde_note": null
+            },
+            {
+              "config_hash": "b4a971a744b471f8",
+              "config": {
+                "task_id": "refund",
+                "tool_fail_rate": 0.0
+              },
+              "event": "timeout",
+              "group": "refund",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 0,
+              "events_b": 0,
+              "delta": 0.0,
+              "p": 1.0,
+              "q_within": 1.0,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "no room"
+            },
+            {
+              "config_hash": "b4a971a744b471f8",
+              "config": {
+                "task_id": "refund",
+                "tool_fail_rate": 0.0
+              },
+              "event": "violated",
+              "group": "refund",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 0,
+              "events_b": 0,
+              "delta": 0.0,
+              "p": 1.0,
+              "q_within": 1.0,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "no room"
+            }
+          ]
+        },
+        {
+          "label": "search",
+          "key": "task_id",
+          "n_tests": 6,
+          "n_rejected": 2,
+          "rejected": [
+            [
+              "aa41370fbf30bb3a",
+              "violated"
+            ],
+            [
+              "b67467242f0e71da",
+              "violated"
+            ]
+          ],
+          "mde_median": 0.16513274211081097,
+          "mde_max": 0.17360764102417803,
+          "cells": [
+            {
+              "config_hash": "aa41370fbf30bb3a",
+              "config": {
+                "task_id": "search",
+                "tool_fail_rate": 0.3
+              },
+              "event": "timeout",
+              "group": "search",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 0,
+              "events_b": 0,
+              "delta": 0.0,
+              "p": 1.0,
+              "q_within": 1.0,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "no room"
+            },
+            {
+              "config_hash": "aa41370fbf30bb3a",
+              "config": {
+                "task_id": "search",
+                "tool_fail_rate": 0.3
+              },
+              "event": "violated",
+              "group": "search",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 42,
+              "events_b": 0,
+              "delta": -0.21649484536082475,
+              "p": 2.2696768795652154e-08,
+              "q_within": 6.809030638695646e-08,
+              "rejects": true,
+              "mde": 0.17360764102417803,
+              "mde_note": null
+            },
+            {
+              "config_hash": "b67467242f0e71da",
+              "config": {
+                "task_id": "search",
+                "tool_fail_rate": 0.55
+              },
+              "event": "timeout",
+              "group": "search",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 0,
+              "events_b": 0,
+              "delta": 0.0,
+              "p": 1.0,
+              "q_within": 1.0,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "none detectable"
+            },
+            {
+              "config_hash": "b67467242f0e71da",
+              "config": {
+                "task_id": "search",
+                "tool_fail_rate": 0.55
+              },
+              "event": "violated",
+              "group": "search",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 151,
+              "events_b": 47,
+              "delta": -0.536082474226804,
+              "p": 6.992599930833676e-19,
+              "q_within": 4.195559958500205e-18,
+              "rejects": true,
+              "mde": 0.1566578431974439,
+              "mde_note": null
+            },
+            {
+              "config_hash": "c9d973c669310f5d",
+              "config": {
+                "task_id": "search",
+                "tool_fail_rate": 0.0
+              },
+              "event": "timeout",
+              "group": "search",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 0,
+              "events_b": 0,
+              "delta": 0.0,
+              "p": 1.0,
+              "q_within": 1.0,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "no room"
+            },
+            {
+              "config_hash": "c9d973c669310f5d",
+              "config": {
+                "task_id": "search",
+                "tool_fail_rate": 0.0
+              },
+              "event": "violated",
+              "group": "search",
+              "n_a": 194,
+              "n_b": 194,
+              "events_a": 0,
+              "events_b": 0,
+              "delta": 0.0,
+              "p": 1.0,
+              "q_within": 1.0,
+              "rejects": false,
+              "mde": null,
+              "mde_note": "no room"
+            }
+          ]
+        }
+      ]
+    },
+    "bound": {
+      "depth_configured": 3,
+      "depth": 3,
+      "q": 0.05,
+      "delta_star": 1.44,
+      "bound": 0.43200000000000005,
+      "discoveries": "outer_nodes"
+    },
+    "agreement": "aebc82bd463c452d5bfa9766e5b4cf1d10e89dffbacbdcb75b1094b2b36d4caa"
+  },
+  "next": [
+    "poisson-prove report --x task_id --y tool_fail_rate"
+  ]
+}

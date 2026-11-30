@@ -1,0 +1,9 @@
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:42.031734Z", "kind": "planned", "detail": {"run_id": "20261128T153342Z-729b", "rollouts": 20, "backend": "local", "cost": "your agent's own calls are not priced (listing.toml declares no [cost]); this machine adds nothing"}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:42.031960Z", "kind": "started", "detail": {"run_id": "20261128T153342Z-729b"}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:42.032018Z", "kind": "progress", "detail": {"done": 1, "kept": 1, "errored": 0, "total": 20}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:42.056435Z", "kind": "progress", "detail": {"done": 5, "kept": 5, "errored": 0, "total": 20}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:42.056553Z", "kind": "interrupted", "detail": {"status": "partial", "kept": 5}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:42.704980Z", "kind": "resumed", "detail": {"run_id": "20261128T153342Z-729b", "already_stored": 5, "rollouts": 15, "produced_by": {"version": "0.5.0", "from": [{"name": "listing.toml", "sha256": "2dd35433f2d762ff4c09457329c5044e174a5de1d9003218706d40d58d642515"}, {"name": "stability_targets", "sha256": "df2e82c454ac074ce63732fa8c3fa1d75749c90f6235634ee812f7239307b960"}], "tool": "poisson-prove", "backend": "local"}}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:42.705166Z", "kind": "progress", "detail": {"done": 6, "kept": 6, "errored": 0, "total": 20}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:42.709557Z", "kind": "progress", "detail": {"done": 20, "kept": 20, "errored": 0, "total": 20}}
+{"schema": "poisson.run-event/1", "at": "2026-11-28T15:33:42.709628Z", "kind": "finished", "detail": {"status": "complete", "kept": 20}}

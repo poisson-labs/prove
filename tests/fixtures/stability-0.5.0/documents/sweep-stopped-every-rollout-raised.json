@@ -1,0 +1,66 @@
+{
+  "schema": "poisson-prove.sweep/1",
+  "verdict": "stopped",
+  "sentence": "every rollout errored in run \"raised\": 20 of 20, commonest ValueError",
+  "run_id": "20261128T153344Z-33dc",
+  "run_name": "raised",
+  "plan": {
+    "rollouts": 20,
+    "cells": 2,
+    "replicates": 10,
+    "backend": "local",
+    "target": "stability_targets:rollout_raises",
+    "cost": "your agent's own calls are not priced (listing.toml declares no [cost]); this machine adds nothing",
+    "lines": [
+      "target  stability_targets:rollout_raises (imports, takes cfg and seed)",
+      "outcomes  failures: timeout, violated",
+      "Sweep: 2 axes · 2 cells · N=10 → 20 rollouts",
+      "Backend: local · target: stability · t_unit: steps",
+      "Cost: your agent's own calls are not priced (listing.toml declares no [cost]); this machine adds nothing"
+    ]
+  },
+  "cost": {
+    "compute_usd": 0.0,
+    "agent_usd_per_rollout": null,
+    "agent_usd": null,
+    "agent_basis": null,
+    "total_usd": null,
+    "cap_usd": null
+  },
+  "design_mde": {
+    "mde": 0.6732,
+    "base_rate": 0.0,
+    "direction": "rise",
+    "test": "fisher",
+    "level": 0.0125,
+    "family": 4,
+    "conditions": 2,
+    "events": 2,
+    "q": 0.05,
+    "power": 0.8,
+    "flaggable": true
+  },
+  "design_paired": {
+    "mde": 0.8424,
+    "base_rate": 0.0,
+    "direction": "rise",
+    "test": "mcnemar",
+    "level": 0.0125,
+    "family": 4,
+    "conditions": 2,
+    "events": 2,
+    "q": 0.05,
+    "power": 0.8,
+    "flaggable": true
+  },
+  "status": "complete",
+  "rows": 20,
+  "with_outcome": 0,
+  "no_outcome": 20,
+  "timed_out": 0,
+  "wall_time_s": 0.004364749998785555,
+  "stopped_by": null,
+  "next": [
+    "poisson-prove inspect latest --event ValueError --limit 3 --store listing-runs"
+  ]
+}

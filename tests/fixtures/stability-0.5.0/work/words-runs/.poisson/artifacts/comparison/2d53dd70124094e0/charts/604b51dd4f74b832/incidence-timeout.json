@@ -1,0 +1,25 @@
+{
+  "schema": "poisson-prove.chart/1",
+  "event": "timeout",
+  "condition": "604b51dd4f74b832",
+  "kind": "incidence",
+  "title": "Cumulative incidence of timeout, each run: difficulty 0.4 · scenario search",
+  "caption": "The share of each run's episodes in difficulty 0.4 · scenario search that had ended in timeout by each time, before in grey and after in violet, to the horizon (8 steps).",
+  "columns": [
+    "t",
+    "before",
+    "after"
+  ],
+  "rows": [
+    [
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      8.0,
+      0.07499999999999997,
+      0.07499999999999997
+    ]
+  ]
+}

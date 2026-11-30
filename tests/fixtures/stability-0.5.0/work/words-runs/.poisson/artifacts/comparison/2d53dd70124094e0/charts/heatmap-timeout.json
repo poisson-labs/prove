@@ -1,0 +1,80 @@
+{
+  "schema": "poisson-prove.chart/1",
+  "event": "timeout",
+  "condition": null,
+  "kind": "heatmap",
+  "title": "Verdict heatmap: timeout over the conditions (the paired test (McNemar), flags by Benjamini-Hochberg at the false discovery rate q 0.05 over 12 tests)",
+  "caption": "Each condition's verdict for timeout with the change in its share, after minus before, and its q; difficulty across, scenario up.",
+  "columns": [
+    "condition",
+    "difficulty",
+    "scenario",
+    "before",
+    "after",
+    "delta",
+    "q",
+    "verdict"
+  ],
+  "rows": [
+    [
+      "difficulty 0.4 · scenario checkout",
+      0.4,
+      "checkout",
+      0.09,
+      0.09,
+      0.0,
+      1.0,
+      "unchanged"
+    ],
+    [
+      "difficulty 0.2 · scenario refund",
+      0.2,
+      "refund",
+      0.095,
+      0.095,
+      0.0,
+      1.0,
+      "unchanged"
+    ],
+    [
+      "difficulty 0.4 · scenario search",
+      0.4,
+      "search",
+      0.075,
+      0.075,
+      0.0,
+      1.0,
+      "unchanged"
+    ],
+    [
+      "difficulty 0.2 · scenario checkout",
+      0.2,
+      "checkout",
+      0.09,
+      0.09,
+      0.0,
+      1.0,
+      "unchanged"
+    ],
+    [
+      "difficulty 0.2 · scenario search",
+      0.2,
+      "search",
+      0.14,
+      0.14,
+      0.0,
+      1.0,
+      "unchanged"
+    ],
+    [
+      "difficulty 0.4 · scenario refund",
+      0.4,
+      "refund",
+      0.115,
+      0.115,
+      0.0,
+      1.0,
+      "unchanged"
+    ]
+  ]
+}

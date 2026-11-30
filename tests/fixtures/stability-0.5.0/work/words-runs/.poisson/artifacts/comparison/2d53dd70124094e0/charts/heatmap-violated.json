@@ -1,0 +1,80 @@
+{
+  "schema": "poisson-prove.chart/1",
+  "event": "violated",
+  "condition": null,
+  "kind": "heatmap",
+  "title": "Verdict heatmap: violated over the conditions (the paired test (McNemar), flags by Benjamini-Hochberg at the false discovery rate q 0.05 over 12 tests)",
+  "caption": "Each condition's verdict for violated with the change in its share, after minus before, and its q; difficulty across, scenario up.",
+  "columns": [
+    "condition",
+    "difficulty",
+    "scenario",
+    "before",
+    "after",
+    "delta",
+    "q",
+    "verdict"
+  ],
+  "rows": [
+    [
+      "difficulty 0.4 · scenario checkout",
+      0.4,
+      "checkout",
+      0.385,
+      0.425,
+      0.04,
+      0.01875,
+      "worse"
+    ],
+    [
+      "difficulty 0.2 · scenario refund",
+      0.2,
+      "refund",
+      0.22,
+      0.51,
+      0.29,
+      8.326672684688674e-17,
+      "worse"
+    ],
+    [
+      "difficulty 0.4 · scenario search",
+      0.4,
+      "search",
+      0.43,
+      0.485,
+      0.055,
+      0.00390625,
+      "worse"
+    ],
+    [
+      "difficulty 0.2 · scenario checkout",
+      0.2,
+      "checkout",
+      0.19,
+      0.24,
+      0.05,
+      0.005859375,
+      "worse"
+    ],
+    [
+      "difficulty 0.2 · scenario search",
+      0.2,
+      "search",
+      0.205,
+      0.24,
+      0.035,
+      0.03125,
+      "worse"
+    ],
+    [
+      "difficulty 0.4 · scenario refund",
+      0.4,
+      "refund",
+      0.375,
+      0.655,
+      0.28,
+      1.6653345369377348e-16,
+      "worse"
+    ]
+  ]
+}

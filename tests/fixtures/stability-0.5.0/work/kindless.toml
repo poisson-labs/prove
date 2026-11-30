@@ -1,0 +1,12 @@
+target = "stability_targets:rollout"
+target_id = "stability"
+t_unit = "steps"
+replicates = 200
+
+[axes.scenario]
+type = "categorical"
+values = ["refund", "search", "checkout"]
+
+[axes.difficulty]
+type = "continuous"
+values = [0.2, 0.4]
