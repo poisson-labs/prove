@@ -4,6 +4,24 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.6.0 — Unreleased
+
+### Added
+
+- `docs/stability.md` says what a tool that reads Poisson Prove can rely on: the keys of
+  `diff --json`, `check --json`, `sweep --json` and `runs --json`, which only ever gain optional
+  keys until a `/2`; the verdict words; the exit codes; the first two words of `--version`; and
+  that `diff --json`, `check --json` and `runs --json` print the same bytes for the same store and
+  command on one machine.
+- `Store.read`, `Store.manifest` and their columns and fields are documented as the public way to
+  read stored conversations from Python, and `poisson_prove.plain.CONFIDENCE_THRESHOLDS`,
+  `poisson_prove.plain.TOO_SMALL_TO_TELL` and `poisson_prove.stats.DEFAULT_Q` are public.
+
+### Changed
+
+- `poisson_prove.plain` is no longer listed as private; `build_summary` is, and has left its
+  `__all__`.
+
 ## 0.5.0 — 2026-11-27
 
 ### Added

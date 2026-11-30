@@ -453,6 +453,11 @@ the mapping needs is in the format already:
 - A reader refuses a newer major than it knows in one line naming both versions and how to
   upgrade.
 
+The same rule holds for what the commands print with `--json` (`poisson-prove.diff/1`,
+`poisson-prove.check/1`, `poisson-prove.sweep/1` and `poisson-prove.runs/1`): until a `/2`, they
+only gain optional keys. [What stays the same](stability.md) names the keys a tool reads, the
+words, the exit codes and the Python names.
+
 ## The dashboard's place in the store
 
 `.poisson/ui/` holds the static dashboard: fixed files copied from the package (`style.css`,

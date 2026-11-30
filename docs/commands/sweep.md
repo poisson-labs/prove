@@ -159,7 +159,7 @@ examples:
 - `--yes` skips the question after the plan, and with `--try` the question before the call.
 - `--json` prints the plan and the result as one JSON document on stdout, and nothing else
   there: what the target writes to stdout goes to stderr (see "What the target prints, with
-  `--json`" below).
+  `--json`" below). The keys a tool may rely on are in [What stays the same](../stability.md).
 - `--concurrency N`, `--infra-retries N`, `--max-cost USD`, `--est-seconds S`, `--app-name NAME`
   and `--image SECTION` override the `[modal]` table for one run; `--infra-retries`, `--max-cost`
   and `--est-seconds` also override `[cloud]`.

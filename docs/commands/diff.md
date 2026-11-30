@@ -113,6 +113,7 @@ examples:
 - `--json` prints the comparison as one JSON document, `poisson-prove.diff/1`. A tool that reads
   `diff` reads this, not the text. Its optional `left_out` list holds the names of the outcomes
   left out, and is present only when there are any; a comparison saved before 0.5.0 has none.
+  The keys a tool may rely on are in [What stays the same](../stability.md).
 - `--save` saves the comparison into the store, under `.poisson/artifacts/`, where the
   [dashboard](../dashboard.md) and the [terminal app](../terminal-app.md) find it.
 - `--permutations N` and `--seed N` set the within-condition permutations behind the omnibus test

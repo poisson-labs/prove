@@ -20,7 +20,9 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-__all__ = ["CONFIDENCE_THRESHOLDS", "TOO_SMALL_TO_TELL", "build_summary"]
+# The two constants are public (docs/python.md); ``build_summary`` is what the serve page calls, and
+# private.
+__all__ = ["CONFIDENCE_THRESHOLDS", "TOO_SMALL_TO_TELL"]
 
 #: (upper bound, label): a cell's ``q`` strictly below the bound takes the label, first match wins.
 CONFIDENCE_THRESHOLDS: tuple[tuple[float, str], ...] = (

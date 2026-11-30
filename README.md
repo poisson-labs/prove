@@ -181,7 +181,7 @@ example end to end and says what each piece does.
 - `paired`: check that two arms replayed the same requests, then analyse them ([page](https://github.com/poisson-labs/prove/blob/main/docs/commands/paired.md)).
 - `serve`: one comparison as a page on a loopback port ([page](https://github.com/poisson-labs/prove/blob/main/docs/commands/serve.md)).
 - `inspect`: the episodes behind an outcome, with code to reproduce one ([page](https://github.com/poisson-labs/prove/blob/main/docs/commands/inspect.md)).
-- `runs`: the runs in the store ([page](https://github.com/poisson-labs/prove/blob/main/docs/commands/runs.md)).
+- `runs`: the runs in the store ([page](https://github.com/poisson-labs/prove/blob/main/docs/commands/runs.md)). What a tool reading `--json` can rely on: [What stays the same](https://github.com/poisson-labs/prove/blob/main/docs/stability.md).
 - `ui`: build the dashboard ([page](https://github.com/poisson-labs/prove/blob/main/docs/commands/ui.md)).
 - `where`: say where sweeps run, or change it ([page](https://github.com/poisson-labs/prove/blob/main/docs/commands/where.md)).
 
@@ -234,7 +234,7 @@ for run in compare.runs("prove-runs"):
     print(run.run_name, run.run_id)
 ```
 
-See [Python API](https://github.com/poisson-labs/prove/blob/main/docs/python.md).
+See [Python API](https://github.com/poisson-labs/prove/blob/main/docs/python.md) and [What stays the same](https://github.com/poisson-labs/prove/blob/main/docs/stability.md).
 
 ## Development
 

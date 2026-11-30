@@ -1,0 +1,254 @@
+# What stays the same
+
+A tool that reads Poisson Prove runs its commands with `--json` and reads the document each one
+prints, and it reads stored conversations from Python. This page says what such a tool can rely
+on from one release to the next: the keys of the four documents, the words, the exit codes, the
+version line, the same bytes, the options it passes, and the Python names. The tests read this
+page's own tables and hold the commands to them, so the page and Prove cannot drift apart.
+
+## The rule
+
+Until a `/2` exists, `poisson-prove.diff/1`, `poisson-prove.check/1`, `poisson-prove.sweep/1` and
+`poisson-prove.runs/1`, and the saved `poisson-prove.comparison/1` and `poisson-prove.check/1`,
+only ever gain optional keys. No key is renamed or removed, and none changes its meaning or its
+type. A reader ignores a key it does not know.
+
+The rule covers every key the four documents print, named on this page or not. The keys named
+below are the ones a tool is known to read; each has a contract test. A change that breaks the
+rule is a new schema, `/2`, and the CHANGELOG says so.
+
+A saved comparison (`comparison.json`, `check.json`) is the document its command printed when it
+was saved, so it holds the keys of the version that saved it and never gains one later. A document
+from an older Prove may lack a key a newer one prints; a reader treats a missing optional key as
+absent. The rows below say "from 0.5.0" where a key first appeared in 0.5.0.
+
+## The named keys
+
+How to read the tables. A type is JSON's. "Number or null" means null where Prove has no value,
+never `NaN`. "Always" means in every document of that kind, and for a key inside an object,
+whenever that object is there. "Only" means the key is there in the case named and absent
+otherwise. "When `verdict` is" names the documents that always carry the key; in any other
+document of that kind it is absent or has its type. A key written `.name` is a sibling of the key
+before it; `<event>` stands for each key of `by_event`; a "cell" is each item of
+`by_event.<event>.cells`; an "entry" is each item of `runs`.
+
+`diff --methods all` nests one comparison under each method's name: `schema`, `verdict`,
+`sentence` and `next` are at the top, and every other key named here is under each method's name.
+
+A command interrupted under `--json` (Ctrl-C) prints its schema with the verdict `stopped` and no
+key but `schema`, `verdict`, `sentence` and `next`, and exits 130. "Always" does not reach that
+document.
+
+### `poisson-prove.diff/1`
+
+Printed by `poisson-prove diff --json`.
+
+| Key | Type | Present |
+|---|---|---|
+| `schema` | the string `poisson-prove.diff/1` | always, first |
+| `verdict` | one of `safer`, `worse`, `trade`, `no significant change`, `too small to tell`, `higher`, `lower`, `mixed` | always |
+| `sentence` | string | always |
+| `next` | list of strings | always, last |
+| `method` | one of `fisher_bh`, `mcnemar_bh`, `logrank_bh` | always |
+| `method_chosen` | string: the method Prove chose | only in the comparison Prove would run by default |
+| `q` | number: the level the comparison was read at, 0.05 unless `--q` gave another | always |
+| `seed_identity_match` | true or false, as defined below | always |
+| `unpaired_analysis` | true or false, as defined below | always |
+| `n_tests` | whole number | always |
+| `events` | list of strings: the events compared, in the order compared | always |
+| `left_out` | list of strings: the outcomes the comparison left out | only when an outcome was left out; from 0.5.0 |
+| `by_event` | object: one key per name in `events`, in that order | always |
+| `by_event.<event>.kind` | one of `failure`, `success`, or null | always |
+| `by_event.<event>.n_safer`, `.n_worse` | whole number, or null when `kind` is null | always |
+| `by_event.<event>.n_unchanged`, `.n_higher`, `.n_lower` | whole number | always |
+| `by_event.<event>.max_mde` | number or null | always |
+| `by_event.<event>.max_mde_unchanged` | number or null: null when every condition moved | always |
+| `by_event.<event>.cells` | list: one item per condition both runs have, in the order of `config_hash` | always |
+| cell `config` | object: each axis name to its value | always |
+| cell `config_hash` | string: 16 hex characters | always |
+| cell `verdict` | one of `worse`, `safer`, `higher`, `lower`, `unchanged` | always |
+| cell `n_a`, `n_b`, `events_a`, `events_b` | whole number | always |
+| cell `rate_a`, `rate_b` | number | always |
+| cell `q`, `p` | number or null | always |
+| cell `ci_lo`, `ci_hi`, `ci_level` | number or null | always |
+| cell `mde`, `mde_rise`, `mde_fall` | number or null: a fraction, not points | always |
+| cell `mde_rise_note`, `mde_fall_note` | string or null: today one of `no room`, `none detectable`, `cannot be flagged`, `no matched pairs` | always |
+| `interval_level` | number | always |
+
+The note words are an open list: a reader treats a word it does not know as "no figure, for a
+reason given in words".
+
+### `poisson-prove.check/1`
+
+Printed by `poisson-prove check --json`.
+
+| Key | Type | Present |
+|---|---|---|
+| `schema` | the string `poisson-prove.check/1` | always, first |
+| `verdict` | one of `passed`, `failed` | always |
+| `sentence` | string | always |
+| `passed` | true or false | always |
+| `fail_on` | one of `worse`, `any`, `higher`, `lower` | always |
+| every `poisson-prove.diff/1` key above but `left_out` | as in `poisson-prove.diff/1` | as in `poisson-prove.diff/1` |
+
+### `poisson-prove.sweep/1`
+
+Printed by `poisson-prove sweep --json`, with and without `--dry-run`. One schema, told apart by
+`verdict`: `plan` for a plan, `done` for a sweep that ran to its end, `stopped` for one that
+stopped after work started, `ok` for `sweep --try`.
+
+| Key | Type | Present |
+|---|---|---|
+| `schema` | the string `poisson-prove.sweep/1` | always, first |
+| `verdict` | one of `plan`, `done`, `stopped`, `ok` | always |
+| `sentence` | string | always |
+| `next` | list of strings | always, last |
+| `run_id`, `run_name` | string | when `verdict` is `plan` or `done`, and in a sweep stopped after work started |
+| `plan` | object | when `verdict` is `plan` or `done`, and in a sweep stopped after work started |
+| `plan.rollouts`, `.cells`, `.replicates` | whole number | always |
+| `plan.backend` | one of `local`, `modal`, `cloud` | always |
+| `plan.target` | string: the target as `module:function` | always |
+| `plan.cost` | string: words, never to be parsed | always |
+| `plan.lines` | list of strings: words, never to be parsed | always |
+| `cost` | object | when `verdict` is `plan` or `done`, and in a sweep stopped after work started; from 0.5.0 |
+| `cost.compute_usd`, `.agent_usd_per_rollout`, `.agent_usd`, `.total_usd`, `.cap_usd` | number or null | always |
+| `cost.agent_basis` | string or null | always |
+| `design_mde` | object: the gate's reading of the design, as defined below | when `verdict` is `plan` or `done`, and in a sweep stopped after work started |
+| `design_mde.mde` | number or null: a fraction; null when no lone condition can be flagged | always |
+| `design_mde.base_rate`, `.level`, `.q`, `.power` | number | always |
+| `design_mde.direction` | one of `rise`, `fall` | always |
+| `design_mde.test` | one of `fisher`, `mcnemar` | always |
+| `design_mde.family`, `.conditions`, `.events` | whole number | always |
+| `design_mde.flaggable` | true or false | always |
+| `design_paired` | object: the keys of `design_mde`, for the paired reading | only in a sweep that is neither paired nor a resume; from 0.5.0 |
+| `status` | one of `partial`, `complete` | when `verdict` is `done`, and in a sweep stopped after work started |
+| `rows`, `with_outcome`, `no_outcome`, `timed_out` | whole number | when `verdict` is `done`, and in a sweep stopped after work started |
+| `wall_time_s` | number | when `verdict` is `done`, and in a sweep stopped after work started |
+| `stopped_by` | string or null | when `verdict` is `done`, and in a sweep stopped after work started |
+| `try` | object | when `verdict` is `ok` |
+
+### `poisson-prove.runs/1`
+
+Printed by `poisson-prove runs --json`.
+
+| Key | Type | Present |
+|---|---|---|
+| `schema` | the string `poisson-prove.runs/1` | always, first |
+| `verdict` | one of `ok` | always |
+| `sentence`, `store` | string | always |
+| `next` | list of strings | always, last |
+| `runs` | list: newest first | always |
+| entry `run_id`, `run_name` | string | always |
+| entry `number` | whole number, or null for a partial run | always |
+| entry `status` | one of `partial`, `complete` | always |
+| entry `stopped_by` | string | only for a run whose manifest records why it stopped |
+| entry `backend` | one of `local`, `modal`, `cloud` | always |
+| entry `target_id`, `t_unit` | string | always |
+| entry `note` | string | only for a run with a note |
+| entry `rows`, `no_outcome` | whole number | always |
+| entry `created_at` | string: UTC, ending `Z` | always |
+| entry `poisson_prove_version` | string | always |
+
+### Four names, and what they mean
+
+`seed_identity_match` is true exactly when the two runs' manifests carry the same salt, at least one row of one run matched a row of the other at the same condition and replicate, inside the conditions both runs have, and every matched pair stores the same seed. It is false otherwise, never an error. It does not say that every conversation of one run has a twin in the other: conditions only one run has are counted in `dropped_a` and `dropped_b`, conditions that could not be compared in `n_not_comparable` and `coverage`, and a replicate one side lacks is simply not matched. A tool that needs "every conversation has its twin" reads those beside it.
+
+`unpaired_analysis` is true exactly when `seed_identity_match` is true and the test that ran treated the two runs as separate samples.
+
+`q` is the level the comparison was read at: the false discovery rate of the flags and the family-wise level of the verdict.
+
+`design_mde` is the gate's reading of the design: the smallest change one condition alone would be flagged for, at its worst base rate, with the test, level, family and power it was computed at. Its `mde` is a fraction, not points, and is null when no lone condition can be flagged, with `flaggable` false. A sweep of one condition at one replicate is refused by the gate and prints no plan; given `--max-mde 1` it is planned, and its plan carries `design_mde` with `mde` null and `flaggable` false.
+
+## The words
+
+Each document's verdict words are a closed list. A word added to any list is a `/2` of that
+document. A tool may refuse a word it does not know; it reads the exit code first.
+
+| Document | The closed list |
+|---|---|
+| `poisson-prove.diff/1` | `safer`, `worse`, `trade`, `no significant change`, `too small to tell`, `higher`, `lower`, `mixed` |
+| `poisson-prove.check/1` | `passed`, `failed` |
+| `poisson-prove.sweep/1` | `plan`, `done`, `stopped`, `ok` |
+| `poisson-prove.runs/1` | `ok` |
+| a cell of `poisson-prove.diff/1` or `poisson-prove.check/1` | `worse`, `safer`, `higher`, `lower`, `unchanged` |
+| any of the four commands, interrupted under `--json` and exiting 130 | `stopped` |
+
+## The exit codes
+
+These four commands end in no other code, and each code keeps its meaning within `/1`. With
+`--json` or without, the code is the same.
+
+| Command | `0` | `1` | `2` | `3` | `4` | `130` |
+|---|---|---|---|---|---|---|
+| `sweep` | the run is complete; with `--dry-run`, the plan was printed; with `--try`, the one call returned an Episode the sweep could store, or the answer at its question was no | refused before anything ran, with nothing written; with `--try`, also a call that was made and did not end in such an Episode | the command line is wrong | stopped or failed after work started | never | interrupted |
+| `diff` | the comparison was printed, whatever it says | refused, with nothing compared | the command line is wrong | an unexpected failure | never | interrupted |
+| `check` | the gate passed | refused, with nothing compared | the command line is wrong | an unexpected failure | the gate failed | interrupted |
+| `runs` | the list was printed | refused: there is no store, or the store was written by a Prove this version is unable to open | the command line is wrong | an unexpected failure | never | interrupted |
+
+A refusal (exit 1) and a wrong command line (exit 2) print nothing on stdout; the reason is on
+stderr. A sweep's exit 3 covers several cases, told apart by the document's `stopped_by` and its
+words.
+
+## The version line
+
+`poisson-prove --version` prints one line on stdout and exits 0. Its first word is
+`poisson-prove`. Its second is the installed version: the same string as the package's metadata
+and as `poisson_prove.__version__`. What follows on the line, today `(Python X.Y.Z)`, may change.
+
+## The same bytes
+
+`poisson-prove diff --json` and `poisson-prove check --json` print the same bytes on stdout each
+time they are run on the same store, with the same command line, by the same installed Prove with
+the same installed dependencies, on the same machine, into a stdout of the same encoding. So does
+`poisson-prove runs --json`.
+
+Not promised: the same bytes across Prove versions, across numpy, scipy or pandas versions, or
+across machines, where two documents are compared as values; nor for `poisson-prove sweep --json`,
+whose plan carries a fresh run id. A stdout that is not UTF-8 gets the same document with `\u`
+escapes. `--save` adds `saved` to the document, which is then the same from the second run on.
+
+## The options a reader passes
+
+These options keep their names and meanings within `/1`.
+
+| Command | Options |
+|---|---|
+| `sweep`, `diff`, `check`, `runs` | `--json`, `--store`, `--plain` |
+| `sweep` | `SPEC.toml`, `--target`, `--replicates`, `--dry-run`, `--yes`, `--name`, `--note`, `--pair-with`, `--salt`, `--max-mde`, `--max-cost`, `--max-rollouts`, `--try` |
+| `diff`, `check` | `RUN` (the two runs), `--event` (repeatable), `--method`, `--q` |
+| `check` | `--fail-on` |
+
+`--pair-with RUN` is the way to give a sweep an earlier run's seeds: the new run takes that run's
+salt, so its conversations match the earlier run's condition by condition and replicate by
+replicate.
+
+## The Python names
+
+These keep within the 0.x series the way a `/1` key does: their names, signatures, columns and
+types only ever gain optional additions. [Python API](python.md#reading-a-run) gives each in full.
+
+- `Store` (`poisson_prove.store.Store`): a store folder, read without changing it.
+- `Store.read`: a run's rows as a pandas DataFrame, one row per conversation, with fourteen
+  columns in this order: `run_id`, `config_hash`, `config`, `seed`, `replicate_index`,
+  `outcome`, `t`, `horizon`, `confidence`, `meta`, `error`, `wall_time`, `backend_meta`,
+  `case_id`.
+- `Store.manifest`: the run's `RunManifest`, with its fields as `docs/python.md` lists them.
+- `poisson_prove.trace.OUTCOME_BY`, and a span's `outcome` and `outcome_by`: who judged a span's
+  outcome, beside the outcome it judged.
+- `poisson_prove.plain.CONFIDENCE_THRESHOLDS`: the bounds and labels of "how sure".
+- `poisson_prove.stats.DEFAULT_Q`: the level a comparison is read at when `--q` is not given.
+
+The values inside `CONFIDENCE_THRESHOLDS` and the value of `DEFAULT_Q` change only with a
+`Changed` entry in the CHANGELOG.
+
+## What the promise does not cover
+
+- The text a command prints without `--json`.
+- The wording of `sentence`, `headline`, `trade_line`, `plan.cost` and `plan.lines`, and of every
+  `note:` and `error:` line.
+- The command text inside `next`.
+- `serve --json` and the dashboard page's own structure.
+- `inspect/1`, `report/1`, `where/1` and `init/1`, which keep the artifact format's rule (a key is
+  added, never removed or renamed, within a version) and have no named table here.
+- The order of keys inside an object.
+- Any module [Python API](python.md#private-modules) lists as private.
