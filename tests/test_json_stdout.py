@@ -63,6 +63,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from pf6_support import kill_group, read_to_end
 from pf12_support import copy_store
 from reading_support import cli, reading_world  # noqa: F401
 from rb_cloud_support import CloudWorld, world
@@ -632,39 +633,33 @@ def test_a_background_child_does_not_hold_stdout_open(start: str, tmp_path: Path
 def _on_a_pty(base: Path, argv: Sequence[str], *, pty_is: str) -> tuple[int, bytes, bytes]:
     """``argv`` with stdout or stderr a terminal and the other a pipe. Returns the code, stdout and
     stderr; the terminal's bytes have every carriage return taken out, since a terminal adds them and
-    macOS adds an extra one at its queue's edge."""
+    macOS adds an extra one at its queue's edge. Both streams are read by ``read_to_end``, the
+    terminal's far end held until the child has exited, within one deadline of 180 s; the child
+    leads a process group of its own, which the deadline kills."""
     master, slave = pty.openpty()
     streams = {"stdout": slave, "stderr": subprocess.PIPE} if pty_is == "stdout" else {"stdout": subprocess.PIPE, "stderr": slave}
-    proc = subprocess.Popen([sys.executable, "-m", "poisson_prove", *argv], cwd=base, env=_child_env(base), stdin=subprocess.DEVNULL, **streams)
-    os.close(slave)
+    proc = subprocess.Popen([sys.executable, "-m", "poisson_prove", *argv], cwd=base, env=_child_env(base), stdin=subprocess.DEVNULL,
+                            process_group=0, **streams)
     piped = proc.stderr if pty_is == "stdout" else proc.stdout
     assert piped is not None
-    got: dict[str, bytes] = {"pipe": b""}
-    reader = threading.Thread(target=lambda: got.update(pipe=piped.read()), daemon=True)
-    reader.start()
-    screen = b""
-    deadline = time.monotonic() + 180
+    held = {"terminal": slave}
+    raw = {"terminal": bytearray(), "pipe": bytearray()}
     try:
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([master], [], [], 0.5)
-            if ready:
-                try:
-                    chunk = os.read(master, 65536)
-                except OSError:
-                    break
-                if not chunk:
-                    break
-                screen += chunk
-            elif proc.poll() is not None:
-                break
+        read_to_end(proc, argv, readers={master: "terminal", piped.fileno(): "pipe"}, held=held, raw=raw, timeout=180)
         code = proc.wait(timeout=60)
-        reader.join(timeout=60)
     finally:
-        if proc.poll() is None:
-            proc.kill()
-        os.close(master)
-    screen = screen.replace(b"\r", b"")
-    return (code, screen, got["pipe"]) if pty_is == "stdout" else (code, got["pipe"], screen)
+        running = proc.poll() is None
+        if running:
+            kill_group(proc)
+        for fd in (*held.values(), master):
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        piped.close()
+        if running:
+            proc.wait()
+    screen = bytes(raw["terminal"]).replace(b"\r", b"")
+    pipe = bytes(raw["pipe"])
+    return (code, screen, pipe) if pty_is == "stdout" else (code, pipe, screen)
 
 
 def test_with_stdout_a_terminal_it_holds_one_document_and_nothing_else(tmp_path: Path) -> None:
