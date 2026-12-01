@@ -1,0 +1,9 @@
+ok  6 runs in listing-runs
+
+#  name           id                     status    backend  target     rows  rows without an outcome  created               note
+   stopped-early  20261128T153344Z-9a48  stopped   local    stability  5     0                        2026-11-28T15:33:44Z  -
+1  raised         20261128T153344Z-33dc  stopped   local    stability  20    20                       2026-11-28T15:33:44Z  -
+   partial        20261128T153343Z-939c  partial   local    stability  5     0                        2026-11-28T15:33:43Z  -
+2  resumed        20261128T153342Z-729b  complete  local    stability  20    0                        2026-11-28T15:33:42Z  -
+3  paired         20261128T153341Z-6f52  complete  local    stability  20    0                        2026-11-28T15:33:41Z  -
+4  noted          20261128T153340Z-e9ee  complete  local    stability  20    0                        2026-11-28T15:33:40Z  the first run of the list

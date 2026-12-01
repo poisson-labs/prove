@@ -1,0 +1,16 @@
+ok  13 runs in words-runs
+
+#   name              id                     status    backend  target     rows   rows without an outcome  created               note
+1   tiny-b            20261128T153312Z-7ebb  complete  local    stability  12     0                        2026-11-28T15:33:12Z  -
+2   tiny-a            20261128T153311Z-d90e  complete  local    stability  12     0                        2026-11-28T15:33:11Z  -
+3   noted-after       20261128T153310Z-048f  complete  local    stability  1,200  0                        2026-11-28T15:33:10Z  the prompt asks for a check first
+4   noted-before      20261128T153309Z-510a  complete  local    stability  1,200  0                        2026-11-28T15:33:09Z  the prompt as it was
+5   fewer-replicates  20261128T153308Z-4ae0  complete  local    stability  600    0                        2026-11-28T15:33:08Z  -
+6   fewer-conditions  20261128T153306Z-7984  complete  local    stability  800    0                        2026-11-28T15:33:07Z  -
+7   fresh             20261128T153305Z-adef  complete  local    stability  1,200  0                        2026-11-28T15:33:06Z  -
+8   graded            20261128T153304Z-25c9  complete  local    stability  1,200  0                        2026-11-28T15:33:05Z  -
+9   same              20261128T153303Z-e53d  complete  local    stability  1,200  0                        2026-11-28T15:33:04Z  -
+10  trade             20261128T153302Z-86ad  complete  local    stability  1,200  0                        2026-11-28T15:33:02Z  -
+11  worse             20261128T153301Z-a1a6  complete  local    stability  1,200  0                        2026-11-28T15:33:01Z  -
+12  safer             20261128T153259Z-fece  complete  local    stability  1,200  0                        2026-11-28T15:33:00Z  -
+13  base              20261128T153258Z-0268  complete  local    stability  1,200  0                        2026-11-28T15:32:59Z  -

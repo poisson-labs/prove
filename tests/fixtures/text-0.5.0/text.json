@@ -1,0 +1,154 @@
+{
+  "printed_by": {
+    "poisson-prove": "0.5.0",
+    "python": "3.11.15"
+  },
+  "env": {
+    "NO_COLOR": "1",
+    "PYTHONIOENCODING": "utf-8"
+  },
+  "commands": [
+    {
+      "name": "runs-quickstart",
+      "argv": [
+        "runs",
+        "--store",
+        "quickstart-runs"
+      ],
+      "exit": 0
+    },
+    {
+      "name": "runs-words",
+      "argv": [
+        "runs",
+        "--store",
+        "words-runs"
+      ],
+      "exit": 0
+    },
+    {
+      "name": "runs-kindless",
+      "argv": [
+        "runs",
+        "--store",
+        "kindless-runs"
+      ],
+      "exit": 0
+    },
+    {
+      "name": "runs-listing",
+      "argv": [
+        "runs",
+        "--store",
+        "listing-runs"
+      ],
+      "exit": 0
+    },
+    {
+      "name": "plan-no-cost",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--dry-run",
+        "--store",
+        "no-runs",
+        "--max-mde",
+        "1",
+        "--salt",
+        "m2"
+      ],
+      "exit": 0
+    },
+    {
+      "name": "plan-with-cost",
+      "argv": [
+        "sweep",
+        "prove.toml",
+        "--dry-run",
+        "--store",
+        "no-runs",
+        "--salt",
+        "m2"
+      ],
+      "exit": 0
+    },
+    {
+      "name": "done-no-cost",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--yes",
+        "--batch-size",
+        "4096",
+        "--store",
+        "text-runs",
+        "--salt",
+        "m2",
+        "--name",
+        "plain",
+        "--max-mde",
+        "1"
+      ],
+      "exit": 0
+    },
+    {
+      "name": "done-with-cost",
+      "argv": [
+        "sweep",
+        "prove.toml",
+        "--yes",
+        "--batch-size",
+        "4096",
+        "--store",
+        "text-runs",
+        "--salt",
+        "m2",
+        "--name",
+        "priced"
+      ],
+      "exit": 0
+    },
+    {
+      "name": "done-paired",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--yes",
+        "--batch-size",
+        "4096",
+        "--store",
+        "text-runs",
+        "--name",
+        "second",
+        "--max-mde",
+        "1",
+        "--target",
+        "stability_targets:rollout_safer",
+        "--pair-with",
+        "plain"
+      ],
+      "exit": 0
+    },
+    {
+      "name": "stopped-max-rollouts",
+      "argv": [
+        "sweep",
+        "listing.toml",
+        "--yes",
+        "--batch-size",
+        "4096",
+        "--store",
+        "text-runs",
+        "--salt",
+        "m2",
+        "--name",
+        "short",
+        "--max-mde",
+        "1",
+        "--max-rollouts",
+        "5"
+      ],
+      "exit": 3
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+ok  4 runs in kindless-runs
+
+#  name    id                     status    backend  target     rows   rows without an outcome  created
+1  mixed   20261128T153330Z-a2c8  complete  local    stability  1,200  0                        2026-11-28T15:33:31Z
+2  higher  20261128T153329Z-42e8  complete  local    stability  1,200  0                        2026-11-28T15:33:30Z
+3  lower   20261128T153328Z-920a  complete  local    stability  1,200  0                        2026-11-28T15:33:28Z
+4  base    20261128T153327Z-cf3c  complete  local    stability  1,200  0                        2026-11-28T15:33:27Z

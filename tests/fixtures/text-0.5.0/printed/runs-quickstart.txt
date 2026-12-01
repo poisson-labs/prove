@@ -1,0 +1,5 @@
+ok  2 runs in quickstart-runs
+
+#  name                     id                     status    backend  target      rows   rows without an outcome  created
+1  mock-agent 2026-11-28 b  20261128T153237Z-263c  complete  local    mock-agent  1,746  0                        2026-11-28T15:32:38Z
+2  mock-agent 2026-11-28 a  20261128T153235Z-aac1  complete  local    mock-agent  1,746  0                        2026-11-28T15:32:36Z
