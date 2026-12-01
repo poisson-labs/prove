@@ -345,8 +345,12 @@ def corpus(tmp_path_factory: pytest.TempPathFactory, template: Path) -> dict[str
 
 def _same_bytes(text: str) -> str:
     """Text with what differs between two runs of the same sweep by design replaced (reading L2):
-    run ids, UTC times and durations, in text and in JSON."""
+    run ids, UTC times and durations, in text and in JSON.
+
+    Moved by LR-18 (2026-11-28): from 0.6.0 a sweep's document carries ``run_salt``, and a sweep
+    given no salt draws a new one each time, as it draws a new run id; it is replaced with them."""
     text = RUN_ID.sub("<run-id>", text)
+    text = re.sub(r'("run_salt": )"[^"]*"', r'\1"<salt>"', text)
     text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", "<time>", text)
     text = re.sub(r'("(?:wall_time|elapsed|seconds)\w*": )[-0-9.eE+]+', r'\1"<duration>"', text)
     return re.sub(r"\b\d+(?:\.\d+)? (?:s|min|h)\b(?: \d+(?:\.\d+)? s)?", "<duration>", text)

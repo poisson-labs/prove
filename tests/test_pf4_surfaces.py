@@ -1098,9 +1098,14 @@ def test_pf4_11_no_output_carries_the_store_path_the_platform_the_python_build_o
     page = json.loads(texts["serve --json"])
     assert "store_root" not in page["pair"]  # removed from the page structure, relative or not
     texts["page"] = render_html({k: v for k, v in page.items() if k not in ("verdict", "sentence", "next")})
+    # Moved by LR-19 (2026-11-28): from 0.6.0 each entry of ``runs --json`` names its run's rollout
+    # as ``target``, the import path, as a sweep's ``plan.target`` does. So the import path is the
+    # one fact the list's scan leaves out too; the store, the home folder, the platform and the
+    # Python build are still in none of it.
     for name, text in texts.items():
-        for secret in secrets:
+        for secret in secrets[:-1] if name == "runs --json" else secrets:
             assert secret not in text, (name, secret)
+    assert secrets[-1] in {entry["target"] for entry in json.loads(texts["runs --json"])["runs"]}
     (new_run,) = set(Store(root).runs()) - set(OLD_RUNS.values())
     own = Store(root).manifest(new_run).environment
     for secret in [*secrets[:3], own["platform"], own["python"]]:

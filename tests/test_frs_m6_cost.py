@@ -737,7 +737,9 @@ PLAN_KEYS = ["rollouts", "cells", "replicates", "backend", "target", "cost", "li
 def test_c10_the_plans_document_gains_a_cost_object_and_keeps_every_key_it_had(declared: str, tmp_path: Path) -> None:
     repo = folder_with(tmp_path, SPEC + ("" if declared == "nothing" else cost_table("0.0016", BASIS)))
     doc = document(sweep(repo, "--dry-run", "--json").out)
-    assert sorted(doc) == sorted([*PLAN_DOC, "cost"]), sorted(doc)
+    # Moved by LR-18 and LR-20 (2026-11-28): from 0.6.0 a plan's document also has ``run_salt`` and
+    # ``target_file`` at its top (``test_lr_m2_facts.py`` holds their values).
+    assert sorted(doc) == sorted([*PLAN_DOC, "cost", "run_salt", "target_file"]), sorted(doc)
     assert list(doc)[:3] == PLAN_DOC[:3] and list(doc)[-1] == "next", list(doc)
     assert list(doc["plan"]) == PLAN_KEYS and isinstance(doc["plan"]["cost"], str), doc["plan"]
     assert (doc["plan"]["rollouts"], doc["plan"]["cells"], doc["plan"]["replicates"], doc["plan"]["backend"]) == (400, 2, 200, "local"), doc["plan"]
@@ -793,9 +795,12 @@ def run_folder(repo: Path) -> Path:
 
 
 def test_c12_a_sweep_of_a_spec_with_a_cost_table_stores_what_it_stored_and_pairs_with_one_without(tmp_path: Path) -> None:
-    """The manifest holds nothing of the declared figure (M6-14, no) and the format is as it was;
-    the done block has the lines it had; and a spec that gains ``[cost]`` is still the same
-    sweep, so its runs pair with the runs made before the table was added."""
+    """The done block has the lines it had; and a spec that gains ``[cost]`` is still the same
+    sweep, so its runs pair with the runs made before the table was added.
+
+    Moved by LR-24 (2026-11-28), which reverses M6-14: from 0.6.0 the manifest records the
+    declared figure, in ``environment.cost`` and nowhere else (the format's 1.3). Both manifests
+    have the key, so they still have the same keys."""
     told = "measured on a Tuesday afternoon"
     plain = folder_with(tmp_path / "plain", SPEC)
     priced = folder_with(tmp_path / "priced", SPEC + cost_table("0.0016", told))
@@ -809,7 +814,9 @@ def test_c12_a_sweep_of_a_spec_with_a_cost_table_stores_what_it_stored_and_pairs
 
     assert result_labels(with_table.out) == result_labels(without.out), with_table.out
     theirs, mine = (json.loads((run_folder(repo) / "manifest.json").read_text(encoding="utf-8")) for repo in (plain, priced))
-    text = json.dumps(mine)
+    assert mine["environment"]["cost"] == {"agent_usd_per_rollout": 0.0016, "agent_basis": told, "compute_usd": 0}, mine["environment"].get("cost")
+    assert theirs["environment"]["cost"] == {"agent_usd_per_rollout": None, "agent_basis": None, "compute_usd": 0}, theirs["environment"].get("cost")
+    text = json.dumps({**mine, "environment": {key: value for key, value in mine["environment"].items() if key != "cost"}})
     assert "usd_per_rollout" not in text and told not in text and "0.0016" not in text, text
     assert "(local)" not in "".join(p.read_text(encoding="utf-8") for p in run_folder(priced).glob("*.json*")), "a stored file still says $0 (local)"
     assert sorted(mine) == sorted(theirs) and sorted(mine["environment"]) == sorted(theirs["environment"]), sorted(mine)

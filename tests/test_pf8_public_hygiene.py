@@ -758,7 +758,11 @@ def conformance_hits(tmp_path_factory: pytest.TempPathFactory) -> list[Hit]:
         old = holds_old_run(cwd) or any(holds_old_run(Path(w)) for w in ran.argv if w.startswith("/"))
         place = f"old-data:{name}" if old else name
         values = [*typed(world.base, world.home, world.store, world.paired_store, *world.folders.values(), *ran.argv, world.a, world.b), *own]
-        hits += scan("conformance", place, masked(ran.out + "\n" + ran.err, values))
+        # Moved by LR-20 (2026-11-28): from 0.6.0 ``sweep --json`` prints ``target_file``, the full
+        # path of the file the rollout was loaded from. Its value is a folder of whoever ran the
+        # command, as the values typed are, and is taken out the same way.
+        printed = re.sub(r'("target_file": )"[^"]*"', r'\1"<data>"', ran.out)
+        hits += scan("conformance", place, masked(printed + "\n" + ran.err, values))
     return hits
 
 
