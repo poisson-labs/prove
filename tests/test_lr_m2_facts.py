@@ -455,7 +455,8 @@ def test_f8_a_run_0_5_0_stored_lists_with_its_facts_and_no_cost_and_no_stored_by
     qualifies (B1), and no ``cost``; listing them changes no file of the store."""
     work = m1.work_copy(tmp_path)
     before = digest(work / store)
-    ran = m1.prove(work, "runs", "--json", "--store", store)
+    # Moved by M2A-1 (2026-11-30 19:20) and M2B-1 (2026-12-02): the figure comes only with --baseline.
+    ran = m1.prove(work, "runs", "--json", "--baseline", "--store", store)
     assert ran.code == 0, ran.err
     assert digest(work / store) == before
     reader = Store(work / store)
@@ -522,6 +523,14 @@ def test_b1_baseline_is_there_exactly_for_a_complete_run_that_declares_a_kind_an
     has = {name: "baseline" in entry for name, entry in world.entries.items()}
     assert has == {**dict.fromkeys(WITH_BASELINE, True), **dict.fromkeys(WITHOUT_BASELINE, False)}, has
     assert has == {name: qualifies(world.store, entry["run_id"]) for name, entry in world.entries.items()}
+    # Moved by M2A-1 (2026-11-30 19:20): the block is required only under --baseline, which the
+    # world's list passes. Without it no entry carries the block, and every entry is otherwise
+    # the same, key for key.
+    plain = m1.prove(world.work, "runs", "--json", "--store", "runs")
+    assert plain.code == 0, plain.err
+    listed = {entry["run_name"]: entry for entry in plain.doc["runs"]}
+    assert not [name for name, entry in listed.items() if "baseline" in entry], sorted(listed)
+    assert listed == {name: {key: value for key, value in entry.items() if key != "baseline"} for name, entry in world.entries.items()}
 
 
 @pytest.mark.parametrize("name", list(SWEPT))
@@ -569,7 +578,8 @@ def test_b2_a_run_whose_every_outcome_is_an_event_has_no_left_out_key(tmp_path: 
     m2.written_run(Store(tmp_path / "runs"), run_id, salt="whole", created_at=created_at, configs=[cfg],
                    endings={config_hash(cfg): ["bad", "good", "good", "bad", "good", "good"]},
                    declared=Declaration(failures=("bad",), successes=("good",)))
-    ran = m1.prove(tmp_path, "runs", "--json", "--store", "runs")
+    # Moved by M2A-1 (2026-11-30 19:20) and M2B-1 (2026-12-02): the figure comes only with --baseline.
+    ran = m1.prove(tmp_path, "runs", "--json", "--baseline", "--store", "runs")
     assert ran.code == 0, ran.err
     block = ran.doc["runs"][0]["baseline"]
     assert block["events"] == ["bad", "good"] and "left_out" not in block, sorted(block)
@@ -685,7 +695,8 @@ def test_b7_runs_json_over_200_runs_takes_no_more_than_twice_the_work_it_cannot_
     """B7, LR-27, reading (i): every one of the 200 entries carries its block, and the command is
     within twice the time of reading each run's rows once and computing each distinct
     ``(n_events, n, level, power)`` once, plus three seconds. A build that computes a figure per
-    cell, 3,600 of them, is many times over."""
+    cell, 3,600 of them, is many times over. Moved by M2A-1 (2026-11-30 19:20): the limit holds
+    ``runs --json --baseline``, and ``runs --json`` without the option carries no block."""
     work = Path(shared(tmp_path_factory, "lr-m2-200", _two_hundred_runs))
     store = Store(work / "runs")
     began = time.perf_counter()
@@ -701,13 +712,16 @@ def test_b7_runs_json_over_200_runs_takes_no_more_than_twice_the_work_it_cannot_
         _limits.paired_limits.__wrapped__(n_events, n, level, stats.POWER)
     unavoidable = time.perf_counter() - began
     began = time.perf_counter()
-    ran = m1.prove(work, "runs", "--json", "--store", "runs")
+    ran = m1.prove(work, "runs", "--json", "--baseline", "--store", "runs")
     took = time.perf_counter() - began
     assert ran.code == 0, ran.err
     entries = ran.doc["runs"]
     assert len(entries) == 200 and all(entry["baseline"]["family"] == 18 for entry in entries)
     assert len(counts) > 60, len(counts)
-    assert took <= 2 * unavoidable + 3.0, f"runs --json took {took:.1f} s; the work it cannot avoid took {unavoidable:.1f} s here"
+    assert took <= 2 * unavoidable + 3.0, f"runs --json --baseline took {took:.1f} s; the work it cannot avoid took {unavoidable:.1f} s here"
+    plain = m1.prove(work, "runs", "--json", "--store", "runs")
+    assert plain.code == 0, plain.err
+    assert len(plain.doc["runs"]) == 200 and not [entry["run_name"] for entry in plain.doc["runs"] if "baseline" in entry]
 
 
 # ---------- F11 and section 4.5: the pages ----------

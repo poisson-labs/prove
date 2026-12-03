@@ -102,7 +102,8 @@ def _grid_store(folder: Path) -> dict[str, Any]:
             run_id, created_at = m2.stamp(next(index))
             m2.written_run(store, run_id, salt=name, created_at=created_at, configs=configs, endings=ended, declared=declared,
                            target_id=f"grid-{size}-{conditions}", name=f"{name}, {side}")
-    ran = m1.prove(folder, "runs", "--json", "--store", "runs")
+    # Moved by M2A-1 (2026-11-30 19:20) and M2B-1 (2026-12-02): the figure comes only with --baseline.
+    ran = m1.prove(folder, "runs", "--json", "--baseline", "--store", "runs")
     assert ran.code == 0, ran.err
     return {"store": str(folder / "runs"), "runs": ran.doc["runs"]}
 
@@ -141,7 +142,8 @@ def test_b4_on_the_quickstarts_pair_the_baselines_figure_is_the_comparisons_limi
     every one matched, 18 rows. The baseline's 36 figures are the comparison's, and so are the
     notes."""
     work = m1.work_copy(tmp_path)
-    listed, compared = (m1.prove(work, *argv, "--json", "--store", "quickstart-runs") for argv in (("runs",), ("diff", "previous", "latest")))
+    # Moved by M2A-1 (2026-11-30 19:20) and M2B-1 (2026-12-02): the figure comes only with --baseline.
+    listed, compared = (m1.prove(work, *argv, "--json", "--store", "quickstart-runs") for argv in (("runs", "--baseline"), ("diff", "previous", "latest")))
     assert listed.code == 0 and compared.code == 0, (listed.err, compared.err)
     (baseline,) = [entry for entry in listed.doc["runs"] if entry["number"] == 2]
     block = baseline["baseline"]
@@ -188,7 +190,8 @@ def test_b4_a_pair_that_does_not_match_every_conversation_or_has_another_family_
     test's own reading says so. The figure is exact for a paired sweep of the same size and no
     other."""
     work = m1.work_copy(tmp_path)
-    listed, compared = (m1.prove(work, *argv, "--json", "--store", "words-runs") for argv in (("runs",), ("diff", "base", second)))
+    # Moved by M2A-1 (2026-11-30 19:20) and M2B-1 (2026-12-02): the figure comes only with --baseline.
+    listed, compared = (m1.prove(work, *argv, "--json", "--store", "words-runs") for argv in (("runs", "--baseline"), ("diff", "base", second)))
     assert listed.code == 0 and compared.code == 0, (listed.err, compared.err)
     (baseline,) = [entry for entry in listed.doc["runs"] if entry["run_name"] == "base"]
     assert held_equal(baseline["baseline"], compared.doc) != [], why

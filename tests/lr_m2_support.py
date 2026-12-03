@@ -143,7 +143,9 @@ def build_world(folder: Path) -> dict[str, Any]:
     plan = ("sweep", "facts.toml", "--dry-run", "--json", "--store", "runs", "--max-mde", "1")
     keep("plan-salted", m1.prove(work, *plan, "--salt", "a-salt-given"))
     keep("plan-paired", m1.prove(work, *plan, "--pair-with", "base"))
-    keep("runs", m1.prove(work, "runs", "--json", "--store", "runs"))
+    # Moved by M2A-1 (2026-11-30 19:20) and M2B-1 (2026-12-02): the figure comes only with
+    # --baseline, so the world's list asks for it; B1 holds the list without it.
+    keep("runs", m1.prove(work, "runs", "--json", "--baseline", "--store", "runs"))
     for name in ("base", "plain", "patchy"):
         keep(f"diff-{name}", m1.prove(work, "diff", name, name, "--json", "--store", "runs"))
     return {"work": str(work), "kept": kept}
