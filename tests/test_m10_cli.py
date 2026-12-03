@@ -809,7 +809,9 @@ def test_i9_diff_methods_all_json_keys(lattice_store: Store) -> None:
     # diff --json adds schema, verdict, sentence, next and any *_note key around today's keys.
     # PF4 (PF4.8): it also carries the primary method's omnibus and tree, and the
     # threshold with its source, beside the three method keys.
-    pf4_keys = {"omnibus", "tree", "threshold", "threshold_source"}
+    # Moved by LR-29 and LR-30 (Lab Release Spec section 5.1 step 5): from 0.6.0 the two runs,
+    # their names and what each was priced at are at the top too, once.
+    pf4_keys = {"omnibus", "tree", "threshold", "threshold_source", "runs", "run_names", "cost"}
     assert pf4_keys <= set(data)
     assert {
         k for k in data if k not in DIFF_JSON_ENVELOPE | pf4_keys and not k.endswith("_note")

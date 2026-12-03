@@ -34,7 +34,9 @@ no test runs it. The tests copy the stores, run the same words with this build a
   the page's words table gives ``stopped`` a row of its own for it.
 - (e) *``diff --methods all``* nests one comparison under each method's name; ``schema``,
   ``verdict``, ``sentence`` and ``next`` are read at the top and every other named key under each
-  method's name. ``method_chosen`` is in the one comparison Prove would have run by default.
+  method's name, but ``runs``, ``run_names``, ``cost`` and ``conversations``, which are at the
+  top once (moved by LR-29 to LR-31, section 5.1 step 5 of the spec; M3's T5).
+  ``method_chosen`` is in the one comparison Prove would have run by default.
 - (f) *S3 and S11 as one read.* This build's document, cut down to the key paths 0.5.0's document
   had, is 0.5.0's document: the same keys in the same order, the same values, and the same bytes
   when it is printed the way the command prints. A key 0.5.0 did not print is ignored, so a later
@@ -114,6 +116,8 @@ DIFF, CHECK, SWEEP, RUNS = (f"poisson-prove.{verb}/1" for verb in ("diff", "chec
 SCHEMAS = {"diff": DIFF, "check": CHECK, "sweep": SWEEP, "runs": RUNS}
 ENVELOPE = ("schema", "verdict", "sentence", "next")
 METHODS = ("fisher_bh", "mcnemar_bh", "logrank_bh")
+#: The keys ``diff --methods all`` holds once, at the top, beside the methods (reading (e)).
+BESIDE_METHODS = ("runs", "run_names", "cost", "conversations")
 TICK = re.compile(r"`([^`]+)`")
 
 
@@ -577,7 +581,9 @@ def problems(document: Mapping[str, Any], rows: Rows) -> list[str]:
         top = len(path) == 1 and path[0] in ENVELOPE
         if interrupted(document) and not top:
             continue
-        for part in [document] if top or not nested else nested:
+        # Moved by LR-29, LR-30 and LR-31 (section 5.1 step 5; M3's T5): the two runs, their
+        # names, their price and the conversations are at the top beside the methods.
+        for part in [document] if top or path[0] in BESIDE_METHODS or not nested else nested:
             for holder in holders(part, path):
                 if path[-1] not in holder:
                     if when.required(document.get("verdict")):

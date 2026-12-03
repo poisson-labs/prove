@@ -1535,7 +1535,10 @@ def test_l17_methods_all_json_keeps_exactly_the_three_method_keys_beside_the_sin
     # PF4 (PF4.8): the payload carries the primary method's omnibus and tree (with
     # its leaves and bound) beside the three method keys, and the threshold and its
     # source; omnibus and tree are the objects the single-method --json prints for the same knobs.
-    pf4_keys = {"omnibus", "tree", "threshold", "threshold_source"}
+    # Moved by LR-29 and LR-30 (Lab Release Spec section 5.1 step 5): from 0.6.0 the two runs,
+    # their names and what each was priced at are at the top too, once.
+    pf4_keys = {"omnibus", "tree", "threshold", "threshold_source", "runs", "run_names", "cost"}
+    assert pf4_keys <= set(payload), sorted(payload)
     assert set(payload) - envelope - pf4_keys == set(METHODS), sorted(payload)
     assert {"omnibus", "tree"} <= set(payload) and {"leaves", "bound"} <= set(payload["tree"]), sorted(payload)
     code, single_out, err = run_cli(["--store", str(LATTICE_ROOT), "diff", LATTICE_A, LATTICE_B, "--event", EVENT, "--json", "--permutations", "200"])

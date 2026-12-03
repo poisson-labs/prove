@@ -1622,9 +1622,15 @@ def test_pf5_11_the_plain_commands_and_the_core_give_equal_results_and_see_each_
         plain_store_seen = c.runs(c.open_store(plain_root / "prove-runs"))
         crossed = inner(c.compare(c.open_store(plain_root / "prove-runs")))
 
-    assert plain_diff == {**core_diff, "schema": "poisson-prove.diff/1"}
-    assert plain_check == {**core_check, "schema": "poisson-prove.check/1"}
-    assert crossed == core_diff
+    # Moved by LR-29 (Lab Release Spec section 5.1): from 0.6.0 a comparison and a check name
+    # their two runs by id, and the two stores' runs have ids of their own; all else is equal.
+    def but_ids(document: Mapping[str, Any]) -> dict[str, Any]:
+        assert set(document["runs"]) == {"a", "b"}
+        return {k: v for k, v in document.items() if k != "runs"}
+
+    assert but_ids(plain_diff) == but_ids({**core_diff, "schema": "poisson-prove.diff/1"})
+    assert but_ids(plain_check) == but_ids({**core_check, "schema": "poisson-prove.check/1"})
+    assert but_ids(crossed) == but_ids(core_diff) and crossed["runs"] == plain_diff["runs"] != core_diff["runs"]
 
     def without_identity(entries: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         return [{k: v for k, v in e.items() if k not in ("run_id", "created_at")} for e in entries]
@@ -1638,7 +1644,8 @@ def test_pf5_11_the_plain_commands_and_the_core_give_equal_results_and_see_each_
         cwd=plain_root, env=env, capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
     )
     assert seen_by_plain.returncode == 0, seen_by_plain.stderr
-    assert strict_json(seen_by_plain.stdout) == plain_diff
+    seen = strict_json(seen_by_plain.stdout)
+    assert but_ids(seen) == but_ids(plain_diff) and seen["runs"] == core_diff["runs"]
 
 
 # ---------- carried items ----------
