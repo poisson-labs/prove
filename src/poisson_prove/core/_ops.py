@@ -513,13 +513,21 @@ def _run_facts(st: Store, m: RunManifest, *, baseline: bool) -> dict[str, Any]:
         figure = baseline_figure(frame, m, q=DEFAULT_Q, power=stats.POWER)
     else:
         ended = st._read_table(m.run_id, columns=["outcome"]).column("outcome").to_pylist()  # noqa: SLF001
-    recorded = m.environment.get("cost")
+    price = _price(m, tally.rows)
     return {
         "tally": tally.to_dict(),
         "outcomes": _outcomes(m, ended),
-        **({"cost": _cost.priced(recorded, tally.rows)} if isinstance(recorded, Mapping) else {}),
+        **({} if price is None else {"cost": price}),
         **({} if figure is None else {"baseline": figure}),
     }
+
+
+def _price(m: RunManifest, rollouts: int) -> dict[str, Any] | None:
+    """What the run was priced at, from the rate its manifest recorded (``environment.cost``)
+    and its stored rows: the object its ``runs --json`` entry carries as ``cost``. None for a
+    run that recorded no price (every run made before 0.6.0)."""
+    recorded = m.environment.get("cost")
+    return _cost.priced(recorded, rollouts) if isinstance(recorded, Mapping) else None
 
 
 def _target_file(target: str) -> str | None:
@@ -600,6 +608,79 @@ def _pair_notes(manifests: Sequence[RunManifest]) -> dict[str, str]:
     """A pair's notes under ``note_a`` and ``note_b``, each only for a run that has one."""
     notes = zip(("note_a", "note_b"), (m.note for m in manifests), strict=False)
     return {key: note for key, note in notes if note}
+
+
+def _pair_facts(
+    st: Store, idx: Index, run_a: str, run_b: str, manifests: Sequence[RunManifest]
+) -> dict[str, Any]:
+    """What a comparison or a check says of its two runs (LR-29, LR-30): their ids (``runs``),
+    their names (``run_names``) and what each was priced at (``cost``), each under ``a`` (the
+    baseline) and ``b`` (the candidate). A side's ``cost`` is the run's ``runs --json`` entry's,
+    or None for a run that recorded no price. Nothing here reaches the verdict."""
+    ids = {"a": run_a, "b": run_b}
+    return {
+        "runs": ids,
+        "run_names": {side: idx.name_of(run) for side, run in ids.items()},
+        "cost": {
+            side: _price(m, st.tally(m.run_id).rows) for side, m in zip(ids, manifests, strict=True)
+        },
+    }
+
+
+_PAIR_KEY = ("config_hash", "replicate_index")
+
+
+def _stored(value: Any) -> Any:
+    """A stored cell as JSON holds it: None for a null (pandas reads one as NaN or NA)."""
+    return None if value is None or pd.isna(value) else value
+
+
+def _side(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """One run's side of a conversation: its stored ``outcome`` (None when it errored) and ``t``
+    (the decimal the store holds, None when it has none); None when the run holds no such
+    conversation."""
+    if row is None:
+        return None
+    outcome, t = _stored(row["outcome"]), _stored(row["t"])
+    return {
+        "outcome": None if outcome is None else str(outcome),
+        "t": None if t is None else float(t),
+    }
+
+
+def _conversations(frames: Sequence[pd.DataFrame]) -> dict[str, Any]:
+    """``diff --json --conversations``'s block (LR-31): every conversation either run holds, one
+    item per condition and replicate in the order of ``config_hash`` and then
+    ``replicate_index``, with its stored seed and how it ended in each run, and the four
+    counts. It reads the stored rows, every one, errored ones included; whether the test counted
+    a conversation is for the reader to see from the document's ``horizon``."""
+    held: list[dict[tuple[str, int], Mapping[str, Any]]] = []
+    for frame in frames:
+        rows = frame[[*_PAIR_KEY, "seed", "outcome", "t"]].to_dict("records")
+        held.append({(str(r["config_hash"]), int(r["replicate_index"])): r for r in rows})
+    in_a, in_b = held
+    pairs: list[dict[str, Any]] = []
+    for key in sorted(in_a.keys() | in_b.keys()):
+        row_a, row_b = in_a.get(key), in_b.get(key)
+        either = row_a if row_a is not None else row_b
+        seed = None if either is None else _stored(either["seed"])
+        pairs.append(
+            {
+                "config_hash": key[0],
+                "replicate_index": key[1],
+                "seed": None if seed is None else int(seed),
+                "a": _side(row_a),
+                "b": _side(row_b),
+            }
+        )
+    both = [p for p in pairs if p["a"] is not None and p["b"] is not None]
+    return {
+        "n_pairs": len(both),
+        "n_changed": sum(1 for p in both if p["a"]["outcome"] != p["b"]["outcome"]),
+        "n_only_a": sum(1 for p in pairs if p["b"] is None),
+        "n_only_b": sum(1 for p in pairs if p["a"] is None),
+        "pairs": pairs,
+    }
 
 
 def _old_writer(manifests: tuple[RunManifest, RunManifest]) -> dict[str, str]:
@@ -1066,11 +1147,13 @@ def compare(
     require_events: bool = False,
     require_x: bool = False,
     typed: Sequence[str] = (),
+    conversations: bool = False,
     _notes: list[str],
 ) -> Comparison:
     """Two runs compared, ``previous`` and ``latest`` when neither is given: every condition
     the two share, each event, by the test named or the default for the pair, with every fact
-    the verdict rests on."""
+    the verdict rests on. With ``conversations`` (``diff --json --conversations``) the
+    document also lists every conversation on both sides; the saved comparison never has it."""
     store = _opened(store)
     idx = _index(store)
     run_a, run_b = _pair_of(idx, verb, a, b, _notes)
@@ -1129,6 +1212,7 @@ def compare(
         "seed": DEFAULT_SEED if seed is None else seed,
         "max_group_mde": DEFAULT_MAX_GROUP_MDE if max_group_mde is None else max_group_mde,
     }
+    pair_facts = _pair_facts(st, idx, run_a, run_b, manifests)
 
     def document() -> dict[str, Any]:
         payload: dict[str, Any] = _method_first(multi.to_json(), multi.method, chosen)
@@ -1140,6 +1224,11 @@ def compare(
         nested = grown() if verb == "diff" else None
         if nested is not None:
             payload = {**payload, "omnibus": nested.root.to_json(), "tree": nested.to_json()}
+        # At the top level, once, under --methods all too (beside threshold).
+        payload.update(pair_facts)
+        if conversations:
+            # No shared seeds, no pairs by seed: the key is there and null (M3A-13).
+            payload["conversations"] = _conversations(frames) if multi.seed_identity_match else None
         return payload
 
     extra: dict[str, Any] = {}
@@ -1171,6 +1260,7 @@ def compare(
         tree_settings=tree_settings,
         report_next=tuple(_report_next(idx, run_a, run_b, manifests, True)),
         frames=frames,
+        pair_facts=pair_facts,
         **extra,
     )
 
@@ -1292,6 +1382,7 @@ def check(
         "fail_on": fail_on,
         **_method_first(multi.to_json(), multi.method, chosen),
         **_pair_notes(manifests),
+        **_pair_facts(st, idx, run_a, run_b, manifests),
     }
     return CheckResult(
         verdict=word,

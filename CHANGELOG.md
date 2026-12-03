@@ -22,6 +22,9 @@ All notable changes to Poisson Prove are written here. The format follows
   or successes, `baseline`: the smallest rise and fall a paired comparison of the same size would
   catch in each condition. `sweep --json` gives `run_salt`, `target_file` (the file the rollout
   was loaded from; printed, never stored), `outcomes` and `baseline`.
+- `diff --json` and `check --json` name the two runs they compared (`runs`, `run_names`) and give
+  what each was priced at (`cost`). `diff --json --conversations` lists every conversation with
+  its outcome in each run, matched by seed.
 
 ### Changed
 

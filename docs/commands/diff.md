@@ -16,10 +16,10 @@ report.
 $ poisson-prove diff --help
 usage: poisson-prove diff [-h] [--event NAME]
                           [--method {fisher_bh,mcnemar_bh,logrank_bh}] [--q Q]
-                          [--methods {all}] [--full] [--json] [--save]
-                          [--permutations N] [--seed N] [--by KEY]
-                          [--max-group-mde FRACTION] [--depth N]
-                          [--store PATH] [--plain] [--debug]
+                          [--methods {all}] [--full] [--json]
+                          [--conversations] [--save] [--permutations N]
+                          [--seed N] [--by KEY] [--max-group-mde FRACTION]
+                          [--depth N] [--store PATH] [--plain] [--debug]
                           [RUN ...]
 
 Compare two stored runs condition by condition: which conditions got worse, which
@@ -50,6 +50,9 @@ options:
                         table of the conditions)
   --json                print the comparison as one JSON document instead of
                         text
+  --conversations       with --json, also list every conversation with how it
+                        ended in each run, matched by seed; printed, never
+                        saved (default: not listed)
   --save                save the comparison into the store, under
                         .poisson/artifacts/ (default: not saved)
   --store PATH          the store folder (default: $POISSON_PROVE_STORE when
@@ -113,7 +116,26 @@ examples:
 - `--json` prints the comparison as one JSON document, `poisson-prove.diff/1`. A tool that reads
   `diff` reads this, not the text. Its optional `left_out` list holds the names of the outcomes
   left out, and is present only when there are any; a comparison saved before 0.5.0 has none.
+  It names the two runs it compared, `runs` by id and `run_names` by name, each with `a` for the
+  baseline and `b` for the candidate, and gives what each was priced at, `cost`: each side is the
+  `cost` that run's entry in `runs --json` gives, or null for a run that recorded no price (every
+  run made before 0.6.0). No price is compared or summed, and the verdict reads none. A comparison
+  saved before 0.6.0 has none of the three.
   The keys a tool may rely on are in [What stays the same](../stability.md).
+- `--conversations`, with `--json`, adds one key, `conversations`: every conversation either run
+  holds, matched by seed. Its list `pairs` has one item per condition and replicate, in the order
+  of `config_hash` and then `replicate_index`, each with its stored `seed` and an `a` and a `b`
+  for the two runs. A side holds the conversation's stored `outcome` (null when it errored) and
+  `t` (null when it has none), or is null when that run holds no such conversation. The counts
+  are `n_pairs` (the items with both sides), `n_changed` (those of them whose two outcomes
+  differ), `n_only_a` and `n_only_b` (the items with one side). The listed `outcome` and `t` are
+  as stored; a `t` above the document's `horizon` is a conversation the test counted as not
+  having ended in the event. When the two runs do not share their seeds there are no pairs by
+  seed and `conversations` is null. The list is as large as the design: about 480 KB of the
+  document for the quickstart's 1,746 conversations, about 14 MB for 100 conditions at 500
+  replicates, so ask for it only when the rows are wanted. It is printed and never saved: with
+  `--save` the saved comparison is the one `--save` alone saves. Without `--json` the option is a
+  wrong command line (exit 2), and the text of `diff` never lists the conversations.
 - `--save` saves the comparison into the store, under `.poisson/artifacts/`, where the
   [dashboard](../dashboard.md) and the [terminal app](../terminal-app.md) find it.
 - `--permutations N` and `--seed N` set the within-condition permutations behind the omnibus test

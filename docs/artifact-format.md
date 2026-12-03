@@ -304,6 +304,12 @@ is `next`, the commands to run next. A check carries `passed` and `fail_on` as w
 | `errors_differ` | conditions whose errored episodes differ between the runs: `config`, `config_hash`, `errored_a`, `rows_a`, `errored_b`, `rows_b`, `p` |
 | `headline`, `trade_line` | the counts in words, and the trade line when there is one |
 | `omnibus`, `tree` | the layered report over the comparison (below); a check carries neither |
+| `runs`, `run_names` | the two runs compared, by id and by name, each under `a` (the baseline) and `b` (the candidate); in a comparison or check saved by 0.6.0 or later |
+| `cost` | what each run was priced at, under `a` and `b`: the run's `cost` as `runs --json` lists it, or null for a run that recorded no price; in a comparison or check saved by 0.6.0 or later. The verdict never reads it |
+
+`diff --json --conversations` prints one key more, `conversations`, every conversation on both
+sides; it is never saved, so no saved comparison holds it, and `diff --save --conversations`
+saves what `diff --save` saves.
 
 #### Per event: `by_event.<event>`
 

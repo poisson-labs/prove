@@ -20,7 +20,8 @@ rule is a new schema, `/2`, and the CHANGELOG says so.
 A saved comparison (`comparison.json`, `check.json`) is the document its command printed when it
 was saved, so it holds the keys of the version that saved it and never gains one later. A document
 from an older Prove may lack a key a newer one prints; a reader treats a missing optional key as
-absent. The rows below say "from 0.5.0" where a key first appeared in 0.5.0.
+absent. The one key printed and never saved is `conversations`: a saved comparison never holds
+it. The rows below say "from 0.5.0" or "from 0.6.0" where a key first appeared in that version.
 
 ## The named keys
 
@@ -74,9 +75,30 @@ Printed by `poisson-prove diff --json`.
 | cell `mde`, `mde_rise`, `mde_fall` | number or null: a fraction, not points | always |
 | cell `mde_rise_note`, `mde_fall_note` | string or null: today one of `no room`, `none detectable`, `cannot be flagged`, `no matched pairs` | always |
 | `interval_level` | number | always |
+| `runs` | object: the two runs compared, by id | always; from 0.6.0 |
+| `runs.a`, `.b` | string: the run id of the baseline and of the candidate, as `runs --json` lists it | always |
+| `run_names` | object: the two runs compared, by name | always; from 0.6.0 |
+| `run_names.a`, `.b` | string: the name of the baseline and of the candidate | always |
+| `cost` | object: what each run was priced at; the verdict never reads it | always; from 0.6.0 |
+| `cost.a`, `.b` | object or null: the run's `cost` as its `runs --json` entry gives it; null for a run that recorded no price | always |
+| `cost.<run>.agent_usd_per_rollout`, `.agent_usd`, `.compute_usd`, `.total_usd` | number or null | always |
+| `cost.<run>.agent_basis` | string or null | always |
+| `cost.<run>.rollouts` | whole number | always |
+| `conversations` | object or null: every conversation either run holds; null when the two runs do not share their seeds | only with `--conversations`; from 0.6.0 |
+| `conversations.n_pairs`, `.n_changed`, `.n_only_a`, `.n_only_b` | whole number | always |
+| `conversations.pairs` | list: one item per conversation, in the order of `config_hash` and then `replicate_index` | always |
 
 The note words are an open list: a reader treats a word it does not know as "no figure, for a
 reason given in words".
+
+Each item of `conversations.pairs` is one conversation: its `config_hash` (a string),
+`replicate_index` and `seed` (whole numbers, the seed as stored), and `a` and `b`, one for each
+run. A side is an object with the stored `outcome` (a string, or null for a conversation that
+errored) and `t` (a number, or null), or null when that run holds no such conversation.
+`n_pairs` counts the items with both sides, `n_changed` those of them whose two outcomes differ,
+and `n_only_a` and `n_only_b` the items with one side. `conversations` is printed and never saved:
+`diff --save --conversations` saves the comparison without it. With `--methods all`, `runs`,
+`run_names`, `cost` and `conversations` are at the top of the document, beside the methods.
 
 ### `poisson-prove.check/1`
 
@@ -89,7 +111,7 @@ Printed by `poisson-prove check --json`.
 | `sentence` | string | always |
 | `passed` | true or false | always |
 | `fail_on` | one of `worse`, `any`, `higher`, `lower` | always |
-| every `poisson-prove.diff/1` key above but `left_out` | as in `poisson-prove.diff/1` | as in `poisson-prove.diff/1` |
+| every `poisson-prove.diff/1` key above but `left_out` and `conversations` | as in `poisson-prove.diff/1` | as in `poisson-prove.diff/1` |
 
 ### `poisson-prove.sweep/1`
 
@@ -245,6 +267,7 @@ These options keep their names and meanings within `/1`.
 | `runs` | `--baseline`, from 0.6.0 |
 | `sweep` | `SPEC.toml`, `--target`, `--replicates`, `--dry-run`, `--yes`, `--name`, `--note`, `--pair-with`, `--salt`, `--max-mde`, `--max-cost`, `--max-rollouts`, `--try` |
 | `diff`, `check` | `RUN` (the two runs), `--event` (repeatable), `--method`, `--q` |
+| `diff` | `--conversations` (with `--json`), from 0.6.0 |
 | `check` | `--fail-on` |
 
 `--pair-with RUN` is the way to give a sweep an earlier run's seeds: the new run takes that run's
