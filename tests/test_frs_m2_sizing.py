@@ -537,7 +537,9 @@ def test_z6_your_cloud_account_plans_as_this_machine_does(planned: bool, w: Clou
 def test_z7_each_run_records_its_own_reading_and_no_new_key(folder: Folder) -> None:
     """Z7 and FRS-9. A run paired with nothing records Fisher's reading as ``design_mde``; the run
     paired with it records the paired one, whose plan has no second reading. Neither record has a key
-    it did not have in 0.4, and the artifact format's page names no version after 1.2."""
+    it did not have in 0.4 but ``environment.cost``, and the artifact format's page names no version
+    after 1.3: both moved by LR-24 (2026-11-28), under which a run records what it was priced at
+    and the format becomes 1.3."""
     first = folder.sweep("--yes", *LOOSE)
     assert first.code == 0, first.text
     (before,) = folder.runs()
@@ -553,7 +555,7 @@ def test_z7_each_run_records_its_own_reading_and_no_new_key(folder: Folder) -> N
            "status", "created_at", "poisson_prove_version", "schema_version", "declared", "name", "note",
            "produced_by"}
     environment = {"python", "platform", "poisson_prove_version", "sweep", "import_path", "max_mde_accepted",
-                   "design_mde"}
+                   "design_mde", "cost"}
     for run, test in ((before, "fisher"), (after, "mcnemar")):
         record = folder.manifest(run)
         assert set(record) <= top, sorted(set(record) - top)
@@ -565,7 +567,7 @@ def test_z7_each_run_records_its_own_reading_and_no_new_key(folder: Folder) -> N
         assert abs(design["mde"] - limit) <= 1e-4 + 1e-12, (design, limit)
     page = (DOCS / "artifact-format.md").read_text(encoding="utf-8")
     assert "the format's 1.2" in page
-    assert not re.search(r"the format's 1\.(?:[3-9]|\d\d)", page), "the artifact format moved past 1.2"
+    assert not re.search(r"the format's 1\.(?:[4-9]|\d\d)", page), "the artifact format moved past 1.3"
 
 
 # ---------- Z8: the quickstart ----------

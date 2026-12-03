@@ -512,7 +512,11 @@ def test_pf6_9_each_screen_shows_every_fact_of_the_object_it_renders(
             return await _rendered_soon(s, spy, "comparison"), text
         if screen == "sweep":
             await s.wait_text("[y/N]")
-            return as_document(spy.results("plan")[-1]), await s.read_through()
+            # Moved by LR-18 and LR-20 (2026-11-28): from 0.6.0 the plan's document has ``run_salt``
+            # and ``target_file`` for a tool to read, and no text a person reads changes with them
+            # (Lab Release Spec section 4), so the sweep screen is held to every other fact.
+            plan = as_document(spy.results("plan")[-1])
+            return {key: value for key, value in plan.items() if key not in ("run_salt", "target_file")}, await s.read_through()
         document = await _rendered_soon(s, spy, screen)
         return document, await s.read_through()
 

@@ -1,0 +1,14 @@
+plan  20 rollouts of stability: 2 cells x 10 replicates on local, your agent's own calls not priced
+  target  stability_targets:rollout (imports, takes cfg and seed)
+  outcomes  failures: timeout, violated
+  Sweep: 2 axes · 2 cells · N=10 → 20 rollouts
+  Backend: local · target: stability · t_unit: steps
+  Cost: your agent's own calls are not priced (listing.toml declares no [cost]); this machine adds nothing
+  smallest rise one condition alone would be flagged for  0.673 at its worst base rate, 0.000 (Fisher, q 0.05 over 4 tests, 4 times in 5; you accept up to 1.000)
+  and in a sweep paired with this one  0.842 at its worst base rate, 0.000 (paired test on shared seeds, McNemar, q 0.05 over 4 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)
+stopped  5 of 20 rollouts kept in run "short" (partial) in 0.0 s
+  episodes with an outcome  5
+  episodes with no outcome  0
+  episodes timed out  0
+  wall time  0.0 s
+  next: poisson-prove sweep listing.toml --resume --store text-runs

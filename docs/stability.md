@@ -126,6 +126,12 @@ stopped after work started, `ok` for `sweep --try`.
 | `wall_time_s` | number | when `verdict` is `done`, and in a sweep stopped after work started |
 | `stopped_by` | string or null | when `verdict` is `done`, and in a sweep stopped after work started |
 | `try` | object | when `verdict` is `ok` |
+| `run_salt` | string: the salt the run's seeds are derived from | when `verdict` is `plan` or `done`, and in a sweep stopped after work started; from 0.6.0 |
+| `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan` or `done`, and in a sweep stopped after work started; from 0.6.0 |
+| `outcomes` | object: how the kept conversations ended, as in `poisson-prove.runs/1` | when `verdict` is `done`, and in a sweep stopped after work started; from 0.6.0 |
+| `outcomes.by_name` | object: each outcome's name to its count, declared ones first | always |
+| `outcomes.successes`, `.failures` | whole number or null: null when the run declares none of that kind | always |
+| `baseline` | object: as `runs --json --baseline` gives it for the run | only for a complete run that declares a failure or a success and holds an outcome, when `verdict` is `done`; from 0.6.0 |
 
 ### `poisson-prove.runs/1`
 
@@ -148,6 +154,28 @@ Printed by `poisson-prove runs --json`.
 | entry `rows`, `no_outcome` | whole number | always |
 | entry `created_at` | string: UTC, ending `Z` | always |
 | entry `poisson_prove_version` | string | always |
+| entry `run_salt` | string: two runs with one salt give the same seed to the same condition and replicate | always; from 0.6.0 |
+| entry `target` | string or null: the rollout as `module:function`; null for a run that recorded none | always; from 0.6.0 |
+| entry `tally` | object: the six counts of the run's rows | always; from 0.6.0 |
+| entry `tally.rows`, `.with_outcome`, `.no_outcome`, `.timed_out`, `.infra`, `.other` | whole number | always |
+| entry `outcomes` | object: how the stored conversations ended | always; from 0.6.0 |
+| entry `outcomes.by_name` | object: each outcome's name to its count, declared ones first | always |
+| entry `outcomes.successes`, `.failures` | whole number or null: null when the run declares none of that kind | always |
+| entry `cost` | object: a declared rate times a count, and an estimate of compute; not a bill | only for a run that recorded what it was priced at (a run opened by 0.6.0 or later); from 0.6.0 |
+| entry `cost.agent_usd_per_rollout`, `.agent_usd`, `.compute_usd`, `.total_usd` | number or null | always |
+| entry `cost.agent_basis` | string or null | always |
+| entry `cost.rollouts` | whole number: the conversations the run holds now | always |
+| entry `baseline` | object: per condition, the smallest change a paired comparison of this size would catch | only with `--baseline`, for a complete run that declares a failure or a success and holds an outcome; from 0.6.0 |
+| entry `baseline.events` | list of strings | always |
+| entry `baseline.left_out` | list of strings | only when an outcome is left out |
+| entry `baseline.horizon`, `.q`, `.power`, `.level` | number | always |
+| entry `baseline.test` | one of `mcnemar` | always |
+| entry `baseline.family` | whole number | always |
+| entry `baseline.by_event` | object: one key per name in `events` | always |
+| entry `baseline.by_event.<event>.kind` | one of `failure`, `success` | always |
+| entry `baseline.by_event.<event>.cells` | list: one item per condition, in the order of `config_hash` | always |
+
+`baseline` is given only when `runs --json --baseline` asks for it, as it is computed from every listed run's rows. Each item of its cells gives a condition's `config_hash`, `config`, `n` (the conversations with an outcome), `n_events` and `rate`, and `mde_rise` and `mde_fall` with their notes: the smallest change a paired comparison of this size would catch in this scenario; a smaller real change could go unflagged. A null figure's note says why: `no room`, `none detectable` or `cannot be flagged`. It says nothing of how far a scenario's rate varies from one run to the next.
 
 ### Four names, and what they mean
 
@@ -214,6 +242,7 @@ These options keep their names and meanings within `/1`.
 | Command | Options |
 |---|---|
 | `sweep`, `diff`, `check`, `runs` | `--json`, `--store`, `--plain` |
+| `runs` | `--baseline`, from 0.6.0 |
 | `sweep` | `SPEC.toml`, `--target`, `--replicates`, `--dry-run`, `--yes`, `--name`, `--note`, `--pair-with`, `--salt`, `--max-mde`, `--max-cost`, `--max-rollouts`, `--try` |
 | `diff`, `check` | `RUN` (the two runs), `--event` (repeatable), `--method`, `--q` |
 | `check` | `--fail-on` |

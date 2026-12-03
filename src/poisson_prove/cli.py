@@ -995,9 +995,21 @@ def _build_parser(io: _IO) -> _Parser:
             "List every run in the store with its status, backend, target and row counts,\n"
             "so the next command can name one."
         ),
-        epilog=f"examples:\n  {_COMMAND} runs\n  {_COMMAND} runs --json",
+        epilog=(
+            f"examples:\n  {_COMMAND} runs\n  {_COMMAND} runs --json\n"
+            f"  {_COMMAND} runs --json --baseline"
+        ),
     )
     _add_json_option(runs_p, "the list")
+    runs_p.add_argument(
+        "--baseline",
+        action="store_true",
+        help=(
+            "with --json, give each complete run that declares a failure or a success its "
+            "baseline: per condition, the smallest change a paired comparison of the same size "
+            "would catch (computed from the stored rows, so slower on a large store)"
+        ),
+    )
     _add_global_options(runs_p, top=False)
 
     ui_p = sub.add_parser(
@@ -3142,7 +3154,12 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
 
 
 def _cmd_runs(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
-    listed = core.runs(store)
+    if ns.baseline and not ns.json:
+        raise _Usage(
+            "--baseline goes with --json",
+            [f"{_COMMAND} runs --json --baseline", f"{_COMMAND} runs --help"],
+        )
+    listed = core.runs(store, baseline=ns.baseline)
     if ns.json:
         _print_result(io, "runs", listed)
         return 0

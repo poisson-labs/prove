@@ -16,6 +16,7 @@ spec writes it, which the look's own dollar rule would cut short.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
@@ -155,6 +156,35 @@ def document(agent: Agent, *, compute_usd: float | None, cap: float | None) -> d
         "agent_basis": None if agent.cost is None else agent.cost.basis,
         "total_usd": None if usd is None or compute_usd is None else compute_usd + usd,
         "cap_usd": None if cap is None else float(cap),
+    }
+
+
+def recorded(agent: Agent, *, compute_usd: float | None) -> dict[str, Any]:
+    """What a new run's manifest records of its opening plan's price (``environment.cost``, the
+    artifact format's 1.3): the rate and basis the spec declared, each None when it declared
+    nothing, and the plan's compute estimate."""
+    return {
+        "agent_usd_per_rollout": None if agent.cost is None else agent.cost.usd_per_rollout,
+        "agent_basis": None if agent.cost is None else agent.cost.basis,
+        "compute_usd": compute_usd,
+    }
+
+
+def priced(recorded_cost: Mapping[str, Any], rollouts: int) -> dict[str, Any]:
+    """A listed run's ``cost``: the recorded rate times the conversations the run holds now,
+    multiplied as a plan multiplies it (to the last digit of the rate, then one float), beside
+    the recorded compute estimate. ``total_usd`` is a number only when both parts are. A declared
+    rate times a count and an estimate of compute: not a bill."""
+    rate = recorded_cost.get("agent_usd_per_rollout")
+    compute = recorded_cost.get("compute_usd")
+    agent = None if rate is None else float(Decimal(repr(float(rate))) * rollouts)
+    return {
+        "agent_usd_per_rollout": rate,
+        "agent_basis": recorded_cost.get("agent_basis"),
+        "rollouts": rollouts,
+        "agent_usd": agent,
+        "compute_usd": compute,
+        "total_usd": None if agent is None or compute is None else compute + agent,
     }
 
 
