@@ -78,6 +78,7 @@ from poisson_prove.diff import (
     MixedCases,
     MultiDiffResult,
     UnknownEvent,
+    baseline_figure,
     declared_events,
     infer_events,
     multi_diff,
@@ -416,10 +417,14 @@ def _with_names(message: str, idx: Index) -> str:
 
 
 @_operation
-def runs(store: Any, *, counted: bool = True, _notes: list[str]) -> RunList:
+def runs(store: Any, *, counted: bool = True, baseline: bool = False, _notes: list[str]) -> RunList:
     """Every run in the store, newest first, named, numbered, with its counts. With
     ``counted=False`` no run's rows are read: each entry has its manifest's facts and no
-    ``rows`` or ``no_outcome``, for a face that needs only the names."""
+    ``rows``, ``no_outcome``, ``tally``, ``outcomes`` or ``cost``, for a face that needs only the
+    names. With ``baseline=True`` (``runs --json --baseline``) each complete run that declares a
+    failure or a success and holds a conversation with an outcome also has ``baseline``, the
+    per-condition figure a paired comparison of the same size would catch; it is computed from
+    the stored rows each time, so it is asked for and not given by default."""
     store = _opened(store)
     st = Store(store.root)
     idx = _index(store)
@@ -456,10 +461,80 @@ def runs(store: Any, *, counted: bool = True, _notes: list[str]) -> RunList:
                         if m.written_by
                         else m.poisson_prove_version
                     ),
+                    "run_salt": m.run_salt,
+                    "target": _recorded_target(m),
+                    **(_run_facts(st, m, baseline=baseline) if counted else {}),
                 },
             )
         )
     return RunList(entries, store=store.shown, unreadable=idx.unreadable)
+
+
+def _recorded_target(m: RunManifest) -> str | None:
+    """The rollout the run called, ``module:function``, as its manifest recorded it; None for a
+    run that recorded none."""
+    recorded = m.environment.get("import_path")
+    return recorded if isinstance(recorded, str) else None
+
+
+def _outcomes(m: RunManifest, ended: Sequence[Any]) -> dict[str, Any]:
+    """How the stored conversations ended: a count for each outcome the run declares (0
+    included) and each outcome its rows hold, the declared ones first (its outcomes, failures
+    and successes as the manifest holds them, each once), then the others sorted; and the sums
+    over the declared failures and successes, each None when the run declares none of that
+    kind. ``ended`` is every stored row's outcome, None for a row without one."""
+    declared = m.declared
+    counts = Counter(str(outcome) for outcome in ended if outcome is not None)
+    names: list[str] = []
+    if declared is not None:
+        names += [*declared.outcomes, *declared.failures, *declared.successes]
+    order = list(dict.fromkeys(str(name) for name in names))
+    order += sorted(set(counts) - set(order))
+    by_name = {name: counts.get(name, 0) for name in order}
+
+    def total(kind: Sequence[str]) -> int | None:
+        return sum(by_name[str(name)] for name in kind) if kind else None
+
+    return {
+        "by_name": by_name,
+        "successes": total(() if declared is None else declared.successes),
+        "failures": total(() if declared is None else declared.failures),
+    }
+
+
+def _run_facts(st: Store, m: RunManifest, *, baseline: bool) -> dict[str, Any]:
+    """``tally``, ``outcomes`` and, for a run that recorded its price, ``cost``, from the stored
+    rows; with ``baseline``, the per-condition figure of a run that qualifies."""
+    tally = st.tally(m.run_id)
+    figure: dict[str, Any] | None = None
+    if baseline and m.status == "complete" and tally.with_outcome:
+        frame = st.read(m.run_id, meta=False)
+        ended: Sequence[Any] = frame["outcome"].tolist()
+        figure = baseline_figure(frame, m, q=DEFAULT_Q, power=stats.POWER)
+    else:
+        ended = st._read_table(m.run_id, columns=["outcome"]).column("outcome").to_pylist()  # noqa: SLF001
+    recorded = m.environment.get("cost")
+    return {
+        "tally": tally.to_dict(),
+        "outcomes": _outcomes(m, ended),
+        **({"cost": _cost.priced(recorded, tally.rows)} if isinstance(recorded, Mapping) else {}),
+        **({} if figure is None else {"baseline": figure}),
+    }
+
+
+def _target_file(target: str) -> str | None:
+    """The full path, symbolic links resolved, of the source file the target's module resolves
+    to on this machine as the sweep is planned (the spec's folder first on the path); None when
+    the module has no source file or is not found. Printed in the sweep's document and never
+    stored: a full path names a person's folders."""
+    try:
+        found = importlib.util.find_spec(split_import_path(target)[0])
+    except (ImportError, ValueError):
+        return None
+    origin = None if found is None else found.origin
+    if isinstance(origin, str) and origin.endswith(".py") and os.path.isfile(origin):
+        return os.path.realpath(origin)
+    return None
 
 
 def _stopped_by(st: Store, run_id: str) -> dict[str, str]:
@@ -2704,7 +2779,12 @@ def _planned(
             "lines": list(lines),
         },
         "cost": _cost.document(agent, compute_usd=compute_usd, cap=cap_usd),
+        "run_salt": p.run_salt,
+        "target_file": _target_file(target),
     }
+    # A new run's manifest records the price this plan gave (``environment.cost``); a resumed
+    # run keeps the one it recorded when it was opened.
+    p = dataclasses.replace(p, cost=_cost.recorded(agent, compute_usd=compute_usd))
     if cloud_options is not None and ready is not None:
         payload["plan"]["cloud"] = plan_object(
             cloud_options, masked=ready.masked, estimate=estimate_cloud_cost(p, cloud_options)
@@ -3694,6 +3774,13 @@ def _sweep_result(
         "wall_time_s": summary.wall_time,
         "stopped_by": summary.stopped_by,
     }
+    # How the kept conversations ended, and, for a complete run that qualifies, the figure, as
+    # ``runs --json --baseline`` gives them for this run.
+    try:
+        facts = _run_facts(st, st.manifest(run_id), baseline=True)
+    except StoreError:
+        facts = {}
+    payload.update({key: facts[key] for key in ("outcomes", "baseline") if key in facts})
     return RunResult(
         verdict=verdict,
         sentence=sentence,

@@ -2621,3 +2621,63 @@ def interval_rd_paired(b: int, c: int, n: int, *, alpha: float) -> tuple[float, 
         return score_p_rd_paired(b, c, n, delta=delta)
 
     return (_endpoint(p_at, (c - b) / n, -1.0, alpha), _endpoint(p_at, (c - b) / n, 1.0, alpha))
+
+
+# ---------- the per-scenario figure from one run ----------
+
+
+def baseline_figure(
+    frame: pd.DataFrame, manifest: RunManifest, *, q: float, power: float
+) -> dict[str, Any] | None:
+    """What a sweep paired with this run, and as large in each condition, would catch there,
+    from this run alone: per condition and event, the rate, and the smallest rise and fall the
+    paired test would flag in that condition alone, at the verdict's level of a comparison whose
+    family is this run's conditions times its events. The events are the declared failures and
+    successes, as a comparison of the run defaults to. The limits come from the function a
+    comparison uses (``_limits.paired_limits``), so equal counts are computed once. None for a
+    run that declares no failure and no success, or holds no row with an outcome."""
+    events = declared_events(manifest)
+    valid = frame.loc[frame["outcome"].notna()].reset_index(drop=True)
+    if not events or len(valid) == 0:
+        return None
+    horizon = _frame_horizon(valid, "a")
+    cut, _ = _truncate_raw(valid, horizon)
+    left_out = outcomes_left_out(events, (manifest,), (frame,))
+    kinds = _declared_kinds(manifest)
+    groups = {str(key): rows for key, rows in cut.groupby("config_hash", sort=False)}
+    hashes = sorted(groups)
+    family = len(hashes) * len(events)
+    level = q / family
+    outcomes = {h: groups[h]["outcome"].to_numpy(dtype=object) for h in hashes}
+    by_event: dict[str, Any] = {}
+    for event in events:
+        cells = []
+        for h in hashes:
+            n = len(outcomes[h])
+            n_events = int(np.sum(outcomes[h] == event))
+            limits = _limits.paired_limits(n_events, n, level, power)
+            cells.append(
+                {
+                    "config_hash": h,
+                    "config": groups[h]["config"].iloc[0],
+                    "n": n,
+                    "n_events": n_events,
+                    "rate": n_events / n,
+                    "mde_rise": limits.rise.value,
+                    "mde_fall": limits.fall.value,
+                    "mde_rise_note": limits.rise.note,
+                    "mde_fall_note": limits.fall.note,
+                }
+            )
+        by_event[event] = {"kind": kinds.get(event), "cells": cells}
+    return {
+        "events": list(events),
+        **({"left_out": list(left_out)} if left_out else {}),
+        "horizon": horizon,
+        "test": "mcnemar",
+        "q": q,
+        "power": power,
+        "family": family,
+        "level": level,
+        "by_event": by_event,
+    }

@@ -160,6 +160,16 @@ examples:
 - `--json` prints the plan and the result as one JSON document on stdout, and nothing else
   there: what the target writes to stdout goes to stderr (see "What the target prints, with
   `--json`" below). The keys a tool may rely on are in [What stays the same](../stability.md).
+  From 0.6.0 a plan's document, a finished sweep's and a stopped one's have the run's `run_salt`;
+  a finished or stopped sweep's also has `outcomes`, how many of the kept conversations ended in
+  each outcome, as `runs --json` gives it, and a finished sweep of a complete run that declares a
+  failure or a success has `baseline`, as `runs --json --baseline` gives it: per condition, the
+  smallest change a paired comparison of this size would catch.
+- With `--json` the document also has `target_file`: the full path, with symbolic links
+  resolved, of the file the target's module is loaded from on this machine when the sweep is
+  planned, or null when the module has no source file. It is printed and never stored: no
+  manifest, event line, saved result or page of the store holds it, since a store is shared and a
+  full path names your folders. A resume prints it again for its own segment.
 - `--concurrency N`, `--infra-retries N`, `--max-cost USD`, `--est-seconds S`, `--app-name NAME`
   and `--image SECTION` override the `[modal]` table for one run; `--infra-retries`, `--max-cost`
   and `--est-seconds` also override `[cloud]`.

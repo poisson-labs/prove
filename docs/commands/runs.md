@@ -14,7 +14,8 @@ or id.
 <!-- docs-check: run -->
 ```console
 $ poisson-prove runs --help
-usage: poisson-prove runs [-h] [--json] [--store PATH] [--plain] [--debug]
+usage: poisson-prove runs [-h] [--json] [--baseline] [--store PATH] [--plain]
+                          [--debug]
 
 List every run in the store with its status, backend, target and row counts,
 so the next command can name one.
@@ -22,6 +23,10 @@ so the next command can name one.
 options:
   -h, --help    show this help message and exit
   --json        print the list as one JSON document instead of text
+  --baseline    with --json, give each complete run that declares a failure or
+                a success its baseline: per condition, the smallest change a
+                paired comparison of the same size would catch (computed from
+                the stored rows, so slower on a large store)
   --store PATH  the store folder (default: $POISSON_PROVE_STORE when set, else
                 ./prove-runs)
   --plain       print plain text, as a pipe gets it, on a terminal too
@@ -31,12 +36,36 @@ options:
 examples:
   poisson-prove runs
   poisson-prove runs --json
+  poisson-prove runs --json --baseline
 ```
 
 ## Options
 
 - `--json` prints the list as one JSON document, `poisson-prove.runs/1`, each run with its
   `run_id`, `run_name`, status and counts, and its `note` when it has one. The keys a tool may rely on are in [What stays the same](../stability.md).
+  From 0.6.0 each run also has its `run_salt` (two runs with one salt give the same seed to the
+  same condition and replicate), its `target` (the rollout it called, as `module:function`, or
+  null when it recorded none), its `tally` (the six counts of its rows: `rows`,
+  `with_outcome`, `no_outcome`, `timed_out`, `infra`, `other`) and its `outcomes`: how many
+  stored conversations ended in each outcome (`by_name`, the declared outcomes first, a count of
+  0 included), and the sums over the declared failures and successes (`failures`, `successes`,
+  null when the run declares none of that kind). A finished baseline's resolved count is
+  `outcomes.by_name`'s count for its success, out of `tally`'s `rows`.
+- A run swept by 0.6.0 or later also has its `cost`: the rate its spec's `[cost]` table declared
+  when the run was opened (`agent_usd_per_rollout`, `agent_basis`), times the conversations the
+  run holds now (`rollouts`, `agent_usd`), beside the opening plan's compute estimate
+  (`compute_usd`, 0 on this machine) and their sum (`total_usd`, a number only when both parts
+  are). It is a declared rate times a count and an estimate of compute, not a bill. A run made
+  before 0.6.0 has no `cost`.
+- `--baseline`, with `--json`, adds `baseline` to each complete run that declares a failure or a
+  success and holds a conversation with an outcome: per event and condition, the rate, and
+  `mde_rise` and `mde_fall`, the smallest change a paired comparison of this size would catch
+  in this scenario; a smaller real change could go unflagged. It says nothing of how far a
+  scenario's rate varies from one run to the next. It is exact for a sweep paired with the run
+  and as large in each condition; once a comparison exists, its own figures are the ones to
+  read. The figure is computed from the stored rows each time, so `runs --json --baseline` takes
+  longer than `runs --json` on a large store, and `runs --json` without it gives no `baseline`.
+  Without `--json`, `--baseline` is refused.
 - `--store PATH` lists another store than `./prove-runs` (or `$POISSON_PROVE_STORE`); `--plain`
   prints plain text on a terminal too; `--debug` adds the traceback of an unexpected failure.
 

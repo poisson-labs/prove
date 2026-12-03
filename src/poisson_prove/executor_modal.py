@@ -540,6 +540,8 @@ def _open_run(
         )
         environment["design_mde"] = _design_record(p)
         environment.update(placement)
+    if p.cost is not None:
+        environment["cost"] = dict(p.cost)
     if p.spec.capture is not None:
         reason = (
             _MODAL_CAPTURE_REASON

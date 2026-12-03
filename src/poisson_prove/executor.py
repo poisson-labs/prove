@@ -181,6 +181,12 @@ class Plan:
     #: records it; a resumed run keeps its manifest's and records this one in its ``resumed``
     #: event. Set by the launcher, like ``import_path``; None when nothing was given.
     produced_by: Mapping[str, Any] | None = None
+    #: What the opening plan priced, recorded as a new run's ``environment.cost`` (the artifact
+    #: format's 1.3): ``agent_usd_per_rollout`` and ``agent_basis`` as the spec's ``[cost]``
+    #: declared them (None when it declared nothing), and ``compute_usd``, the plan's compute
+    #: estimate. A resumed run keeps what its manifest recorded. Set by the launcher; None when
+    #: nothing was given, and then nothing is recorded.
+    cost: Mapping[str, Any] | None = None
 
 
 def _all_keys(spec: SweepSpec) -> list[tuple[str, int]]:
@@ -1446,6 +1452,8 @@ def run_local(
         environment["design_mde"] = _design_record(p)
         if p.import_path is not None:
             environment["import_path"] = p.import_path
+        if p.cost is not None:
+            environment["cost"] = dict(p.cost)
         if capture_spec is not None and capture_status is not None:
             environment["capture"] = _capture_record(capture_spec, capture_status)
         if chaos_spec is not None and chaos_status is not None:

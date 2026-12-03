@@ -109,6 +109,10 @@ input tokens only, and the dollars are your declared price times those; Prove ca
 list for model providers. What the switch saves is yours to compute: each run's input and output
 tokens per episode, at each model's own prices.
 
+A run swept from 0.6.0 on records the rate its spec declared in its manifest (`environment.cost`),
+and `runs --json` gives it back as the run's `cost`: that rate times the conversations the run
+holds. It is what you declared, not a bill.
+
 ## What this does not tell you
 
 That the cheaper model is as good. It says that on these ticket types, at these replicates, no rise

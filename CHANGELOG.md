@@ -16,9 +16,17 @@ All notable changes to Poisson Prove are written here. The format follows
 - `Store.read`, `Store.manifest` and their columns and fields are documented as the public way to
   read stored conversations from Python, and `poisson_prove.plain.CONFIDENCE_THRESHOLDS`,
   `poisson_prove.plain.TOO_SMALL_TO_TELL` and `poisson_prove.stats.DEFAULT_Q` are public.
+- `runs --json` gives each run's `run_salt`, `target`, `tally`, `outcomes` (how many
+  conversations ended in each outcome) and, for a run swept by this version on, `cost`. With
+  `--baseline` (`runs --json --baseline`) it also gives, for a complete run that declares failures
+  or successes, `baseline`: the smallest rise and fall a paired comparison of the same size would
+  catch in each condition. `sweep --json` gives `run_salt`, `target_file` (the file the rollout
+  was loaded from; printed, never stored), `outcomes` and `baseline`.
 
 ### Changed
 
+- A new run's manifest records what its spec declared a rollout costs (`environment.cost`); the
+  artifact format is 1.3. Runs made before are read as they are.
 - `poisson_prove.plain` is no longer listed as private; `build_summary` is, and has left its
   `__all__`.
 

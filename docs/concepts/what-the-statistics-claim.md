@@ -58,6 +58,11 @@ direction, a rise and a fall, for every condition, and on every line that says n
 condition whose rate was 0 has no room to fall, and one with too few episodes may have no limit at
 all; both are said in words.
 
+Before any comparison, `runs --json --baseline` gives a finished run's `baseline`: per condition,
+the smallest rise and fall a comparison paired with it, and of the same size, would catch there.
+It is a detection limit known before the second run, not a measure of how a rate varies between
+runs; once the comparison exists, its own limits are the ones to read.
+
 **The power gate** is the same limit computed before a sweep runs, at the worst base rate the
 design could meet. If it is above the change you accept, `--max-mde`, 0.20 by default, `sweep`
 refuses the design and names the replicates it needs. A first sweep is planned for the paired

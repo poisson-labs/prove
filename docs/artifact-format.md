@@ -157,6 +157,13 @@ A run stored by 0.2 or earlier on a cluster of your own has `"burla"` as its `ba
 read as cloud: `runs`, `inspect`, the terminal app and the dashboard show it as `cloud`. Its
 manifest is never rewritten, and the placement it recorded stays as stored.
 
+A run opened by 0.6.0 or later records what its opening plan priced it at as `environment.cost`
+(the format's 1.3): `agent_usd_per_rollout` and `agent_basis`, what the spec's `[cost]` table
+declared, each null when it declared nothing, and `compute_usd`, the plan's compute estimate (0 on
+this machine). It is written when the run is opened, and a resume keeps it. A reader of 1.2
+ignores the key, and a run made before has none. The `[cost]` table stays out of
+`environment.sweep`, so a spec that gains or changes it still resumes the run.
+
 Two optional keys follow, which a reader that does not know them ignores.
 
 #### `produced_by`
