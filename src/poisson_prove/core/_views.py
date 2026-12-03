@@ -432,7 +432,7 @@ def _saved_document(result: Comparison, kind: str) -> dict[str, Any]:
     nested = result.tree
     if nested is not None:
         payload = {**payload, "omnibus": nested.root.to_json(), "tree": nested.to_json()}
-    # The three keys of LR-29 and LR-30; never ``conversations``, which is printed only (LR-34).
+    # The two runs, their names and their prices; never ``conversations``, which is printed only.
     payload.update(result.pair_facts)
     nexts = result.next if result.next else result.report_next
     return _document("comparison", result.verdict, result.sentence, payload, nexts)

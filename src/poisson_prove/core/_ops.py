@@ -613,7 +613,7 @@ def _pair_notes(manifests: Sequence[RunManifest]) -> dict[str, str]:
 def _pair_facts(
     st: Store, idx: Index, run_a: str, run_b: str, manifests: Sequence[RunManifest]
 ) -> dict[str, Any]:
-    """What a comparison or a check says of its two runs (LR-29, LR-30): their ids (``runs``),
+    """What a comparison or a check says of its two runs: their ids (``runs``),
     their names (``run_names``) and what each was priced at (``cost``), each under ``a`` (the
     baseline) and ``b`` (the candidate). A side's ``cost`` is the run's ``runs --json`` entry's,
     or None for a run that recorded no price. Nothing here reaches the verdict."""
@@ -649,7 +649,7 @@ def _side(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _conversations(frames: Sequence[pd.DataFrame]) -> dict[str, Any]:
-    """``diff --json --conversations``'s block (LR-31): every conversation either run holds, one
+    """``diff --json --conversations``'s block: every conversation either run holds, one
     item per condition and replicate in the order of ``config_hash`` and then
     ``replicate_index``, with its stored seed and how it ended in each run, and the four
     counts. It reads the stored rows, every one, errored ones included; whether the test counted
@@ -1227,7 +1227,7 @@ def compare(
         # At the top level, once, under --methods all too (beside threshold).
         payload.update(pair_facts)
         if conversations:
-            # No shared seeds, no pairs by seed: the key is there and null (M3A-13).
+            # No shared seeds, no pairs by seed: the key is there and null.
             payload["conversations"] = _conversations(frames) if multi.seed_identity_match else None
         return payload
 

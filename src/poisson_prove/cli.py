@@ -303,7 +303,7 @@ class _Exit(Exception):
         self.code = code
 
 
-#: The keys diff/1 and check/1 gained in 0.6.0 (LR-29, LR-30): the two runs and their prices.
+#: The keys diff/1 and check/1 gained in 0.6.0: the two runs and their prices.
 _PAIR_KEYS = ("runs", "run_names", "cost")
 
 
@@ -2797,7 +2797,7 @@ def _report_pair(
         # Under --methods all the comparison's document holds one per method; the report's
         # carries the one it rendered, flat.
         body = doc[result.method] if result.others else doc
-        # report/1 gains none of the comparison's runs, run_names or cost (M3A-2).
+        # report/1 gains none of the comparison's runs, run_names or cost.
         dropped = ("schema", "verdict", "sentence", "next", "omnibus", "tree", *_PAIR_KEYS)
         payload.update({k: v for k, v in body.items() if k not in dropped})
         if saved is not None:
