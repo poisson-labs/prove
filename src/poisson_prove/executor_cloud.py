@@ -56,7 +56,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from poisson_prove import _cloud_instances, _cost, _look, _prices_cloud, _where_checks
+from poisson_prove import _cloud_instances, _cost, _look, _prices_cloud, _session, _where_checks
 from poisson_prove._cloud_record import Record
 from poisson_prove._resolve import split_import_path
 from poisson_prove.executor import (
@@ -1063,13 +1063,12 @@ class _CloudMapper:
         env["BURLA_CLUSTER_DASHBOARD_URL"] = self.head_url
         self.log.parent.mkdir(parents=True, exist_ok=True)
         with self.log.open("ab") as log:
-            proc = subprocess.Popen(
+            proc = _session.start(
                 [*_launcher_argv(), str(msg_w), str(watch_r)],
                 stdin=subprocess.PIPE,
                 stdout=log,
                 stderr=log,
                 pass_fds=(msg_w, watch_r),
-                start_new_session=True,
                 env=env,
             )
         os.close(msg_w)
@@ -1296,12 +1295,11 @@ class _Software:
     def _run(self, argv: list[str], *, kill_on_interrupt: bool, timeout: float | None) -> str:
         self.log.parent.mkdir(parents=True, exist_ok=True)
         with self.log.open("ab") as log:
-            proc = subprocess.Popen(
+            proc = _session.start(
                 argv,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=log,
-                start_new_session=True,
                 env=self.env(),
             )
         out = b""
@@ -1362,12 +1360,11 @@ class _Software:
     def start_cli(self, url: str, *args: str) -> subprocess.Popen[bytes]:
         self.log.parent.mkdir(parents=True, exist_ok=True)
         with self.log.open("ab") as log:
-            return subprocess.Popen(
+            return _session.start(
                 [*_cli_argv(), "--head", url, *args],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=log,
-                start_new_session=True,
                 env=self.env(),
             )
 

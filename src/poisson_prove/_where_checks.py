@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poisson_prove import _prices_cloud
+from poisson_prove import _prices_cloud, _session
 
 INSTALL = 'pip install "poisson-prove[cloud]"'
 _AWS_CLI_DOCS = "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
@@ -46,13 +46,12 @@ def _probe(provider: str, region: str) -> dict[str, Any]:
     from poisson_prove import executor_cloud
 
     try:
-        done = subprocess.run(
+        done = _session.run(
             [*executor_cloud._head_argv(), "probe", provider, region],  # noqa: SLF001
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=300,
-            start_new_session=True,
         )
     except (OSError, subprocess.SubprocessError):
         return {"missing": True}
@@ -92,13 +91,12 @@ def _aws(aws: str, *args: str) -> str | None:
     """What one read-only call of the AWS CLI printed, or None when it failed or did not answer.
     Like every process Prove starts for the cloud backend, it runs in a session of its own."""
     try:
-        done = subprocess.run(
+        done = _session.run(
             [aws, *args],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=_CLI_S,
-            start_new_session=True,
         )
     except (OSError, subprocess.SubprocessError):
         return None
