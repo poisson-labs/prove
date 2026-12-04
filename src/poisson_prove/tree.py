@@ -593,7 +593,14 @@ def _deltas(
     design: _Design, counts: tuple[NDArray[np.int64], NDArray[np.int64]]
 ) -> NDArray[np.float64]:
     events_a, events_b = counts
-    out: NDArray[np.float64] = events_b / design.n_b[:, None] - events_a / design.n_a[:, None]
+    # A cell with no unit on one side -- under ``pair_swap``, a condition both runs hold with no
+    # replicate in common -- has no matched pair to exchange: its delta is 0.0 under every draw,
+    # the change the paired test's own cell prints for it.
+    n_a, n_b = design.n_a[:, None], design.n_b[:, None]
+    ran = (n_a > 0) & (n_b > 0)
+    share_a = np.divide(events_a, n_a, out=np.zeros(events_a.shape), where=ran)
+    share_b = np.divide(events_b, n_b, out=np.zeros(events_b.shape), where=ran)
+    out: NDArray[np.float64] = share_b - share_a
     return out
 
 
@@ -943,7 +950,9 @@ def _units(
     the honest statistic for the exchange. The two coincide wherever nothing is censored before
     the horizon, which is every input this project has measured; if a change to truncation ever
     makes them differ, this column stays right and the rebuild guard is what notices.
-    ``+ 0.0`` so a zero is unsigned, as ``cells`` does.
+    ``+ 0.0`` so a zero is unsigned, as ``cells`` does. A cell with no matched pair (both runs
+    hold the condition, no replicate in common) has ``n_a = n_b = 0`` and ``delta`` 0.0, as its
+    cell under the paired test does.
     """
     events_a, events_b = counts
     rows: list[dict[str, Any]] = []
@@ -960,7 +969,7 @@ def _units(
                     "n_b": n_b,
                     "events_a": count_a,
                     "events_b": count_b,
-                    "delta": count_b / n_b - count_a / n_a + 0.0,
+                    "delta": (count_b / n_b - count_a / n_a if n_a and n_b else 0.0) + 0.0,
                 }
             )
     frame = pd.DataFrame.from_records(rows, columns=list(UNITS_COLUMNS))

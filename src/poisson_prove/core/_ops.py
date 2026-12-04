@@ -32,7 +32,7 @@ from typing import Any, Protocol, cast
 
 import pandas as pd
 
-from poisson_prove import _cost, _facts, _look, _trial, _where_checks, stats
+from poisson_prove import _cost, _facts, _look, _session, _trial, _where_checks, stats
 from poisson_prove import executor_modal as _modal
 from poisson_prove._compat import (
     RETIRED_STORE_VARIABLE,
@@ -2253,12 +2253,11 @@ def _checked_import(
         out, err = Path(scratch) / "result.json", Path(scratch) / "stderr.txt"
         request = json.dumps([str(out), folder, module_name, attr, list(sys.path)])
         with err.open("wb") as stderr:
-            proc = subprocess.Popen(
+            proc = _session.start(
                 [sys.executable, "-B", "-c", _CHECK_IMPORT, request],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=stderr,
-                start_new_session=True,
             )
             try:
                 proc.wait(IMPORT_LIMIT_S)

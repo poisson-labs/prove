@@ -33,6 +33,18 @@ All notable changes to Poisson Prove are written here. The format follows
 - `poisson_prove.plain` is no longer listed as private; `build_summary` is, and has left its
   `__all__`.
 
+### Fixed
+
+- `diff --json` and `diff --full` under the paired test no longer exit 3 with a
+  `ZeroDivisionError` when a condition both runs hold has no replicate in common; 0.5.0 had the
+  crash. The tree keeps that condition as one of its units with no matched pairs and a change of
+  0.0, the change its cell under the paired test already printed.
+- A Ctrl-C that lands while Prove is starting a process in a session of its own (the cloud
+  check's probe, an AWS CLI read, the cluster launcher and CLI, a trial call, the target's import
+  check) no longer leaves that process running. The interrupt is held until the process is
+  started, the process is killed, and then the interrupt goes on as before. On a busy machine the
+  window was wide enough for the cloud check's Ctrl-C test to find its probe still running.
+
 ## 0.5.0 — 2026-11-27
 
 ### Added

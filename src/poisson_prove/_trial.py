@@ -29,6 +29,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from poisson_prove import _session
+
 __all__: list[str] = []
 
 #: How long the call may take when no limit is given.
@@ -255,12 +257,11 @@ def call_once(
             ]
         )
         try:
-            proc = subprocess.Popen(
+            proc = _session.start(
                 [sys.executable, "-B", "-c", _CALL, request],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                start_new_session=True,
             )
             pumps = [
                 _Pump(proc.stdout, "stdout", on_output, lock),
