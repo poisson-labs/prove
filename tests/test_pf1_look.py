@@ -450,7 +450,9 @@ CORPUS: tuple[Call, ...] = (
     Call("sweep-max-rollouts", "--store {base}/capped-store sweep {spec} --target " + MOCK + ":rollout --yes --max-rollouts 100 --max-mde " + MAX_MDE, 3, "stopped"),
     Call("sweep-all-errored", "--store {base}/errored-store sweep {triple} --target pf1_targets:mostly_value_error --yes --max-mde 1", 3, "stopped", paths=("targets",)),
     # --json on every verb
-    Call("json-sweep", "--store {base}/json-sweep-store sweep {spec} --target " + MOCK + ":rollout --yes --json --max-mde " + MAX_MDE, 0, "json"),
+    # A fixed salt, so a world copied for each of PF6.2/6.3's variants sweeps the same episodes and
+    # prints the same outcome counts.
+    Call("json-sweep", "--store {base}/json-sweep-store sweep {spec} --target " + MOCK + ":rollout --yes --json --max-mde " + MAX_MDE + " --salt 5e1f0a2b3c4d6e78", 0, "json"),
     Call("json-diff", f"{S} diff {{A}} {{B}} --method fisher_bh --json", 0, "json"),
     # PF4 (PF4.20): as check-passed and check-failed, the same gate named for an unknown kind.
     Call("json-check", f"{S} check {{A}} {{B}} --event violated --fail-on higher --json", 0, "json"),
