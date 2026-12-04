@@ -456,7 +456,11 @@ def test_the_json_document_is_as_it_was(reading_world: dict[str, Path]) -> None:
     its floats to six places, as libraries differ in the last bits. Key order counts."""
     typed = cli("prove-runs", "diff", QS_A, QS_B, "--json", cwd=reading_world["old"].parent)
     assert typed.code == 0, typed.err
-    got = _rounded(doc(typed))
+    printed = doc(typed)
+    # Moved by LR-29 and LR-30 (Lab Release Spec section 5.1): from 0.6.0 the document also names
+    # its two runs and gives what each was priced at; the rest is as it was, key for key.
+    assert [key for key in printed if key in ("runs", "run_names", "cost")] == ["runs", "run_names", "cost"]
+    got = _rounded({key: value for key, value in printed.items() if key not in ("runs", "run_names", "cost")})
     want = _rounded(json.loads(GOLDEN.read_text(encoding="utf-8")))
     assert json.dumps(got, indent=1) == json.dumps(want, indent=1)
 

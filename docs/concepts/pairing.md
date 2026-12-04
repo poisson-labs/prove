@@ -59,6 +59,9 @@ safer  violated: … safer, … worse (two separate samples)
 
 The paired test on runs that do not share a salt is refused: there are no twins to compare.
 
+`poisson-prove diff --json --conversations` shows the pairs the paired test read: every
+conversation, matched by seed, with how it ended in each run.
+
 ## What pairing does not do
 
 Shared seeds make your rollout's own random choices the same. They do not make the world the same:

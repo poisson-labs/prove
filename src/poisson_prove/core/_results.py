@@ -301,6 +301,9 @@ class Comparison(Result):
     report_next: tuple[str, ...] = ()
     #: Both runs' episodes, read once, for the charts a saved comparison draws.
     frames: Any = field(default=None, repr=False)
+    #: ``runs``, ``run_names`` and ``cost``: what the comparison says of its two runs, in the
+    #: printed document and the saved one alike.
+    pair_facts: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def method(self) -> str:

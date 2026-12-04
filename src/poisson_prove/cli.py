@@ -303,6 +303,10 @@ class _Exit(Exception):
         self.code = code
 
 
+#: The keys diff/1 and check/1 gained in 0.6.0: the two runs and their prices.
+_PAIR_KEYS = ("runs", "run_names", "cost")
+
+
 class _Usage(Exception):
     """The command line is wrong. Exit 2: one ``error:`` line, then ``next:`` lines."""
 
@@ -697,6 +701,12 @@ def _build_parser(io: _IO) -> _Parser:
         "conditions)",
     )
     _add_json_option(diff_p, "the comparison")
+    diff_p.add_argument(
+        "--conversations",
+        action="store_true",
+        help="with --json, also list every conversation with how it ended in each run, matched "
+        "by seed; printed, never saved (default: not listed)",
+    )
     diff_p.add_argument(
         "--save",
         action="store_true",
@@ -2509,6 +2519,12 @@ def _full_reading(io: _IO, result: core.Comparison, nested: Any) -> None:
 
 
 def _cmd_diff(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
+    if ns.conversations and not ns.json:
+        # Refused before any run is read or anything saved: the text of diff has no list.
+        raise _Usage(
+            "--conversations needs --json: the conversations are listed only in the JSON document",
+            [_look.command(_COMMAND, *state.argv, "--json")],
+        )
     a, b = _two_runs("diff", ns.runs)
     result = core.compare(
         store,
@@ -2524,6 +2540,7 @@ def _cmd_diff(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
         max_group_mde=ns.max_group_mde,
         depth=ns.depth,
         typed=state.argv,
+        conversations=ns.conversations,
     )
     _notes_of(io, result)
     saved = _save(io, store, result) if ns.save else None
@@ -2780,7 +2797,8 @@ def _report_pair(
         # Under --methods all the comparison's document holds one per method; the report's
         # carries the one it rendered, flat.
         body = doc[result.method] if result.others else doc
-        dropped = ("schema", "verdict", "sentence", "next", "omnibus", "tree")
+        # report/1 gains none of the comparison's runs, run_names or cost.
+        dropped = ("schema", "verdict", "sentence", "next", "omnibus", "tree", *_PAIR_KEYS)
         payload.update({k: v for k, v in body.items() if k not in dropped})
         if saved is not None:
             payload["saved"] = saved.path
