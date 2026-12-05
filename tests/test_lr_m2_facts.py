@@ -791,8 +791,9 @@ M2_ROWS: dict[str, list[tuple[str, str, str]]] = {
         ("entry `baseline.by_event.<event>.cells`", "list", "always"),
     ],
     m1.SWEEP: [
-        ("`run_salt`", "string", "when `verdict` is `plan` or `done`" + STOPPED),
-        ("`target_file`", "string or null", "when `verdict` is `plan` or `done`" + STOPPED),
+        # Amended 2026-12-05 (M4B-1, G10): a refusal of the power gate carries both keys too.
+        ("`run_salt`", "string", "when `verdict` is `plan`, `done` or `refused`" + STOPPED),
+        ("`target_file`", "string or null", "when `verdict` is `plan`, `done` or `refused`" + STOPPED),
         ("`outcomes`", "object", "when `verdict` is `done`" + STOPPED),
         ("`outcomes.by_name`", "object", "always"),
         ("`outcomes.successes`, `.failures`", "whole number or null", "always"),
@@ -811,7 +812,11 @@ def m2_rows(schema: str) -> m1.Rows:
 def test_the_promise_names_each_key_m2_adds_with_its_type_when_it_is_present_and_from_0_6_0(schema: str) -> None:
     """Section 2.2's last sentence, LR-4, reading (j): M2's keys join the page's tables, each a
     row of this type and this presence, and the row of each new top-level key says it is from
-    0.6.0, as the keys that arrived in 0.5.0 say theirs."""
+    0.6.0, as the keys that arrived in 0.5.0 say theirs.
+
+    Amended 2026-12-05 (M4B-1, G10): ``sweep/1``'s ``run_salt`` and ``target_file`` are there
+    when ``verdict`` is ``plan``, ``done`` or ``refused``, since the power gate's refusal document
+    carries them as a plan does."""
     on_page, wanted = m1.page_rows(schema), m2_rows(schema)
     missing = [m1.shown(path) for path in wanted if path not in on_page]
     assert not missing, missing

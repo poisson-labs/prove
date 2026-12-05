@@ -88,7 +88,8 @@ from pf6_support import (
 
 #: First run M6 (M6A-3, ruled 2026-11-23): the file gained a dated note after the exit-code table,
 #: that a declared rate is printed as written; its first 120 lines are as they were.
-LOOK_SHA256 = "2fdf38dffdeeadf0aae09a74c60340870ec4b993c67bd6a6250943592e770d4c"
+# Amended 2026-12-05 (M4B-2): the second dated note, on rule 9's refusal document.
+LOOK_SHA256 = "827ce91f2449b7d88376de157568260ad2688468b72dbebf42e4e7d2d11dd498"
 BASE_SHA256 = "af0bb656e8a955befbdcdc031cce7c78d62248cd3b90adebf1e63d837298ce79"
 PREFIX_SHA256 = "fca2017b1923ed0725d54fd8829e288f677b75a78b93eff12bd862ad07312697"
 #: The look file's two added sections, the terminal app and the static UI, each from its heading to the next one (or the end).
@@ -165,7 +166,11 @@ def test_pf6_0_the_new_sections_follow_the_files_old_end_and_the_one_dated_note_
 
     First run M6 (M6A-3, ruled 2026-11-23): until then the file carried no dated note at all, and
     the terminal app's section followed the table directly. The one note says a declared rate is
-    printed as written, an exception to rule 10's dollars."""
+    printed as written, an exception to rule 10's dollars.
+
+    Amended 2026-12-05 (M4B-2): the section holds two notes, rule 10's first, then rule 9's: a
+    refusal a reader acts on by number may also print its document on stdout, verdict
+    ``refused``, the exit code unchanged."""
     look = _look()
     rest = look[len(_amended_base()):]
     assert rest.startswith("\n## Dated notes\n"), rest[:60]
@@ -173,7 +178,7 @@ def test_pf6_0_the_new_sections_follow_the_files_old_end_and_the_one_dated_note_
     notes, rest = rest.split("## The terminal app\n", 1)
     rest = "\n## The terminal app\n" + rest
     items = [line for line in notes.splitlines() if line.startswith("- ")]
-    assert len(items) == 1 and re.match(r"- \d{4}-\d\d-\d\d, rule 10\b", items[0]), items
+    assert len(items) == 2 and re.match(r"- \d{4}-\d\d-\d\d, rule 10\b", items[0]), items
     assert "as they wrote it" in " ".join(notes.split()), notes
     look = look.replace(notes, "\n", 1)
     app = rest[1:].split("## The banner", 1)[0]
