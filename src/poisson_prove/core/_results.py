@@ -578,12 +578,16 @@ class Refusal(Exception):
         usage: bool = False,
         plan: Plan | None = None,
         notes: Sequence[str] = (),
+        document: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.next = list(next)
         self.usage = usage
         self.plan = plan
         self.notes = list(notes)
+        # The keys a face prints under --json between ``sentence`` and ``next``, for a refusal a
+        # reader acts on by number (the power gate's); None for every other refusal.
+        self.document = None if document is None else dict(document)
 
 
 class Unsaved(Exception):

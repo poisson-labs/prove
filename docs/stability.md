@@ -117,25 +117,26 @@ Printed by `poisson-prove check --json`.
 
 Printed by `poisson-prove sweep --json`, with and without `--dry-run`. One schema, told apart by
 `verdict`: `plan` for a plan, `done` for a sweep that ran to its end, `stopped` for one that
-stopped after work started, `ok` for `sweep --try`.
+stopped after work started, `ok` for `sweep --try`, `refused` for a sweep the power gate refuses
+(from 0.6.0; stdout was empty before, and the exit code is 1 as it always was).
 
 | Key | Type | Present |
 |---|---|---|
 | `schema` | the string `poisson-prove.sweep/1` | always, first |
-| `verdict` | one of `plan`, `done`, `stopped`, `ok` | always |
+| `verdict` | one of `plan`, `done`, `stopped`, `ok`, `refused` | always |
 | `sentence` | string | always |
 | `next` | list of strings | always, last |
 | `run_id`, `run_name` | string | when `verdict` is `plan` or `done`, and in a sweep stopped after work started |
-| `plan` | object | when `verdict` is `plan` or `done`, and in a sweep stopped after work started |
+| `plan` | object | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started |
 | `plan.rollouts`, `.cells`, `.replicates` | whole number | always |
 | `plan.backend` | one of `local`, `modal`, `cloud` | always |
 | `plan.target` | string: the target as `module:function` | always |
 | `plan.cost` | string: words, never to be parsed | always |
 | `plan.lines` | list of strings: words, never to be parsed | always |
-| `cost` | object | when `verdict` is `plan` or `done`, and in a sweep stopped after work started; from 0.5.0 |
+| `cost` | object | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.5.0 |
 | `cost.compute_usd`, `.agent_usd_per_rollout`, `.agent_usd`, `.total_usd`, `.cap_usd` | number or null | always |
 | `cost.agent_basis` | string or null | always |
-| `design_mde` | object: the gate's reading of the design, as defined below | when `verdict` is `plan` or `done`, and in a sweep stopped after work started |
+| `design_mde` | object: the gate's reading of the design, as defined below | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started |
 | `design_mde.mde` | number or null: a fraction; null when no lone condition can be flagged | always |
 | `design_mde.base_rate`, `.level`, `.q`, `.power` | number | always |
 | `design_mde.direction` | one of `rise`, `fall` | always |
@@ -148,8 +149,18 @@ stopped after work started, `ok` for `sweep --try`.
 | `wall_time_s` | number | when `verdict` is `done`, and in a sweep stopped after work started |
 | `stopped_by` | string or null | when `verdict` is `done`, and in a sweep stopped after work started |
 | `try` | object | when `verdict` is `ok` |
-| `run_salt` | string: the salt the run's seeds are derived from | when `verdict` is `plan` or `done`, and in a sweep stopped after work started; from 0.6.0 |
-| `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan` or `done`, and in a sweep stopped after work started; from 0.6.0 |
+| `run_salt` | string: the salt the run's seeds are derived from | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.6.0 |
+| `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.6.0 |
+| `reason` | the string `underpowered`: which refusal this is | when `verdict` is `refused`; from 0.6.0 |
+| `reading` | one of `fisher`, `mcnemar`: the reading that failed, the paired one when both do | when `verdict` is `refused`; from 0.6.0 |
+| `mde` | number or null: the change the failed reading would flag at its worst base rate; null when no lone condition can be flagged | when `verdict` is `refused`; from 0.6.0 |
+| `accepted` | number: the change the sweep accepts (`--max-mde`, 0.2 when not given) | when `verdict` is `refused`; from 0.6.0 |
+| `replicates` | whole number: the replicates the refused sweep asked for | when `verdict` is `refused`; from 0.6.0 |
+| `replicates_needed` | whole number or null: the fewest replicates at which the design passes; when `earlier_run` is given, the size of a new baseline | when `verdict` is `refused`; from 0.6.0 |
+| `offered` | number or null: the smallest `--max-mde` that admits the design as it stands, rounded up to three places, the number the `next:` command carries; null when no lone condition can be flagged | when `verdict` is `refused`; from 0.6.0 |
+| `most_conditions` | whole number or null: when no lone condition can be flagged, how many conditions could each be flagged alone at these replicates | when `verdict` is `refused`; from 0.6.0 |
+| `earlier_run`, `earlier_run_name` | string or null: under `--pair-with`, when the earlier run is the short side, its id and its name | when `verdict` is `refused`; from 0.6.0 |
+| `earlier_replicates` | whole number or null: the replicates that run recorded | when `verdict` is `refused`; from 0.6.0 |
 | `outcomes` | object: how the kept conversations ended, as in `poisson-prove.runs/1` | when `verdict` is `done`, and in a sweep stopped after work started; from 0.6.0 |
 | `outcomes.by_name` | object: each outcome's name to its count, declared ones first | always |
 | `outcomes.successes`, `.failures` | whole number or null: null when the run declares none of that kind | always |
@@ -218,7 +229,7 @@ document. A tool may refuse a word it does not know; it reads the exit code firs
 |---|---|
 | `poisson-prove.diff/1` | `safer`, `worse`, `trade`, `no significant change`, `too small to tell`, `higher`, `lower`, `mixed` |
 | `poisson-prove.check/1` | `passed`, `failed` |
-| `poisson-prove.sweep/1` | `plan`, `done`, `stopped`, `ok` |
+| `poisson-prove.sweep/1` | `plan`, `done`, `stopped`, `ok`, `refused` |
 | `poisson-prove.runs/1` | `ok` |
 | a cell of `poisson-prove.diff/1` or `poisson-prove.check/1` | `worse`, `safer`, `higher`, `lower`, `unchanged` |
 | any of the four commands, interrupted under `--json` and exiting 130 | `stopped` |

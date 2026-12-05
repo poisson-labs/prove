@@ -66,6 +66,9 @@ plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on local, $0
   smallest rise one condition alone would be flagged for  0.200 at its worst base rate, 0.400 (the paired test, q 0.05 over 18 tests, 4 times in 5; you accept up to 0.200)
 ```
 
+A tool that runs the sweep with `--json` gets the same number as `replicates_needed` in the
+refusal's document on stdout, with the exit code still 1.
+
 Or fewer conditions: every condition and event is one more test in the family, and the test each
 one gets is stricter for it, so dropping axis values you do not need lowers every condition's
 limit at the same replicates. Then sweep the design the plan accepts, paired with the baseline, and

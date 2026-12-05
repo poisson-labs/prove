@@ -160,6 +160,9 @@ examples:
 - `--json` prints the plan and the result as one JSON document on stdout, and nothing else
   there: what the target writes to stdout goes to stderr (see "What the target prints, with
   `--json`" below). The keys a tool may rely on are in [What stays the same](../stability.md).
+  From 0.6.0 a sweep the power gate refuses prints one too, with verdict `refused` and the numbers
+  the refusal is about (see [the refusal's document](#the-refusals-document-with---json)); every
+  other refusal leaves stdout empty.
   From 0.6.0 a plan's document, a finished sweep's and a stopped one's have the run's `run_salt`;
   a finished or stopped sweep's also has `outcomes`, how many of the kept conversations ended in
   each outcome, as `runs --json` gives it, and a finished sweep of a complete run that declares a
@@ -244,6 +247,61 @@ error: underpowered design: run "short-baseline" has 100 replicates, and a sweep
 The first way out is a new baseline at the size that passes, typed with no `--pair-with`; sweep
 it, then sweep your change paired with it. The second keeps the pair as it stands and accepts
 the larger change it can catch. Neither is refused for its size when typed.
+
+### The refusal's document, with `--json`
+
+With `--json`, either refusal also prints one document on stdout, verdict `refused`, so a tool
+reads the numbers as fields instead of from the `next:` lines' text. The `error:` and `next:`
+lines still go to stderr, in text, and the exit code is still 1. The first refusal above, with
+`--json`, prints (the plan's and the readings' objects cut short here):
+
+<!-- docs-check: run -->
+```json
+{
+  "schema": "poisson-prove.sweep/1",
+  "verdict": "refused",
+  "sentence": "underpowered design: a sweep paired with this one would flag a change of 0.568 at its worst base rate, 0.000, and you accept 0.200",
+  "reason": "underpowered",
+  "reading": "mcnemar",
+  "mde": 0.5681,
+  "accepted": 0.2,
+  "replicates": 20,
+  "replicates_needed": 194,
+  "offered": 0.662,
+  "most_conditions": null,
+  "earlier_run": null,
+  "earlier_run_name": null,
+  "earlier_replicates": null,
+  "run_salt": "b12207bf1ab6b6f9",
+  "target_file": "/…/poisson_prove/examples/mock_agent.py",
+  "plan": {"rollouts": 180, "cells": 9, "replicates": 20, "backend": "local", "target": "poisson_prove.examples.mock_agent:rollout", "cost": "…", "lines": ["…"]},
+  "cost": {"compute_usd": 0.0, "agent_usd_per_rollout": 0.0, "agent_usd": 0.0, "agent_basis": null, "total_usd": 0.0, "cap_usd": null},
+  "design_mde": {"mde": 0.5191, "test": "fisher", "flaggable": true, "…": "…"},
+  "design_paired": {"mde": 0.5681, "test": "mcnemar", "flaggable": true, "…": "…"},
+  "next": [
+    "poisson-prove sweep --replicates 194 --dry-run --json",
+    "poisson-prove sweep --replicates 20 --dry-run --json --max-mde 0.662"
+  ]
+}
+```
+
+- `replicates_needed` is the `--replicates` the first `next:` command carries, and `offered` the
+  `--max-mde` the second carries, the same characters; a sweep that uses either is not refused
+  again. `reading` names the reading that failed (the paired one when both do), and `mde` is the
+  change it would flag at its worst base rate.
+- When the earlier run of `--pair-with` is the short side, as in the second refusal above,
+  `earlier_run` and `earlier_run_name` are that run's id and name, `earlier_replicates` the
+  replicates it recorded, and `replicates_needed` the size of a new baseline. They are null in
+  every other refusal: that is how a tool tells a baseline too short from a sweep too small.
+- When no lone condition can be flagged at all, `mde` and `offered` are null and
+  `most_conditions` says how many conditions could each be flagged alone at these replicates.
+- The document carries `run_salt`, `target_file`, `plan`, `cost` and `design_mde` as a plan's
+  document does (and `design_paired`, in a sweep neither paired nor resumed), and no `run_id` or
+  `run_name`: no run exists, and none is made. Nothing is written.
+
+The keys and when each is null are listed in [What stays the same](../stability.md). Only the
+power gate's refusal prints a document; every other refusal, with `--json` or without, leaves
+stdout empty. Without `--json` nothing changes.
 
 A sweep stopped short keeps what it ran, exits 3 and says how to go on:
 
@@ -622,6 +680,9 @@ Everything the target writes to stdout goes to stderr instead, once, as it is wr
 in the rollout or at import, a write to `sys.stdout.buffer`, `os.write(1, ...)`, the C library, a
 program the target starts, an `atexit` hook, and all of these under `--episode-timeout` too.
 Nothing is dropped, and the exit code is the one the sweep would have had without `--json`.
+A sweep the power gate refuses is the one refusal that also prints a document, with verdict
+`refused` and exit 1 (see [the refusal's document](#the-refusals-document-with---json)); any
+other refusal leaves stdout empty.
 
 For a caller, three things follow:
 
@@ -668,7 +729,8 @@ do. A local sweep is not stopped this way.
   question cannot be asked (piped, without `--yes`). Declining the question also writes
   nothing. With `--try`, also a call that was made and did not end in an Episode the sweep could
   store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
-  not list, or ended its own process.
+  not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints
+  its document on stdout, verdict `refused`; the exit code is 1 as before.
 - `2`: the command line is wrong, such as `--pair-with` and `--resume` together. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal
   without `--yes`.

@@ -49,6 +49,10 @@ them against this page.
    - the exit code is the same as without `--json`;
    - errors stay on stderr, in text.
 
+   Note, 2026-12-05: a refusal a reader acts on by number may also print its document on stdout,
+   with verdict `refused` and the exit code unchanged; its `error:` and `next:` lines still go to
+   stderr, in text. The power gate's refusal of a sweep is the one that does.
+
 10. **Numbers read the same everywhere.**
     - rates and shares to three decimals;
     - p-values to three decimals, or `2.3e-08` below 0.001;

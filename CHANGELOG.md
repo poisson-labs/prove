@@ -28,6 +28,11 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ### Changed
 
+- With `--json`, a sweep the power check refuses now prints one document on stdout, with verdict
+  `refused` and the numbers the refusal is about (`replicates_needed`, `offered`, and
+  `earlier_run` when the run you paired with is the short one). The `error:` and `next:` lines
+  and exit 1 are as before. A tool that took an empty stdout to mean refused should read the
+  exit code.
 - A new run's manifest records what its spec declared a rollout costs (`environment.cost`); the
   artifact format is 1.3. Runs made before are read as they are.
 - `poisson_prove.plain` is no longer listed as private; `build_summary` is, and has left its
