@@ -78,11 +78,9 @@ import math
 import os
 import re
 import shlex
-import shutil
-import signal
 import subprocess
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -193,7 +191,8 @@ CASES: dict[str, Case] = {
     "earlier": Case(("small.toml", "--pair-with", "base20", "--max-mde", "0.4"), "earlier", first=False, earlier="base20"),
     "earlier-unflaggable": Case(("small.toml", "--pair-with", "base2", "--max-mde", "0.4"), "earlier", first=False, earlier="base2"),
 }
-#: One of each of the four, for the tests that run every mode.
+#: One of each of the four, for the tests that run every mode. The other designs of each are read
+#: by every test below that runs over ``CASES``.
 FOUR = ("fisher", "paired", "none", "earlier")
 #: The cases ``--try`` takes: it refuses ``--pair-with`` and ``--resume`` as a wrong command line.
 TRIABLE = [name for name, case in CASES.items() if case.first]
@@ -327,13 +326,6 @@ def test_g1_each_of_the_gates_four_refusals_prints_one_strict_sweep_document_ver
     assert document["reading"] == CASES[name].reading
     assert r.err.count("error: ") == 1
 
-
-@pytest.mark.parametrize("name", sorted(set(CASES) - set(FOUR)))
-def test_g1_the_other_designs_of_each_refusal_print_it_too(name: str, folder: Folder) -> None:
-    """G1 over every design of the four refusals: a resume, a sweep paired with a longer run, the
-    third refusal where only the paired reading cannot flag, the earlier run too short to flag."""
-    _, document = refused(folder, name)
-    assert document["verdict"] == "refused" and document["reading"] == CASES[name].reading, document
 
 
 # ---------- G2: the error: and next: lines ----------
@@ -596,7 +588,7 @@ def test_g7_the_list_is_every_sweep_call_of_pf1s_refusal_corpus() -> None:
 
 
 @pytest.mark.parametrize("name", PF1_SWEEPS)
-def test_g7_every_other_refusal_of_sweep_json_leaves_stdout_empty(name: str, world: Any) -> None:
+def test_g7_every_other_refusal_of_sweep_json_leaves_stdout_empty(name: str, world: Any) -> None:  # noqa: F811
     """G7: each refusal of PF1.2's corpus, given ``--json``, exits as it did and leaves stdout
     empty, but the gate's, which prints its document. Stderr is the text command's."""
     import test_pf1_look as pf1
@@ -814,11 +806,12 @@ def test_edge_your_cloud_account_refuses_with_the_same_document_and_starts_nothi
     the same document as on this machine but for the plan, which names the backend and carries
     ``plan.cloud`` as a plan does; no node, no job, no ledger line, and nothing started but the
     readiness check's probe, which runs before the gate as it did in 0.5.0."""
-    from rb_cloud_support import Pool, cloud_table, world
+    from rb_cloud_support import Pool, cloud_table
+    from rb_cloud_support import world as cloud_world
 
     pool = Pool(2)
     try:
-        with world(tmp_path, monkeypatch, pool) as w:
+        with cloud_world(tmp_path, monkeypatch, pool) as w:
             w.aws_state(quota=40)
             w.write_spec(table=cloud_table(), replicates=32)
             typed = ("sweep", w.spec.name, "--target", "bu_targets.cloud:quick", "--dry-run", "--json", "--max-mde", "0.4",
