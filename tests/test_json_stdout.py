@@ -16,6 +16,8 @@ to the StringIO, so every case here that means to see it starts an interpreter o
 - **r2** A refusal or a failure before any document leaves stdout empty, with an ``error: `` line on
   stderr, and exits as it does without ``--json``. A run that started and stopped still has its
   document and exits 3; Ctrl-C has its document and exits 130.
+  Amended 2026-12-05 (LR-37): the power gate's refusal is the one refusal that prints a document,
+  verdict ``refused``, beside its one ``error: `` line, and still exits 1.
 - **r3** The verbs. ``sweep`` is the one verb that runs the target. ``ui --open`` is the one other
   that starts a program, the browser, which inherits stdout. Every verb that takes ``--json`` is held
   here in a real process: ``init``, ``sweep``, ``diff``, ``report``, ``check``, ``serve``, ``inspect``,
@@ -411,7 +413,8 @@ ENDINGS: dict[str, Ending] = {
     "every rollout raised": Ending(_target(_NOISY, f'{_NOISY}; raise ValueError("no")'), ("--yes", "--max-mde", "1"), 3, True),
     "stopped at --max-rollouts": Ending(_target(_NOISY, _NOISY), ("--yes", "--max-mde", "1", "--max-rollouts", "1"), 3, True),
     "no --yes and no terminal": Ending(_target(_NOISY), ("--max-mde", "1"), 1, False),
-    "the power gate": Ending(_target(_NOISY), ("--yes",), 1, False),
+    # Amended 2026-12-05 (LR-37): the gate's refusal prints its document under --json.
+    "the power gate": Ending(_target(_NOISY), ("--yes",), 1, True),
     "the import raises ImportError": Ending(_target(f'{_NOISY}; raise ImportError("no")'), ("--yes", "--max-mde", "1"), 1, False),
     "the import raises anything else": Ending(_target(f'{_NOISY}; raise KeyError("no")'), ("--yes", "--max-mde", "1"), 3, False),
     "the name is not in the module": Ending(_target(_NOISY), ("--yes", "--max-mde", "1", "--target", "noisy:nothing"), 1, False),
@@ -426,7 +429,11 @@ def test_every_ending_keeps_its_exit_code_and_stdout_says_only_the_document(endi
     assert done.returncode == code, _report(done)
     assert BANNER in _err(done), _report(done)
     if has_document:
-        _document(done.stdout)
+        document = _document(done.stdout)
+        if code == 1:
+            # Amended 2026-12-05 (LR-37): a refusal's document keeps its error: line on stderr.
+            assert document["verdict"] == "refused", document["verdict"]
+            assert len(_error_lines(_err(done))) == 1, _report(done)
     else:
         assert done.stdout == b"", _report(done)
         assert len(_error_lines(_err(done))) == 1, _report(done)
