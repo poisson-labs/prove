@@ -31,9 +31,10 @@
 # the mean, so a new test file runs in whichever shard has the least time, with no change here.
 # `backends` is the fakes' own job. The times are the shards' own test reports (each shard keeps its
 # report for a week, artifact `junit-shard-N`), scaled to the slowest hosted processor seen, an AMD
-# EPYC 7763; `python .github/lanes/shards.py measure <the downloaded reports>` refreshes them. The
-# shard count is set so that every shard's tests take under four minutes on that processor, inside
-# the five-minute budget, with room for the suite to grow. Shard 1 runs each file on one worker
+# EPYC 7763, and averaged over runs; `python .github/lanes/shards.py measure <the downloaded
+# reports of one or more runs>` refreshes them. The shard count is set so that each shard's tests
+# come to about three and a half minutes on that processor: one run's load has put a shard 40% over
+# its measured time, which still fits the five-minute budget. Shard 1 runs each file on one worker
 # (`--dist=loadfile`) and only the files it names: every test of test_pf1_look.py's corpus shares
 # one module fixture of about eighty command-line calls, and spread over four workers it was built
 # four times at once, three minutes each on a hosted runner.
@@ -83,6 +84,8 @@ env:
     12: measured
     13: measured
     14: measured
+    15: measured
+    16: measured
     backends: tests/test_bu_cloud_backend.py tests/test_m3_modal.py tests/test_m3_modal_launch.py
        tests/test_mc_modal_chaos.py tests/test_pf9_backends.py tests/test_pf10_worker_blas.py
        tests/test_rb_cloud_life.py tests/test_rb_cloud_contract.py tests/test_rb_cloud_stop.py
@@ -149,7 +152,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

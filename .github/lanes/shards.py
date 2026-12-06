@@ -29,10 +29,11 @@ numbered shards that are not ``1`` to ``N`` is an error: every test file of the 
 exactly one shard or in the backends job.
 
 ``measure`` rewrites ``times.json`` from the test reports the gate's shards keep (artifacts
-``junit-shard-N``; a REPORT is a ``junit.xml`` or a folder holding them). A file's time is the sum
-of its tests' times (setup, call and teardown), scaled to the slowest hosted processor seen by
-that processor's factor in ``times.json``; ``lane.py`` writes the processor into each report. A
-file the reports do not hold keeps the time it had.
+``junit-shard-N``; a REPORT is a ``junit.xml`` or a folder holding them, and the reports of several
+runs may be given). A file's time in one report is the sum of its tests' times (setup, call and
+teardown), scaled to the slowest hosted processor seen by that processor's factor in
+``times.json``; ``lane.py`` writes the processor into each report. Its time is the mean over the
+reports that hold it. A file the reports do not hold keeps the time it had.
 """
 
 from __future__ import annotations
@@ -192,9 +193,11 @@ def reports(where: list[str]) -> list[Path]:
 
 
 def measured(junits: list[Path], speed: dict[str, float]) -> tuple[dict[str, float], list[str]]:
-    """Each test file's seconds in ``junits``, each report's scaled by its processor's factor;
-    and the reports whose processor has no factor, whose times are taken as they are."""
-    seconds: dict[str, float] = defaultdict(float)
+    """Each test file's seconds: in each report the sum of its tests' times, scaled by the
+    report's processor's factor, then the mean over the reports that hold the file (reports of
+    several runs smooth out one runner's load). Also the reports whose processor has no factor,
+    whose times are taken as they are."""
+    runs: dict[str, list[float]] = defaultdict(list)
     unknown: list[str] = []
     for junit in junits:
         root = ET.parse(junit).getroot()
@@ -203,10 +206,13 @@ def measured(junits: list[Path], speed: dict[str, float]) -> tuple[dict[str, flo
         if factor is None:
             unknown.append(f"{junit}: {processor}")
             factor = 1.0
+        here: dict[str, float] = defaultdict(float)
         for case in root.iter("testcase"):
             path = case.get("classname", "").replace(".", "/") + ".py"
-            seconds[path] += float(case.get("time", 0)) / factor
-    return dict(seconds), unknown
+            here[path] += float(case.get("time", 0)) / factor
+        for path, seconds in here.items():
+            runs[path].append(seconds)
+    return {path: sum(each) / len(each) for path, each in runs.items()}, unknown
 
 
 def measure(where: list[str]) -> int:

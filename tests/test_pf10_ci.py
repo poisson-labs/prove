@@ -360,7 +360,7 @@ def test_pf10_4_the_gate_s_measured_times_are_the_reference_processor_s() -> Non
     assert all(factor > 0 for factor in data["speed"].values()) and all(s >= 0 for s in data["seconds"].values())
 
 
-def test_pf10_4_measure_sums_each_file_and_scales_it_to_the_reference_processor(tmp_path: Path) -> None:
+def test_pf10_4_measure_sums_each_file_scales_it_to_the_reference_processor_and_takes_the_mean_over_reports(tmp_path: Path) -> None:
     shards = import_script("shards")
     (tmp_path / "shard-1").mkdir()
     (tmp_path / "shard-1" / "junit.xml").write_text(
@@ -371,7 +371,8 @@ def test_pf10_4_measure_sums_each_file_and_scales_it_to_the_reference_processor(
     other.write_text('<testsuites processor="Unseen"><testsuite><testcase classname="tests.test_y" name="two" time="5.0"/>'
                      "</testsuite></testsuites>", encoding="utf-8")
     seconds, unknown = shards.measured(shards.reports([str(tmp_path / "shard-1"), str(other)]), {"Fast": 0.5})
-    assert seconds == {"tests/test_x.py": 8.0, "tests/test_y.py": 9.0}
+    # test_x.py: (3 + 1) / 0.5 in the one report holding it. test_y.py: 2 / 0.5 and 5 / 1, the mean of the two reports.
+    assert seconds == {"tests/test_x.py": 8.0, "tests/test_y.py": 4.5}
     assert unknown == [f"{other}: Unseen"], "a processor with no factor is named, and its times taken as they are"
 
 
