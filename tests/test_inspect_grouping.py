@@ -100,7 +100,10 @@ def test_every_listed_episode_stays_on_one_line_of_its_own(reading_world: dict[s
     lines = _inspect(reading_world, "same_error", "ValueError").out.splitlines()
     for episode in episodes:
         config = json.dumps(episode["config"], sort_keys=True)
-        holding = [line for line in lines[:-1] if re.search(rf"\b{episode['seed']}\b", line) and config in line]
+        # Amended 2026-12-06 (M5A-3): the episodes are read from the lines before the snippet,
+        # since the snippet's next: line now follows the Python lines.
+        listed = lines[: lines.index("# reproduce one episode")]
+        holding = [line for line in listed if re.search(rf"\b{episode['seed']}\b", line) and config in line]
         assert len(holding) == 1, (episode["seed"], holding)
         line = holding[0]
         assert episode["config_hash"][:12] in line, line
@@ -202,7 +205,10 @@ def test_the_snippet_names_the_first_episode_under_the_first_traceback(reading_w
     first = document["episodes"][0]
     assert document["reproduce"]["seed"] == first["seed"], document["reproduce"]
     lines = result.out.splitlines()
-    assert lines[-3] == "# reproduce one episode" and f"seed={first['seed']}" in lines[-1], lines[-3:]
+    # Amended 2026-12-06 (M5A-3): the snippet is found by its marker, not as the last three
+    # lines, since its next: line now follows the Python lines.
+    snippet = lines.index("# reproduce one episode")
+    assert f"seed={first['seed']}" in lines[snippet + 2], lines[snippet:]
     second_traceback = result.out.find(TRACEBACK, result.out.find(TRACEBACK) + 1)
     assert re.search(rf"\bseed:? {first['seed']}\b", result.out[:second_traceback]), result.out[:800]
 
