@@ -48,7 +48,8 @@ _CALL = r"""
 import json, os, sys
 
 sys.dont_write_bytecode = True
-_scratch, _folder, _module, _attr, _path, _config, _seed = json.loads(sys.argv[1])
+with open(sys.argv[1], encoding="utf-8") as _request:
+    _scratch, _folder, _module, _attr, _path, _config, _seed, _capture = json.load(_request)
 sys.path[:] = [_folder, *(p for p in _path if p != _folder)]
 
 
@@ -97,16 +98,30 @@ def _main():
 
     from poisson_prove.episode import Episode
 
+    recorded = None
+    if _capture is not None:
+        # The spec's [capture], installed here and opened around the one call as a sweep opens
+        # it around each of its calls; the trace is merged by the rule a sweep stores it by.
+        from poisson_prove.capture import CaptureSpec, capture, install
+        from poisson_prove.executor import _classify
+
+        install(CaptureSpec(**_capture))
     open(os.path.join(_scratch, "imported"), "w").close()
     began = perf_counter()
     try:
-        result = rollout(_config, _seed)
+        if _capture is None:
+            result = rollout(_config, _seed)
+        else:
+            with capture("trial", "trial") as recorder:
+                result = rollout(_config, _seed)
+                if isinstance(result, Episode):
+                    recorded = _classify(result, recorder)[1]
     except BaseException as exc:
         return {"ended": "raised", "during": "call", **_frames(exc, origin)}
     seconds = perf_counter() - began
     if not isinstance(result, Episode):
         return {"ended": "not an episode", "type": type(result).__name__, "seconds": seconds}
-    episode = result.to_dict()
+    episode = recorded if isinstance(recorded, dict) else result.to_dict()
     try:
         json.dumps(episode)
     except (TypeError, ValueError) as exc:
@@ -230,11 +245,15 @@ def call_once(
     limit: float | None = None,
     on_output: Callable[[str, str], None] | None = None,
     path: Sequence[str] | None = None,
+    capture: Mapping[str, Any] | None = None,
 ) -> Call:
     """Call ``module:attr`` once on ``(config, seed)`` in a process of its own and say how it
     ended. ``on_output(stream, text)`` gets what the process writes to ``stdout`` and ``stderr``
     as it arrives, from a thread of its own. ``limit`` is the seconds the import may take and
-    then the seconds the call may take. An interrupt ends the process and is raised again."""
+    then the seconds the call may take. ``capture``, the fields of a ``CaptureSpec``, installs
+    that recorder in the call's process and merges the trace into the Episode's ``meta`` as a
+    sweep does; without it the rollout is called bare. An interrupt ends the process and is
+    raised again."""
     limit = DEFAULT_LIMIT_S if limit is None else float(limit)
     lock = threading.Lock()
     began = time.monotonic()
@@ -245,20 +264,27 @@ def call_once(
     exit_code: int | None = None
     with tempfile.TemporaryDirectory(prefix="poisson-prove-try-") as held:
         scratch = Path(held)
-        request = json.dumps(
-            [
-                str(scratch),
-                folder,
-                module,
-                attr,
-                list(sys.path if path is None else path),
-                dict(config),
-                seed,
-            ]
+        # The request is a file, not an argument: a config can be longer than one argument of a
+        # command line may be (128 KB on Linux).
+        request = scratch / "request.json"
+        request.write_text(
+            json.dumps(
+                [
+                    str(scratch),
+                    folder,
+                    module,
+                    attr,
+                    list(sys.path if path is None else path),
+                    dict(config),
+                    seed,
+                    None if capture is None else dict(capture),
+                ]
+            ),
+            encoding="utf-8",
         )
         try:
             proc = _session.start(
-                [sys.executable, "-B", "-c", _CALL, request],
+                [sys.executable, "-B", "-c", _CALL, str(request)],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

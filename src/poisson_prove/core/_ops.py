@@ -93,6 +93,7 @@ from poisson_prove.executor import (
     _plan_paired,
     _recorded_design,
     check_power,
+    derive_seed,
     preflight,
     run_local,
 )
@@ -109,7 +110,7 @@ from poisson_prove.paired import cost as paired_cost
 from poisson_prove.report import ReportError, _observation_cap, _provenance_lines
 from poisson_prove.sampler import SamplerError, SweepSpec
 from poisson_prove.steps import declaration_check
-from poisson_prove.store import RunManifest, Store, StoreError
+from poisson_prove.store import RunManifest, Store, StoreError, config_hash
 from poisson_prove.survival import SurvivalError, cell_table, competing_set
 from poisson_prove.trace import Trace, TraceValidationError
 from poisson_prove.tree import (
@@ -1715,7 +1716,59 @@ def inspect(
         reproduce=cast("Mapping[str, Any]", payload["reproduce"]),
         observation_cap=_observation_cap(manifest),
         errors=tuple(errors.items()),
+        try_line=(
+            _inspect_try_line(
+                st, run_id, module, fn, cast("Mapping[str, Any]", payload["reproduce"]), typed
+            )
+            if isinstance(import_path, str) and ":" in import_path
+            else None
+        ),
     )
+
+
+def _inspect_try_line(
+    st: Store,
+    run_id: str,
+    module: str,
+    function: str,
+    reproduce: Mapping[str, Any],
+    typed: Sequence[str],
+) -> str:
+    """``sweep --try`` for the episode ``inspect`` shows: the spec the run was swept from by its
+    file name when it is not the default one, the run's own target, the episode's config and
+    seed, and the store when one was typed. No ``--yes``: a person at a terminal answers the
+    question. It is run from the folder the sweep was run in. A run that recorded no target gets
+    no such line."""
+    words = [COMMAND, "sweep", "--try"]
+    spec_name = _swept_spec_name(st, run_id)
+    if spec_name is not None and spec_name != DEFAULT_SPEC:
+        words.append(spec_name)
+    words += [
+        "--target",
+        f"{module}:{function}",
+        "--config",
+        case_json(reproduce["config"]),
+        "--seed",
+        str(reproduce["seed"]),
+        *_look.typed_store(list(typed)),
+    ]
+    return join(words)
+
+
+def _swept_spec_name(st: Store, run_id: str) -> str | None:
+    """The name of the spec file a run was swept from, as its manifest's ``produced_by``
+    records it (the file name, without its folder), or None when it records none."""
+    try:
+        made = st.manifest_extras(run_id).get("produced_by")
+    except StoreError:
+        return None
+    listed = made.get("from") if isinstance(made, Mapping) else None
+    # ``from`` lists the spec file first and the target's module last; a run made from no spec
+    # file lists the module alone.
+    if not isinstance(listed, list) or len(listed) < 2 or not isinstance(listed[0], Mapping):
+        return None
+    name = listed[0].get("name")
+    return name if isinstance(name, str) and name else None
 
 
 # ---------- paired ----------
@@ -2632,6 +2685,9 @@ def _planned(
 ) -> Plan:
     o = dict(overrides or {})
     trying = bool(o.get("try"))
+    # A trial given its case (``--config``, ``--seed``) is one named call, not the first call of
+    # the sweep the spec describes, so the power gate is not asked and the design is not read.
+    named = trying and bool(o.get("named"))
     checked = bool(o.get("dry_run")) or trying
     store = _opened(store)
     typed = list(o.get("typed") or [])
@@ -2881,7 +2937,8 @@ def _planned(
         )
     shown = Plan(verdict="plan", sentence=sentence, payload=payload, lines=lines)
     try:
-        check_power(p, max_mde=p.max_mde_accepted)
+        if not named:
+            check_power(p, max_mde=p.max_mde_accepted)
     except UnderpoweredDesign as exc:
         nexts = []
         message = str(exc)
@@ -2939,7 +2996,9 @@ def _planned(
     paired = _plan_paired(p)
     design_line = None
     paired_line = None
-    if design.flaggable:
+    if named:
+        pass  # one named call: nothing is said of a design that was not read
+    elif design.flaggable:
         accepted = DEFAULT_MAX_MDE if p.max_mde_accepted is None else p.max_mde_accepted
         limit = "none detectable" if design.mde is None else _look.fmt_rate(design.mde)
         design_line = (
@@ -3034,11 +3093,33 @@ def _planned(
 TRY_LIMIT_S = _trial.DEFAULT_LIMIT_S
 
 
-def _try_command(o: Mapping[str, Any], typed_target: str | None, *, again: bool) -> str:
+def _try_command(
+    o: Mapping[str, Any],
+    typed_target: str | None,
+    *,
+    again: bool,
+    case: tuple[dict[str, Any], int] | None = None,
+) -> str:
     """The trial's ``next:``: the sweep itself after a good call, the trial again after a failed
-    one, each on the spec, the target and the store that were typed."""
+    one, each on the spec, the target and the store that were typed. After a named case
+    (``case``, the condition and seed it called), a good call is followed by the sweep's dry
+    run, and a failed one by the same call: the condition as it was given and the seed it used."""
     spec, options = _carried(o, typed_target)
-    return join([COMMAND, "sweep", *(["--try"] if again else []), *spec, *options])
+    if case is None:
+        return join([COMMAND, "sweep", *(["--try"] if again else []), *spec, *options])
+    if not again:
+        return join([COMMAND, "sweep", "--dry-run", *spec, *options])
+    config, seed = case
+    named = ["--seed", str(seed)]
+    if o.get("case_config") is not None:
+        named = ["--config", case_json(config, sort_keys=False), *named]
+    return join([COMMAND, "sweep", "--try", *spec, *options, *named])
+
+
+def case_json(config: Mapping[str, Any], *, sort_keys: bool = True) -> str:
+    """A condition as ``--config`` takes it on a ``next:`` line: compact JSON, every character
+    outside ASCII written as a ``\\u`` escape, so the line is ASCII whatever the terminal."""
+    return json.dumps(config, sort_keys=sort_keys, separators=(",", ":"), ensure_ascii=True)
 
 
 def _shown_file(path: str, folder: str) -> str:
@@ -3070,10 +3151,26 @@ def _limit_words(limit: float) -> str:
 
 
 def trial_of(plan: Plan) -> tuple[dict[str, Any], int]:
-    """The one case a trial call runs: the plan's first condition, as the spec writes it, and
-    the seed of its first replicate under the plan's salt."""
+    """The one case a trial call runs. A plain trial: the plan's first condition, as the spec
+    writes it, and the seed of its first replicate under the plan's salt. A named case: the
+    condition ``--config`` gave (else the first condition) and the seed ``--seed`` gave (else
+    the seed replicate 0 of that condition gets under the plan's salt)."""
+    o = plan.options
     pair = plan.inner.pairs[0]
-    return dict(pair.config), int(pair.seed)
+    if not o.get("named"):
+        return dict(pair.config), int(pair.seed)
+    given = o.get("case_config")
+    config = dict(pair.config) if given is None else dict(given)
+    seed = o.get("case_seed")
+    if seed is None:
+        seed = derive_seed(plan.inner.run_salt, config_hash(config), 0)
+    return config, int(seed)
+
+
+def in_spec(plan: Plan, config: Mapping[str, Any]) -> bool:
+    """Whether a condition is one of the spec's: its cell key, ``config_hash``, is one of the
+    spec's conditions' (numbers compared as floats, key order not counted)."""
+    return config_hash(config) in {config_hash(c) for c in plan.inner.spec.configs}
 
 
 def trial_sentence(plan: Plan) -> str:
@@ -3084,6 +3181,10 @@ def trial_sentence(plan: Plan) -> str:
         f"one call of {plan.target} on {_look.condition_words(config)}, seed {seed}, on this "
         "machine"
     )
+
+
+#: A named case's ``case`` line, by whether the condition is one of the spec's.
+_CASE_WORDS = {True: "one of the spec's conditions", False: "not one of the spec's conditions"}
 
 
 #: The trial's cost line when the spec declares no [cost]: what it spends is the agent's own,
@@ -3181,21 +3282,55 @@ def try_once(
     o = plan.options
     spec = plan.inner.spec
     config, seed = trial_of(plan)
+    named = bool(o.get("named"))
+    case = (config, seed) if named else None
+    held = in_spec(plan, config)
     folder = str(o.get("spec_folder") or os.getcwd())
     module, attr = split_import_path(plan.target)
     given = o.get("episode_timeout")
     limit = TRY_LIMIT_S if given is None else float(given)
+    # A named case records the call as the spec's [capture] says, as a sweep records each of its
+    # calls; a plain trial calls the rollout bare.
+    recorder = dataclasses.asdict(spec.capture) if named and spec.capture is not None else None
     call = _trial.call_once(
-        module, attr, folder=folder, config=config, seed=seed, limit=limit, on_output=on_output
+        module,
+        attr,
+        folder=folder,
+        config=config,
+        seed=seed,
+        limit=limit,
+        on_output=on_output,
+        capture=recorder,
     )
-    again = _try_command(o, plan.typed_target, again=True)
+    again = _try_command(o, plan.typed_target, again=True, case=case)
     condition = _look.condition_words(config)
 
-    def failed(message: str, frames: Sequence[tuple[str, str]] = ()) -> Trial:
+    def failed(
+        message: str,
+        frames: Sequence[tuple[str, str]] = (),
+        *,
+        ended: str,
+        during: str | None = None,
+        outcome: str | None = None,
+    ) -> Trial:
+        # The document a call that was made and failed prints under --json: how it ended, on
+        # which case and seed. The words of ``ended`` are fixed; ``during`` is said for a raise
+        # and a timeout only.
         return Trial(
             verdict="failed",
             sentence=_final(message),
-            payload={},
+            payload={
+                "call": {
+                    "condition": config,
+                    "seed": seed,
+                    "in_spec": held,
+                    "ended": ended,
+                    "during": during,
+                    "outcome": outcome,
+                    "seconds": float(call.seconds),
+                    "printed": int(call.printed),
+                }
+            },
             next=(again,),
             failed=True,
             error=_final(message),
@@ -3205,10 +3340,14 @@ def try_once(
 
     if call.ended == "timeout":
         what = "importing the target" if call.during == "import" else "the rollout"
-        return failed(f"{what} ran past {_limit_words(call.limit)} and was ended")
+        return failed(
+            f"{what} ran past {_limit_words(call.limit)} and was ended",
+            ended="timeout",
+            during="import" if call.during == "import" else "call",
+        )
     if call.ended == "exited":
         code = "" if call.exit_code is None else f" (exit {call.exit_code})"
-        return failed(f"the rollout ended its own process before it returned{code}")
+        return failed(f"the rollout ended its own process before it returned{code}", ended="exited")
     if call.ended == "raised":
         frames: list[tuple[str, str]] = []
         if call.raised is not None:
@@ -3221,12 +3360,21 @@ def try_once(
             _log_traceback(call.traceback, list(o.get("typed") or []))
             frames.append(("traceback", str(_ERRORS_LOG)))
         what = "importing the target" if call.during == "import" else "the rollout"
-        return failed(f"{what} raised {_python_words(call.kind, call.message)}", frames)
+        return failed(
+            f"{what} raised {_python_words(call.kind, call.message)}",
+            frames,
+            ended="raised",
+            during="import" if call.during == "import" else "call",
+        )
     if call.ended == "not an episode":
-        return failed(f"the rollout returned a value of type {call.kind}, not an Episode")
+        return failed(
+            f"the rollout returned a value of type {call.kind}, not an Episode",
+            ended="not_an_episode",
+        )
     if call.ended == "unstorable":
         return failed(
-            f"the rollout returned an Episode whose meta cannot be stored: {call.message}"
+            f"the rollout returned an Episode whose meta cannot be stored: {call.message}",
+            ended="unstorable",
         )
     episode = dict(call.episode or {})
     outcome = str(episode["outcome"])
@@ -3235,13 +3383,16 @@ def try_once(
     if listed and outcome not in listed:
         return failed(
             f'the rollout returned the outcome "{outcome}", which [declare] does not list; it '
-            f"lists {_join_words(listed)}"
+            f"lists {_join_words(listed)}",
+            ended="undeclared_outcome",
+            outcome=outcome,
         )
     t, horizon = episode["t"], episode["horizon"]
     meta = dict(episode.get("meta") or {})
     details = [
         ("condition", condition),
         ("seed", str(seed)),
+        *([("case", f"named on the command line; {_CASE_WORDS[held]}")] if named else []),
         ("outcome", f"{outcome} ({_outcome_kind(spec, outcome)})"),
         ("t", f"{_look.fmt_num(t)} of {_look.fmt_num(horizon)} {spec.t_unit}"),
     ]
@@ -3271,9 +3422,10 @@ def try_once(
                 "printed": int(call.printed),
                 "model_calls": model_calls,
                 "tokens": tokens,
+                "in_spec": held,
             }
         },
-        next=(_try_command(o, plan.typed_target, again=False),),
+        next=(_try_command(o, plan.typed_target, again=False, case=case),),
         details=tuple(details),
     )
 
