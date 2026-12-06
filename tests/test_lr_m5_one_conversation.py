@@ -1721,10 +1721,30 @@ def test_o15_capture_is_applied_by_a_sweep_and_by_a_named_case_and_not_by_the_tw
     Python lines, run by a caller that installed nothing, call it with none."""
     pytest.importorskip("opentelemetry.sdk", reason="capture lives behind the [agent] extra")
     amend(here)
-    swept = here.run(
-        "--store", "runs", "sweep", "captured.toml", "--yes", "--max-mde", "1", "--salt", SALT
+    # Amended 2026-12-06 (M5B-8): the sweep installs Prove's recorder, which stays installed in
+    # the process that ran it, so it runs as the installed command in a process of its own, as
+    # the suite's capture tests run theirs; this process never installs one.
+    swept = subprocess.run(
+        [
+            str(Path(sys.executable).parent / COMMAND),
+            "--store",
+            "runs",
+            "sweep",
+            "captured.toml",
+            "--yes",
+            "--max-mde",
+            "1",
+            "--salt",
+            SALT,
+        ],
+        cwd=here.root,
+        env=here.child_env(),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=300,
     )
-    assert swept.code == 0, swept.text[-1500:]
+    assert swept.returncode == 0, swept.stderr[-1500:]
     (row,) = stored_rows(here.root / "runs")
     assert row["meta"].get("provider") is True, row["meta"]
     stored = span_names(row["meta"].get("trace"))

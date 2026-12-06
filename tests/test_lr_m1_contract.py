@@ -362,7 +362,8 @@ NAMED: dict[str, list[tuple[str, str, str]]] = {
     ],
     SWEEP: [
         ("`schema`", "the string `poisson-prove.sweep/1`", "always"),
-        ("`verdict`", "one of `plan`, `done`, `stopped`, `ok`, `refused`", "always"),
+        # Amended 2026-12-06 (M5A2-1): a failed call prints a document; its verdict is `failed`.
+        ("`verdict`", "one of `plan`, `done`, `stopped`, `ok`, `refused`, `failed`", "always"),
         ("`sentence`", "string", "always"),
         ("`next`", "list of strings", "always"),
         ("`run_id`, `run_name`", "string", "when `verdict` is `plan` or `done`"),
