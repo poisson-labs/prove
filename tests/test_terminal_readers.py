@@ -37,6 +37,7 @@ import re
 import select
 import signal
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -284,17 +285,83 @@ def chain(error: BaseException) -> Iterator[BaseException]:
         e = e.__cause__ or e.__context__
 
 
-def group_gone(pgid: int) -> bool:
-    """Whether no process of the group is left, waiting for a killed one to be reaped."""
-    stop = time.monotonic() + 10
+def group_gone(pgid: int, wait: float = 10) -> bool:
+    """Whether no process of the group is left, waiting up to ``wait`` seconds for a killed one to
+    be reaped. ``killpg(pgid, 0)`` answers ESRCH once no process of the group is left. While a killed
+    one waits to be reaped it answers success on Linux, and EPERM on macOS when every process left
+    is such a one (the kernel signals no zombie, and finding none to signal in a group that still
+    exists is EPERM). Both are waited through; only ESRCH is gone."""
+    stop = time.monotonic() + wait
     while True:
         try:
             os.killpg(pgid, 0)
         except ProcessLookupError:
             return True
+        except PermissionError:
+            pass
         if time.monotonic() > stop:
             return False
         time.sleep(0.01)
+
+
+def is_zombie(pid: int) -> bool:
+    """Whether ``pid`` has exited and is not yet reaped: its state in ``/proc`` on Linux, by ``ps``
+    elsewhere."""
+    if Path("/proc/self/stat").exists():
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        except OSError:
+            return False
+        return stat.rsplit(")", 1)[1].split()[0] == "Z"
+    shown = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=30)
+    return shown.stdout.strip().startswith("Z")
+
+
+@pytest.mark.parametrize(("answers", "gone"), [
+    (["eperm", "eperm", "esrch"], True),
+    (["alive", "eperm", "alive", "esrch"], True),
+    (["eperm"] * 1000, False),
+    (["alive"] * 1000, False),
+], ids=["eperm-then-esrch", "alive-and-eperm-then-esrch", "eperm-throughout", "alive-throughout"])
+def test_group_gone_waits_through_eperm_and_is_gone_only_at_esrch(monkeypatch: pytest.MonkeyPatch, answers: list[str],
+                                                                  gone: bool) -> None:
+    """``group_gone`` over a scripted ``killpg``: EPERM (macOS, every process left a zombie) and
+    success (a process left, or on Linux a zombie) are both waited through; ESRCH is gone; past the
+    wait it is not gone."""
+    left = list(answers)
+
+    def killpg(pgid: int, sig: int) -> None:
+        assert (pgid, sig) == (4242, 0)
+        answer = left.pop(0) if len(left) > 1 else left[0]
+        if answer == "esrch":
+            raise ProcessLookupError(errno.ESRCH, "No such process")
+        if answer == "eperm":
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "killpg", killpg)
+    assert group_gone(4242, wait=0.3) is gone
+
+
+def test_group_gone_on_a_killed_group_not_yet_reaped_then_reaped() -> None:
+    """A real group: a child in a session of its own, killed and not yet reaped. ``killpg(pgid, 0)``
+    then answers EPERM on macOS and success on Linux, and ``group_gone`` reads both as not gone;
+    once the child is reaped it is gone."""
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+        stop = time.monotonic() + PATIENCE
+        while not is_zombie(proc.pid):
+            assert time.monotonic() < stop, "the killed child never showed as exited and not reaped"
+            time.sleep(0.01)
+        if sys.platform == "darwin":
+            with pytest.raises(PermissionError):
+                os.killpg(proc.pid, 0)
+        else:
+            os.killpg(proc.pid, 0)
+        assert not group_gone(proc.pid, wait=0.2), "a killed child not yet reaped is still in its group"
+    finally:
+        proc.wait()
+    assert group_gone(proc.pid, wait=PATIENCE)
 
 
 # ---------- the tail written at exit is kept ----------

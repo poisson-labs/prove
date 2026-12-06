@@ -590,7 +590,7 @@ def check_page(rel: str, install: Install, tmp: Path, quickstart: Path | None = 
     finally:
         try:
             os.killpg(shell.pid, signal.SIGKILL)  # whatever the page left running
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):  # macOS: EPERM when all that is left is exited
             pass
     said = [line for line in stderr.splitlines() if line.strip() and "setlocale" not in line]
     if said:
