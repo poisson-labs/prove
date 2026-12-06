@@ -113,8 +113,8 @@ def test_a_red_or_skipped_check_closes_the_gate() -> None:
 
 def test_publish_needs_the_job_and_runs_only_when_it_passed() -> None:
     publish = jobs("release.yml")["publish"]
-    assert sorted(publish["needs"]) == sorted(["build", JOB])
-    assert "if" not in publish, "the default: every need passed"
+    assert JOB in publish["needs"] and "build" in publish["needs"]
+    assert publish["if"] == "github.event_name == 'push'", "every need passed, and only on a tag's push"
 
 
 def test_the_release_job_reads_nothing_and_publishes_nothing() -> None:

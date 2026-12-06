@@ -97,8 +97,18 @@ git tag -s vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z
 The tag runs `release.yml`: it checks that the tag, the version and the CHANGELOG agree and that no
 commit names an assistant or a personal address (`.github/lanes/history.py`), builds the sdist and the wheel from the tagged tree, runs the packaging and hygiene tests on those two files,
 and publishes them to PyPI by trusted publishing. Beside `build`, the same `tasks-check` job as
-the gate's runs Tasks' Prove check on a labelled build of the tagged tree, and `publish` waits for
-both: a red check stops the release. Nothing slow runs at a release.
+the gate's runs Tasks' Prove check on a labelled build of the tagged tree, and `clean-install`
+installs the built wheel into a fresh environment outside the checkout, runs `poisson-prove` there,
+writes the keyless demo with `init --demo --with-setup` and plans it with `sweep --dry-run`
+(`.github/lanes/clean_install.py`). Then `testpypi` uploads the same two files to TestPyPI and
+`testpypi-check` checks that TestPyPI serves them byte for byte and that the wheel it serves
+passes the same clean install. `publish` waits for all of these: a red job stops the release.
+Both uploads run in the `pypi` environment, so each waits for its reviewer's approval. Nothing slow
+runs at a release.
+
+"Run workflow" on `release.yml` runs every job but `publish`. On a branch the `pypi`
+environment refuses the two upload jobs, which deploys only from tags, so `build`, `tasks-check`
+and `clean-install` are what a branch can check before a tag.
 
 ## The docs are tested
 
