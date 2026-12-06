@@ -34,7 +34,9 @@ STYLE = ROOT / "src" / "poisson_prove" / "_ui_bundle" / "style.css"
 BEFORE_SHA256 = "92e71488c2824c056252be9a7b340e7fc138d15359fbcb7431bcfc6fa267d85f"
 # First run M6 (M6A-3, ruled 2026-11-23): a third amendment, the dated note that a declared rate
 # is printed as written, which sits before the terminal app's section.
-TYPE_RULE, BANNER, RATE_NOTE = CHANGES
+# Amended 2026-12-05 (M4B-4): a fourth, the dated note on rule 9's refusal document, which sits
+# after the rate note and before the terminal app's section.
+TYPE_RULE, BANNER, RATE_NOTE, REFUSAL_NOTE = CHANGES
 SANS = "system-ui"
 MONO = "ui-monospace"
 
@@ -56,8 +58,13 @@ def _section(text: str, heading: str) -> str:
 
 def test_the_fixture_is_the_two_amendments_of_the_file_before() -> None:
     """On the file as it was, each old text occurs once: the fixture can be applied. This holds the
-    fixture to the file's history: green before the change and after it."""
+    fixture to the file's history: green before the change and after it.
+
+    Amended 2026-12-05 (M4B-4): the second dated note, on rule 9's refusal document, is taken out
+    first, from directly before the terminal app's section; the rate note then sits where it did."""
     undone = _look().replace(BANNER["new"], "").replace(TYPE_RULE["new"], TYPE_RULE["old"])
+    assert undone.count(REFUSAL_NOTE["new"] + REFUSAL_NOTE["before"]) == 1
+    undone = undone.replace(REFUSAL_NOTE["new"], "")
     # First run M6: the dated note is taken back out too, and it sits before the section it names.
     assert undone.count(RATE_NOTE["new"] + RATE_NOTE["before"]) == 1
     undone = undone.replace(RATE_NOTE["new"], "")
@@ -66,7 +73,7 @@ def test_the_fixture_is_the_two_amendments_of_the_file_before() -> None:
     assert undone.count(BANNER["before"]) == 1
 
 
-@pytest.mark.parametrize("change", CHANGES, ids=["type-rule", "banner", "rate-note"])
+@pytest.mark.parametrize("change", CHANGES, ids=["type-rule", "banner", "rate-note", "refusal-note"])
 def test_each_amendment_is_in_the_file_once(change: dict[str, str]) -> None:
     assert _look().count(change["new"]) == 1, change["what"]
 

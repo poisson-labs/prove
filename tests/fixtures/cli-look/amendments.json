@@ -14,6 +14,11 @@
       "what": "a dated note, before the terminal app's section: a declared rate is printed as written",
       "before": "## The terminal app\n",
       "new": "## Dated notes\n\n- 2026-11-23, rule 10's dollars: a rate a person declared is printed as they wrote it, not cut to\n  two significant digits. Poisson Prove prints what a sweep spec declares one rollout costs this\n  way (`800 rollouts at $0.0274 each`), so the count times the rate gives the amount printed\n  beside it. The amount itself is printed by rule 10.\n\n"
+    },
+    {
+      "what": "a second dated note, after the first: a refusal a reader acts on by number may also print its document on stdout",
+      "before": "## The terminal app\n",
+      "new": "- 2026-12-05, rule 9's refusal document: a refusal a reader acts on by number may also print its\n  document on stdout, with verdict `refused` and the exit code unchanged; its `error:` and `next:`\n  lines still go to stderr, in text. Poisson Prove's power gate does this when it refuses a sweep\n  run with `--json`.\n\n"
     }
   ]
 }

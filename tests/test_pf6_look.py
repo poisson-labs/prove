@@ -89,7 +89,7 @@ from pf6_support import (
 #: First run M6 (M6A-3, ruled 2026-11-23): the file gained a dated note after the exit-code table,
 #: that a declared rate is printed as written; its first 120 lines are as they were.
 # Amended 2026-12-05 (M4B-2): the second dated note, on rule 9's refusal document.
-LOOK_SHA256 = "827ce91f2449b7d88376de157568260ad2688468b72dbebf42e4e7d2d11dd498"
+LOOK_SHA256 = "0ead7604c5925eeb8ca4275dce4388bfc00f1f33f7796783c33bb42d5990b047"
 BASE_SHA256 = "af0bb656e8a955befbdcdc031cce7c78d62248cd3b90adebf1e63d837298ce79"
 PREFIX_SHA256 = "fca2017b1923ed0725d54fd8829e288f677b75a78b93eff12bd862ad07312697"
 #: The look file's two added sections, the terminal app and the static UI, each from its heading to the next one (or the end).
