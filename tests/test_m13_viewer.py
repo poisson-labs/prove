@@ -183,7 +183,10 @@ VOID_TAGS = {"br", "meta", "img", "hr", "input", "link", "col", "area", "base", 
 
 HOSTILE = "".join(["<", "/script><img src=x onerror=", chr(34), "alert(1)", chr(34), ">&", chr(34)])
 
-BIND_TIMEOUT_S = 15.0
+#: How long a test waits for the server to bind. Through the command line that covers the whole
+#: comparison ``serve`` builds before it binds, which takes 10 to 15 s on a loaded hosted runner;
+#: a wait cut short leaves that run going into the next test. A pass never waits it out.
+BIND_TIMEOUT_S = 120.0
 STOP_TIMEOUT_S = 15.0
 REQUEST_TIMEOUT_S = 15.0
 
