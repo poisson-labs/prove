@@ -8,8 +8,9 @@ to ``$GITHUB_STEP_SUMMARY`` (or prints, outside Actions) a table row: the lane, 
 tests run and how they ended, the wall time against the lane's budget, and the machine's load
 average sampled every five seconds while the lane ran. With ``--over SECONDS`` it also lists
 every test whose setup, call and teardown together took longer, slowest first: the code lane's
-measure of which tests are slow on the runner. Exits with pytest's exit code. A lane over its
-budget is reported, not failed.
+measure of which tests are slow on the runner. The test report (``junit.xml``) carries the
+processor's model name as ``processor`` on its root, so ``shards.py measure`` can scale its times.
+Exits with pytest's exit code. A lane over its budget is reported, not failed.
 """
 
 from __future__ import annotations
@@ -64,6 +65,15 @@ def processor() -> str:
     return "-"
 
 
+def stamp(junit: Path, model: str) -> None:
+    """Write the processor's model name into the report, as ``processor`` on its root."""
+    if not junit.exists():
+        return
+    tree = ET.parse(junit)
+    tree.getroot().set("processor", model)
+    tree.write(junit, encoding="utf-8", xml_declaration=True)
+
+
 def clock(seconds: float) -> str:
     return f"{int(seconds // 60)}:{int(seconds % 60):02d}"
 
@@ -91,6 +101,8 @@ def main(argv: list[str]) -> int:
     wall = time.monotonic() - start
     done.set()
     sampler.join()
+    model = processor()
+    stamp(junit, model)
     n = counts(junit)
     passed = n["tests"] - n["failures"] - n["errors"] - n["skipped"]
     verdict = "within" if wall <= budget else "over"
@@ -104,7 +116,7 @@ def main(argv: list[str]) -> int:
         f"{clock(budget)} ({verdict})",
         load,
         os.cpu_count(),
-        processor(),
+        model,
         code,
     ]
     header = "| " + " | ".join(columns) + " |\n" + "|---" * len(columns) + "|\n"

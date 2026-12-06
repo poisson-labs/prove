@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -300,19 +301,22 @@ def test_pf10_4_the_gate_runs_lint_and_the_sharded_code_suite_on_linux_and_311()
 
 
 @pytest.mark.parametrize(("table", "wrong"), [
-    ("1: --dist=loadfile tests/test_a.py\n2: tests/test_b.py\n   tests/test_c.py\n3: rest\nbackends: tests/test_d.py\n", None),
-    ("1: tests/test_a.py\n2: tests/test_a.py\n3: rest\nbackends: tests/test_d.py\n", "tests/test_a.py is in 1 and 2"),
-    ("1: tests/test_a.py\n2: tests/test_b.py\nbackends: tests/test_d.py\n", "0 shards are rest; exactly one must be"),
-    ("1: tests/test_a.py\n3: rest\nbackends: tests/test_d.py\n", "the numbered shards are ['1', '3'], not 1 to 2"),
-    ("1: tests/test_a.py\n2: rest\nbackends: tests/test_d.py tests/test_z.py\n", "tests/test_z.py (backends) is not a test file"),
-    ("1: tests/test_a.py\n2: rest\n", "no backends entry"),
-    ("1: --dist=loadfile tests/test_a.py\n2: tests/test_b.py\n   tests/test_c.py\n3: rest\nbackends: tests/test_d.py\n"
+    ("1: --dist=loadfile tests/test_a.py\n2: tests/test_b.py\n   tests/test_c.py\n3: measured\nbackends: tests/test_d.py\n", None),
+    ("1: tests/test_a.py\n2: tests/test_a.py\n3: measured\nbackends: tests/test_d.py\n", "tests/test_a.py is in 1 and 2"),
+    ("1: tests/test_a.py\n2: tests/test_b.py\nbackends: tests/test_d.py\n", "no numbered shard says measured; at least one must"),
+    ("1: tests/test_a.py\n3: measured\nbackends: tests/test_d.py\n", "the numbered shards are ['1', '3'], not 1 to 2"),
+    ("1: tests/test_a.py\n2: measured\nbackends: tests/test_d.py tests/test_z.py\n", "tests/test_z.py (backends) is not a test file"),
+    ("1: tests/test_a.py\n2: measured\n", "no backends entry"),
+    ("1: --dist=loadfile tests/test_a.py\n2: tests/test_b.py\n   tests/test_c.py\n3: measured\nbackends: tests/test_d.py\n"
      "math1: tests/test_a.py\nmath2: rest\n", None),
-    ("1: tests/test_a.py\n2: rest\nbackends: tests/test_d.py\nmath1: tests/test_b.py\nmath2: tests/test_b.py tests/test_c.py\n",
+    ("1: tests/test_a.py\n2: measured\nbackends: tests/test_d.py\nmath1: tests/test_b.py\nmath2: tests/test_b.py tests/test_c.py\n",
      "tests/test_b.py is in math1 and math2"),
-    ("1: tests/test_a.py\n2: rest\nbackends: tests/test_d.py\nmath1: tests/test_z.py\nmath2: rest\n", "tests/test_z.py (math1) is not a test file"),
-], ids=["a-good-table", "a-file-twice", "no-rest", "a-gap", "not-a-test-file", "no-backends",
-        "math-entries", "a-file-twice-in-the-math-entries", "a-math-entry-not-a-test-file"])
+    ("1: tests/test_a.py\n2: measured\nbackends: tests/test_d.py\nmath1: tests/test_z.py\nmath2: rest\n", "tests/test_z.py (math1) is not a test file"),
+    ("1: tests/test_a.py\n2: measured\n3: rest\nbackends: tests/test_d.py\n", "3 says rest: only a math entry may, and then nothing else"),
+    ("1: tests/test_a.py\n2: measured\nbackends: measured tests/test_d.py\n", "backends says measured: only a numbered shard may"),
+], ids=["a-good-table", "a-file-twice", "no-measured-shard", "a-gap", "not-a-test-file", "no-backends",
+        "math-entries", "a-file-twice-in-the-math-entries", "a-math-entry-not-a-test-file", "rest-in-a-code-shard",
+        "measured-outside-the-numbered-shards"])
 def test_pf10_4_the_shard_table_puts_every_test_file_in_exactly_one_place(table: str, wrong: str | None) -> None:
     shards = import_script("shards")
     tests = ["tests/test_a.py", "tests/test_b.py", "tests/test_c.py", "tests/test_d.py", "tests/test_e.py", "tests/test_f.py"]
@@ -320,17 +324,55 @@ def test_pf10_4_the_shard_table_puts_every_test_file_in_exactly_one_place(table:
     found = shards.problems(parsed, tests)
     if wrong is None:
         assert found == []
-        assert shards.paths(parsed, "3", tests) == ["tests/test_e.py", "tests/test_f.py"], "rest leaves out every named file"
-        assert shards.paths(parsed, "2", tests) == ["tests/test_b.py", "tests/test_c.py"]
-        assert shards.paths(parsed, "1", tests) == ["--dist=loadfile", "tests/test_a.py"], "an option is the shard's own"
+        assert shards.paths(parsed, "3", tests, {}) == ["tests/test_e.py", "tests/test_f.py"], "the measured shard takes every unnamed file"
+        assert shards.paths(parsed, "2", tests, {}) == ["tests/test_b.py", "tests/test_c.py"]
+        assert shards.paths(parsed, "1", tests, {}) == ["--dist=loadfile", "tests/test_a.py"], "an option is the shard's own"
         assert shards.problems(parsed, tests, 4) == ["the table has 3 shards and the matrix runs 4"]
         if "math2" in parsed:
-            # The math entries are a second cut of the same files: they take nothing from the code shards' rest.
+            # The math entries are a second cut of the same files: they take nothing from the code shards' spread.
             assert shards.paths(parsed, "math1", tests) == ["tests/test_a.py"]
             math_rest = shards.paths(parsed, "math2", tests)
             assert "tests/test_a.py" not in math_rest and {"tests/test_b.py", "tests/test_c.py", "tests/test_e.py", "tests/test_f.py"} <= set(math_rest)
     else:
         assert wrong in found, found
+
+
+def test_pf10_4_the_measured_shards_share_the_unnamed_files_by_time_and_a_new_file_goes_where_time_is_least() -> None:
+    shards = import_script("shards")
+    tests = [f"tests/test_{c}.py" for c in "abcdefg"]
+    parsed = shards.parse("1: --dist=loadfile tests/test_a.py\n2: measured tests/test_b.py\n3: measured\n4: measured\n"
+                          "backends: tests/test_d.py\n")
+    times = {"tests/test_a.py": 500.0, "tests/test_b.py": 100.0, "tests/test_c.py": 300.0, "tests/test_e.py": 200.0,
+             "tests/test_f.py": 100.0}
+    # Longest first, each into the shard with the least time so far, a shard's named files counted. test_g.py has no
+    # time and counts as the mean of the measured files, 240 s.
+    ran = {name: shards.paths(parsed, name, tests, times) for name in ("1", "2", "3", "4")}
+    assert ran == {"1": ["--dist=loadfile", "tests/test_a.py"], "2": ["tests/test_b.py", "tests/test_e.py"],
+                   "3": ["tests/test_c.py"], "4": ["tests/test_f.py", "tests/test_g.py"]}
+    once = [path for paths in ran.values() for path in shards.files(paths)] + ["tests/test_d.py"]
+    assert sorted(once) == sorted(tests), "every file runs once, the backends job's in that job"
+    assert ran == {name: shards.paths(parsed, name, list(reversed(tests)), times) for name in ran}, "the order the files are found in changes nothing"
+
+
+def test_pf10_4_the_gate_s_measured_times_are_the_reference_processor_s() -> None:
+    data = json.loads((SCRIPTS / "times.json").read_text(encoding="utf-8"))
+    assert data["speed"][data["reference"]] == 1.0
+    assert all(factor > 0 for factor in data["speed"].values()) and all(s >= 0 for s in data["seconds"].values())
+
+
+def test_pf10_4_measure_sums_each_file_and_scales_it_to_the_reference_processor(tmp_path: Path) -> None:
+    shards = import_script("shards")
+    (tmp_path / "shard-1").mkdir()
+    (tmp_path / "shard-1" / "junit.xml").write_text(
+        '<testsuites processor="Fast"><testsuite><testcase classname="tests.test_x" name="one" time="3.0"/>'
+        '<testcase classname="tests.test_x" name="two" time="1.0"/><testcase classname="tests.test_y" name="one" time="2.0"/>'
+        "</testsuite></testsuites>", encoding="utf-8")
+    other = tmp_path / "other.xml"
+    other.write_text('<testsuites processor="Unseen"><testsuite><testcase classname="tests.test_y" name="two" time="5.0"/>'
+                     "</testsuite></testsuites>", encoding="utf-8")
+    seconds, unknown = shards.measured(shards.reports([str(tmp_path / "shard-1"), str(other)]), {"Fast": 0.5})
+    assert seconds == {"tests/test_x.py": 8.0, "tests/test_y.py": 9.0}
+    assert unknown == [f"{other}: Unseen"], "a processor with no factor is named, and its times taken as they are"
 
 
 def test_pf10_4_nightly_runs_the_code_suite_on_every_python_on_linux_and_macos_and_math_and_slow_on_every_python() -> None:
@@ -520,7 +562,7 @@ def test_pf10_8_a_lane_writes_its_count_wall_time_budget_load_and_slow_tests_to_
         "import time\n\n\ndef test_passes():\n    time.sleep(1.2)\n\n\ndef test_fails():\n    assert False\n", encoding="utf-8")
     summary = tmp_path / "summary.md"
     done = subprocess.run([sys.executable, str(SCRIPTS / "lane.py"), "demo", "300", "--over", "1", "-q", "-p", "no:cacheprovider", "test_two.py"],
-                          cwd=tmp_path, env={"GITHUB_STEP_SUMMARY": str(summary), "PATH": "/usr/bin:/bin"},
+                          cwd=tmp_path, env={"GITHUB_STEP_SUMMARY": str(summary), "PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path)},
                           capture_output=True, text=True, timeout=120)
     assert done.returncode == 1, done.stdout + done.stderr
     header, _, row, *listed = summary.read_text(encoding="utf-8").splitlines()
@@ -535,6 +577,8 @@ def test_pf10_8_a_lane_writes_its_count_wall_time_budget_load_and_slow_tests_to_
     assert "processor" in cells, "the processor's model name, read on the runner"
     if models:
         assert cells["processor"] == models[0].strip()
+    (junit,) = tmp_path.glob("lane-demo-*/junit.xml")
+    assert ET.parse(junit).getroot().get("processor") == cells["processor"], "the report names the processor its times were taken on"
 
 
 def test_pf10_8_every_job_that_runs_tests_runs_them_through_the_lane_script() -> None:
