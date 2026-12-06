@@ -2,6 +2,13 @@
 invariants O1 to O14 and the edge cases of the Lab Release Spec, section 7 (LR-38 to LR-42 as
 ruled 2026-11-28; ``--config @PATH`` as ruled 2026-12-05).
 
+Amended 2026-12-06 by the spec's lab amendment (M5L-1, M5L-4, M5L-8, ruled 2026-12-06 10:26;
+M5 Session A2): O15, O16, O17 and O14's added sentence, in the section at the end. A named case
+installs the spec's ``[capture]`` and a plain trial does not (M5L-1, so the ``[capture]`` edge test
+moved); a trial's call that was made and failed prints a ``failed`` document under ``--json``,
+exit 1 unchanged (M5L-4, so O10's failed-call test moved); ``poisson_prove.store.config_hash`` is
+among the page's Python names (M5L-8).
+
 What M5 promises, in one line: ``poisson-prove sweep --try --config JSON --seed N`` calls the
 rollout once, in a process of its own, on the case and seed given, as a stored conversation was
 called, stores nothing and is not sized by the power gate; ``sweep --try --json``'s ``try`` object
@@ -67,6 +74,23 @@ directory and the file it was imported from; it returns an Episode whose ``t`` i
   the same spec is the control, showing the probe sees both when they are applied.
 - (m) The docs and the CHANGELOG are pinned by facts (backticked names, a command's words), not
   sentences.
+- (n) *A provider was installed* (O15): the probe rollout writes into its Episode's ``meta`` under
+  ``provider`` whether ``opentelemetry.trace.get_tracer_provider()`` is an SDK ``TracerProvider``
+  when it is called, and opens two spans of its own, a step and inside it a ``chat`` model call
+  with 3 tokens in and 5 out. "The span with the name the stored row's trace holds" is read as
+  every span name the stored row's trace holds being in the named case's trace. The two Python
+  lines are run as O13 runs them, by a caller that installs nothing.
+- (o) *K3's endings* (O16) are made by rollouts that end that way. "A raise while the call's own
+  process imports the target" is a module whose second import raises: the check imports it first,
+  in a process of its own, and the call's own process second (measured at d4f16b0); the count is
+  reset before each command.
+- (p) *O16's "stderr is d4f16b0's"* is read as: under ``--json`` stderr is byte for byte what the
+  same command prints there without ``--json`` (equal at d4f16b0, measured), and that text is
+  held by K3. ``next`` is the list of stderr's ``next:`` lines.
+- (q) *The ``failed`` document*: ``schema``, ``verdict`` and ``sentence`` first and ``next`` last;
+  no ``try``; ``call`` holds at least section 7.3's eight keys (a key may be added within ``/1``).
+  The page's ``call.ended`` and ``call.during`` rows are compared with section 2.2's as sets of
+  words.
 
 **Placement.** The code suite (no mark): every case runs on this machine, keyless. O4 makes up to
 24 trial calls.
@@ -92,6 +116,11 @@ directory and the file it was imported from; it returns an Episode whose ``t`` i
 | section 7.3, options beside ``--try``, the text, the help | ``test_options_*``, ``test_text_*``, ``test_help_*`` |
 | section 7.5 edge cases | ``test_edge_*`` |
 | sections 7.6 and 9, docs and CHANGELOG | ``test_docs_*`` |
+| O14's added sentence (M5L-4): the ``call`` rows, ``failed`` among the words | ``test_o14_*call*``, ``test_o14_a_printed_failed_*``; the words: ``test_lr_m1_contract`` S4 |
+| O15 a named case installs ``[capture]`` (M5L-1); no trial applies ``[chaos]`` | ``test_o15_*``; ``test_edge_chaos_*`` |
+| O16 a failed call is a document under ``--json`` (M5L-4) | ``test_o16_*``; ``test_o10_a_failed_named_call_*``; before the call: ``test_o8_*``, ``test_o9_*``, ``test_o7_a_plain_*``, ``test_o15_a_capture_spec_without_*`` |
+| O17 ``config_hash`` on the page (M5L-8) | ``test_o17_*`` |
+| section 7.3's options table, ``--max-cost`` without ``[cost]`` | ``test_options_max_cost_on_a_named_case_of_a_spec_with_no_cost_*`` |
 """
 
 from __future__ import annotations
@@ -967,11 +996,15 @@ def test_o10_a_failed_named_call_exits_1_and_its_next_line_makes_the_same_call(
         "--target", target, "--config", as_json(O10_CASE), "--seed", str(O10_SEED), *more
     )
     assert r.code == 1, r.text[-1500:]
-    assert r.out == "", r.out
+    # Amended 2026-12-06 (M5L-4): stdout is the failed document, whose next is stderr's next:
+    # line; it was empty.
+    document = strict(r.out)
+    assert document["verdict"] == "failed", document
     assert len(r.errors) == 1, r.err
     if ending == "a raise":
         assert "raised in" in [label for label, _ in details(r.err)], r.err
     (line,) = r.nexts
+    assert document["next"] == [line], (document["next"], line)
     words = sh_words(line)
     assert words[:3] == [COMMAND, "sweep", "--try"], line
     assert json.loads(option(words, "--config") or "null") == O10_CASE and option(
@@ -1677,33 +1710,54 @@ def test_edge_chaos_is_applied_by_a_sweep_and_by_no_trial(here: Here) -> None:
         assert strict(r.out)["try"]["meta"] == {"block": False}
 
 
-def test_edge_capture_is_applied_by_a_sweep_and_by_no_trial(here: Here) -> None:
-    """Section 7.5, reading (l): a sweep stores the probe's own span as ``meta["trace"]``; a named
-    case returns no trace, so ``model_calls`` is null."""
-    (here.root / "captured.toml").write_text(
-        spec_toml(
-            target="probe:rollout",
-            replicates=1,
-            tasks=("search",),
-            rates=(0.3,),
-            outcomes=("resolved",),
-            failures=(),
-        )
-        + "\n[capture]\ninstrument = []\ncontent = false\nmax_observation_bytes = 16384\n",
-        encoding="utf-8",
-    )
+def test_o15_capture_is_applied_by_a_sweep_and_by_a_named_case_and_not_by_the_two_lines(
+    here: Here,
+) -> None:
+    """O15, section 7.5, readings (l) and (n). Amended 2026-12-06 (M5L-1; was
+    ``test_edge_capture_is_applied_by_a_sweep_and_by_no_trial``, which held that a named case
+    returns no trace): a sweep and a named case both call the probe with a tracer provider
+    installed, the named case's ``try.meta["trace"]`` holds the spans the stored row's trace holds,
+    and its ``model_calls`` counts its ``llm`` spans; the named case stores nothing; inspect's two
+    Python lines, run by a caller that installed nothing, call it with none."""
+    pytest.importorskip("opentelemetry.sdk", reason="capture lives behind the [agent] extra")
+    amend(here)
     swept = here.run(
         "--store", "runs", "sweep", "captured.toml", "--yes", "--max-mde", "1", "--salt", SALT
     )
     assert swept.code == 0, swept.text[-1500:]
     (row,) = stored_rows(here.root / "runs")
-    assert row["meta"].get("trace"), row["meta"]
+    assert row["meta"].get("provider") is True, row["meta"]
+    stored = span_names(row["meta"].get("trace"))
+    assert {"a2 step", "a2 model call"} <= stored, row["meta"]
+    before = tree(here.root)
     r = here.tried(
         "captured.toml", "--config", as_json(row["config"]), "--seed", str(int(row["seed"]))
     )
     assert r.code == 0, r.text[-1500:]
     trial = strict(r.out)["try"]
-    assert "trace" not in trial["meta"] and trial["model_calls"] is None, trial
+    assert trial["meta"].get("provider") is True, trial["meta"]
+    assert stored <= span_names(trial["meta"].get("trace")), (stored, trial["meta"])
+    llm = [s for s in trial["meta"]["trace"]["spans"] if s.get("kind") == "llm"]
+    assert llm and trial["model_calls"] == len(llm), (trial["model_calls"], llm)
+    assert trial["tokens"] == {"input": 3, "output": 5, "calls_with_tokens": 1}, trial["tokens"]
+    after = tree(here.root)
+    assert after == before, sorted(set(after) ^ set(before))
+    assert len(stored_runs(here.root / "runs")) == 1
+    # The two Python lines are a function call in the caller's own process: nothing installed.
+    shown = here.run("--store", "runs", "inspect", "latest", "--event", "resolved")
+    assert shown.code == 0, shown.text[-1500:]
+    imported, called = python_lines(shown.out)
+    code = f"{imported}\n_episode = {called}\nimport json\nprint(json.dumps(dict(_episode.meta)))\n"
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=here.root,
+        env=here.child_env(),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == {"provider": False}, done.stdout
 
 
 def test_edge_the_target_is_imported_from_the_specs_folder_and_the_call_keeps_the_working_directory(
@@ -1830,3 +1884,450 @@ def test_docs_the_0_6_0_entry_adds_the_named_case_and_changes_the_python_line() 
     assert len(added) == 1, items
     changed = [i for i in items if all(f"`{w}`" in i for w in ("True", "False", "None"))]
     assert len(changed) == 1, items
+
+
+# ---------- the lab amendment (2026-12-06): O14's added sentence, O15, O16, O17 ----------
+
+#: The amendment's rollouts, written by ``amend`` beside ``make``'s. Each says it was called, as
+#: the counting rollout does, but for the one whose import raises in the call's own process.
+AMENDED = {
+    # Reading (n): whether an OpenTelemetry SDK tracer provider is installed when it is called,
+    # and spans of its own: one step, and inside it one model call with tokens.
+    "captured_probe": HEAD
+    + """
+
+def rollout(cfg, seed):
+    _said(cfg, seed)
+    from opentelemetry import trace
+    try:
+        from opentelemetry.sdk.trace import TracerProvider
+        installed = isinstance(trace.get_tracer_provider(), TracerProvider)
+    except ImportError:
+        installed = False
+    tracer = trace.get_tracer("m5-a2-probe")
+    with tracer.start_as_current_span("a2 step"):
+        with tracer.start_as_current_span("a2 model call") as span:
+            span.set_attribute("gen_ai.operation.name", "chat")
+            span.set_attribute("gen_ai.usage.input_tokens", 3)
+            span.set_attribute("gen_ai.usage.output_tokens", 5)
+    return Episode(outcome="resolved", t=1, horizon=20, meta={"provider": installed})
+""",
+    "exiting": rollout_module("os._exit(3)"),
+    "unstorable": rollout_module(
+        'return Episode(outcome="resolved", t=1, horizon=20, meta={"kept": object()})'
+    ),
+    # Reading (o): imported once by the check, in a process of its own, and raising when the
+    # call's own process imports it, the second import. ``import_count`` resets it.
+    "imported_twice": """\
+import os
+from pathlib import Path
+
+_COUNT = Path(os.environ["M5_CALLS"]).with_name("imports.count")
+_SEEN = int(_COUNT.read_text()) + 1 if _COUNT.exists() else 1
+_COUNT.write_text(str(_SEEN))
+if _SEEN >= 2:
+    raise RuntimeError("imported a second time")
+"""
+    + rollout_module(BODIES["counting"]),
+}
+
+#: A spec of one condition at one replicate, with ``[capture]``: a sweep of it is given
+#: ``--max-mde 1``, and a plain trial of it too.
+CAPTURED_SPEC = (
+    spec_toml(
+        target="captured_probe:rollout",
+        replicates=1,
+        tasks=("search",),
+        rates=(0.3,),
+        outcomes=("resolved",),
+        failures=(),
+    )
+    + "\n[capture]\ninstrument = []\ncontent = false\nmax_observation_bytes = 16384\n"
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_amended_modules() -> Iterator[None]:
+    for name in AMENDED:
+        sys.modules.pop(name, None)
+    yield
+    for name in AMENDED:
+        sys.modules.pop(name, None)
+
+
+def amend(here: Here) -> None:
+    for name, body in AMENDED.items():
+        (here.root / f"{name}.py").write_text(body, encoding="utf-8")
+    (here.root / "captured.toml").write_text(CAPTURED_SPEC, encoding="utf-8")
+
+
+def import_count(here: Here) -> None:
+    here.log.with_name("imports.count").unlink(missing_ok=True)
+
+
+def span_names(trace: Any) -> set[str]:
+    if not isinstance(trace, dict):
+        return set()
+    return {str(span.get("name")) for span in trace.get("spans") or []}
+
+
+def stored_runs(store: Path) -> list[str]:
+    return sorted(p.name for p in store.iterdir() if (p / "manifest.json").is_file())
+
+
+# ---------- O15: a named case installs [capture]; no trial applies [chaos] ----------
+#
+# The sweep and the named case: ``test_o15_capture_is_applied_by_a_sweep_and_by_a_named_case_*``
+# in section 7.5 above (moved by M5L-1). [chaos]: ``test_edge_chaos_is_applied_by_a_sweep_and_by_no_trial``,
+# which stays.
+
+
+def test_o15_a_plain_trial_of_a_capture_spec_installs_nothing_and_returns_no_trace(
+    here: Here,
+) -> None:
+    """O15 (M5L-1, M5L-2): a plain trial calls the probe with no tracer provider installed and
+    returns no trace, as d4f16b0 does."""
+    pytest.importorskip("opentelemetry.sdk", reason="capture lives behind the [agent] extra")
+    amend(here)
+    r = here.tried("captured.toml", "--max-mde", "1", "--salt", SALT)
+    assert r.code == 0, r.text[-1500:]
+    trial = strict(r.out)["try"]
+    assert trial["meta"] == {"provider": False}, trial["meta"]
+    assert trial["model_calls"] is None and trial["tokens"] is None, trial
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["named", "plain"])
+def test_o15_a_capture_spec_without_the_agent_extra_is_refused_before_the_call_with_an_empty_stdout(
+    named: bool, here: Here
+) -> None:
+    """Section 7.5 (Carbon's finding 2.5) and section 7.3's "what still prints an empty stdout":
+    with OpenTelemetry hidden, the check refuses the spec, naming ``[capture]`` and the extra;
+    exit 1, stdout empty under ``--json``, nothing called."""
+    import test_pf11_setup_agent as pf11
+
+    amend(here)
+    child = pf11.run_child(
+        here.root,
+        here.root.parent / "hidden",
+        "sweep",
+        "captured.toml",
+        "--try",
+        *(
+            ["--config", as_json({"task_id": "search", "tool_fail_rate": 0.3}), "--seed", "1"]
+            if named
+            else []
+        ),
+        "--yes",
+        "--json",
+        hide=("opentelemetry",),
+        extra={"M5_CALLS": str(here.log)},
+    )
+    assert child.code == 1, (child.out[-500:], child.err[-1500:])
+    assert child.out == "", child.out
+    (error,) = [line for line in child.err.splitlines() if line.startswith("error: ")]
+    assert "[capture]" in error and "agent" in child.err, child.err
+    assert here.calls() == []
+
+
+# ---------- O16: a failed call is a document under --json ----------
+
+#: K3's endings: the target, more words, and ``call.ended``, ``call.during`` and ``call.outcome``.
+O16_ENDINGS: dict[str, tuple[str, tuple[str, ...], str, str | None, str | None]] = {
+    "a raise in the rollout": ("raising:rollout", (), "raised", "call", None),
+    "a raise while the call's own process imports the target": (
+        "imported_twice:rollout",
+        (),
+        "raised",
+        "import",
+        None,
+    ),
+    "a timeout": ("sleeping:rollout", ("--episode-timeout", "1"), "timeout", "call", None),
+    "a process that ends itself": ("exiting:rollout", (), "exited", None, None),
+    "a value that is not an Episode": ("not_an_episode:rollout", (), "not_an_episode", None, None),
+    "an Episode whose meta cannot be stored": ("unstorable:rollout", (), "unstorable", None, None),
+    "an outcome [declare] does not list": (
+        "undeclared:rollout",
+        (),
+        "undeclared_outcome",
+        None,
+        "mystery",
+    ),
+}
+#: Section 7.3 step 1's ``call`` keys. A build may add keys within ``/1``.
+CALL_KEYS = {"condition", "seed", "in_spec", "ended", "during", "outcome", "seconds", "printed"}
+
+
+@pytest.mark.parametrize("which", ["named", "plain"])
+@pytest.mark.parametrize("ending", list(O16_ENDINGS))
+def test_o16_a_failed_call_under_json_prints_one_failed_document_and_stderr_as_without_json(
+    ending: str, which: str, here: Here
+) -> None:
+    """O16, readings (o), (p) and (q): exit 1; stdout one ``sweep/1`` document, verdict
+    ``failed``, no ``try``, a ``call`` object saying how the call ended, on which case and seed,
+    and whether the case is the spec's, its ``next`` the ``next:`` lines of stderr; stderr the
+    one without ``--json`` prints."""
+    amend(here)
+    target, more, ended, during, outcome = O16_ENDINGS[ending]
+    if which == "named":
+        words = ["--config", as_json(O10_CASE), "--seed", str(O10_SEED)]
+        condition, seed, held = O10_CASE, O10_SEED, False
+    else:
+        words = ["--salt", SALT]
+        condition, seed, held = FIRST, derive_seed(SALT, config_hash(FIRST), 0), True
+    ran = {}
+    for json_ in (True, False):
+        import_count(here)
+        ran[json_] = here.tried("--target", target, *words, *more, json_=json_)
+        assert ran[json_].code == 1, ran[json_].text[-1500:]
+    r = ran[True]
+    document = strict(r.out)
+    assert document["schema"] == SCHEMA and document["verdict"] == "failed", document
+    assert list(document)[:3] == ["schema", "verdict", "sentence"] and list(document)[-1] == "next"
+    assert isinstance(document["sentence"], str) and document["sentence"], document
+    assert "try" not in document, document
+    call = document["call"]
+    assert CALL_KEYS <= set(call), sorted(call)
+    assert (call["ended"], call["during"], call["outcome"]) == (ended, during, outcome), call
+    assert (call["condition"], call["seed"], call["in_spec"]) == (condition, seed, held), call
+    assert type(call["seed"]) is int and type(call["in_spec"]) is bool, call
+    seconds = call["seconds"]
+    assert isinstance(seconds, int | float) and not isinstance(seconds, bool) and seconds >= 0, call
+    assert type(call["printed"]) is int and call["printed"] == 0, call
+    assert len(r.errors) == 1 and r.nexts and document["next"] == r.nexts, (document, r.err)
+    assert r.err == ran[False].err, (r.err, ran[False].err)
+    text = ran[False].out.splitlines()
+    assert (
+        text
+        and text[0].startswith("try  ")
+        and not [line for line in text if line.lstrip().startswith(("{", "ok  "))]
+    ), text
+    called = here.calls()
+    if during != "import" and called:
+        assert {(json.dumps(c["cfg"], sort_keys=True), c["seed"]) for c in called} == {
+            (json.dumps(condition, sort_keys=True), seed)
+        }, called
+
+
+def test_o16_with_config_alone_the_failed_documents_seed_is_the_one_the_call_used(
+    here: Here,
+) -> None:
+    r = here.tried("--target", "raising:rollout", "--config", as_json(O10_CASE))
+    assert r.code == 1, r.text[-1500:]
+    (made,) = here.calls()
+    call = strict(r.out)["call"]
+    assert (call["condition"], call["seed"]) == (O10_CASE, made["seed"]), (call, made)
+
+
+def test_o16_a_no_at_the_question_under_json_prints_the_stopped_document_and_calls_nothing(
+    here: Here,
+) -> None:
+    """O16: an ending decided before the call's process starts prints no ``failed`` document.
+    A wrong command line (O8), a target the check refuses (O9) and the gate's refusal of a plain
+    trial (O7) are held above, and ``[capture]`` without its extra by O15's refusal test."""
+    r = here.run(
+        "sweep",
+        "--try",
+        "--target",
+        "raising:rollout",
+        "--config",
+        as_json(O10_CASE),
+        "--seed",
+        str(O10_SEED),
+        "--json",
+        stdin=Terminal("n\n"),
+    )
+    assert r.code == 0, r.text[-1500:]
+    assert strict(r.out)["verdict"] == "stopped"
+    assert here.calls() == []
+
+
+# ---------- O14's added sentence: the call rows, failed among the words ----------
+
+#: Section 2.2's ``call`` rows, in the page's layout (reading (i)); every ``call.*`` row reads
+#: ``always`` on the page, as the ``try.*`` rows do.
+CALL_ROWS = [
+    ("`call`", "object", "when `verdict` is `failed`"),
+    ("`call.condition`", "object", "always"),
+    ("`call.seed`", "whole number", "always"),
+    ("`call.in_spec`", "true or false", "always"),
+    (
+        "`call.ended`",
+        "one of `raised`, `timeout`, `exited`, `not_an_episode`, `unstorable`, `undeclared_outcome`",
+        "always",
+    ),
+    ("`call.during`", "one of `import`, `call`, or null", "always"),
+    ("`call.outcome`", "string or null", "always"),
+    ("`call.seconds`", "number", "always"),
+    ("`call.printed`", "whole number", "always"),
+]
+
+
+def call_rows() -> Any:
+    m1 = _m1()
+    return m1.read_rows(
+        [["Key", "Type", "Present"], *map(list, CALL_ROWS)], m1.page_rows, "the spec"
+    )
+
+
+def as_read(row: Any) -> Any:
+    """A row as read, with a closed list's words as a set: the order a page writes them in is not
+    the spec's to fix."""
+    kind, when = row
+    return (kind.name, frozenset(kind.words), kind.null, when)
+
+
+def test_o14_the_sweep_table_lists_the_call_keys_from_0_6_0() -> None:
+    m1 = _m1()
+    on_page, spec = m1.page_rows(m1.SWEEP), call_rows()
+    missing = [m1.shown(path) for path in spec if path not in on_page]
+    assert not missing, missing
+    moved = {
+        m1.shown(path): (on_page[path], row)
+        for path, row in spec.items()
+        if as_read(on_page[path]) != as_read(row)
+    }
+    assert not moved, moved
+    (row,) = [line for line in m1.key_table(m1.SWEEP) if line[0] == "`call`"]
+    assert "0.6.0" in row[2], row
+
+
+@pytest.mark.parametrize("which", ["named", "plain"])
+def test_o14_a_printed_failed_document_holds_every_key_the_page_names(
+    which: str, here: Here
+) -> None:
+    r = here.tried(
+        "--target",
+        "raising:rollout",
+        *(["--config", as_json(NESTED), "--seed", str(TOP)] if which == "named" else []),
+    )
+    assert r.code == 1, r.text[-1500:]
+    m1 = _m1()
+    document = strict(r.out)
+    found = m1.problems(document, m1.page_rows(m1.SWEEP))
+    assert not found, found
+    assert not m1.problems(document, call_rows()), document
+
+
+def test_o14_a_removed_call_ended_or_call_seed_fails_by_name() -> None:
+    """The ``call`` rows held against ``failed`` documents with one key taken out each."""
+    m1 = _m1()
+    good = {
+        "condition": {},
+        "seed": 1,
+        "in_spec": False,
+        "ended": "raised",
+        "during": "call",
+        "outcome": None,
+        "seconds": 0.1,
+        "printed": 0,
+    }
+    for key in ("ended", "seed"):
+        doc = {
+            "schema": SCHEMA,
+            "verdict": "failed",
+            "sentence": "s",
+            "call": {k: v for k, v in good.items() if k != key},
+            "next": [],
+        }
+        assert f"call.{key} is not there" in m1.problems(doc, call_rows()), key
+    whole = {"schema": SCHEMA, "verdict": "failed", "sentence": "s", "call": good, "next": []}
+    assert m1.problems(whole, call_rows()) == []
+    gone = {k: v for k, v in whole.items() if k != "call"}
+    assert m1.problems(gone, call_rows()) == ["call is not there"]
+
+
+# ---------- O17: config_hash is on the page ----------
+
+
+def test_o17_the_python_names_list_config_hash_and_it_imports() -> None:
+    """O17 (M5L-8): the page's Python names name ``poisson_prove.store.config_hash``, and the
+    name, imported as written, is the function a stored row's ``config_hash`` comes from."""
+    import importlib
+
+    m1 = _m1()
+    named = set(m1.TICK.findall(m1.section(m1.page(), "python names")))
+    assert "poisson_prove.store.config_hash" in named, sorted(named)
+    module, _, attr = "poisson_prove.store.config_hash".rpartition(".")
+    function = getattr(importlib.import_module(module), attr)
+    assert function is config_hash and function(LAST) == config_hash(dict(reversed(LAST.items())))
+
+
+def test_o17_every_stored_row_of_the_packaged_example_carries_config_hash_of_its_config(
+    here: Here,
+) -> None:
+    """O17: green at d4f16b0, pinned so it keeps."""
+    for name in ("prove.toml", "counting.py"):
+        (here.root / name).unlink()
+    made = here.run("init", "--example")
+    assert made.code == 0, made.text[-1500:]
+    swept = here.run(
+        "--store", "runs", "sweep", "--yes", "--replicates", "2", "--max-mde", "1", "--salt", SALT
+    )
+    assert swept.code == 0, swept.text[-1500:]
+    rows = stored_rows(here.root / "runs")
+    assert rows
+    wrong = [row["config"] for row in rows if config_hash(row["config"]) != row["config_hash"]]
+    assert not wrong, wrong
+
+
+O17_CASES = {
+    "as stored": LAST,
+    "its keys in another order": {"tool_fail_rate": 1.0, "task_id": "refund"},
+    "1 for 1.0": {"task_id": "refund", "tool_fail_rate": 1},
+}
+
+
+def test_o17_a_named_cases_condition_hashes_to_the_stored_rows_config_hash(here: Here) -> None:
+    """O17: a named case of a stored row's config, as stored, with its keys in another order and
+    with ``1`` for ``1.0``: ``config_hash(try.condition)`` is the row's ``config_hash``. Green at
+    d4f16b0, pinned so it keeps."""
+    swept = here.run(
+        "--store", "runs", "sweep", "--yes", "--replicates", "2", "--max-mde", "1", "--salt", SALT
+    )
+    assert swept.code == 0, swept.text[-1500:]
+    (row, *_) = [row for row in stored_rows(here.root / "runs") if row["config"] == LAST]
+    for name, cfg in O17_CASES.items():
+        r = here.tried("--config", as_json(cfg), "--seed", str(int(row["seed"])))
+        assert r.code == 0, (name, r.text[-1500:])
+        condition = strict(r.out)["try"]["condition"]
+        assert condition == cfg and config_hash(condition) == row["config_hash"], (name, condition)
+
+
+# ---------- section 7.3's options table: --max-cost on a spec with no [cost] ----------
+
+
+def test_options_max_cost_on_a_named_case_of_a_spec_with_no_cost_exits_0_with_its_note(
+    here: Here,
+) -> None:
+    """Section 7.3's options table (M5L-5): taken and not held whether or not the spec declares
+    ``[cost]``. Green at d4f16b0, and it says so: finding 3.2's exit 1 is a sweep's."""
+    r = here.tried("--config", as_json(LAST), "--seed", "1", "--max-cost", "0")
+    assert r.code == 0, r.text[-1500:]
+    assert len(here.calls()) == 1
+    assert any("--max-cost" in note for note in r.notes), r.notes
+
+
+# ---------- sections 7.6 and 9 as amended: the docs and the CHANGELOG ----------
+
+
+def test_docs_the_sweep_page_names_the_failed_document_and_its_call_object() -> None:
+    """Section 7.6 as amended (M5L-4), by facts (reading (m))."""
+    named = ticked(page_text("commands/sweep.md"))
+    assert {"failed", "call"} <= named, sorted({"failed", "call"} - named)
+
+
+def test_docs_the_0_6_0_entry_has_the_amendments_three_lines() -> None:
+    """Section 9 as amended: ``[capture]`` on a named case (M5L-1), the ``failed`` document
+    (M5L-4), ``config_hash`` among the Python names (M5L-8), one item each."""
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    (entry,) = re.findall(r"^## 0\.6\.0.*?(?=^## )", text, flags=re.M | re.S)
+    items = [item for item in re.split(r"\n(?=- )", entry) if item.startswith("- ")]
+    wanted = {
+        "capture": ("`[capture]`", "--config", "--seed"),
+        "failed": ("`failed`", "`call`", "--json"),
+        "config_hash": ("`poisson_prove.store.config_hash`",),
+    }
+    found = {
+        name: [i for i in items if all(w in i for w in words)] for name, words in wanted.items()
+    }
+    assert all(len(hits) == 1 for hits in found.values()), found

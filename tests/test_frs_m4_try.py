@@ -47,7 +47,9 @@ of the setup-agent tests and the demo agent ``init --demo`` writes.
 - (h) Under ``--json`` a good call is one ``poisson-prove.sweep/1`` document, verdict ``ok``, with
   a ``try`` object holding ``condition``, ``seed``, ``outcome``, ``t``, ``horizon``, ``meta``,
   ``seconds`` and ``printed``; a failed call leaves stdout empty, with the same exit code and the
-  ``error:`` line on stderr, as every refusal under ``--json`` does.
+  ``error:`` line on stderr, as every refusal under ``--json`` does. Amended 2026-12-06 (M5L-4):
+  a failed call's stdout is one ``poisson-prove.sweep/1`` document with verdict ``failed`` and a
+  ``call`` object (Lab Release Spec section 7.3); exit code and stderr are unchanged.
 - (i) "The first condition in the spec's order" is the first value of every axis, as the spec file
   writes them.
 - (j) ``--try`` with ``--dry-run``, ``--resume`` or ``--pair-with`` is a wrong command line (exit
@@ -604,11 +606,18 @@ def test_k4_json_is_one_sweep_document_with_a_try_object(tmp_path: Path) -> None
     assert "run_id" not in doc and "run_name" not in doc, sorted(doc)
 
 
-def test_k4_a_failed_call_under_json_leaves_stdout_empty_with_the_same_exit_code(tmp_path: Path) -> None:
+def test_k4_a_failed_call_under_json_prints_the_failed_document_with_the_same_exit_code(tmp_path: Path) -> None:
+    """Amended 2026-12-06 (M5L-4; was ``test_k4_a_failed_call_under_json_leaves_stdout_empty_with_the_same_exit_code``):
+    stdout is one ``failed`` document instead of empty. It holds none of what the rollout printed,
+    counts the line it printed and gives the trial as its ``next``; stderr and the exit code are as
+    they were."""
     repo = counted(tmp_path, f'print("{BANNER}"); raise ValueError("no")')
     child = tried(repo, tmp_path, "--yes", "--json")
     assert child.code == 1, child.result
-    assert child.out == "", child.out
+    doc = document(child.out)
+    assert doc["verdict"] == "failed" and "try" not in doc, doc
+    assert doc["call"]["printed"] == 1 and doc["next"] == [TRY], doc
+    assert BANNER not in child.out, child.out
     assert len(error_lines(child.err)) == 1 and child.err.count(BANNER) == 1, child.err
     assert child.result.nexts == [TRY], child.result.nexts
 

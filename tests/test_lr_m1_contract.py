@@ -64,6 +64,12 @@ gains ``refused``, the eleven keys of the refusal are named rows there when ``ve
 refusals this build prints (``REFUSALS``, which 0.5.0 printed no document for) are read by
 ``test_s2_*`` and ``test_s4_*`` beside the corpus.
 
+Amended 2026-12-06 (M5L-4; a trial's call that was made and failed, as a document):
+``sweep/1``'s closed list gains ``failed``, and one ``failed`` document this build prints
+(``FAILED``: ``sweep --try --json`` on a rollout that raises, exit 1, which 0.5.0 printed nothing
+on stdout for) is read by ``test_s4_*`` beside the corpus and the refusals. Its ``call`` keys are
+held against the page by ``test_lr_m5_one_conversation.py`` (O14, O16).
+
 **Suite.** The code suite. Every command runs as a child process.
 
 **Invariant-to-test map**
@@ -120,6 +126,13 @@ KEPT = [name for name, entry in COMMANDS.items() if entry["document"]]
 REFUSALS: dict[str, list[str]] = {
     "sweep-refused-paired": ["sweep", "prove.toml", "--dry-run", "--json", "--store", "no-runs", "--replicates", "20"],
     "sweep-refused-one-conversation": ["sweep", "one.toml", "--dry-run", "--json", "--store", "no-runs"],
+}
+#: Amended 2026-12-06 (M5L-4): a trial whose call was made and failed, as a document, printed by
+#: this build from the corpus's folder, exit 1. 0.5.0 printed nothing on stdout for it.
+FAILED: dict[str, list[str]] = {
+    "sweep-try-failed": [
+        "sweep", "listing.toml", "--try", "--yes", "--json", "--store", "no-runs", "--max-mde", "1", "--target", "stability_targets:rollout_raises",
+    ],
 }
 SWEEPS = [name for name in KEPT if COMMANDS[name]["argv"][0] == "sweep"]
 READS = [name for name in KEPT if COMMANDS[name]["argv"][0] != "sweep"]
@@ -424,7 +437,8 @@ def named_rows(schema: str) -> Rows:
 WORDS: dict[str, tuple[str, ...]] = {
     DIFF: ("safer", "worse", "trade", "no significant change", "too small to tell", "higher", "lower", "mixed"),
     CHECK: ("passed", "failed"),
-    SWEEP: ("plan", "done", "stopped", "ok", "refused"),
+    # Amended 2026-12-06 (M5L-4): ``failed``, a trial's call that was made and failed.
+    SWEEP: ("plan", "done", "stopped", "ok", "refused", "failed"),
     RUNS: ("ok",),
     "cell": ("worse", "safer", "higher", "lower", "unchanged"),
     "interrupted": ("stopped",),
@@ -528,6 +542,9 @@ def _replay(staging: Path) -> None:
         if entry["argv"][0] == "sweep":
             keep(name, prove(sweeps, *entry["argv"]))
     for name, argv in REFUSALS.items():
+        keep(name, prove(reads, *argv))
+    # Amended 2026-12-06 (M5L-4).
+    for name, argv in FAILED.items():
         keep(name, prove(reads, *argv))
 
 
@@ -781,8 +798,9 @@ def test_s4_the_pages_closed_lists_are_the_specs_and_each_verdict_row_carries_it
 @pytest.mark.parametrize("schema", list(SCHEMAS.values()))
 def test_s4_the_words_this_build_prints_over_the_corpus_are_exactly_the_pages_list(schema: str, replayed: Callable[[str], Ran]) -> None:
     """S4, reading (g): the page lists no word the commands never say and the commands say no
-    word the page does not list. Over the corpus every word of each list is printed."""
-    documents = [d for d in (replayed(name).doc for name in [*KEPT, *REFUSALS]) if d["schema"] == schema]
+    word the page does not list. Over the corpus every word of each list is printed. Amended
+    2026-12-06 (M5L-4): the corpus read here holds ``FAILED`` too, so ``failed`` is printed."""
+    documents = [d for d in (replayed(name).doc for name in [*KEPT, *REFUSALS, *FAILED]) if d["schema"] == schema]
     words = page_words()
     assert {d["verdict"] for d in documents} == set(words[schema])
     if schema in (DIFF, CHECK):
