@@ -25,6 +25,11 @@ All notable changes to Poisson Prove are written here. The format follows
 - `diff --json` and `check --json` name the two runs they compared (`runs`, `run_names`) and give
   what each was priced at (`cost`). `diff --json --conversations` lists every conversation with
   its outcome in each run, matched by seed.
+- `sweep --try --config JSON --seed N` calls the rollout once on the condition and seed you give,
+  as a stored conversation was called, and is not sized by the power check; either option may be
+  given alone. `--config @PATH` reads the object from a file. `sweep --try --json`'s `try` object
+  gains `in_spec`, whether the condition is one of the spec's. `inspect` prints that command for
+  the episode it shows, as a `next:` line under its two Python lines.
 
 ### Changed
 
@@ -40,6 +45,9 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ### Fixed
 
+- `inspect`'s second Python line writes the config as Python (`True`, `False`, `None`, strings in
+  double quotes), so it runs for a config with a boolean or a null; 0.5.0 wrote it as JSON, and
+  the line raised `NameError` when run.
 - `diff --json` and `diff --full` under the paired test no longer exit 3 with a
   `ZeroDivisionError` when a condition both runs hold has no replicate in common; 0.5.0 had the
   crash. The tree keeps that condition as one of its units with no matched pairs and a change of

@@ -92,6 +92,8 @@ _METHODS: tuple[str, ...] = core.METHODS
 _LATEST_PARTIAL = core.LATEST_PARTIAL
 _REPORT_FILES = ("report.md", "heatmap.svg", "receipt.html")
 _SNIPPET_MARKER = "# reproduce one episode"
+#: The largest seed ``sweep --try --seed`` takes: a signed 64-bit whole number.
+_SEED_TOP = 2**63 - 1
 _DIFF_ONLY_FLAGS = (
     "method",
     "methods",
@@ -622,6 +624,20 @@ def _build_parser(io: _IO) -> _Parser:
         action="store_true",
         help="call the rollout once, for real, on this machine, on the spec's first condition, "
         "and say how it ended; nothing is stored (default: run the sweep)",
+    )
+    sweep.add_argument(
+        "--config",
+        metavar="JSON",
+        help="with --try, the condition to call the rollout on, a JSON object, or @PATH to read "
+        "it from a file; a named case is one call, not sized by the power check (default: the "
+        "spec's first condition)",
+    )
+    sweep.add_argument(
+        "--seed",
+        metavar="N",
+        help=f"with --try, the seed to call the rollout with, 0 to {_SEED_TOP}; a named case is "
+        "one call, not sized by the power check (default: the seed replicate 0 of the condition "
+        "gets under the salt)",
     )
     sweep.add_argument(
         "--yes",
@@ -2118,6 +2134,119 @@ def _sweep_overrides(ns: argparse.Namespace, state: _State) -> dict[str, Any]:
     return out
 
 
+#: A seed as ``--seed`` takes it: ASCII decimal digits, no sign, no leading zero.
+_SEED_DIGITS = re.compile(r"0|[1-9][0-9]*")
+
+
+def _seed_of(text: str) -> int:
+    """``--seed`` as the whole number it names, or a wrong command line."""
+    if text.isascii() and _SEED_DIGITS.fullmatch(text) and int(text) <= _SEED_TOP:
+        return int(text)
+    raise _Usage(
+        f"--seed takes a whole number from 0 to {_SEED_TOP} (2^63 - 1), written in decimal "
+        f"digits with no sign and no leading zero; got {_look.word(text)}",
+        [f"{_COMMAND} sweep --help"],
+    )
+
+
+def _strict_json_object(text: str) -> dict[str, Any]:
+    """A JSON object read strictly: no ``NaN`` or infinity, no number a 64-bit float cannot
+    hold, no key given twice, an object at the top. Raises ``ValueError`` saying what is wrong;
+    the object keeps its keys in the order given and each value as ``json`` reads it."""
+
+    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        held: dict[str, Any] = {}
+        for key, value in items:
+            if key in held:
+                raise ValueError(f"the key {json.dumps(key)} is given twice in one object")
+            held[key] = value
+        return held
+
+    def constant(word: str) -> Any:
+        raise ValueError(f"{word} is not a JSON number")
+
+    def check(value: Any) -> None:
+        if isinstance(value, dict):
+            for item in value.values():
+                check(item)
+        elif isinstance(value, list):
+            for item in value:
+                check(item)
+        elif isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("a number is too large for a 64-bit float")
+        elif isinstance(value, int) and not isinstance(value, bool):
+            try:
+                float(value)
+            except OverflowError:
+                raise ValueError("an integer is too large for a 64-bit float") from None
+
+    value = json.loads(text, object_pairs_hook=pairs, parse_constant=constant)
+    if not isinstance(value, dict):
+        raise ValueError(f"the top level is {type(value).__name__}, not an object")
+    check(value)
+    return value
+
+
+def _config_of(text: str) -> dict[str, Any]:
+    """``--config`` as the object it gives: JSON on the command line, or ``@PATH``, the same
+    read from that file as UTF-8. Anything else is a wrong command line."""
+    from poisson_prove.store import config_hash
+
+    shown = "--config"
+    if text.startswith("@"):
+        path = text[1:]
+        shown = f"--config @{path}"
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            why = exc.strerror if isinstance(exc, OSError) and exc.strerror else "not UTF-8 text"
+            raise _Usage(
+                f"{shown}: the file {_look.word(path)} cannot be read ({why.lower()}); --config "
+                "takes a JSON object, or @PATH to read one from a file",
+                [f"{_COMMAND} sweep --help"],
+            ) from None
+    try:
+        config = _strict_json_object(text)
+        config_hash(config)
+    except (ValueError, TypeError, OverflowError, RecursionError) as exc:
+        reason = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        raise _Usage(
+            f"{shown} takes one JSON object, read as strict JSON: {reason}",
+            [f"{_COMMAND} sweep --help"],
+        ) from None
+    return config
+
+
+def _named_case(ns: argparse.Namespace) -> dict[str, Any]:
+    """The case ``--config`` and ``--seed`` name, read and checked before the spec is: the
+    overrides they add to the trial's plan, empty for a plain trial."""
+    config, seed = getattr(ns, "config", None), getattr(ns, "seed", None)
+    if config is None and seed is None:
+        return {}
+    if seed is not None and ns.salt is not None:
+        raise _Usage(
+            "--seed names the seed, and --salt derives one; give one of the two",
+            [f"{_COMMAND} sweep --help"],
+        )
+    sizing = [
+        flag
+        for flag, value in (("--replicates", ns.replicates), ("--max-mde", ns.max_mde))
+        if value is not None
+    ]
+    if sizing:
+        raise _Usage(
+            f"{' and '.join(sizing)} size a sweep, and a case named by --config or --seed is one "
+            "call, not sized",
+            [f"{_COMMAND} sweep --help"],
+        )
+    named: dict[str, Any] = {"named": True}
+    if config is not None:
+        named["case_config"] = _config_of(config)
+    if seed is not None:
+        named["case_seed"] = _seed_of(seed)
+    return named
+
+
 def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
     """``sweep --try``: check the setup as ``--dry-run`` does, say what the one call is, ask, make
     the call in a process of its own and say how it ended. Nothing is stored. What the rollout
@@ -2139,7 +2268,8 @@ def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
             f"--try calls the rollout once and stores nothing; it takes no {', '.join(given)}",
             [f"{_COMMAND} sweep --try", f"{_COMMAND} sweep --help"],
         )
-    planned = core.plan(None, store=store, overrides=_sweep_overrides(ns, state))
+    named = _named_case(ns)
+    planned = core.plan(None, store=store, overrides={**_sweep_overrides(ns, state), **named})
     _notes_of(io, planned)
     if not ns.json:
         io.verdict("try", core.trial_sentence(planned))
@@ -2204,6 +2334,13 @@ def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
 def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
     if ns.try_once:
         return _cmd_try(ns, io, store, state)
+    given = [flag for flag in ("config", "seed") if getattr(ns, flag, None) is not None]
+    if given:
+        raise _Usage(
+            f"{' and '.join('--' + flag for flag in given)}: given only with --try, to name the "
+            "one case it calls",
+            [f"{_COMMAND} sweep --help"],
+        )
     planned = core.plan(None, store=store, overrides=_sweep_overrides(ns, state))
     _notes_of(io, planned)
     if not ns.json:
@@ -3168,9 +3305,45 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
     reproduce = result.reproduce
     io.code(_SNIPPET_MARKER)
     io.code(f"from {reproduce['module']} import {reproduce['function']}")
-    config = json.dumps(reproduce["config"], sort_keys=True)
+    config = _python_literal(reproduce["config"])
     io.code(f"{reproduce['function']}({config}, seed={reproduce['seed']})")
+    if result.try_line is not None:
+        io.next(result.try_line)
     return 0
+
+
+def _python_string(text: str) -> str:
+    """A string as a Python literal in double quotes, ASCII only: JSON's own escapes, which
+    Python reads the same, and ``\\U`` for a character JSON would write as two halves."""
+    if all(ord(ch) <= 0xFFFF for ch in text):
+        return json.dumps(text)
+    return (
+        '"'
+        + "".join(json.dumps(ch)[1:-1] if ord(ch) <= 0xFFFF else f"\\U{ord(ch):08x}" for ch in text)
+        + '"'
+    )
+
+
+def _python_literal(value: Any) -> str:
+    """A stored config as Python source that evaluates to it: ``True``, ``False`` and ``None``
+    where JSON has ``true``, ``false`` and ``null``, strings in double quotes, keys sorted. For a
+    config of strings and numbers it reads the same as JSON."""
+    if value is None:
+        return "None"
+    if isinstance(value, bool):
+        return "True" if value else "False"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return repr(value)
+    if isinstance(value, str):
+        return _python_string(value)
+    if isinstance(value, Mapping):
+        items = (f"{_python_string(str(k))}: {_python_literal(value[k])}" for k in sorted(value))
+        return "{" + ", ".join(items) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_python_literal(item) for item in value) + "]"
+    return _python_string(str(value))
 
 
 def _cmd_runs(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:

@@ -48,7 +48,8 @@ _CALL = r"""
 import json, os, sys
 
 sys.dont_write_bytecode = True
-_scratch, _folder, _module, _attr, _path, _config, _seed = json.loads(sys.argv[1])
+with open(sys.argv[1], encoding="utf-8") as _request:
+    _scratch, _folder, _module, _attr, _path, _config, _seed = json.load(_request)
 sys.path[:] = [_folder, *(p for p in _path if p != _folder)]
 
 
@@ -245,20 +246,26 @@ def call_once(
     exit_code: int | None = None
     with tempfile.TemporaryDirectory(prefix="poisson-prove-try-") as held:
         scratch = Path(held)
-        request = json.dumps(
-            [
-                str(scratch),
-                folder,
-                module,
-                attr,
-                list(sys.path if path is None else path),
-                dict(config),
-                seed,
-            ]
+        # The request is a file, not an argument: a config can be longer than one argument of a
+        # command line may be (128 KB on Linux).
+        request = scratch / "request.json"
+        request.write_text(
+            json.dumps(
+                [
+                    str(scratch),
+                    folder,
+                    module,
+                    attr,
+                    list(sys.path if path is None else path),
+                    dict(config),
+                    seed,
+                ]
+            ),
+            encoding="utf-8",
         )
         try:
             proc = _session.start(
-                [sys.executable, "-B", "-c", _CALL, request],
+                [sys.executable, "-B", "-c", _CALL, str(request)],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

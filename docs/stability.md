@@ -149,6 +149,15 @@ stopped after work started, `ok` for `sweep --try`, `refused` for a sweep the po
 | `wall_time_s` | number | when `verdict` is `done`, and in a sweep stopped after work started |
 | `stopped_by` | string or null | when `verdict` is `done`, and in a sweep stopped after work started |
 | `try` | object | when `verdict` is `ok` |
+| `try.condition` | object | always |
+| `try.seed` | whole number | always |
+| `try.outcome` | string | always |
+| `try.t`, `.horizon`, `.seconds` | number | always |
+| `try.meta` | object | always |
+| `try.printed` | whole number | always |
+| `try.model_calls` | whole number or null | always |
+| `try.tokens` | object or null | always |
+| `try.in_spec` | true or false: whether the condition called is one of the spec's conditions | always; from 0.6.0 |
 | `run_salt` | string: the salt the run's seeds are derived from | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.6.0 |
 | `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.6.0 |
 | `reason` | the string `underpowered`: which refusal this is | when `verdict` is `refused`; from 0.6.0 |
@@ -279,6 +288,7 @@ These options keep their names and meanings within `/1`.
 | `sweep` | `SPEC.toml`, `--target`, `--replicates`, `--dry-run`, `--yes`, `--name`, `--note`, `--pair-with`, `--salt`, `--max-mde`, `--max-cost`, `--max-rollouts`, `--try` |
 | `diff`, `check` | `RUN` (the two runs), `--event` (repeatable), `--method`, `--q` |
 | `diff` | `--conversations` (with `--json`), from 0.6.0 |
+| `sweep` | `--config` and `--seed` (with `--try`), from 0.6.0 |
 | `check` | `--fail-on` |
 
 `--pair-with RUN` is the way to give a sweep an earlier run's seeds: the new run takes that run's
@@ -304,6 +314,64 @@ types only ever gain optional additions. [Python API](python.md#reading-a-run) g
 The values inside `CONFIDENCE_THRESHOLDS` and the value of `DEFAULT_Q` change only with a
 `Changed` entry in the CHANGELOG.
 
+## One conversation
+
+A conversation a sweep stored can be called again by its condition and seed, alone, outside a
+sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold within `/1`:
+
+- `poisson-prove sweep --try --config '{"task_id": "refund", "tool_fail_rate": 0.55}' --seed 2226271928`
+  calls the rollout once with exactly that `cfg` and that `seed`, in a process of its own on this
+  machine, with the spec's folder first on the import path, and stores nothing. `--config @PATH`
+  reads the object from a file. It is not sized by the power check. `--json` prints its `try`
+  object, whose keys are in the `poisson-prove.sweep/1` table above.
+- Importing the rollout's module with the spec's folder first on Python's import path and calling
+  `<function>(<config>, seed=<seed>)` passes the rollout what the sweep passed it; the command
+  above is that call made by Prove. `python -c` and an interactive Python started in the spec's
+  folder have it first; a script run from elsewhere runs
+  `sys.path.insert(0, "<the spec's folder>")` first.
+- `inspect --json`'s `reproduce` gives the four values, `module`, `function`, `config` and
+  `seed`, for the first listed episode, and each item of its `episodes` gives a listed episode's
+  keys below. These keys keep within `/1`, though `inspect/1` is otherwise not one of the four
+  documents. `inspect` prints the two Python lines, and the command as its `next:` line.
+- The same four values are in a `poisson-prove.runs/1` entry's `target` and a `Store.read` row's
+  `config` and `seed`.
+
+| Key | Type | Present |
+|---|---|---|
+| `reproduce` | object: the first listed episode's call | always, unless no episode is listed |
+| `reproduce.module`, `.function` | string | always |
+| `reproduce.config` | object | always |
+| `reproduce.seed` | whole number | always |
+
+| Key | Type | Present |
+|---|---|---|
+| `episodes[].config_hash` | string: the condition's cell key | always |
+| `episodes[].config` | object | always |
+| `episodes[].seed`, `.replicate_index` | whole number | always |
+| `episodes[].outcome` | string or null: null for an episode that ended in an error | always |
+| `episodes[].t` | number or null | always |
+| `episodes[].error` | string or null | always |
+
+What is not promised, and why:
+
+- A number in a stored config comes back as a float. A sweep that passed `3` stores it, and gives
+  it back from `Store.read`, `reproduce` and the Python line, as `3.0`, so the call made from a
+  stored config passes `3.0` where the sweep passed `3`. A rollout that tells an `int` from a
+  `float` sees the difference.
+- Neither the trial nor the two lines apply the spec's `[chaos]` or `[capture]`: a conversation a
+  sweep stored under injected faults is not called again by its config and seed alone, and the
+  trial's `model_calls` counts only a trace the rollout returns itself.
+- The working directory is not part of the call. A sweep, a trial and the two lines each run in
+  the directory they were started in, and Prove sets none, so a rollout that opens a file by a
+  relative path behaves the same only when started in the same directory.
+- What Prove promises is the arguments. Whether the conversation ends the same way is the
+  rollout's doing: a rollout that calls a live model is not replayed by its seed alone.
+- A seed above 2^53 is printed exactly; a reader whose JSON numbers are 64-bit floats (JavaScript,
+  `jq`) reads it inexactly, so such a reader keeps it as text.
+- The `next:` line is written for a POSIX shell, as every `next:` line Prove prints is.
+- A config longer than a command line takes (about 128 KB for one argument on Linux) cannot be
+  given on the command line; `--config @PATH` takes it from a file.
+
 ## What the promise does not cover
 
 - The text a command prints without `--json`.
@@ -312,6 +380,8 @@ The values inside `CONFIDENCE_THRESHOLDS` and the value of `DEFAULT_Q` change on
 - The command text inside `next`.
 - `serve --json` and the dashboard page's own structure.
 - `inspect/1`, `report/1`, `where/1` and `init/1`, which keep the artifact format's rule (a key is
-  added, never removed or renamed, within a version) and have no named table here.
+  added, never removed or renamed, within a version) and have no named table here, but for
+  `inspect/1`'s `reproduce` and the keys of its `episodes` items, which [One
+  conversation](#one-conversation) names.
 - The order of keys inside an object.
 - Any module [Python API](python.md#private-modules) lists as private.

@@ -2,7 +2,8 @@
 
 Prints the episodes of one run that ended in an outcome, or in an error of a kind: each with its
 condition, its seed and, when the run stored one, its trace, step by step. It ends with a snippet
-that reproduces the first of them: the rollout, called with that condition and that seed. It is
+that reproduces the first of them: the rollout, called with that condition and that seed, as two
+lines of Python and as the command that makes the same call. It is
 the one verb that reads what a rollout put in `meta`. Identical errors print as one traceback with
 a count of the episodes that have it, each of them on a line of its own under it.
 
@@ -79,6 +80,64 @@ t: …
 from poisson_prove.examples.mock_agent import rollout_patched
 …
 ```
+
+The snippet's last three lines call the first listed episode again. The first two are Python: the
+import, and the call with the config written as a Python literal (`True`, `False` and `None` where
+the stored JSON has `true`, `false` and `null`, strings in double quotes, keys sorted), so they run
+as they are pasted. The third is the `next:` line, the same call made by Prove:
+
+<!-- docs-check: skip: the config and seed are the first listed episode's, which differ from run to run -->
+```text
+# reproduce one episode
+from poisson_prove.examples.mock_agent import rollout_patched
+rollout_patched({"task_id": "refund", "tool_fail_rate": 0.3}, seed=1181467602)
+  next: poisson-prove sweep --try --target poisson_prove.examples.mock_agent:rollout_patched --config "{\"task_id\":\"refund\",\"tool_fail_rate\":0.3}" --seed 1181467602
+```
+
+The `next:` line is `poisson-prove sweep --try` with the spec when the run was swept from a spec
+file other than `prove.toml` (named by its file name), `--target` with the run's own target, so a
+run swept with `--target` is called on that target, `--config` with the episode's config, `--seed`
+with its seed, and `--store` when you typed one. It has no `--yes` and no `--json`: it is for you
+at a terminal, and asks before the call. Its config is compact JSON with every character outside
+ASCII written as a `\u` escape, and each word is quoted for a POSIX shell (double quotes, with
+`"`, `\`, `$` and the backquote escaped, and `!` written outside them), as every `next:` line
+Prove prints is; on Windows, run it from a POSIX shell such as Git Bash or WSL. The line is never
+broken on a terminal. Run it from the folder the sweep was run in, the folder with the store and
+the spec:
+
+<!-- docs-check: run -->
+```bash
+eval "$(poisson-prove inspect latest --event violated --limit 1 | sed -n 's/^  next: //p') --yes"
+```
+
+When `inspect` lists no episode it prints none of the three lines, and a run that recorded no
+target gets no `next:` line. When the first listed episode
+ended in an error, all three are printed: calling it again is how you see its error.
+
+### What the two lines and the command promise
+
+A rollout is a function `rollout(cfg, seed) -> Episode`. Importing its module with the spec's
+folder first on Python's import path, and calling it with a stored conversation's `config` and
+`seed`, passes the rollout what the sweep passed it, and
+`poisson-prove sweep --try --config … --seed …` is that call made by Prove, in a process of its
+own. `python -c` and an interactive
+Python started in the spec's folder have it first on the path; a script run from elsewhere puts
+its own folder first, so it runs `sys.path.insert(0, "<the spec's folder>")` before the import.
+
+- The four values are `inspect --json`'s `reproduce` (`module`, `function`, `config`, `seed`),
+  and the same values are in `runs --json`'s `target` and a `Store.read` row's `config` and
+  `seed`. [What stays the same](../stability.md#one-conversation) names their keys and types.
+- A number in a stored config comes back as a float: a sweep that passed `3` stored it, and gives
+  it back from `Store.read`, `inspect --json` and these lines, as `3.0`. The call made from a
+  stored config passes `3.0` where the sweep passed `3`; a rollout that tells an `int` from a
+  `float` sees the difference.
+- The working directory is not part of the call: the sweep, the trial and the two lines each run
+  in the directory they were started in, and Prove sets none. A rollout that opens a file by a
+  relative path behaves the same only when started in the same directory.
+- Neither the trial nor the two lines apply the spec's `[chaos]` or `[capture]`, so a conversation
+  a sweep stored under injected faults is not called again by its config and seed alone.
+- What Prove promises is the arguments. Whether the conversation ends the same way is the
+  rollout's doing: a rollout that calls a live model is not replayed by its seed alone.
 
 The same, as JSON, on a time-out:
 
