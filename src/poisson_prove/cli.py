@@ -2319,6 +2319,10 @@ def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
             io.err_detail(label, value)
         for command in result.next:
             io.err_next(command)
+        if ns.json:
+            # The call was made and did not end in a good Episode: one document says so, after
+            # the stderr lines, which are the same with --json or without.
+            _write_json(io, "sweep", result.verdict, result.sentence, result.payload, result.next)
         return 1
     if ns.json:
         _write_json(io, "sweep", result.verdict, result.sentence, result.payload, result.next)

@@ -3289,17 +3289,48 @@ def try_once(
     module, attr = split_import_path(plan.target)
     given = o.get("episode_timeout")
     limit = TRY_LIMIT_S if given is None else float(given)
+    # A named case records the call as the spec's [capture] says, as a sweep records each of its
+    # calls; a plain trial calls the rollout bare.
+    recorder = dataclasses.asdict(spec.capture) if named and spec.capture is not None else None
     call = _trial.call_once(
-        module, attr, folder=folder, config=config, seed=seed, limit=limit, on_output=on_output
+        module,
+        attr,
+        folder=folder,
+        config=config,
+        seed=seed,
+        limit=limit,
+        on_output=on_output,
+        capture=recorder,
     )
     again = _try_command(o, plan.typed_target, again=True, case=case)
     condition = _look.condition_words(config)
 
-    def failed(message: str, frames: Sequence[tuple[str, str]] = ()) -> Trial:
+    def failed(
+        message: str,
+        frames: Sequence[tuple[str, str]] = (),
+        *,
+        ended: str,
+        during: str | None = None,
+        outcome: str | None = None,
+    ) -> Trial:
+        # The document a call that was made and failed prints under --json: how it ended, on
+        # which case and seed. The words of ``ended`` are fixed; ``during`` is said for a raise
+        # and a timeout only.
         return Trial(
             verdict="failed",
             sentence=_final(message),
-            payload={},
+            payload={
+                "call": {
+                    "condition": config,
+                    "seed": seed,
+                    "in_spec": held,
+                    "ended": ended,
+                    "during": during,
+                    "outcome": outcome,
+                    "seconds": float(call.seconds),
+                    "printed": int(call.printed),
+                }
+            },
             next=(again,),
             failed=True,
             error=_final(message),
@@ -3309,10 +3340,14 @@ def try_once(
 
     if call.ended == "timeout":
         what = "importing the target" if call.during == "import" else "the rollout"
-        return failed(f"{what} ran past {_limit_words(call.limit)} and was ended")
+        return failed(
+            f"{what} ran past {_limit_words(call.limit)} and was ended",
+            ended="timeout",
+            during="import" if call.during == "import" else "call",
+        )
     if call.ended == "exited":
         code = "" if call.exit_code is None else f" (exit {call.exit_code})"
-        return failed(f"the rollout ended its own process before it returned{code}")
+        return failed(f"the rollout ended its own process before it returned{code}", ended="exited")
     if call.ended == "raised":
         frames: list[tuple[str, str]] = []
         if call.raised is not None:
@@ -3325,12 +3360,21 @@ def try_once(
             _log_traceback(call.traceback, list(o.get("typed") or []))
             frames.append(("traceback", str(_ERRORS_LOG)))
         what = "importing the target" if call.during == "import" else "the rollout"
-        return failed(f"{what} raised {_python_words(call.kind, call.message)}", frames)
+        return failed(
+            f"{what} raised {_python_words(call.kind, call.message)}",
+            frames,
+            ended="raised",
+            during="import" if call.during == "import" else "call",
+        )
     if call.ended == "not an episode":
-        return failed(f"the rollout returned a value of type {call.kind}, not an Episode")
+        return failed(
+            f"the rollout returned a value of type {call.kind}, not an Episode",
+            ended="not_an_episode",
+        )
     if call.ended == "unstorable":
         return failed(
-            f"the rollout returned an Episode whose meta cannot be stored: {call.message}"
+            f"the rollout returned an Episode whose meta cannot be stored: {call.message}",
+            ended="unstorable",
         )
     episode = dict(call.episode or {})
     outcome = str(episode["outcome"])
@@ -3339,7 +3383,9 @@ def try_once(
     if listed and outcome not in listed:
         return failed(
             f'the rollout returned the outcome "{outcome}", which [declare] does not list; it '
-            f"lists {_join_words(listed)}"
+            f"lists {_join_words(listed)}",
+            ended="undeclared_outcome",
+            outcome=outcome,
         )
     t, horizon = episode["t"], episode["horizon"]
     meta = dict(episode.get("meta") or {})

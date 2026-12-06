@@ -174,8 +174,10 @@ examples:
   there: what the target writes to stdout goes to stderr (see "What the target prints, with
   `--json`" below). The keys a tool may rely on are in [What stays the same](../stability.md).
   From 0.6.0 a sweep the power gate refuses prints one too, with verdict `refused` and the numbers
-  the refusal is about (see [the refusal's document](#the-refusals-document-with---json)); every
-  other refusal leaves stdout empty.
+  the refusal is about (see [the refusal's document](#the-refusals-document-with---json)), and a
+  `--try` whose call was made and failed prints one with verdict `failed` and a `call` object (see
+  [A call that was made and failed](#a-call-that-was-made-and-failed-with---json)); every other
+  refusal leaves stdout empty.
   From 0.6.0 a plan's document, a finished sweep's and a stopped one's have the run's `run_salt`;
   a finished or stopped sweep's also has `outcomes`, how many of the kept conversations ended in
   each outcome, as `runs --json` gives it, and a finished sweep of a complete run that declares a
@@ -593,9 +595,10 @@ size` is the same count times the rollouts the sweep would run. When the call re
 the one line is `model calls  not counted: this call returned no trace`, and when the trace is
 one Prove cannot read it is `not counted` too; the call is still a good one. No line gives
 dollars from tokens: Prove holds no price of a model, so the only dollar figure for your agent's
-calls is the one `[cost]` declares. The trial does not apply a `[capture]` table, so an agent
-whose calls are recorded only by capture is `not counted` here, and a sweep's stored traces hold
-its calls. Nothing is stored to remember the count.
+calls is the one `[cost]` declares. A plain trial does not apply a `[capture]` table, so an
+agent whose calls are recorded only by capture is `not counted` there, and a sweep's stored
+traces hold its calls; a named case applies it, as a sweep does (see
+[A named case](#a-named-case---config-and---seed)). Nothing is stored to remember the count.
 
 **What the rollout prints goes to stderr, never to stdout**, with `--json` or without, however it
 is written: a `print` in the rollout or when the target is imported, a write to
@@ -651,8 +654,8 @@ also holds the steps it recorded, left out below), `seconds`, `printed` (the cou
 `model_calls` (the count of `llm` spans, or null when the call returned no trace Prove can read)
 and `tokens` (`input`, `output` and `calls_with_tokens`, or null when no `llm` span carries
 tokens).
-A failed call leaves stdout empty, with the same exit code and the same lines on
-stderr, as every refusal does.
+A failed call prints the `failed` document below instead, with the same exit code and the same
+lines on stderr.
 
 <!-- docs-check: run -->
 ```console
@@ -688,9 +691,59 @@ name the one case to call ([A named case](#a-named-case---config-and---seed) bel
 name a stored run for a call that stores nothing. The options that shape a stored run or a remote
 sweep (`--name`, `--note`, `--max-rollouts`, `--batch-size` and the remote backends' own) are
 read as a sweep reads them and change nothing about the one call. `--max-cost` holds a sweep's
-estimate, so the one call is made whatever the cap is, and a `note:` line says so. It calls the rollout as it is,
-with no `[capture]` recording and no `[chaos]` fault. A spec with a `[capture]` table still needs
-the `agent` extra installed for the trial, as for `--dry-run`, though the trial does not record.
+estimate, so the one call is made whatever the cap is, with or without `[cost]` in the spec, and
+a `note:` line says so. No trial applies the spec's `[chaos]` fault. A plain trial calls the
+rollout with no `[capture]` recording; a named case records it as the sweep does. A spec with a
+`[capture]` table needs the `agent` extra installed for either, as for `--dry-run`.
+
+### A call that was made and failed, with `--json`
+
+Exit 1 from a trial means one of two things: the setup was refused before anything of the call
+ran, or the call was made and did not end in an Episode the sweep could store, which may have
+spent your agent's calls. With `--json` the second prints one document on stdout, verdict
+`failed`, so a program tells them apart without reading text; a refusal before the call leaves
+stdout empty (but for the power check's, which prints `refused`). The `error:` line, its frames
+and the `next:` line still go to stderr, the same as without `--json`, and the exit code is still
+1. For a named case whose rollout raised:
+
+<!-- docs-check: run -->
+```json
+{
+  "schema": "poisson-prove.sweep/1",
+  "verdict": "failed",
+  "sentence": "the rollout raised KeyError: \"task\"",
+  "call": {
+    "condition": {"task_id": "refund", "tool_fail_rate": 0.55},
+    "seed": 7,
+    "in_spec": true,
+    "ended": "raised",
+    "during": "call",
+    "outcome": null,
+    "seconds": 0.0387,
+    "printed": 0
+  },
+  "next": [
+    "poisson-prove sweep --try --target broken_rollout:rollout --config \"{\\\"task_id\\\":\\\"refund\\\",\\\"tool_fail_rate\\\":0.55}\" --seed 7"
+  ]
+}
+```
+
+The `call` object says how the call ended, on which case and seed:
+
+| Key | What it is |
+|---|---|
+| `call.condition`, `call.seed`, `call.in_spec` | the case and the seed the call was made with, as a good call's `try` object gives them; with `--config` alone, the seed the call used |
+| `call.ended` | `raised` (in the rollout, or while the call's own process imported the target), `timeout` (it ran past its limit and was ended), `exited` (its process ended itself before returning), `not_an_episode` (it returned something else), `unstorable` (an Episode whose `meta` cannot be stored as JSON), `undeclared_outcome` (an outcome `[declare]` does not list). The list may gain a word |
+| `call.during` | for `raised` and `timeout`, `import` or `call`: whether the call's own process was importing the target or running the rollout; null for the others |
+| `call.outcome` | for `undeclared_outcome`, the outcome the rollout returned; null for the others |
+| `call.seconds` | how long the call's process ran |
+| `call.printed` | the lines the rollout wrote to its stdout |
+
+The document has no `try` object. Nothing else about a failed call changes: nothing is stored, a
+raise's traceback goes to the errors log, and the text without `--json` is as it was. So under
+`--json`, `ok` is a good call, `failed` a call that was made and failed, `refused` a design the
+power check refused, `stopped` a no at the question or a Ctrl-C, and an empty stdout with exit 1
+a setup refused before the call.
 
 ### A named case: `--config` and `--seed`
 
@@ -751,6 +804,18 @@ spec describes, and on a design the check refuses it is refused as the sweep wou
 `sweep --try --salt S` on a spec of one condition at one replicate is refused, and
 `sweep --try --config <that condition> --salt S` makes the same call.
 
+**`[capture]` on a named case.** A named case installs the spec's `[capture]` table in the call's
+own process and records the one call as a sweep records each of its calls, so its `try` object
+holds `meta["trace"]`, `model_calls` counts the trace's `llm` spans and `tokens` their tokens. The
+ids in that trace name no run and no episode. A plain trial installs nothing, as before. No trial
+applies `[chaos]`.
+
+**Where the rest of a pinned call is.** A named case's `try` object has no `target_file` and no
+price. Both are in `sweep --dry-run --json` of the same spec and target, without `--try`,
+`--config` and `--seed`: `target_file`, and `cost.agent_usd_per_rollout`, the price of one call as
+`[cost]` declares it. On a spec of one condition at one replicate add `--max-mde 1`, or the power
+check refuses the dry run.
+
 **What follows the call.** A good call's `next:` is the sweep's dry run, on the spec, the target and
 the store you typed. A failed call's `next:` is the same call again: `--config` as given and
 `--seed` with the seed the call used, so the line, run with `--yes`, calls the same case.
@@ -762,7 +827,7 @@ the store you typed. A failed call's `next:` is the same call again: `--config` 
 | `--dry-run`, `--resume`, `--pair-with` | wrong command line (exit 2) | the same |
 | `--salt` | the seed's salt | the seed's salt without `--seed`; with `--seed`, exit 2 |
 | `--replicates`, `--max-mde` | read by the power check | exit 2: they size a sweep, and a named case is not sized |
-| `--max-cost` | not held, with a `note:` | the same |
+| `--max-cost` | not held, with a `note:`, whether or not the spec declares `[cost]` | the same |
 | `--max-rollouts` | read by the `at a sweep's size` line; on a design the check refuses, also by the refusal's priced lines | read by the `at a sweep's size` line |
 | `--name`, `--note` | checked as a sweep checks them, and not used | the same |
 | `--batch-size` | taken, and not used | the same |
@@ -784,8 +849,8 @@ the store you typed. A failed call's `next:` is the same call again: `--config` 
 
 Without `--json`, the `try` and `cost` lines are printed before steps 4 to 6, so they stay on
 stdout when the call is not made or fails. With `--json`, stdout holds nothing after a wrong
-command line, a refusal other than the power check's, or a failed call, and the `stopped` document
-after a no or a Ctrl-C.
+command line or a refusal other than the power check's, the `stopped` document after a no or a
+Ctrl-C, and the `failed` document after a call that was made and failed (step 6 only).
 
 ## What the target prints, with `--json`
 
@@ -796,7 +861,8 @@ program the target starts, an `atexit` hook, and all of these under `--episode-t
 Nothing is dropped, and the exit code is the one the sweep would have had without `--json`.
 A sweep the power gate refuses is the one refusal that also prints a document, with verdict
 `refused` and exit 1 (see [the refusal's document](#the-refusals-document-with---json)); any
-other refusal leaves stdout empty.
+other refusal leaves stdout empty. A `--try` whose call was made and failed prints the `failed`
+document, exit 1 (see [A call that was made and failed](#a-call-that-was-made-and-failed-with---json)).
 
 For a caller, three things follow:
 
@@ -844,7 +910,9 @@ do. A local sweep is not stopped this way.
   nothing. With `--try`, also a call that was made and did not end in an Episode the sweep could
   store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
   not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints
-  its document on stdout, verdict `refused`; the exit code is 1 as before.
+  its document on stdout, verdict `refused`, and a trial's call that was made and failed prints
+  one with verdict `failed`, which is how a program tells the two meanings of 1 apart; the exit
+  code is 1 as before.
 - `2`: the command line is wrong, such as `--pair-with` and `--resume` together. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal
   without `--yes`. With a named case, also a `--config` that is not one strict JSON object or a

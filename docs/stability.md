@@ -118,12 +118,14 @@ Printed by `poisson-prove check --json`.
 Printed by `poisson-prove sweep --json`, with and without `--dry-run`. One schema, told apart by
 `verdict`: `plan` for a plan, `done` for a sweep that ran to its end, `stopped` for one that
 stopped after work started, `ok` for `sweep --try`, `refused` for a sweep the power gate refuses
-(from 0.6.0; stdout was empty before, and the exit code is 1 as it always was).
+(from 0.6.0; stdout was empty before, and the exit code is 1 as it always was), `failed` for a
+`sweep --try` whose call was made and did not end in an Episode the sweep could store (from 0.6.0;
+stdout was empty before, and the exit code is 1 as it always was).
 
 | Key | Type | Present |
 |---|---|---|
 | `schema` | the string `poisson-prove.sweep/1` | always, first |
-| `verdict` | one of `plan`, `done`, `stopped`, `ok`, `refused` | always |
+| `verdict` | one of `plan`, `done`, `stopped`, `ok`, `refused`, `failed` | always |
 | `sentence` | string | always |
 | `next` | list of strings | always, last |
 | `run_id`, `run_name` | string | when `verdict` is `plan` or `done`, and in a sweep stopped after work started |
@@ -158,6 +160,15 @@ stopped after work started, `ok` for `sweep --try`, `refused` for a sweep the po
 | `try.model_calls` | whole number or null | always |
 | `try.tokens` | object or null | always |
 | `try.in_spec` | true or false: whether the condition called is one of the spec's conditions | always; from 0.6.0 |
+| `call` | object: how a trial's call that was made ended, when it did not end in an Episode the sweep could store | when `verdict` is `failed`; from 0.6.0 |
+| `call.condition` | object: the condition the call was made with | always |
+| `call.seed` | whole number: the seed the call was made with | always |
+| `call.in_spec` | true or false | always |
+| `call.ended` | one of `raised`, `timeout`, `exited`, `not_an_episode`, `unstorable`, `undeclared_outcome`; the list may gain a word within `/1` | always |
+| `call.during` | one of `import`, `call`, or null: for `raised` and `timeout`, whether the call's own process was importing the target or running the rollout; null for the others | always |
+| `call.outcome` | string or null: for `undeclared_outcome`, the outcome the rollout returned | always |
+| `call.seconds` | number | always |
+| `call.printed` | whole number | always |
 | `run_salt` | string: the salt the run's seeds are derived from | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.6.0 |
 | `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.6.0 |
 | `reason` | the string `underpowered`: which refusal this is | when `verdict` is `refused`; from 0.6.0 |
@@ -238,7 +249,7 @@ document. A tool may refuse a word it does not know; it reads the exit code firs
 |---|---|
 | `poisson-prove.diff/1` | `safer`, `worse`, `trade`, `no significant change`, `too small to tell`, `higher`, `lower`, `mixed` |
 | `poisson-prove.check/1` | `passed`, `failed` |
-| `poisson-prove.sweep/1` | `plan`, `done`, `stopped`, `ok`, `refused` |
+| `poisson-prove.sweep/1` | `plan`, `done`, `stopped`, `ok`, `refused`, `failed` |
 | `poisson-prove.runs/1` | `ok` |
 | a cell of `poisson-prove.diff/1` or `poisson-prove.check/1` | `worse`, `safer`, `higher`, `lower`, `unchanged` |
 | any of the four commands, interrupted under `--json` and exiting 130 | `stopped` |
@@ -250,13 +261,14 @@ These four commands end in no other code, and each code keeps its meaning within
 
 | Command | `0` | `1` | `2` | `3` | `4` | `130` |
 |---|---|---|---|---|---|---|
-| `sweep` | the run is complete; with `--dry-run`, the plan was printed; with `--try`, the one call returned an Episode the sweep could store, or the answer at its question was no | refused before anything ran, with nothing written; with `--try`, also a call that was made and did not end in such an Episode | the command line is wrong | stopped or failed after work started | never | interrupted |
+| `sweep` | the run is complete; with `--dry-run`, the plan was printed; with `--try`, the one call returned an Episode the sweep could store, or the answer at its question was no | refused before anything ran, with nothing written; with `--try`, also a call that was made and did not end in such an Episode, which under `--json` prints the `failed` document | the command line is wrong | stopped or failed after work started | never | interrupted |
 | `diff` | the comparison was printed, whatever it says | refused, with nothing compared | the command line is wrong | an unexpected failure | never | interrupted |
 | `check` | the gate passed | refused, with nothing compared | the command line is wrong | an unexpected failure | the gate failed | interrupted |
 | `runs` | the list was printed | refused: there is no store, or the store was written by a Prove this version is unable to open | the command line is wrong | an unexpected failure | never | interrupted |
 
 A refusal (exit 1) and a wrong command line (exit 2) print nothing on stdout; the reason is on
-stderr. A sweep's exit 3 covers several cases, told apart by the document's `stopped_by` and its
+stderr. Two exits 1 print a document under `--json`: a sweep the power gate refuses (`refused`),
+and a `sweep --try` whose call was made and failed (`failed`). A sweep's exit 3 covers several cases, told apart by the document's `stopped_by` and its
 words.
 
 ## The version line
@@ -310,6 +322,9 @@ types only ever gain optional additions. [Python API](python.md#reading-a-run) g
   outcome, beside the outcome it judged.
 - `poisson_prove.plain.CONFIDENCE_THRESHOLDS`: the bounds and labels of "how sure".
 - `poisson_prove.stats.DEFAULT_Q`: the level a comparison is read at when `--q` is not given.
+- `poisson_prove.store.config_hash`: a condition's cell key, the value a stored row carries as
+  `config_hash`, from 0.6.0. Numbers are hashed as floats, a boolean apart from a number, key order
+  not counted.
 
 The values inside `CONFIDENCE_THRESHOLDS` and the value of `DEFAULT_Q` change only with a
 `Changed` entry in the CHANGELOG.
@@ -335,6 +350,18 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
   documents. `inspect` prints the two Python lines, and the command as its `next:` line.
 - The same four values are in a `poisson-prove.runs/1` entry's `target` and a `Store.read` row's
   `config` and `seed`.
+- A condition's cell key is `poisson_prove.store.config_hash(config)`, the value a stored row
+  carries as `config_hash`. A named case prints no `config_hash`; a caller that needs it for a
+  case in no run calls the function.
+- `reproduce.module` is a module's name, not a file: the two lines and the command run only where
+  that module can be imported, and Prove records no path to it.
+- On a spec with `[capture]`, a sweep and a named case call the rollout with Prove's recorder
+  installed (an OpenTelemetry tracer provider, and the instrumentors the table names); a plain
+  trial and the two lines call it with none. The two lines install nothing: they are a function
+  call in the caller's own process. So the arguments are the same in all four, and a rollout whose
+  result depends on a tracer being installed (one that reads its own spans to decide its outcome)
+  ends the same way under the two lines only when the caller installs one first. Prove offers no
+  public call for that.
 
 | Key | Type | Present |
 |---|---|---|
@@ -358,9 +385,8 @@ What is not promised, and why:
   it back from `Store.read`, `reproduce` and the Python line, as `3.0`, so the call made from a
   stored config passes `3.0` where the sweep passed `3`. A rollout that tells an `int` from a
   `float` sees the difference.
-- Neither the trial nor the two lines apply the spec's `[chaos]` or `[capture]`: a conversation a
-  sweep stored under injected faults is not called again by its config and seed alone, and the
-  trial's `model_calls` counts only a trace the rollout returns itself.
+- No trial and neither of the two lines applies the spec's `[chaos]`: a conversation a sweep
+  stored under injected faults is not called again by its config and seed alone.
 - The working directory is not part of the call. A sweep, a trial and the two lines each run in
   the directory they were started in, and Prove sets none, so a rollout that opens a file by a
   relative path behaves the same only when started in the same directory.

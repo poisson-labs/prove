@@ -134,8 +134,16 @@ its own folder first, so it runs `sys.path.insert(0, "<the spec's folder>")` bef
 - The working directory is not part of the call: the sweep, the trial and the two lines each run
   in the directory they were started in, and Prove sets none. A rollout that opens a file by a
   relative path behaves the same only when started in the same directory.
-- Neither the trial nor the two lines apply the spec's `[chaos]` or `[capture]`, so a conversation
-  a sweep stored under injected faults is not called again by its config and seed alone.
+- No trial and neither of the two lines applies the spec's `[chaos]`, so a conversation a sweep
+  stored under injected faults is not called again by its config and seed alone.
+- On a spec with `[capture]`, the sweep and the command call the rollout with Prove's recorder
+  installed (an OpenTelemetry tracer provider, and the instrumentors the table names); the two
+  lines install nothing, since they are a function call in your own process. The arguments are
+  the same either way, but a rollout whose outcome depends on a tracer being installed (one that
+  reads its own spans to decide it) ends the same way under the two lines only if you install one
+  first. Prove offers no public call for that.
+- `reproduce.module` is a module's name, not a file: the two lines and the command run only where
+  that module can be imported, and Prove records no path to it.
 - What Prove promises is the arguments. Whether the conversation ends the same way is the
   rollout's doing: a rollout that calls a live model is not replayed by its seed alone.
 
