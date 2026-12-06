@@ -1184,7 +1184,10 @@ def test_s6_when_the_parent_dies_the_launcher_cancels_and_exits_within_10_s(fake
             proc.join()
         for start in fake.starts():  # a launcher this test left running dies with its group
             if alive(start["launcher_pid"]):
-                os.killpg(start["launcher_pid"], signal.SIGKILL)
+                try:
+                    os.killpg(start["launcher_pid"], signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):  # gone, or on macOS all of it exited
+                    pass
     assert gone is not None and gone <= 10.0, gone
     (end,) = fake.ends()
     assert end["how"] == "cancelled" and end["signals"], end

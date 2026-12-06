@@ -23,16 +23,21 @@
 # Each lane runs pytest through .github/lanes/lane.py, which adds the lane's row (tests, wall time
 # against its budget, the runner's load, and the tests over 10 seconds) to the job summary.
 #
-# The shard table (shards.py reads it): a number, a colon and the test files that shard runs,
-# continued on indented lines; a word starting with `--` is a pytest option for that shard alone.
-# The shard that says `rest` runs every test file no other line names, so a new test file runs
-# there with no change here. `backends` is the fakes' own job. To move a file, move its path
-# between lines. The table was balanced from the per-file times of the shards' own runs on a
-# hosted runner (each shard keeps its test report for a week, artifact `junit-shard-N`), to about
-# two and a half minutes of tests per shard; the target is under five minutes from the run's start
-# to the gate's end. Shard 1 runs each file on one worker (`--dist=loadfile`): every test of
-# test_pf1_look.py's corpus shares one module fixture of about eighty command-line calls, and
-# spread over four workers it was built four times at once, three minutes each on a hosted runner.
+# The shard table (shards.py reads it): a number, a colon and the words of that shard, continued
+# on indented lines; a word starting with `--` is a pytest option for that shard alone, and a path is
+# a test file it runs. A shard that says `measured` also takes a share of the test files no line
+# names: shards.py spreads them over those shards by the per-file times in .github/lanes/times.json,
+# longest first, each into the shard with the least time so far. A file with no time yet counts as
+# the mean, so a new test file runs in whichever shard has the least time, with no change here.
+# `backends` is the fakes' own job. The times are the shards' own test reports (each shard keeps its
+# report for a week, artifact `junit-shard-N`), scaled to the slowest hosted processor seen, an AMD
+# EPYC 7763, and averaged over runs; `python .github/lanes/shards.py measure <the downloaded
+# reports of one or more runs>` refreshes them. The shard count is set so that each shard's tests
+# come to about three and a half minutes on that processor: one run's load has put a shard 40% over
+# its measured time, which still fits the five-minute budget. Shard 1 runs each file on one worker
+# (`--dist=loadfile`) and only the files it names: every test of test_pf1_look.py's corpus shares
+# one module fixture of about eighty command-line calls, and spread over four workers it was built
+# four times at once, three minutes each on a hosted runner.
 #
 # The math entries of the table (`math1`, `math2`) are a second cut of the same files: a file may be in a
 # code shard and a math entry. `math1` is the statistics file alone; `math2: rest` is every test file
@@ -66,20 +71,21 @@ env:
     1: --dist=loadfile tests/test_pf1_look.py tests/test_pf11_setup_agent.py
        tests/test_defaults_refusals_and_faces.py tests/test_app_banner.py tests/test_m6_multi.py
        tests/test_m10_multi.py
-    2: tests/test_s27_leaves.py
-    3: tests/test_s26_fault_lines.py tests/test_s21_errors.py tests/test_rb_docs.py
-       tests/test_rb_disk_price.py tests/test_next_chain.py
-    4: tests/test_s28_report.py tests/test_p1_payload.py tests/test_s25_root.py
-       tests/test_json_stdout.py
-    5: tests/test_pf7_docs.py tests/test_pf5_api_core.py tests/test_pf2_names.py
-    6: tests/test_s23_power.py tests/test_m10_cli.py tests/test_pf0_name.py tests/test_rb_interrupt.py
-       tests/test_rb_cloud_names.py tests/test_rb_cloud_readiness.py tests/test_rb_cloud_look.py
-    7: tests/test_pf6_app.py tests/test_pf6_look.py tests/test_fr_first_run.py
-    8: tests/test_s29_viewer.py tests/test_pf8_public_hygiene.py tests/test_pf12_ui.py
-    9: tests/test_pf4_surfaces.py tests/test_ls_local_serve.py tests/test_pf3_first_run.py
-       tests/test_pf12_artifacts.py tests/test_rb_where.py tests/test_rb_where_app.py
-       tests/test_rb_where_built.py
-    10: rest
+    2: measured tests/test_json_stdout.py
+    3: measured
+    4: measured
+    5: measured
+    6: measured
+    7: measured
+    8: measured
+    9: measured
+    10: measured
+    11: measured
+    12: measured
+    13: measured
+    14: measured
+    15: measured
+    16: measured
     backends: tests/test_bu_cloud_backend.py tests/test_m3_modal.py tests/test_m3_modal_launch.py
        tests/test_mc_modal_chaos.py tests/test_pf9_backends.py tests/test_pf10_worker_blas.py
        tests/test_rb_cloud_life.py tests/test_rb_cloud_contract.py tests/test_rb_cloud_stop.py
@@ -146,7 +152,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
