@@ -58,6 +58,12 @@ its own build and is then read by ``test_s2_*`` with no change to this file. The
 as a document, and its verdict word ``refused``, is M4's. The Python names are in
 ``test_lr_m1_names.py``.
 
+Amended 2026-12-05 (LR-33, LR-35; the gate's refusal as a document): ``sweep/1``'s closed list
+gains ``refused``, the eleven keys of the refusal are named rows there when ``verdict`` is
+``refused``, ``plan``, ``cost`` and ``design_mde`` are there in a refusal as in a plan, and two
+refusals this build prints (``REFUSALS``, which 0.5.0 printed no document for) are read by
+``test_s2_*`` and ``test_s4_*`` beside the corpus.
+
 **Suite.** The code suite. Every command runs as a child process.
 
 **Invariant-to-test map**
@@ -109,6 +115,12 @@ INDEX: dict[str, Any] = json.loads((CORPUS / "corpus.json").read_text(encoding="
 COMMANDS: dict[str, dict[str, Any]] = {entry["name"]: entry for entry in INDEX["commands"]}
 #: The documents kept, by the command that printed them.
 KEPT = [name for name, entry in COMMANDS.items() if entry["document"]]
+#: The gate's refusals as documents (LR-33): printed by this build from the corpus's folder, each
+#: exit 1. 0.5.0 printed nothing on stdout for them, so they are not in the corpus.
+REFUSALS: dict[str, list[str]] = {
+    "sweep-refused-paired": ["sweep", "prove.toml", "--dry-run", "--json", "--store", "no-runs", "--replicates", "20"],
+    "sweep-refused-one-conversation": ["sweep", "one.toml", "--dry-run", "--json", "--store", "no-runs"],
+}
 SWEEPS = [name for name in KEPT if COMMANDS[name]["argv"][0] == "sweep"]
 READS = [name for name in KEPT if COMMANDS[name]["argv"][0] != "sweep"]
 
@@ -337,20 +349,20 @@ NAMED: dict[str, list[tuple[str, str, str]]] = {
     ],
     SWEEP: [
         ("`schema`", "the string `poisson-prove.sweep/1`", "always"),
-        ("`verdict`", "one of `plan`, `done`, `stopped`, `ok`", "always"),
+        ("`verdict`", "one of `plan`, `done`, `stopped`, `ok`, `refused`", "always"),
         ("`sentence`", "string", "always"),
         ("`next`", "list of strings", "always"),
         ("`run_id`, `run_name`", "string", "when `verdict` is `plan` or `done`"),
-        ("`plan`", "object", "when `verdict` is `plan` or `done`"),
+        ("`plan`", "object", "when `verdict` is `plan`, `done` or `refused`"),
         ("`plan.rollouts`, `.cells`, `.replicates`", "whole number", "always"),
         ("`plan.backend`", "one of `local`, `modal`, `cloud`", "always"),
         ("`plan.target`", "string", "always"),
         ("`plan.cost`", "string", "always"),
         ("`plan.lines`", "list of strings", "always"),
-        ("`cost`", "object", "when `verdict` is `plan` or `done`"),
+        ("`cost`", "object", "when `verdict` is `plan`, `done` or `refused`"),
         ("`cost.compute_usd`, `.agent_usd_per_rollout`, `.agent_usd`, `.total_usd`, `.cap_usd`", "number or null", "always"),
         ("`cost.agent_basis`", "string or null", "always"),
-        ("`design_mde`", "object", "when `verdict` is `plan` or `done`"),
+        ("`design_mde`", "object", "when `verdict` is `plan`, `done` or `refused`"),
         ("`design_mde.mde`", "number or null", "always"),
         ("`design_mde.base_rate`, `.level`, `.q`, `.power`", "number", "always"),
         ("`design_mde.direction`", "one of `rise`, `fall`", "always"),
@@ -363,6 +375,16 @@ NAMED: dict[str, list[tuple[str, str, str]]] = {
         ("`wall_time_s`", "number", "when `verdict` is `done`"),
         ("`stopped_by`", "string or null", "when `verdict` is `done`"),
         ("`try`", "object", "when `verdict` is `ok`"),
+        ("`reason`", "the string `underpowered`", "when `verdict` is `refused`"),
+        ("`reading`", "one of `fisher`, `mcnemar`", "when `verdict` is `refused`"),
+        ("`mde`", "number or null", "when `verdict` is `refused`"),
+        ("`accepted`", "number", "when `verdict` is `refused`"),
+        ("`replicates`", "whole number", "when `verdict` is `refused`"),
+        ("`replicates_needed`", "whole number or null", "when `verdict` is `refused`"),
+        ("`offered`", "number or null", "when `verdict` is `refused`"),
+        ("`most_conditions`", "whole number or null", "when `verdict` is `refused`"),
+        ("`earlier_run`, `earlier_run_name`", "string or null", "when `verdict` is `refused`"),
+        ("`earlier_replicates`", "whole number or null", "when `verdict` is `refused`"),
     ],
     RUNS: [
         ("`schema`", "the string `poisson-prove.runs/1`", "always"),
@@ -402,7 +424,7 @@ def named_rows(schema: str) -> Rows:
 WORDS: dict[str, tuple[str, ...]] = {
     DIFF: ("safer", "worse", "trade", "no significant change", "too small to tell", "higher", "lower", "mixed"),
     CHECK: ("passed", "failed"),
-    SWEEP: ("plan", "done", "stopped", "ok"),
+    SWEEP: ("plan", "done", "stopped", "ok", "refused"),
     RUNS: ("ok",),
     "cell": ("worse", "safer", "higher", "lower", "unchanged"),
     "interrupted": ("stopped",),
@@ -505,6 +527,8 @@ def _replay(staging: Path) -> None:
     for name, entry in COMMANDS.items():
         if entry["argv"][0] == "sweep":
             keep(name, prove(sweeps, *entry["argv"]))
+    for name, argv in REFUSALS.items():
+        keep(name, prove(reads, *argv))
 
 
 def _shared(factory: pytest.TempPathFactory, name: str, build: Callable[[Path], None]) -> Path:
@@ -694,14 +718,14 @@ def test_s1_a_key_the_page_names_that_a_document_lacks_or_types_otherwise_fails_
 # ---------- S2: every named key, on real documents ----------
 
 
-@pytest.mark.parametrize("name", KEPT)
+@pytest.mark.parametrize("name", [*KEPT, *REFUSALS])
 def test_s2_every_key_the_page_names_is_in_this_builds_document_with_its_type(name: str, replayed: Callable[[str], Ran]) -> None:
     """S2: over the corpus's commands, run by this build, every key the page calls always there
     is there with its type, and every optional key is absent or has its type. ``schema``,
     ``verdict`` and ``sentence`` come first and ``next`` last, and a comparison's ``by_event``
     has one key per name in ``events``, in that order."""
     ran = replayed(name)
-    assert ran.code == COMMANDS[name]["exit"], (ran.code, ran.err[-600:])
+    assert ran.code == (COMMANDS[name]["exit"] if name in COMMANDS else 1), (ran.code, ran.err[-600:])
     document = ran.doc
     assert list(document)[:3] == list(ENVELOPE[:3]) and list(document)[-1] == "next", list(document)
     found = problems(document, page_rows(document["schema"]))
@@ -758,7 +782,7 @@ def test_s4_the_pages_closed_lists_are_the_specs_and_each_verdict_row_carries_it
 def test_s4_the_words_this_build_prints_over_the_corpus_are_exactly_the_pages_list(schema: str, replayed: Callable[[str], Ran]) -> None:
     """S4, reading (g): the page lists no word the commands never say and the commands say no
     word the page does not list. Over the corpus every word of each list is printed."""
-    documents = [d for d in (replayed(name).doc for name in KEPT) if d["schema"] == schema]
+    documents = [d for d in (replayed(name).doc for name in [*KEPT, *REFUSALS]) if d["schema"] == schema]
     words = page_words()
     assert {d["verdict"] for d in documents} == set(words[schema])
     if schema in (DIFF, CHECK):

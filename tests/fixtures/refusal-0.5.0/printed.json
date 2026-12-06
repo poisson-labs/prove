@@ -1,0 +1,125 @@
+{
+  "paired-dry-run": {
+    "argv": [
+      "--store",
+      "runs",
+      "sweep",
+      "example.toml",
+      "--replicates",
+      "20",
+      "--dry-run"
+    ],
+    "exit": 1,
+    "stdout": "plan  180 rollouts of sized: 9 cells x 20 replicates on local, $0\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: timeout, violated\n  Sweep: 2 axes · 9 cells · N=20 → 180 rollouts\n  Backend: local · target: sized · t_unit: tool_calls\n  Cost: $0 (example.toml declares that a rollout costs nothing; this machine adds nothing)\n",
+    "stderr": "error: underpowered design: a sweep paired with this one would flag a change of 0.568 at its worst base rate, 0.000, and you accept 0.200\n  next: poisson-prove --store runs sweep example.toml --replicates 194 --dry-run\n  next: poisson-prove --store runs sweep example.toml --replicates 20 --dry-run --max-mde 0.662\n"
+  },
+  "paired-yes": {
+    "argv": [
+      "--store",
+      "runs",
+      "sweep",
+      "example.toml",
+      "--replicates",
+      "20",
+      "--yes"
+    ],
+    "exit": 1,
+    "stdout": "plan  180 rollouts of sized: 9 cells x 20 replicates on local, $0\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: timeout, violated\n  Sweep: 2 axes · 9 cells · N=20 → 180 rollouts\n  Backend: local · target: sized · t_unit: tool_calls\n  Cost: $0 (example.toml declares that a rollout costs nothing; this machine adds nothing)\n",
+    "stderr": "error: underpowered design: a sweep paired with this one would flag a change of 0.568 at its worst base rate, 0.000, and you accept 0.200\n  next: poisson-prove --store runs sweep example.toml --replicates 194 --yes\n  next: poisson-prove --store runs sweep example.toml --replicates 20 --yes --max-mde 0.662\n"
+  },
+  "paired-try": {
+    "argv": [
+      "--store",
+      "runs",
+      "sweep",
+      "example.toml",
+      "--replicates",
+      "20",
+      "--try",
+      "--yes"
+    ],
+    "exit": 1,
+    "stdout": "plan  180 rollouts of sized: 9 cells x 20 replicates on local, $0\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: timeout, violated\n  Sweep: 2 axes · 9 cells · N=20 → 180 rollouts\n  Backend: local · target: sized · t_unit: tool_calls\n  Cost: $0 (example.toml declares that a rollout costs nothing; this machine adds nothing)\n",
+    "stderr": "error: underpowered design: a sweep paired with this one would flag a change of 0.568 at its worst base rate, 0.000, and you accept 0.200\n  next: poisson-prove --store runs sweep example.toml --replicates 194 --try --yes\n  next: poisson-prove --store runs sweep example.toml --replicates 20 --try --yes --max-mde 0.662\n"
+  },
+  "fisher-dry-run": {
+    "argv": [
+      "--store",
+      "runs",
+      "sweep",
+      "fisher.toml",
+      "--dry-run"
+    ],
+    "exit": 1,
+    "stdout": "plan  107 rollouts of sized: 1 cells x 107 replicates on local, your agent's own calls not priced\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: violated\n  Sweep: 2 axes · 1 cells · N=107 → 107 rollouts\n  Backend: local · target: sized · t_unit: tool_calls\n  Cost: your agent's own calls are not priced (fisher.toml declares no [cost]); this machine adds nothing\n",
+    "stderr": "error: underpowered design: one condition alone would be flagged for a change of 0.201 at its worst base rate, 0.400, and you accept 0.200\n  next: poisson-prove --store runs sweep fisher.toml --dry-run --replicates 108\n  next: poisson-prove --store runs sweep fisher.toml --dry-run --max-mde 0.202\n"
+  },
+  "fisher-yes": {
+    "argv": [
+      "--store",
+      "runs",
+      "sweep",
+      "fisher.toml",
+      "--yes"
+    ],
+    "exit": 1,
+    "stdout": "plan  107 rollouts of sized: 1 cells x 107 replicates on local, your agent's own calls not priced\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: violated\n  Sweep: 2 axes · 1 cells · N=107 → 107 rollouts\n  Backend: local · target: sized · t_unit: tool_calls\n  Cost: your agent's own calls are not priced (fisher.toml declares no [cost]); this machine adds nothing\n",
+    "stderr": "error: underpowered design: one condition alone would be flagged for a change of 0.201 at its worst base rate, 0.400, and you accept 0.200\n  next: poisson-prove --store runs sweep fisher.toml --yes --replicates 108\n  next: poisson-prove --store runs sweep fisher.toml --yes --max-mde 0.202\n"
+  },
+  "none-dry-run": {
+    "argv": [
+      "--store",
+      "runs",
+      "sweep",
+      "one.toml",
+      "--dry-run"
+    ],
+    "exit": 1,
+    "stdout": "plan  1 rollouts of sized: 1 cells x 1 replicates on local, your agent's own calls not priced\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: violated\n  Sweep: 2 axes · 1 cells · N=1 → 1 rollouts\n  Backend: local · target: sized · t_unit: tool_calls\n  Cost: your agent's own calls are not priced (one.toml declares no [cost]); this machine adds nothing\n",
+    "stderr": "error: no single condition of this design can be flagged in a sweep paired with this one: with 1 replicates a side the smallest possible p of the paired test is 1.000, and a flag needs less than 0.050 (q 0.05 over 1 tests)\n  next: poisson-prove --store runs sweep one.toml --dry-run --replicates 108\n  next: sweep fewer conditions: with 1 replicates a side at most 0 can each be flagged alone\n"
+  },
+  "none-yes": {
+    "argv": [
+      "--store",
+      "runs",
+      "sweep",
+      "one.toml",
+      "--yes"
+    ],
+    "exit": 1,
+    "stdout": "plan  1 rollouts of sized: 1 cells x 1 replicates on local, your agent's own calls not priced\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: violated\n  Sweep: 2 axes · 1 cells · N=1 → 1 rollouts\n  Backend: local · target: sized · t_unit: tool_calls\n  Cost: your agent's own calls are not priced (one.toml declares no [cost]); this machine adds nothing\n",
+    "stderr": "error: no single condition of this design can be flagged in a sweep paired with this one: with 1 replicates a side the smallest possible p of the paired test is 1.000, and a flag needs less than 0.050 (q 0.05 over 1 tests)\n  next: poisson-prove --store runs sweep one.toml --yes --replicates 108\n  next: sweep fewer conditions: with 1 replicates a side at most 0 can each be flagged alone\n"
+  },
+  "earlier-dry-run": {
+    "argv": [
+      "--store",
+      "runs",
+      "sweep",
+      "small.toml",
+      "--pair-with",
+      "base20",
+      "--max-mde",
+      "0.4",
+      "--dry-run"
+    ],
+    "exit": 1,
+    "stdout": "plan  160 rollouts of sized: 4 cells x 40 replicates on local, your agent's own calls not priced\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: violated\n  Sweep: 2 axes · 4 cells · N=40 → 160 rollouts\n  Backend: local · target: sized · t_unit: tool_calls\n  Cost: your agent's own calls are not priced (small.toml declares no [cost]); this machine adds nothing\n",
+    "stderr": "error: underpowered design: run \"base20\" has 20 replicates, and a sweep paired with it needs 40 on both sides; sweep a new baseline at 40, then your change with --pair-with latest --replicates 40\n  next: poisson-prove --store runs sweep small.toml --max-mde 0.4 --dry-run --replicates 40\n  next: poisson-prove --store runs sweep small.toml --pair-with base20 --max-mde 0.577 --dry-run\n"
+  },
+  "earlier-yes": {
+    "argv": [
+      "--store",
+      "runs",
+      "sweep",
+      "small.toml",
+      "--pair-with",
+      "base20",
+      "--max-mde",
+      "0.4",
+      "--yes"
+    ],
+    "exit": 1,
+    "stdout": "plan  160 rollouts of sized: 4 cells x 40 replicates on local, your agent's own calls not priced\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: violated\n  Sweep: 2 axes · 4 cells · N=40 → 160 rollouts\n  Backend: local · target: sized · t_unit: tool_calls\n  Cost: your agent's own calls are not priced (small.toml declares no [cost]); this machine adds nothing\n",
+    "stderr": "error: underpowered design: run \"base20\" has 20 replicates, and a sweep paired with it needs 40 on both sides; sweep a new baseline at 40, then your change with --pair-with latest --replicates 40\n  next: poisson-prove --store runs sweep small.toml --max-mde 0.4 --yes --replicates 40\n  next: poisson-prove --store runs sweep small.toml --pair-with base20 --max-mde 0.577 --yes\n"
+  }
+}

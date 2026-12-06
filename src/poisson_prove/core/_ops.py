@@ -2909,7 +2909,32 @@ def _planned(
                 f"sweep fewer conditions: with {p.spec.replicates} replicates a side at most "
                 f"{_look.fmt_count(exc.most_conditions)} can each be flagged alone"
             )
-        raise refusal(message, nexts, plan=shown) from exc
+        # Under --json the refusal is also one document: the plan's own keys, and the numbers
+        # the refusal is about, so a tool sizes the next sweep from fields, not from the next:
+        # lines' text. ``offered`` is the --max-mde the next: line carries, character for
+        # character; an ``mde`` the gate could not compute (no lone condition flaggable) is null.
+        paired = _plan_paired(p)
+        document: dict[str, Any] = {
+            "reason": "underpowered",
+            "reading": exc.reading,
+            "mde": None if exc.mde is None or math.isnan(exc.mde) else exc.mde,
+            "accepted": exc.accepted,
+            "replicates": exc.replicates,
+            "replicates_needed": exc.replicates_needed,
+            "offered": None if exc.offered is None else float(_look.ceil3(exc.offered)),
+            "most_conditions": exc.most_conditions,
+            "earlier_run": exc.earlier_run,
+            "earlier_run_name": (None if exc.earlier_run is None else idx.name_of(exc.earlier_run)),
+            "earlier_replicates": exc.earlier_replicates,
+            "run_salt": payload["run_salt"],
+            "target_file": payload["target_file"],
+            "plan": payload["plan"],
+            "cost": payload["cost"],
+            "design_mde": _plan_design(p).record(),
+        }
+        if paired is not None:
+            document["design_paired"] = paired.record()
+        raise refusal(message, nexts, plan=shown, document=document) from exc
     design = _plan_design(p)
     paired = _plan_paired(p)
     design_line = None

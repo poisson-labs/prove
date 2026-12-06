@@ -126,6 +126,11 @@ on.
   way (`800 rollouts at $0.0274 each`), so the count times the rate gives the amount printed
   beside it. The amount itself is printed by rule 10.
 
+- 2026-12-05, rule 9's refusal document: a refusal a reader acts on by number may also print its
+  document on stdout, with verdict `refused` and the exit code unchanged; its `error:` and `next:`
+  lines still go to stderr, in text. Poisson Prove's power gate does this when it refuses a sweep
+  run with `--json`.
+
 ## The terminal app
 
 A tool may open a full-screen app when its command is run with no verb on a terminal. The rules

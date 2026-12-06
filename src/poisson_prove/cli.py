@@ -1544,6 +1544,8 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
     except core.Refusal as exc:
         if exc.plan is not None and not state.json:
             _print_plan(io, exc.plan)
+        if state.json and exc.document is not None:
+            _write_json(io, state.verb, "refused", str(exc), exc.document, exc.next)
         _refused(io, exc)
         return 2 if exc.usage else 1
     except (ReportError, ViewerError) as exc:
