@@ -42,7 +42,9 @@ from poisson_prove.chaos import (
     _installed_hooks,
     injecting,
 )
+from poisson_prove.chaos import _uninstall as chaos_uninstall
 from poisson_prove.chaos import install as chaos_install
+from poisson_prove.chaos import installed as chaos_installed
 from poisson_prove.episode import Episode
 from poisson_prove.sampler import SweepSpec
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, StoreError
@@ -1443,9 +1445,47 @@ def run_local(
     # resolved before this point on both paths.
     chaos_spec = p.spec.chaos
     chaos_status: ChaosStatus | None = None
+    # The seam is this run's to disarm when this run armed it: once the sweep ends, however it
+    # ends, the process is left as the sweep found it.
+    armed_here = chaos_spec is not None and not chaos_installed()
     if chaos_spec is not None:
         chaos_status = chaos_install(chaos_spec)
+    try:
+        return _run_local_armed(
+            p,
+            rollout,
+            store,
+            episode_timeout=episode_timeout,
+            max_rollouts=max_rollouts,
+            batch_size=batch_size,
+            on_progress=on_progress,
+            ctx=ctx,
+            capture_spec=capture_spec,
+            capture_status=capture_status,
+            chaos_spec=chaos_spec,
+            chaos_status=chaos_status,
+        )
+    finally:
+        if armed_here:
+            chaos_uninstall()
 
+
+def _run_local_armed(
+    p: Plan,
+    rollout: Rollout,
+    store: Store,
+    *,
+    episode_timeout: float | None,
+    max_rollouts: int | None,
+    batch_size: int,
+    on_progress: Callable[[int, int], None] | None,
+    ctx: Any,
+    capture_spec: CaptureSpec | None,
+    capture_status: CaptureStatus | None,
+    chaos_spec: ChaosSpec | None,
+    chaos_status: ChaosStatus | None,
+) -> RunSummary:
+    """``run_local`` once capture and injection are armed: the manifest, the calls, the batches."""
     if not p.resumed:
         environment = _environment(p.spec)
         environment["max_mde_accepted"] = _accepted_mde(p)
