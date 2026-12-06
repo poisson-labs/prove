@@ -755,7 +755,8 @@ def test_c10_the_plans_document_gains_a_cost_object_and_keeps_every_key_it_had(d
 
 def test_c10_the_trys_object_gains_model_calls_and_tokens_and_keeps_every_key_it_had(tmp_path: Path) -> None:
     trial = document(tried(traced(tmp_path), tmp_path, "--json").out)["try"]
-    assert set(trial) == m4.TRY_KEYS | {"model_calls", "tokens"}, sorted(trial)
+    # Amended 2026-12-06 (M5A-4): the try object also gains in_spec.
+    assert set(trial) == m4.TRY_KEYS | {"model_calls", "tokens", "in_spec"}, sorted(trial)
     assert type(trial["model_calls"]) is int and set(trial["tokens"]) == {"input", "output", "calls_with_tokens"}, trial
     assert all(type(value) is int for value in trial["tokens"].values()), trial["tokens"]
     # The trace the rollout returned is still in meta, whole.

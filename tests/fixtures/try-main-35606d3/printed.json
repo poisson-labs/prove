@@ -1,0 +1,38 @@
+{
+  "json": {
+    "argv": [
+      "sweep",
+      "--try",
+      "--yes",
+      "--json",
+      "--salt",
+      "0123456789abcdef"
+    ],
+    "code": 0,
+    "out": "{\n  \"schema\": \"poisson-prove.sweep/1\",\n  \"verdict\": \"ok\",\n  \"sentence\": \"the rollout ran once and returned \\\"resolved\\\" in 0.0 s\",\n  \"try\": {\n    \"condition\": {\n      \"task_id\": \"search\",\n      \"tool_fail_rate\": 0.5\n    },\n    \"seed\": 1586169466,\n    \"outcome\": \"resolved\",\n    \"t\": 6.0,\n    \"horizon\": 20.0,\n    \"meta\": {},\n    \"seconds\": 0.00015808301395736635,\n    \"printed\": 0,\n    \"model_calls\": null,\n    \"tokens\": null\n  },\n  \"next\": [\n    \"poisson-prove sweep\"\n  ]\n}\n"
+  },
+  "text": {
+    "argv": [
+      "sweep",
+      "--try",
+      "--yes",
+      "--salt",
+      "0123456789abcdef"
+    ],
+    "code": 0,
+    "out": "try  one call of counting:rollout on task_id search · tool_fail_rate 0.5, seed 1586169466, on this machine\n  cost  your agent's own calls for one case; Prove stores nothing\nok  the rollout ran once and returned \"resolved\" in 0.0 s\n  condition  task_id search · tool_fail_rate 0.5\n  seed  1586169466\n  outcome  resolved (declared neither a failure nor a success)\n  t  6 of 20 steps\n  model calls  not counted: this call returned no trace\n  next: poisson-prove sweep\n"
+  },
+  "refused": {
+    "argv": [
+      "sweep",
+      "none.toml",
+      "--try",
+      "--yes",
+      "--json",
+      "--salt",
+      "0123456789abcdef"
+    ],
+    "code": 1,
+    "out": "{\n  \"schema\": \"poisson-prove.sweep/1\",\n  \"verdict\": \"refused\",\n  \"sentence\": \"no single condition of this design can be flagged in a sweep paired with this one: with 1 replicates a side the smallest possible p of the paired test is 1.000, and a flag needs less than 0.050 (q 0.05 over 1 tests)\",\n  \"reason\": \"underpowered\",\n  \"reading\": \"mcnemar\",\n  \"mde\": null,\n  \"accepted\": 0.2,\n  \"replicates\": 1,\n  \"replicates_needed\": 108,\n  \"offered\": null,\n  \"most_conditions\": 0,\n  \"earlier_run\": null,\n  \"earlier_run_name\": null,\n  \"earlier_replicates\": null,\n  \"run_salt\": \"0123456789abcdef\",\n  \"target_file\": \"{root}/counting.py\",\n  \"plan\": {\n    \"rollouts\": 1,\n    \"cells\": 1,\n    \"replicates\": 1,\n    \"backend\": \"local\",\n    \"target\": \"counting:rollout\",\n    \"cost\": \"your agent's own calls are not priced (none.toml declares no [cost]); this machine adds nothing\",\n    \"lines\": [\n      \"target  counting:rollout (imports, takes cfg and seed)\",\n      \"outcomes  failures: violated; neither: resolved, unresolved\",\n      \"Sweep: 2 axes · 1 cells · N=1 → 1 rollouts\",\n      \"Backend: local · target: m5 · t_unit: steps\",\n      \"Cost: your agent's own calls are not priced (none.toml declares no [cost]); this machine adds nothing\"\n    ]\n  },\n  \"cost\": {\n    \"compute_usd\": 0.0,\n    \"agent_usd_per_rollout\": null,\n    \"agent_usd\": null,\n    \"agent_basis\": null,\n    \"total_usd\": null,\n    \"cap_usd\": null\n  },\n  \"design_mde\": {\n    \"mde\": null,\n    \"base_rate\": 0.0,\n    \"direction\": \"rise\",\n    \"test\": \"fisher\",\n    \"level\": 0.05,\n    \"family\": 1,\n    \"conditions\": 1,\n    \"events\": 1,\n    \"q\": 0.05,\n    \"power\": 0.8,\n    \"flaggable\": false\n  },\n  \"design_paired\": {\n    \"mde\": null,\n    \"base_rate\": 0.0,\n    \"direction\": \"rise\",\n    \"test\": \"mcnemar\",\n    \"level\": 0.05,\n    \"family\": 1,\n    \"conditions\": 1,\n    \"events\": 1,\n    \"q\": 0.05,\n    \"power\": 0.8,\n    \"flaggable\": false\n  },\n  \"next\": [\n    \"poisson-prove sweep none.toml --try --yes --json --salt 0123456789abcdef --replicates 108\",\n    \"sweep fewer conditions: with 1 replicates a side at most 0 can each be flagged alone\"\n  ]\n}\n"
+  }
+}

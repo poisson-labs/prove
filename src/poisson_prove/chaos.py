@@ -537,12 +537,19 @@ def _install_hooks(httpx_module: Any) -> None:
     _HOOKS = _HOOK_NAMES
 
 
-def _uninstall() -> None:
-    """Restore both ``send`` methods to the exact objects ``install()`` captured.
+def installed() -> bool:
+    """Whether the seam is armed in this process (``install`` ran and nothing undid it)."""
+    return _STATUS is not None
 
-    Private, and nothing in a run calls it: it exists so the suite can assert the patch is
-    removable, which is the failure worth fearing -- a teardown that clears state and leaves
-    every later client in the process routed through a wrapper nobody asked for.
+
+def _uninstall() -> None:
+    """Restore both ``send`` methods to the exact objects ``install()`` captured, and forget the
+    arm, so the next ``install`` arms the seam for its own spec.
+
+    A local sweep calls it when it ends, on every way out, when it was the one that armed the
+    seam: a second sweep run from the same Python process, with another fault or none, would
+    otherwise run as the first one's arm, and every later client in the process would stay
+    routed through a wrapper nobody asked for.
     """
     global _STATUS, _ORIGINALS, _HOOKS
     httpx_module = sys.modules.get("httpx")

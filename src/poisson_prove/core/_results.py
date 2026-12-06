@@ -251,6 +251,10 @@ class InspectResult(Result):
     #: Each distinct error among every matching episode (after ``--where``, before ``--limit``),
     #: in the order its first episode is stored, with how many episodes have it, byte for byte.
     errors: tuple[tuple[str, int], ...] = ()
+    #: The command that calls the first listed episode again (``sweep --try`` with its target,
+    #: config and seed), printed under the Python lines; None when no episode is listed or the
+    #: run recorded no target.
+    try_line: str | None = None
 
 
 @dataclass(frozen=True, eq=False)

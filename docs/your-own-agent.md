@@ -29,6 +29,11 @@ A rollout is `rollout(cfg, seed) -> Episode`, a plain function of `(cfg, seed)`:
 A rollout that raises, or returns something that is not an `Episode`, is stored as an errored
 episode with the error's type and message, and the sweep goes on. `inspect` shows those.
 
+To run one stored conversation again, give its config and seed, which `inspect` prints, to
+`poisson-prove sweep --try --config '{"ticket": "refund", "temperature": 0.7}' --seed 2226271928`:
+one call of your rollout with exactly those arguments, on this machine, storing nothing. `inspect`
+ends with that command for the episode it shows ([`inspect`](commands/inspect.md)).
+
 ## An example, end to end
 
 The rollout below wraps a support bot. Here the bot is a stand-in, so that this page runs as it
