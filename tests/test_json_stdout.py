@@ -545,6 +545,20 @@ def test_sys_exit_from_the_target_does_not_end_with_success_and_no_document(at_i
         assert len(_error_lines(_err(done))) == 1, _report(done)
 
 
+@pytest.mark.parametrize("json_flag", [True, False], ids=["json", "text"])
+@pytest.mark.parametrize("code", [7, 0])
+def test_sys_exit_in_a_rollout_ends_the_sweep_with_exit_3_with_json_or_without(json_flag: bool, code: int, tmp_path: Path) -> None:
+    """A rollout that calls ``sys.exit`` ends the sweep with exit 3 and one ``error: `` line, with
+    ``--json`` or without, never with the target's own code; under ``--json`` stdout is empty."""
+    _folder(tmp_path, _target(in_rollout=f"sys.exit({code})"))
+    argv = SWEEP if json_flag else tuple(word for word in SWEEP if word != "--json")
+    done = _prove(tmp_path, *argv)
+    assert done.returncode == 3, _report(done)
+    assert len(_error_lines(_err(done))) == 1, _report(done)
+    if json_flag:
+        assert done.stdout == b"", _report(done)
+
+
 # ---------- a target that closes or replaces its stdout ----------
 
 

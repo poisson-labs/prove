@@ -875,8 +875,9 @@ For a caller, three things follow:
 - The target sees stderr as its stdout. With stdout piped and stderr a terminal,
   `sys.stdout.isatty()` is true in the target, so a framework may draw there.
 
-A target that calls `sys.exit`, at import or in a rollout, ends a `--json` sweep with exit 3 and
-one `error: ` line that names the errors log, never with exit 0 and an empty stdout.
+A target that calls `sys.exit`, at import or in a rollout, ends the sweep with exit 3 and one
+`error: ` line that names the errors log, with `--json` or without, never with the target's own
+code.
 
 Without `--json` nothing moves in a sweep: the target's text stays on stdout, around Prove's own
 lines. (`--try` is the exception: there the rollout's text goes to stderr either way.)
@@ -923,7 +924,7 @@ do. A local sweep is not stopped this way.
   errored (the run is stored complete; `inspect` shows the errors), on Modal or a cloud account
   the first batch had no outcome in any rollout (the run is partial), or on a cloud account the
   spend reached `stop_cost`, the cluster failed to start after a node was started, or Prove could
-  not confirm the nodes stopped. With `--json`, also a target that called `sys.exit`.
+  not confirm the nodes stopped. Also a target that called `sys.exit`, with `--json` or without.
 - `130`: interrupted with Ctrl-C; what ran is kept and the run is partial, to resume, and the run
   records that it was interrupted. With `--try`, Ctrl-C at the question or during the call: the
   call's process is ended and nothing is written. On a cloud sweep SIGTERM and SIGHUP (a `kill`, a closed
