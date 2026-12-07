@@ -266,10 +266,12 @@ These four commands end in no other code, and each code keeps its meaning within
 | `check` | the gate passed | refused, with nothing compared | the command line is wrong | an unexpected failure | the gate failed | interrupted |
 | `runs` | the list was printed | refused: there is no store, or the store was written by a Prove this version is unable to open | the command line is wrong | an unexpected failure | never | interrupted |
 
-A refusal (exit 1) and a wrong command line (exit 2) print nothing on stdout; the reason is on
-stderr. Two exits 1 print a document under `--json`: a sweep the power gate refuses (`refused`),
-and a `sweep --try` whose call was made and failed (`failed`). A sweep's exit 3 covers several cases, told apart by the document's `stopped_by` and its
-words.
+Under `--json`, two endings of exit 1 print one document on stdout, both from 0.6.0: a sweep the
+power gate refuses prints `refused` (`sweep --json`, `sweep --dry-run --json`, and `sweep --try
+--json` without `--config`), and a `sweep --try` whose call was made and did not end in an Episode
+the sweep could store prints `failed`. Every other exit 1, of `sweep`, `diff`, `check` or `runs`,
+and every exit 2 leave stdout empty under `--json`; the reason is on stderr. A sweep's exit 3
+covers several cases, told apart by the document's `stopped_by` and its words.
 
 ## The version line
 
