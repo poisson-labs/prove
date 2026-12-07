@@ -243,7 +243,9 @@ Printed by `poisson-prove runs --json`.
 ## The words
 
 Each document's verdict words are a closed list. A word added to any list is a `/2` of that
-document. A tool may refuse a word it does not know; it reads the exit code first.
+document. A tool may refuse a word it does not know; it reads the exit code first. The lists are as
+first published in 0.6.0: `refused` and `failed` joined `poisson-prove.sweep/1` in that release,
+before the lists were closed, and are not a `/2`.
 
 | Document | The closed list |
 |---|---|
