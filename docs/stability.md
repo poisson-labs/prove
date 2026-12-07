@@ -17,11 +17,14 @@ The rule covers every key the four documents print, named on this page or not. T
 below are the ones a tool is known to read; each has a contract test. A change that breaks the
 rule is a new schema, `/2`, and the CHANGELOG says so.
 
-A saved comparison (`comparison.json`, `check.json`) is the document its command printed when it
-was saved, so it holds the keys of the version that saved it and never gains one later. A document
-from an older Prove may lack a key a newer one prints; a reader treats a missing optional key as
-absent. The one key printed and never saved is `conversations`: a saved comparison never holds
-it. The rows below say "from 0.5.0" or "from 0.6.0" where a key first appeared in that version.
+A saved comparison is not the document its command printed. `diff --save`, `report` and `serve`
+write `comparison.json` under its own schema, `poisson-prove.comparison/1`, and `check --save`
+writes `check.json` under `poisson-prove.check/1`. Neither holds `saved` or `conversations`, and
+under `--methods all` `comparison.json` holds the first method's comparison alone, flat. A saved
+file holds the keys of the version that saved it and never gains one later. A document from an
+older Prove may lack a key a newer one prints; a reader treats a missing optional key as absent.
+[The artifact format](artifact-format.md) gives both files in full. The rows below say "from
+0.5.0" or "from 0.6.0" where a key first appeared in that version.
 
 ## The named keys
 
@@ -33,8 +36,11 @@ document of that kind it is absent or has its type. A key written `.name` is a s
 before it; `<event>` stands for each key of `by_event`; a "cell" is each item of
 `by_event.<event>.cells`; an "entry" is each item of `runs`.
 
-`diff --methods all` nests one comparison under each method's name: `schema`, `verdict`,
-`sentence` and `next` are at the top, and every other key named here is under each method's name.
+`diff --methods all` nests one comparison under each method's name. At the top, once, are
+`schema`, `verdict`, `sentence` and `next`, and beside the methods `threshold`, `threshold_source`,
+`omnibus`, `tree`, `runs`, `run_names` and `cost`, with `conversations` under `--conversations`
+and `saved` under `--save`. Every other key named here is under each method's name, and
+`method_chosen` is in the first method's alone.
 
 A command interrupted under `--json` (Ctrl-C) prints its schema with the verdict `stopped` and no
 key but `schema`, `verdict`, `sentence` and `next`, and exits 130. "Always" does not reach that
@@ -51,7 +57,7 @@ Printed by `poisson-prove diff --json`.
 | `sentence` | string | always |
 | `next` | list of strings | always, last |
 | `method` | one of `fisher_bh`, `mcnemar_bh`, `logrank_bh` | always |
-| `method_chosen` | string: the method Prove chose | only in the comparison Prove would run by default |
+| `method_chosen` | string: `default` when Prove chose the method, `named` when `--method` named it | only in the comparison that ran first: in every document without `--methods all`, and under it in the first method's alone |
 | `q` | number: the level the comparison was read at, 0.05 unless `--q` gave another | always |
 | `seed_identity_match` | true or false, as defined below | always |
 | `unpaired_analysis` | true or false, as defined below | always |
@@ -84,7 +90,7 @@ Printed by `poisson-prove diff --json`.
 | `cost.<run>.agent_usd_per_rollout`, `.agent_usd`, `.compute_usd`, `.total_usd` | number or null | always |
 | `cost.<run>.agent_basis` | string or null | always |
 | `cost.<run>.rollouts` | whole number | always |
-| `conversations` | object or null: every conversation either run holds; null when the two runs do not share their seeds | only with `--conversations`; from 0.6.0 |
+| `conversations` | object or null: every conversation either run holds; null exactly when `seed_identity_match` is false, as when the two runs do not share their seeds | only with `--conversations`; from 0.6.0 |
 | `conversations.n_pairs`, `.n_changed`, `.n_only_a`, `.n_only_b` | whole number | always |
 | `conversations.pairs` | list: one item per conversation, in the order of `config_hash` and then `replicate_index` | always |
 
@@ -117,7 +123,8 @@ Printed by `poisson-prove check --json`.
 
 Printed by `poisson-prove sweep --json`, with and without `--dry-run`. One schema, told apart by
 `verdict`: `plan` for a plan, `done` for a sweep that ran to its end, `stopped` for one that
-stopped after work started, `ok` for `sweep --try`, `refused` for a sweep the power gate refuses
+stopped after work started and for a `sweep --try` whose question was answered no (exit 0, before
+anything ran), `ok` for `sweep --try`, `refused` for a sweep the power gate refuses
 (from 0.6.0; stdout was empty before, and the exit code is 1 as it always was), `failed` for a
 `sweep --try` whose call was made and did not end in an Episode the sweep could store (from 0.6.0;
 stdout was empty before, and the exit code is 1 as it always was).
@@ -139,13 +146,13 @@ stdout was empty before, and the exit code is 1 as it always was).
 | `cost.compute_usd`, `.agent_usd_per_rollout`, `.agent_usd`, `.total_usd`, `.cap_usd` | number or null | always |
 | `cost.agent_basis` | string or null | always |
 | `design_mde` | object: the gate's reading of the design, as defined below | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started |
-| `design_mde.mde` | number or null: a fraction; null when no lone condition can be flagged | always |
+| `design_mde.mde` | number or null: a fraction; null when no lone condition can be flagged, and when no change the worst base rate leaves room for reaches the power there | always |
 | `design_mde.base_rate`, `.level`, `.q`, `.power` | number | always |
 | `design_mde.direction` | one of `rise`, `fall` | always |
 | `design_mde.test` | one of `fisher`, `mcnemar` | always |
 | `design_mde.family`, `.conditions`, `.events` | whole number | always |
 | `design_mde.flaggable` | true or false | always |
-| `design_paired` | object: the keys of `design_mde`, for the paired reading | only in a sweep that is neither paired nor a resume; from 0.5.0 |
+| `design_paired` | object: the keys of `design_mde`, for the paired reading | only in a sweep that is neither paired nor a resume, and then when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.5.0 |
 | `status` | one of `partial`, `complete` | when `verdict` is `done`, and in a sweep stopped after work started |
 | `rows`, `with_outcome`, `no_outcome`, `timed_out` | whole number | when `verdict` is `done`, and in a sweep stopped after work started |
 | `wall_time_s` | number | when `verdict` is `done`, and in a sweep stopped after work started |
@@ -173,7 +180,7 @@ stdout was empty before, and the exit code is 1 as it always was).
 | `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.6.0 |
 | `reason` | the string `underpowered`: which refusal this is | when `verdict` is `refused`; from 0.6.0 |
 | `reading` | one of `fisher`, `mcnemar`: the reading that failed, the paired one when both do | when `verdict` is `refused`; from 0.6.0 |
-| `mde` | number or null: the change the failed reading would flag at its worst base rate; null when no lone condition can be flagged | when `verdict` is `refused`; from 0.6.0 |
+| `mde` | number or null: the change the failed reading would flag at its worst base rate; null when no lone condition can be flagged, and when no change that base rate leaves room for reaches the power there | when `verdict` is `refused`; from 0.6.0 |
 | `accepted` | number: the change the sweep accepts (`--max-mde`, 0.2 when not given) | when `verdict` is `refused`; from 0.6.0 |
 | `replicates` | whole number: the replicates the refused sweep asked for | when `verdict` is `refused`; from 0.6.0 |
 | `replicates_needed` | whole number or null: the fewest replicates at which the design passes; when `earlier_run` is given, the size of a new baseline | when `verdict` is `refused`; from 0.6.0 |
@@ -238,12 +245,14 @@ Printed by `poisson-prove runs --json`.
 
 `q` is the level the comparison was read at: the false discovery rate of the flags and the family-wise level of the verdict.
 
-`design_mde` is the gate's reading of the design: the smallest change one condition alone would be flagged for, at its worst base rate, with the test, level, family and power it was computed at. Its `mde` is a fraction, not points, and is null when no lone condition can be flagged, with `flaggable` false. A sweep of one condition at one replicate is refused by the gate and prints no plan; given `--max-mde 1` it is planned, and its plan carries `design_mde` with `mde` null and `flaggable` false.
+`design_mde` is the gate's reading of the design: the smallest change one condition alone would be flagged for, at its worst base rate, with the test, level, family and power it was computed at. Its `mde` is a fraction, not points. It is null when no lone condition can be flagged, with `flaggable` false, and also when a lone condition can be flagged (`flaggable` true) but no change the worst base rate leaves room for reaches the power there. A sweep of one condition at one replicate is refused by the gate and prints no plan; given `--max-mde 1` it is planned, and its plan carries `design_mde` with `mde` null and `flaggable` false.
 
 ## The words
 
 Each document's verdict words are a closed list. A word added to any list is a `/2` of that
-document. A tool may refuse a word it does not know; it reads the exit code first.
+document. A tool may refuse a word it does not know; it reads the exit code first. The lists are as
+first published in 0.6.0: `refused` and `failed` joined `poisson-prove.sweep/1` in that release,
+before the lists were closed, and are not a `/2`.
 
 | Document | The closed list |
 |---|---|
@@ -268,10 +277,16 @@ These four commands end in no other code, and each code keeps its meaning within
 
 Under `--json`, two endings of exit 1 print one document on stdout, both from 0.6.0: a sweep the
 power gate refuses prints `refused` (`sweep --json`, `sweep --dry-run --json`, and `sweep --try
---json` without `--config`), and a `sweep --try` whose call was made and did not end in an Episode
-the sweep could store prints `failed`. Every other exit 1, of `sweep`, `diff`, `check` or `runs`,
-and every exit 2 leave stdout empty under `--json`; the reason is on stderr. A sweep's exit 3
-covers several cases, told apart by the document's `stopped_by` and its words.
+--json` without `--config` or `--seed`: a named case is one call, and the gate does not read it),
+and a `sweep --try` whose call was made and did not end in an Episode the sweep could store
+prints `failed`. Every other exit 1, of `sweep`, `diff`, `check` or `runs`, and every exit 2 leave
+stdout empty under `--json`; the reason is on stderr.
+
+A sweep's exit 3 covers several cases. A sweep that stopped after work started in one of its own
+ways (`--max-rollouts` reached, every rollout errored, the first batch had no outcome) prints
+`stopped`, told apart by its `stopped_by` and its words. A sweep that fails on an error after
+work started (on a cloud account, also the spend reaching `stop_cost`), and an unexpected failure
+of any of the four commands, leave stdout empty under `--json`; the reason is on stderr.
 
 ## The version line
 
@@ -298,7 +313,7 @@ These options keep their names and meanings within `/1`.
 | Command | Options |
 |---|---|
 | `sweep`, `diff`, `check`, `runs` | `--json`, `--store`, `--plain` |
-| `runs` | `--baseline`, from 0.6.0 |
+| `runs` | `--baseline` (with `--json`), from 0.6.0 |
 | `sweep` | `SPEC.toml`, `--target`, `--replicates`, `--dry-run`, `--yes`, `--name`, `--note`, `--pair-with`, `--salt`, `--max-mde`, `--max-cost`, `--max-rollouts`, `--try` |
 | `diff`, `check` | `RUN` (the two runs), `--event` (repeatable), `--method`, `--q` |
 | `diff` | `--conversations` (with `--json`), from 0.6.0 |

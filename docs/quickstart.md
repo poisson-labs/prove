@@ -17,6 +17,10 @@ pip install poisson-prove
 
 Prove needs Python 3.11 or later, on macOS or Linux.
 
+The `[cloud]` and `[all]` extras cannot share an environment with `poisson-labs` today: the
+cluster software they pin requires `requests==2.32.4`, below the version `poisson-labs` needs.
+Install them in an environment of their own.
+
 ## The example
 
 `init --example` writes `prove.toml`, the spec of the example sweep: the keyless mock agent over

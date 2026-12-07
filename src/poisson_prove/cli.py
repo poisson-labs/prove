@@ -1602,11 +1602,9 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
     except BrokenPipeError:
         raise
     except SystemExit as exc:
-        # The target ended the process (``sys.exit`` at import or in a rollout). Under --json
-        # that would be an exit code of the target's choosing and no document, 0 included, so
-        # it is a failure with its line; without --json it ends the process as it always has.
-        if not state.json:
-            raise
+        # The target ended the process (``sys.exit`` at import or in a rollout). That would be an
+        # exit code of the target's choosing, 0 included, so with --json or without it is a
+        # failure with its line, exit 3.
         return _unexpected(io, state, exc)
     except Exception as exc:
         return _unexpected(io, state, exc)

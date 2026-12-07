@@ -146,6 +146,10 @@ The extra installs the cluster software Prove uses, pinned to exactly one versio
 `botocore[crt]>=1.42.39`, which a sign-in made by `aws login` needs. The AWS CLI is not a Python
 package: install it yourself, and Prove names it when it is missing.
 
+The `[cloud]` and `[all]` extras cannot share an environment with `poisson-labs` today: the
+cluster software they pin requires `requests==2.32.4`, below the version `poisson-labs` needs.
+Install them in an environment of their own.
+
 `poisson-prove where cloud` writes the `[cloud]` table and checks that this machine is ready.
 The plan then names the account (masked to its first and last four digits), the nodes and what
 they cost, and who carries your code:

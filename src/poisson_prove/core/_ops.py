@@ -2961,7 +2961,9 @@ def _planned(
             )
         if exc.offered is not None:
             nexts.append(join([COMMAND, *set_option(typed, "--max-mde", _look.ceil3(exc.offered))]))
-        elif exc.most_conditions is not None:
+        elif exc.most_conditions is not None and exc.earlier_run is None:
+            # When the earlier run is the short side its count is in the document only: the
+            # next: line is the new baseline, and fewer conditions of this sweep would not help.
             nexts.append(
                 f"sweep fewer conditions: with {p.spec.replicates} replicates a side at most "
                 f"{_look.fmt_count(exc.most_conditions)} can each be flagged alone"

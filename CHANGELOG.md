@@ -4,7 +4,7 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.6.0 — Unreleased
+## 0.6.0 — 2026-12-06
 
 ### Added
 
@@ -19,17 +19,25 @@ All notable changes to Poisson Prove are written here. The format follows
 - `runs --json` gives each run's `run_salt`, `target`, `tally`, `outcomes` (how many
   conversations ended in each outcome) and, for a run swept by this version on, `cost`. With
   `--baseline` (`runs --json --baseline`) it also gives, for a complete run that declares failures
-  or successes, `baseline`: the smallest rise and fall a paired comparison of the same size would
-  catch in each condition. `sweep --json` gives `run_salt`, `target_file` (the file the rollout
-  was loaded from; printed, never stored), `outcomes` and `baseline`.
+  or successes and holds at least one conversation with an outcome, `baseline`: the smallest rise
+  and fall a paired comparison of the same size would catch in each condition. `sweep --json`
+  gives `run_salt` and `target_file` (the file the rollout was loaded from; printed, never
+  stored) in a plan, a refusal, a finished sweep and one stopped after work started; `outcomes`
+  in a finished or stopped sweep; and `baseline` in a finished sweep whose run is complete,
+  declares failures or successes and holds an outcome. `sweep --try` prints none of the four.
 - `diff --json` and `check --json` name the two runs they compared (`runs`, `run_names`) and give
-  what each was priced at (`cost`). `diff --json --conversations` lists every conversation with
-  its outcome in each run, matched by seed.
+  what each was priced at (`cost`). So do the `comparison.json` and `check.json` this version
+  saves, and `compare.diff` and `compare.check` from Python. `diff --json --conversations` lists
+  every conversation with its outcome in each run, matched by seed; it is null when the two runs
+  do not share their seeds (`seed_identity_match` false).
 - `sweep --try --config JSON --seed N` calls the rollout once on the condition and seed you give,
   as a stored conversation was called, and is not sized by the power check; either option may be
   given alone. `--config @PATH` reads the object from a file. `sweep --try --json`'s `try` object
-  gains `in_spec`, whether the condition is one of the spec's. `inspect` prints that command for
-  the episode it shows, as a `next:` line under its two Python lines.
+  gains `in_spec`, whether the condition is one of the spec's. With a named case the trial also
+  prints a `case` line, and after a good call its `next:` is `poisson-prove sweep --dry-run` (with
+  the spec, target and store typed) rather than the sweep itself. `inspect` prints that command
+  for the first episode it shows, when the run recorded its target, as a `next:` line under its
+  two Python lines; `inspect --json` does not print it.
 - `poisson_prove.store.config_hash` is named among the Python names a tool can rely on: a
   condition's cell key, the value a stored row carries as `config_hash`.
 
@@ -42,13 +50,18 @@ All notable changes to Poisson Prove are written here. The format follows
   store now prints one document on stdout, with verdict `failed` and a `call` object saying how it
   ended. The `error:` and `next:` lines and exit 1 are as before. A tool that took an empty stdout
   to mean the call failed should read the exit code.
+- Without `--json`, a target that calls `sys.exit` during a sweep (at import or in a rollout) no
+  longer ends Prove with the target's own exit code: the sweep exits 3 with one `error:` line
+  naming the errors log, as it already did with `--json`.
 - With `--json`, a sweep the power check refuses now prints one document on stdout, with verdict
   `refused` and the numbers the refusal is about (`replicates_needed`, `offered`, and
   `earlier_run` when the run you paired with is the short one). The `error:` and `next:` lines
   and exit 1 are as before. A tool that took an empty stdout to mean refused should read the
   exit code.
-- A new run's manifest records what its spec declared a rollout costs (`environment.cost`); the
-  artifact format is 1.3. Runs made before are read as they are.
+- A new run's manifest records what its opening plan priced it at (`environment.cost`): the rate
+  and basis its spec's `[cost]` declared, each null when the spec has none, and the plan's compute
+  estimate. It is written on every new run; the artifact format is 1.3. Runs made before are read
+  as they are.
 - `poisson_prove.plain` is no longer listed as private; `build_summary` is, and has left its
   `__all__`.
 
@@ -57,15 +70,19 @@ All notable changes to Poisson Prove are written here. The format follows
 - `inspect`'s second Python line writes the config as Python (`True`, `False`, `None`, strings in
   double quotes), so it runs for a config with a boolean or a null; 0.5.0 wrote it as JSON, and
   the line raised `NameError` when run.
-- `diff --json` and `diff --full` under the paired test no longer exit 3 with a
-  `ZeroDivisionError` when a condition both runs hold has no replicate in common; 0.5.0 had the
-  crash. The tree keeps that condition as one of its units with no matched pairs and a change of
-  0.0, the change its cell under the paired test already printed.
-- A local sweep run from Python (`core.run`, the executor, or `cli.main` in your own process) no
-  longer leaves the `[chaos]` fault armed when it returns. The arm was kept for the life of the
-  process, so a second sweep there with another fault, or none, ran as the first one's arm and
-  recorded its fault, and `httpx` stayed patched after the sweep, after a Ctrl-C too. The sweep
-  now disarms what it armed on every way out.
+- `diff --json`, `diff --full`, `diff --save`, `diff` with a tree option (`--by`, `--depth`,
+  `--permutations`, `--seed`, `--max-group-mde`), a two-run `report` and `serve` under the paired
+  test no longer exit 3 with a `ZeroDivisionError` when a condition both runs hold has no
+  replicate in common; 0.5.0 had the crash. The tree keeps that condition as one of its units with
+  no matched pairs and a change of 0.0, the change its cell under the paired test already printed.
+- A sweep the power check refuses because no change its worst base rate leaves room for reaches
+  the power there (a lone condition can still be flagged) says so in words; 0.5.0 printed "a change
+  of nan" on its `error:` line. Under `--json` the refusal's `mde` is null.
+- A local sweep run from Python (`core.start` or `core.resume`, the executor, or `cli.main` in
+  your own process) no longer leaves the `[chaos]` fault armed when it returns. The arm was kept
+  for the life of the process, so a second sweep there with another fault, or none, ran as the
+  first one's arm and recorded its fault, and `httpx` stayed patched after the sweep, after a
+  Ctrl-C too. The sweep now disarms what it armed on every way out.
 - A Ctrl-C that lands while Prove is starting a process in a session of its own (the cloud
   check's probe, an AWS CLI read, the cluster launcher and CLI, a trial call, the target's import
   check) no longer leaves that process running. The interrupt is held until the process is

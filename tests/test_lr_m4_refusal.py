@@ -485,7 +485,12 @@ def test_g4_the_earlier_run_keys_are_there_only_in_the_fourth_refusal_and_most_c
     Now ``most_conditions`` is the count worked by ``ref_most_conditions`` for that design (0, 6
     and 0), and the one the ``next:`` line says; ``replicates`` and ``accepted`` are what the sweep
     asked for (``ASKED``) in every refusal, four of them at ``--max-mde 0.4``, and ``replicates``
-    is the plan's."""
+    is the plan's.
+
+    Amended 2026-12-07: when the earlier run is the short side and no lone condition of the pair
+    can be flagged (``earlier-unflaggable``), ``most_conditions`` is that design's count, as in the
+    third refusal, where before it was null; it was the one refusal of a design that can flag
+    nothing to leave the count out."""
     _, document = refused(folder, name)
     case = CASES[name]
     assert all(key in document for key in ELEVEN), [key for key in ELEVEN if key not in document]
@@ -501,6 +506,8 @@ def test_g4_the_earlier_run_keys_are_there_only_in_the_fourth_refusal_and_most_c
         (fewer,) = [line for line in document["next"] if not line.startswith(COMMAND + " ")]
         assert re.search(rf"\bat most {most} can each be flagged alone\b", fewer), fewer
         assert document["mde"] is None and document["offered"] is None, document
+    elif name == "earlier-unflaggable":
+        assert document["most_conditions"] == ref_most_conditions(2, 1, ("mcnemar",)), document
     else:
         assert document["most_conditions"] is None, document
     if name == "earlier-unflaggable":
@@ -1153,3 +1160,53 @@ def test_lab_the_numbers_are_written_as_the_lab_reads_them(name: str, folder: Fo
         assert option(first, "--replicates") == str(document["replicates_needed"])
     else:
         assert "--pair-with" not in shlex.split(first) and option(first, "--replicates") == str(document["replicates_needed"])
+
+
+# ---------- a reading that can flag a condition but has no limit; a short earlier run's count ----------
+
+
+TWO = ("search",), (0.3, 0.55), ("violated",)
+
+
+def test_edge_a_reading_that_can_flag_but_reaches_no_change_says_so_in_words_and_prints_no_nan(tmp_path: Path) -> None:
+    """Two conditions at seven replicates and ``--max-mde 0.5``: Fisher's reading can flag a lone
+    condition (``flaggable`` true), but no change its worst base rate, 0.25, leaves room for reaches
+    the power there, so its ``mde`` is null. The first sweep's plan carries that record; a resume,
+    read with Fisher's test alone, is refused on it. Neither prints "nan" anywhere: the refusal's
+    sentence says in words that no change would be flagged, ``mde`` stays null, and ``offered``,
+    ``replicates_needed`` and the ``next:`` commands are numbers and commands that pass the gate."""
+    root = tmp_path / "two"
+    root.mkdir()
+    (root / "two.toml").write_text(spec_toml(7, *TWO), encoding="utf-8")
+    here = Folder(root)
+    first = here.sweep("two.toml", "--max-mde", "0.5", "--dry-run", "--json")
+    assert "nan" not in first.text.lower(), first.text[-800:]
+    fisher = strict(first.out)["design_mde"]
+    assert fisher["test"] == "fisher" and fisher["mde"] is None and fisher["flaggable"] is True, fisher
+    assert here.sweep("two.toml", "--max-mde", "1", "--max-rollouts", "3", "--yes", "--name", "part").code == 3
+    r = here.sweep("two.toml", "--resume", "part", "--max-mde", "0.5", "--dry-run", "--json")
+    assert r.code == 1, r.text[-800:]
+    assert "nan" not in r.text.lower(), r.text
+    document = strict(r.out)
+    assert document["verdict"] == "refused" and document["reading"] == "fisher", document
+    assert document["mde"] is None, document
+    assert document["design_mde"]["mde"] is None and document["design_mde"]["flaggable"] is True, document
+    assert error_line(r) == document["sentence"]
+    assert "no change its worst base rate, 0.250, leaves room for would be flagged" in document["sentence"]
+    assert isinstance(document["offered"], float) and type(document["replicates_needed"]) is int
+    nexts = next_lines(r)
+    assert nexts == document["next"] and len(nexts) == 2, nexts
+    for line in nexts:
+        assert _passes(here.follow(line)), line
+
+
+def test_edge_a_short_earlier_run_that_can_flag_nothing_gives_most_conditions(folder: Folder) -> None:
+    """Paired with a run of two replicates, no lone condition of the pair can be flagged:
+    ``most_conditions`` is the count at the earlier run's size, as the third refusal gives it, while
+    ``mde`` and ``offered`` stay null. The ``next:`` lines are the new baseline's, and none says to
+    sweep fewer conditions."""
+    r, document = refused(folder, "earlier-unflaggable")
+    assert document["mde"] is None and document["offered"] is None, document
+    expected = ref_most_conditions(2, 1, ("mcnemar",))
+    assert type(document["most_conditions"]) is int and document["most_conditions"] == expected, (document["most_conditions"], expected)
+    assert not any("fewer conditions" in line for line in document["next"]), document["next"]

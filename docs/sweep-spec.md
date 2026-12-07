@@ -147,8 +147,10 @@ basis = "costliest conversation measured on Haiku 5.5, 2026-11-21"
 Any other key, a figure that is negative, not finite, in quotes or `true`, and a `basis` that is
 empty, longer than 200 characters or more than one line are refused before anything runs, naming
 the key. Like `[declare]`, the table is not part of the sweep's identity: a spec that gains it
-still pairs with the runs made before, and no run's manifest records the figure. Prove 0.4.0 and
-earlier refuse a spec that has a `[cost]` table.
+still pairs with the runs made before. A run opened by 0.6.0 or later records the figure in its
+manifest as `environment.cost`, apart from the identity
+([artifact format](artifact-format.md)); a run made before records none. Prove 0.4.0 and earlier
+refuse a spec that has a `[cost]` table.
 
 ## `[capture]`
 

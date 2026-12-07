@@ -233,7 +233,8 @@ Building and reading traces. Its names, as its `__all__` lists them: `Span`, `Tr
 - `OBSERVATION_ROUTING_BYTES`: the size over which an attribute is stored as an observation.
 - `TRUNCATED_KEY`: the key a cut observation's wrapper carries.
 - `LOGPROBS_KEY`: the attribute that holds a model call's token log-probabilities.
-- `GATE`: the attribute that marks a step as a gate.
+- `GATE`: how a span came to be a gate, `("emitted", "declared")`: marked by the target's own
+  instrumentation, or named as one by the sweep's manifest.
 - `OUTCOME_BY`: who judged a span's `outcome`: `code`, `llm`, `self` or `human`.
 - `SOURCES`: the places a trace can come from, such as `record` and `otel`.
 - `DROP_REASONS`: the reasons a span can be left out of a stored trace.

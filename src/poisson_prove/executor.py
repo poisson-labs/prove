@@ -582,13 +582,26 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
             reading=named.test,
         )
     mde = math.nan if named.mde is None else named.mde
-    if named is paired:
-        sentence = f"a sweep paired with this one would flag a change of {mde:.3f}"
+    where = "a sweep paired with this one" if named is paired else "one condition alone"
+    if named.mde is None:
+        # A lone condition can be flagged, but no change the worst base rate leaves room for
+        # reaches the power there: there is no number to give, so the sentence says so in words.
+        sentence = (
+            f"no change its worst base rate, {named.base_rate:.3f}, leaves room for would be "
+            f"flagged in {where} {_look.times_in(named.power)}"
+        )
+    elif named is paired:
+        sentence = (
+            f"a sweep paired with this one would flag a change of {mde:.3f} at its worst base "
+            f"rate, {named.base_rate:.3f}"
+        )
     else:
-        sentence = f"one condition alone would be flagged for a change of {mde:.3f}"
+        sentence = (
+            f"one condition alone would be flagged for a change of {mde:.3f} at its worst base "
+            f"rate, {named.base_rate:.3f}"
+        )
     raise UnderpoweredDesign(
-        f"underpowered design: {sentence} at its worst base rate, {named.base_rate:.3f}, and you "
-        f"accept {accepted:.3f}",
+        f"underpowered design: {sentence}, and you accept {accepted:.3f}",
         mde=mde,
         accepted=accepted,
         replicates=n,
@@ -620,6 +633,7 @@ def _refuse_a_short_earlier_run(p: Plan, accepted: float) -> None:
         replicates=p.spec.replicates,
         replicates_needed=needed,
         offered=_smallest_accepted(p.spec, accepted, earlier) if stands.flaggable else None,
+        most_conditions=None if stands.flaggable else _most_conditions(stands),
         reading=stands.test,
         earlier_run=p.paired_with,
         earlier_replicates=earlier,
