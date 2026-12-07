@@ -198,6 +198,53 @@ FOUR = ("fisher", "paired", "none", "earlier")
 TRIABLE = [name for name, case in CASES.items() if case.first]
 MODES = ("--dry-run", "--yes")
 
+#: What each refused sweep asked for, as typed, not as Prove reports it: the replicates of the
+#: sweep itself (``--replicates``, else the spec's; a resumed run's own) and the change it accepts
+#: (``--max-mde``, else 0.2). Under ``--pair-with`` the replicates are this sweep's, never the
+#: earlier run's. Added 2026-12-06, with the amendments to G3 and G4 below.
+ASKED: dict[str, tuple[int, float]] = {
+    "fisher": (107, 0.2),
+    "fisher-resume": (40, 0.2),
+    "paired": (20, 0.2),
+    "paired-this-side": (20, 0.4),
+    "none": (1, 0.2),
+    "none-paired-only": (9, 0.2),
+    "none-this-side": (2, 0.4),
+    "earlier": (40, 0.4),
+    "earlier-unflaggable": (40, 0.4),
+}
+
+#: The third refusal's designs: the replicates a side, the failures declared (the events each
+#: condition is tested for), the readings asked (both for a first sweep, the paired one alone under
+#: ``--pair-with``), and how many conditions could each be flagged alone, worked by hand from
+#: ``ref_most_conditions`` below. Added 2026-12-06, with the amendment to G4 below.
+NONE_DESIGNS: dict[str, tuple[int, int, tuple[str, ...], int]] = {
+    "none": (1, 1, ("fisher", "mcnemar"), 0),
+    "none-paired-only": (9, 2, ("fisher", "mcnemar"), 6),
+    "none-this-side": (2, 1, ("mcnemar",), 0),
+}
+
+
+def ref_most_conditions(replicates: int, events: int, readings: Sequence[str]) -> int:
+    """How many conditions could each be flagged alone at these replicates, worked here and not by
+    Prove: the smallest p each reading can give (Fisher's exact test, two-sided, on ``replicates``
+    against ``replicates`` with every failure on one side; the paired sign test on ``replicates``
+    pairs all changed one way, ``min(1, 2 * 0.5 ** n)``), and K conditions of ``events`` tests each
+    can be flagged alone when q / (K x events) is still above it, at the gate's q of 0.05. Where
+    both readings are asked the count is the smaller."""
+    from scipy.stats import fisher_exact
+
+    q = 0.05
+    smallest = {
+        "fisher": float(fisher_exact([[replicates, 0], [0, replicates]])[1]),
+        "mcnemar": min(1.0, 2 * 0.5 ** replicates),
+    }
+
+    def most(p_min: float) -> int:
+        return max(k for k in range(0, 100_000) if k == 0 or q / (k * events) > p_min)
+
+    return min(most(smallest[reading]) for reading in readings)
+
 
 @dataclass(frozen=True)
 class Result:
@@ -380,22 +427,29 @@ def test_g3_replicates_needed_is_the_fewest_above_the_asked_and_offered_the_smal
     """G3, the boundary: one replicate fewer than ``replicates_needed`` is refused again (for the
     earlier run, a baseline one short), and so is ``offered`` less a thousandth, unless that is the
     change the sweep already accepts. A number that passes only because it is far too large would
-    pass the test above."""
+    pass the test above.
+
+    Amended 2026-12-06 (an outside review of these tests found the bounds below taken from the
+    document under test, so a wrong ``replicates`` or ``accepted`` moved the bound with it): the
+    floor and the smallest change tried are what the sweep asked for, from ``ASKED``, not the
+    document's ``replicates`` and ``accepted``. Before, ``floor`` was ``document["replicates"]``
+    and the change tried was kept when at least ``document["accepted"]``."""
     _, document = refused(folder, name)
     case = CASES[name]
+    asked_replicates, asked_change = ASKED[name]
     words = list(case.words)
     if case.earlier is not None:
         words = words[:words.index("--pair-with")] + words[words.index("--pair-with") + 2:]
     fewer = document["replicates_needed"] - 1
     # A first sweep is not offered fewer replicates than it asked for, and a new baseline not
     # fewer than the earlier run holds.
-    floor = document["earlier_replicates"] + 1 if case.earlier is not None else document["replicates"]
+    floor = document["earlier_replicates"] + 1 if case.earlier is not None else asked_replicates
     if fewer >= floor:
         short = folder.sweep(*words, "--replicates", str(fewer), "--dry-run", "--json")
         assert short.code == 1 and strict(short.out)["verdict"] == "refused", (name, fewer, short.err)
     if document["offered"] is not None:
         less = round(document["offered"] - 0.001, 3)
-        if less >= document["accepted"]:
+        if less >= asked_change:
             again = folder.sweep(*case.words, "--max-mde", f"{less:.3f}", "--dry-run", "--json")
             assert again.code == 1 and strict(again.out)["verdict"] == "refused", (name, less, again.err)
 
@@ -421,7 +475,17 @@ def test_g4_the_earlier_run_keys_are_there_only_in_the_fourth_refusal_and_most_c
         name: str, folder: Folder) -> None:
     """G4, LR-35: every one of the eleven keys is there, null when it does not apply. ``earlier_run``,
     ``earlier_run_name`` and ``earlier_replicates`` are not null exactly in the fourth refusal;
-    ``most_conditions`` exactly in the third, where ``mde`` and ``offered`` are null."""
+    ``most_conditions`` exactly in the third, where ``mde`` and ``offered`` are null.
+
+    Amended 2026-12-06 (an outside review of these tests found two values unchecked: a build
+    that printed any whole number as ``most_conditions``, or that printed the earlier run's
+    replicates as ``replicates`` or 0.2 as ``accepted`` whatever ``--max-mde`` said, passed).
+    Before, ``most_conditions`` in the third refusal was checked to be a whole number of at least
+    0, and ``replicates`` and ``accepted`` in every refusal only to be a whole number and a number.
+    Now ``most_conditions`` is the count worked by ``ref_most_conditions`` for that design (0, 6
+    and 0), and the one the ``next:`` line says; ``replicates`` and ``accepted`` are what the sweep
+    asked for (``ASKED``) in every refusal, four of them at ``--max-mde 0.4``, and ``replicates``
+    is the plan's."""
     _, document = refused(folder, name)
     case = CASES[name]
     assert all(key in document for key in ELEVEN), [key for key in ELEVEN if key not in document]
@@ -431,7 +495,11 @@ def test_g4_the_earlier_run_keys_are_there_only_in_the_fourth_refusal_and_most_c
     else:
         assert earlier == [None, None, None], earlier
     if case.kind == "none":
-        assert isinstance(document["most_conditions"], int) and document["most_conditions"] >= 0
+        replicates, events, readings, most = NONE_DESIGNS[name]
+        assert ref_most_conditions(replicates, events, readings) == most, (name, readings)
+        assert type(document["most_conditions"]) is int and document["most_conditions"] == most, (name, document["most_conditions"], most)
+        (fewer,) = [line for line in document["next"] if not line.startswith(COMMAND + " ")]
+        assert re.search(rf"\bat most {most} can each be flagged alone\b", fewer), fewer
         assert document["mde"] is None and document["offered"] is None, document
     else:
         assert document["most_conditions"] is None, document
@@ -440,7 +508,10 @@ def test_g4_the_earlier_run_keys_are_there_only_in_the_fourth_refusal_and_most_c
     elif case.kind != "none":
         assert isinstance(document["mde"], float) and isinstance(document["offered"], float), document
     assert isinstance(document["replicates_needed"], int) and document["replicates_needed"] > 0
-    assert isinstance(document["replicates"], int) and isinstance(document["accepted"], float)
+    assert type(document["replicates"]) is int and type(document["accepted"]) is float
+    asked_replicates, asked_change = ASKED[name]
+    assert (document["replicates"], document["accepted"]) == (asked_replicates, asked_change), (name, document["replicates"], document["accepted"])
+    assert document["replicates"] == document["plan"]["replicates"], (name, document["plan"]["replicates"])
 
 
 @pytest.mark.parametrize("name", ["earlier", "earlier-unflaggable"])
@@ -800,12 +871,21 @@ def test_edge_a_resume_at_its_own_change_plans_as_before(folder: Folder) -> None
     assert document["design_mde"]["test"] == "fisher"
 
 
+@pytest.mark.parametrize("mode", MODES)
 def test_edge_your_cloud_account_refuses_with_the_same_document_and_starts_nothing(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The gate runs before anything is started: on the cloud backend (the fakes) the refusal is
     the same document as on this machine but for the plan, which names the backend and carries
     ``plan.cloud`` as a plan does; no node, no job, no ledger line, and nothing started but the
-    readiness check's probe, which runs before the gate as it did in 0.5.0."""
+    readiness check's probe, which runs before the gate as it did in 0.5.0.
+
+    Amended 2026-12-06 (an outside review of these tests found this edge run with ``--dry-run``
+    alone, where the cloud backend starts nothing even when the gate passes, so a build that
+    started the cluster or a job on a ``--yes`` sweep before the gate, passed): run with
+    ``--dry-run`` and with ``--yes``. Before, ``--dry-run`` only, asserting no node left running,
+    no ledger line, no job and only the probe started. Now also, in each mode: no call to the
+    coordinator or the cluster, no instance ever launched, no run in the store, and the fakes
+    record under ``--yes`` exactly what they record under ``--dry-run``."""
     from rb_cloud_support import Pool, cloud_table
     from rb_cloud_support import world as cloud_world
 
@@ -814,44 +894,104 @@ def test_edge_your_cloud_account_refuses_with_the_same_document_and_starts_nothi
         with cloud_world(tmp_path, monkeypatch, pool) as w:
             w.aws_state(quota=40)
             w.write_spec(table=cloud_table(), replicates=32)
-            typed = ("sweep", w.spec.name, "--target", "bu_targets.cloud:quick", "--dry-run", "--json", "--max-mde", "0.4",
+
+            def touched() -> dict[str, Any]:
+                return {
+                    "software": [start["argv"] for start in w.software_starts()],
+                    "aws": [call["argv"] for call in w.aws_calls()],
+                    "management": w.routes(),
+                    "jobs": w.jobs(),
+                    "instances": w.instances(),
+                    "ledger": w.ledger(),
+                    "runs": [entry["run_id"] for entry in w.runs()],
+                }
+
+            typed = ("sweep", w.spec.name, "--target", "bu_targets.cloud:quick", mode, "--json", "--max-mde", "0.4",
                      "--salt", SALT)
             local = w.run(*typed, "--backend", "local")
+            before = touched()
             cloud = w.run(*typed, "--backend", "cloud")
             assert local.code == cloud.code == 1, (local, cloud)
             # The readiness check's probe runs before the gate, as it always has; nothing else does.
-            assert all("probe" in start["argv"] for start in w.software_starts()), w.software_starts()
+            seen = touched()
+            assert all("probe" in argv for argv in seen["software"]), seen["software"]
             assert w.not_terminated() == [] and w.ledger() == [] and w.jobs() == []
+            assert (seen["management"], seen["instances"], seen["runs"]) == ([], [], []), seen
+            if mode == "--yes":
+                # The same refusal under --dry-run, run next in the same fakes, adds what the --yes
+                # refusal added to what was called (the readiness check's own calls) and nothing else.
+                dry = w.run(*[("--dry-run" if word == "--yes" else word) for word in typed], "--backend", "cloud")
+                assert dry.code == 1 and strict(dry.out)["verdict"] == "refused", dry
+                after = touched()
+                for key in ("software", "aws"):
+                    assert after[key][len(seen[key]):] == seen[key][len(before[key]):], (key, before[key], seen[key], after[key])
+                for key in ("management", "jobs", "instances", "ledger", "runs"):
+                    assert after[key] == seen[key] == [], (key, after[key])
             here, there = strict(local.out), strict(cloud.out)
             assert there["verdict"] == "refused" and there["plan"]["backend"] == "cloud"
             assert isinstance(there["plan"].get("cloud"), dict) and "cloud" not in here["plan"]
             same = [*ELEVEN, "sentence", "design_mde", "design_paired", "run_salt"]
             assert {key: there[key] for key in same} == {key: here[key] for key in same}
-            planned = w.run(*typed[:-4], "--max-mde", "1", "--salt", SALT, "--backend", "cloud")
+            planned = w.run(*typed[:4], "--dry-run", "--json", "--max-mde", "1", "--salt", SALT, "--backend", "cloud")
             assert planned.code == 0, planned
             assert set(strict(planned.out)["plan"]["cloud"]) == set(there["plan"]["cloud"])
     finally:
         pool.stop()
 
 
-def test_edge_modal_refuses_with_the_same_document_and_reaches_into_nothing(folder: Folder, tmp_path: Path) -> None:
+#: A stand-in Modal package that writes down every name of it reached, then fails loudly, so a
+#: test can tell nothing of it was used even where the failure is caught.
+RECORDING_MODAL = '''\
+from pathlib import Path
+
+__version__ = "99.0.0"
+
+
+class StandInUsed(AttributeError):
+    pass
+
+
+def __getattr__(name):
+    if not name.startswith("__"):
+        with open(Path(__file__).resolve().parents[1] / "modal-reached.txt", "a", encoding="utf-8") as fh:
+            fh.write(name + "\\n")
+    raise StandInUsed(f"the stand-in modal package was used: modal.{name}")
+'''
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_edge_modal_refuses_with_the_same_document_and_reaches_into_nothing(mode: str, folder: Folder, tmp_path: Path) -> None:
     """On Modal (a stand-in package that fails loudly if used) the gate's refusal is the document,
-    its plan on ``modal``; nothing of the package is reached."""
+    its plan on ``modal``; nothing of the package is reached.
+
+    Amended 2026-12-06 (an outside review of these tests found this edge run with ``--dry-run``
+    alone, where Modal is called for nothing even when the gate passes, so a build that called
+    Modal on a ``--yes`` sweep before the gate, passed): run with ``--dry-run`` and with ``--yes``,
+    the stand-in writing down each name of it reached. Before, ``--dry-run`` only, asserting the
+    stand-in's failure was not in stderr and no store was written. Now also, in each mode: no name
+    of the package was reached, even one whose failure was caught, and stdout is the same document
+    in both modes."""
     import test_pf1_look as pf1
 
     fake = tmp_path / "fake-modal"
     (fake / "modal").mkdir(parents=True)
-    (fake / "modal" / "__init__.py").write_text(pf1.FAKE_MODAL, encoding="utf-8")
+    (fake / "modal" / "__init__.py").write_text(RECORDING_MODAL, encoding="utf-8")
+    reached = fake / "modal-reached.txt"
     home = tmp_path / "home"
     home.mkdir()
     argv = ["--store", str(tmp_path / "runs"), "sweep", str(folder.root / "fisher.toml"), "--backend", "modal",
-            "--est-seconds", "10", "--dry-run", "--json"]
-    r = pf1.prove(argv, home=home, cwd=folder.root, paths=(fake,))
+            "--est-seconds", "10", "--json", "--salt", SALT]
+    r = pf1.prove([*argv, mode], home=home, cwd=folder.root, paths=(fake,))
     assert r.code == 1, r.err
     document = strict(r.out)
     assert document["verdict"] == "refused" and document["plan"]["backend"] == "modal"
     assert document["reading"] == "fisher" and document["replicates_needed"] == 108
     assert "stand-in" not in r.err and not (tmp_path / "runs").exists()
+    assert not reached.exists(), reached.read_text(encoding="utf-8")
+    if mode == "--yes":
+        dry = pf1.prove([*argv, "--dry-run"], home=home, cwd=folder.root, paths=(fake,))
+        assert dry.code == 1 and {k: v for k, v in strict(dry.out).items() if k != "next"} == \
+            {k: v for k, v in document.items() if k != "next"}, dry.err
 
 
 #: A Ctrl-C while the gate reads the design.
