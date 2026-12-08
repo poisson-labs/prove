@@ -1193,14 +1193,17 @@ def test_the_pages_that_send_a_reader_to_the_promise_link_it(where: str) -> None
 
 
 def test_the_0_6_0_entry_says_the_page_exists_and_which_python_names_are_public() -> None:
-    """Section 9 (reading (j)): the newest CHANGELOG entry is 0.6.0's, unreleased or dated; an
+    """Section 9 (reading (j)): the CHANGELOG has one entry for 0.6.0, unreleased or dated; an
     ``Added`` item names the page and the four documents, one names the store's reader and the
     three constants, and a ``Changed`` item says ``plain`` is no longer private and
     ``build_summary`` is."""
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     entries = re.split(r"^## ", text, flags=re.MULTILINE)[1:]
-    assert re.match(r"0\.6\.0 — (Unreleased|\d{4}-\d{2}-\d{2})\n", entries[0]), entries[0][:40]
-    groups = {part.split("\n", 1)[0].strip(): part for part in re.split(r"^### ", entries[0], flags=re.MULTILINE)[1:]}
+    # Amended 2026-12-08 (ruling of 2026-12-08 12:04): the 0.6.0 entry is found by its heading, not
+    # as the newest entry, so that a later release can add its own entry above it.
+    found = [entry for entry in entries if re.match(r"0\.6\.0 — (Unreleased|\d{4}-\d{2}-\d{2})\n", entry)]
+    assert len(found) == 1, [entry[:40] for entry in entries[:3]]
+    groups = {part.split("\n", 1)[0].strip(): part for part in re.split(r"^### ", found[0], flags=re.MULTILINE)[1:]}
 
     def items(group: str) -> list[set[str]]:
         return [set(TICK.findall(item)) for item in re.split(r"^- ", groups.get(group, ""), flags=re.MULTILINE)[1:]]
