@@ -457,6 +457,183 @@ def paired_limits(events_a: int, pairs: int, level: float, power: float) -> Limi
     return Limits(found[0], found[1], p_min, "mcnemar", "test", 1.0 - p_a, p_a)
 
 
+# ---------- named: the row's test and the gate's on one first run ----------
+
+
+@lru_cache(maxsize=512)
+def _rise_from(pairs: int, level: float) -> NDArray[np.int64]:
+    """For each count ``n10`` of pairs where the first run alone had the event: the smallest
+    count ``n01`` the other way at which the one-sided paired p for a rise is below half the
+    level, which is the two-sided p below the level with the larger count the rise's.
+    ``pairs + 1`` where no count within the pairs does it."""
+    first = np.full(pairs + 1, pairs + 1, dtype=np.int64)
+    for n10 in range(pairs + 1):
+        n01 = np.arange(n10 + 1, pairs - n10 + 1)
+        if n01.size == 0:
+            break
+        below = np.nonzero(stats.binom.cdf(n10, n01 + n10, 0.5) < level / 2.0)[0]
+        if below.size:
+            first[n10] = int(n01[below[0]])
+    return first
+
+
+#: The chance of a count of first-run pairs without the event below which that count is left out
+#: of a naming power: all of them together are under 1e-14 of it at 10,000 pairs.
+_NAMING_NEGLIGIBLE = 1e-18
+
+
+def _named_rise(
+    p_a: float, pairs: int, level_row: float, level_gate: float | None, change: float
+) -> float:
+    """The chance that a rise of ``change`` from the share ``p_a`` is caught by the row's test
+    at ``level_row`` and, when there is a gate level, by the gate's test at ``level_gate`` too.
+
+    The first run is one run, compared twice: with the run the row reads and with the run the
+    gate reads, each carrying the change and each independent of the first within a pair. Given
+    the ``n0`` pairs where the first run had no event, the two comparisons are independent, so
+    their chances multiply there; the sum is over ``n0``, binomial at ``1 - p_a``. Within a
+    comparison the pairs gaining the event are binomial among the ``n0`` at the moved share, and
+    the pairs losing it binomial among the rest."""
+    without = np.arange(pairs + 1)
+    weight = stats.binom.pmf(without, pairs, 1.0 - p_a)
+    keep = weight > _NAMING_NEGLIGIBLE
+    without, weight = without[keep], weight[keep]
+    moved = min(1.0, max(0.0, p_a + change))
+    counts = np.arange(pairs + 1)
+    gaining = stats.binom.pmf(counts[None, :], without[:, None], moved)
+    losing = stats.binom.pmf(counts[None, :], (pairs - without)[:, None], 1.0 - moved)
+    # at_least[i, a] is the chance of a or more gaining pairs; the last column, for a count past
+    # the pairs, is 0. Summed from the far end, so a small tail keeps its precision.
+    at_least = np.zeros((without.size, pairs + 2), dtype=np.float64)
+    at_least[:, : pairs + 1] = np.cumsum(gaining[:, ::-1], axis=1)[:, ::-1]
+
+    def caught(level: float) -> NDArray[np.float64]:
+        out: NDArray[np.float64] = np.sum(losing * at_least[:, _rise_from(pairs, level)], axis=1)
+        return out
+
+    chance = caught(level_row)
+    if level_gate is not None:
+        chance = chance * caught(level_gate)
+    return float(min(1.0, weight @ chance))
+
+
+def naming_power(
+    p_a: float,
+    pairs: int,
+    level_row: float,
+    level_gate: float | None,
+    changes: NDArray[np.float64],
+    rise: bool,
+) -> NDArray[np.float64]:
+    """The chance that a change is named, at each of ``changes``: that the row's paired p is
+    below ``level_row`` in the direction and that the gate's comparison, of the same first run
+    with another run carrying the same change, is below ``level_gate`` in that direction too.
+    The arms are independent within a pair at A's share ``p_a``. With ``level_gate`` None it is
+    the row's power alone, the number ``paired_power`` gives. A fall from ``p_a`` is the rise of
+    the event's absence from ``1 - p_a``, and is computed as that."""
+    values = np.asarray(changes, dtype=np.float64)
+    start = p_a if rise else 1.0 - p_a
+    flat = [_named_rise(start, pairs, level_row, level_gate, float(c)) for c in values.reshape(-1)]
+    return np.array(flat, dtype=np.float64).reshape(values.shape)
+
+
+def _naming_search(
+    start: float, pairs: int, level_row: float, level_gate: float, power: float
+) -> Limit:
+    """The smallest grid value of a rise from ``start`` whose naming power reaches the target.
+    The power never falls as the change grows (given the first run, a larger change moves pairs
+    toward the direction in both comparisons and the tests reject on more of them), so the
+    smallest value that reaches the target also stays there, and it is found by halving."""
+    grid = _grid(1.0 - start)
+
+    def reaches(index: int) -> bool:
+        return _named_rise(start, pairs, level_row, level_gate, float(grid[index])) >= power
+
+    if not reaches(grid.size - 1):
+        return Limit(None, NONE_DETECTABLE)
+    short, enough = -1, grid.size - 1
+    while enough - short > 1:
+        middle = (short + enough) // 2
+        if reaches(middle):
+            enough = middle
+        else:
+            short = middle
+    return Limit(float(grid[enough]), None)
+
+
+@lru_cache(maxsize=1 << 16)
+def naming_limits(
+    events_a: int, pairs: int, level_row: float, level_gate: float | None, power: float
+) -> Limits:
+    """A condition's limits for a change to be named: the smallest change the row's test and the
+    gate's both catch at the stated power, from A's ``events_a`` events over its ``pairs``
+    matched pairs. With ``level_gate`` None there is no gate to pass and these are
+    ``paired_limits``."""
+    if level_gate is None:
+        return paired_limits(events_a, pairs, level_row, power)
+    if pairs == 0:
+        none = Limit(None, NO_MATCHED_PAIRS)
+        return Limits(none, none, 1.0, "mcnemar", "test", 0.0, 0.0)
+    p_a = events_a / pairs
+    p_min = paired_p_min(pairs)
+    found = []
+    for start in (p_a, 1.0 - p_a):
+        if _grid(1.0 - start).size == 0:
+            found.append(Limit(None, NO_ROOM))
+        elif not p_min < level_row:
+            found.append(Limit(None, CANNOT_BE_FLAGGED))
+        else:
+            found.append(_naming_search(start, pairs, level_row, level_gate, power))
+    return Limits(found[0], found[1], p_min, "mcnemar", "test", 1.0 - p_a, p_a)
+
+
+@dataclass(frozen=True)
+class SizeCheck:
+    """What ``size_check`` found for one number of pairs: whether it passes, the lowest power
+    over the shares it read, and the count of events of the share that power was found at."""
+
+    passes: bool
+    lowest_power: float
+    at_events: int
+
+
+def size_check(
+    pairs: int,
+    *,
+    rows_per_candidate: int,
+    candidates: int,
+    accepted_change: float,
+    level: float,
+    power: float,
+    by: str,
+    ceiling: float | None = None,
+) -> SizeCheck:
+    """Whether ``pairs`` matched pairs a condition are enough: whether a rise of exactly
+    ``accepted_change`` is caught at ``power`` from every share ``k / pairs`` that has room for
+    it (and is at most ``ceiling``, when one is given). The row's level is ``level`` over
+    ``candidates * rows_per_candidate``. ``by`` says which chance is read: ``"naming"``, the
+    row's test and the gate's together (the gate's level is ``level`` over
+    ``rows_per_candidate``), or ``"row"``, the row's test alone; with one candidate the two are
+    one check. The lowest power decides, and where two shares tie it is reported at the lower.
+    A fall has the power of the rise from the mirrored share, so the answer holds for falls."""
+    if by not in ("naming", "row"):
+        raise ValueError(f'by must be "naming" or "row", got {by!r}')
+    level_row = level / (candidates * rows_per_candidate)
+    level_gate = level / rows_per_candidate if by == "naming" and candidates > 1 else None
+    change = np.array([accepted_change], dtype=np.float64)
+    lowest, at_events = math.inf, 0
+    for events in range(pairs + 1):
+        share = events / pairs
+        if share > 1.0 - accepted_change + 1e-12:
+            break
+        if ceiling is not None and share > ceiling + 1e-12:
+            break
+        found = float(naming_power(share, pairs, level_row, level_gate, change, True)[0])
+        if found < lowest - 1e-12:
+            lowest, at_events = found, events
+    return SizeCheck(passes=bool(lowest >= power), lowest_power=float(lowest), at_events=at_events)
+
+
 # ---------- the log-rank test ----------
 
 
