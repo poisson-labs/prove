@@ -35,6 +35,7 @@ the format is left off this page. The examples are from the quickstart's two run
       charts/limits-<event>.svg       the limits against the threshold
       charts/<condition hash>/incidence-<event>.svg   each run's cumulative incidence
     artifacts/check/<id>/           a saved check: artifact.json, check.json, conditions.parquet
+    artifacts/attribution/<id>/     a saved attribution: artifact.json, attribution.json
     ui/                             the static dashboard (derived; `ui` builds it, a writing command refreshes it)
   <run id>/                         a run record
     manifest.json
@@ -55,7 +56,8 @@ Every JSON document the format adds says what it is in its first key: `format` i
 kind, or `poisson-prove.<kind>/<major>` for Prove's own. The schemas on this page:
 
 - `poisson.store/1`, `poisson.artifact/1`, `poisson.run-event/1` and `poisson.table/1`, shared;
-- `poisson-prove.comparison/1`, `poisson-prove.check/1` and `poisson-prove.chart/1`, Prove's own.
+- `poisson-prove.comparison/1`, `poisson-prove.check/1`, `poisson-prove.chart/1`,
+  `poisson-prove.attribution/1` and `poisson-prove.attribution-plan/1`, Prove's own.
 
 ## The store descriptor: `store.json` (`poisson.store/1`)
 
@@ -245,12 +247,12 @@ A store that cannot be written to does not stop the command: it prints
 | key | meaning |
 |---|---|
 | `format` | `poisson.artifact/1` |
-| `kind` | `comparison` or `check` |
+| `kind` | `comparison`, `check` or `attribution` |
 | `id` | the folder's name: the first 16 hex characters of the SHA-256 of the canonical JSON (sorted keys, no spaces, UTF-8) of the kind, the tool, its major.minor version, the `inputs` and the result-changing settings (`settings` less `method_chosen`). Same inputs and result-changing settings, same artifact |
 | `tool`, `tool_version` | `poisson-prove` and its full version |
 | `created_at` | when the result was saved, UTC |
-| `inputs` | `runs`: the two run ids, before then after |
-| `settings` | what changes the result, and how it was asked for: `method` as resolved, `method_chosen` (`default` or `named`; recorded, not in the id), `events` (each with `name` and `kind`: `failure`, `success` or null, sorted by name), `q`, `power`, `horizon`; for a comparison the tree's `by` (the axis asked for, null when none), `depth`, `permutations`, `seed` and `max_group_mde`; for a check `fail_on` |
+| `inputs` | `runs`: the two run ids, before then after; for an attribution, the run id of every arm that has one, `all-before`, `all-after`, then each candidate's own arm in the plan's order |
+| `settings` | what changes the result, and how it was asked for: `method` as resolved, `method_chosen` (`default` or `named`; recorded, not in the id), `events` (each with `name` and `kind`: `failure`, `success` or null, sorted by name), `q`, `power`, `horizon`; for a comparison the tree's `by` (the axis asked for, null when none), `depth`, `permutations`, `seed` and `max_group_mde`; for a check `fail_on`. An attribution's `settings` are exactly `plan_digest` (the SHA-256, in 64 hex characters, of the canonical JSON of the plan as read), `events`, `q`, `power` and `accepted_change`, the last three as the plan's text |
 | `summary` | the result's `verdict` and `sentence`, and `detail`: the verdict block's detail lines as `[label, text]` pairs, the facts every face prints under the verdict (the method, the runs, the trades, the verdict rule, the limits, the intervals, the fragility, any peeking caveat and any errored-episodes warning) |
 | `files` | every file in the folder but the descriptor itself, each with its `path`, `role` (`result`, `table`, `chart`), `media_type`, `schema` where it has one, `sha256`, and for a chart `data`, the path of the JSON file holding what it was drawn from |
 
@@ -361,6 +363,140 @@ The tree holds `root`, `grouping`, `fault_lines`, `leaves`, `bound` and `agreeme
 A check carries the comparison's top level and `by_event` with `passed` (whether the gate passed)
 and `fail_on` (`worse`, `any`, `higher` or `lower`), and neither `omnibus` nor `tree`.
 
+### An attribution: `attribution.json` (`poisson-prove.attribution/1`)
+
+What `poisson_prove.attribution.attribute` saves: which single changes of a change set moved the
+agent in replayed runs ([Change attribution](attribution.md)). The folder holds the descriptor and
+`attribution.json`, and its `files` lists that one file: an attribution has no table and no chart.
+The same plan and the same runs give the same id, and a second save writes nothing. The
+descriptor's `summary` holds the gate's word as `verdict`, the result's `sentence`, and an empty
+`detail`.
+
+#### The attribution's top level
+
+| key | meaning |
+|---|---|
+| `schema` | `poisson-prove.attribution/1` |
+| `verdict` | the gate's word: `worse`, `safer`, `trade`, `no significant change` or `too small to tell` |
+| `sentence` | one line saying what the replay showed and how many tested changes were named |
+| `plan` | the plan as read (below) |
+| `arms` | each arm's name to `run` (its run id, or null), `ended` (`whole`, `stopped`, `lost` or `spoiled`) and `marks`, as the caller gave them, in the plan's arm order; an arm that never ran has no entry |
+| `q`, `power`, `accepted_change` | the level each family was corrected at, the power every limit is stated at, and the change a row must be able to catch for `no significant change`, as numbers |
+| `M_g`, `M` | the number of rows in the gate's family and in the candidates' family |
+| `flag_rule`, `verdict_rule` | `benjamini-hochberg`; `holm-one-sided` |
+| `gate` | the gate: `moved` (whether a row counts), `word`, `n_tests` (`M_g`), `n_flagged`, `n_flagged_only` (rows flagged that do not count), `interval_level`, `verdict_limit` (the largest limit read, with `no significant change`; else null) and `rows` |
+| `candidates_family` | `n_tests` (`M`), `read` (whether the gate moved and two or more candidates are tested), `n_flagged`, `n_flagged_only` and `interval_level` (null when not read) |
+| `candidates` | one entry per candidate: the tested ones in the plan's order, then those the plan did not test |
+| `explained` | `worse` and `safer`: each null when the gate's word does not hold that direction, else `explained` (whether a named candidate's word is that direction or `trade`) and `by` (those candidates' keys) |
+| `statements` | what the result says, as a list of closed codes with their parameters (below) |
+| `attempt` | `number` (the attempt on this change set), `bound_scope` (`this_attempt` or `sequence`) and `bound_across_attempts` (the attempt's number times the level under `this_attempt`; the plan's whole level under `sequence`) |
+| `peeking` | as a comparison's: one entry per marked run, over every arm that has a run, each with `run_id`, `run_name` and `reason` |
+| `next` | empty in this version |
+
+#### A candidate: `candidates[]`
+
+| key | meaning |
+|---|---|
+| `key` | the candidate's key |
+| `status` | `tested` when it has a word, else `not_tested` |
+| `in_family` | whether the plan tested it, so that its rows are in `M` |
+| `reason` | why it has no word, or null: the plan's reason for a candidate it did not test; `gate_not_moved`; `lost`, `stopped` or `spoiled` as its arm ended; null when its arm never ran |
+| `word` | its word, or null |
+| `named` | whether the gate moved and one of its rows counts |
+| `family` | `gate` for the one tested candidate (its rows are the gate's and are not repeated); `candidates` when its own rows were read; else null |
+| `scenarios` | the scenarios it reaches; empty when the plan did not test it |
+| `n_rows` | its rows in `M`; `M_g` for the one tested candidate; 0 when the plan did not test it |
+| `rows` | its own rows when `family` is `candidates`, else empty |
+| `verdict_limit` | the largest limit read, when its word is `no significant change`; else null |
+| `held_at` | for a candidate the plan did not test: the state it was held at in every arm, `before`, `after`, or null for one that runs outside the replay |
+| `gate_blind` | whether the plan lists it among the candidates the gate could not see |
+| `held_with` | on a tested candidate: each candidate the plan did not test, as `candidate` and `held_at`; empty on the others |
+
+#### A row: `gate.rows[]` and `candidates[].rows[]`
+
+One event in one condition, over the matched pairs of `all-before` and the later arm. The gate's
+rows are conditions by `config_hash` ascending with the events in the plan's order; a candidate's
+rows are in the same order over the conditions it reaches.
+
+| key | meaning |
+|---|---|
+| `event`, `kind` | the event and its kind, `failure` or `success` |
+| `config`, `config_hash`, `scenario` | the condition, its hash and its scenario |
+| `pairs` | the matched pairs |
+| `n01`, `n10` | the pairs with the event in the later arm only, and in `all-before` only |
+| `events_before`, `events_after` | the event's count over the matched pairs in `all-before` and in the later arm |
+| `share_before`, `share_after`, `delta` | those counts over `pairs`, and `(n01 - n10) / pairs`; null with no matched pair |
+| `p`, `p_rise`, `p_fall` | the two-sided p of the paired test, and its p for a rise and for a fall |
+| `q` | Benjamini and Hochberg's adjusted value, the flag's |
+| `q_holm` | Holm's adjusted value of the smaller of the row's two one-sided p-values, over both directions of every row of the family |
+| `holm` | whether the row counts |
+| `direction` | `rise` or `fall` when the row counts, else null |
+| `word` | `worse` or `safer` when the row counts, else null |
+| `flagged` | whether `q` is below the level |
+| `ci_lo`, `ci_hi`, `ci_level`, `ci_method` | Tango's interval on the change, its level, and `tango`; -1 to 1 with no matched pair |
+| `mde_rise`, `mde_fall` | the row's own limit each way at the family's level, or null |
+| `mde_rise_note`, `mde_fall_note` | the note beside a null limit: `no room`, `none detectable`, `cannot be flagged` or `no matched pairs` |
+| `asked_rise`, `asked_fall` | whether the row was asked if it could catch the accepted change that way (it is not asked where there is no room for it) |
+| `could_tell` | whether the row could catch the accepted change in every direction asked, from the limit it reads: its own on a gate row, the naming limit on a candidate's |
+| `naming_rise`, `naming_fall` | on a candidate's row: the naming limit each way, never below the row's own, or null |
+| `naming_rise_note`, `naming_fall_note` | on a candidate's row: the note beside a null naming limit |
+| `naming_pairs`, `naming_events_before` | on a candidate's row: the replicates that ended in all three arms (`all-before`, `all-after` and its own), and `all-before`'s count of the event over them, which the naming limit is computed on |
+
+#### The statements: `statements[]`
+
+Each statement is `code` and that code's parameters. The codes are a closed list
+(`poisson_prove.attribution.STATEMENTS`) and a result lists them in this order. `direction` is
+`worse` or `safer`.
+
+| `code` | when | parameters |
+|---|---|---|
+| `gate_not_moved` | the gate did not move | `word` |
+| `gate_could_not_tell` | the gate's word is `too small to tell` | `rows`: each `[config_hash, event]` that could not tell |
+| `one_candidate` | one candidate was tested | `candidate` |
+| `named` | once per named candidate | `candidate`, `word` |
+| `not_named` | once per candidate whose rows were read and none counts | `candidate`, `word`, `limit` (its `verdict_limit`) |
+| `direction_explained` | once per direction of the gate's word that is explained | `direction`, `by` |
+| `no_single_change_explained` | once per direction that is not | `direction`, `not_tested` (the keys of every candidate with no word) |
+| `named_other_way` | beside it, once per candidate named in the other direction | `candidate`, `word`, `direction` |
+| `nothing_blamed` | the gate did not move (`direction` null), or once per direction not explained | `direction` |
+| `not_tested` | once per candidate with no word | `candidate`, `reason` |
+| `held` | once per candidate the plan did not test that was held at a state | `candidate`, `state` |
+| `measured_with_held` | once per candidate with a word and candidate the plan did not test | `candidate`, `held`, `state` |
+| `gate_blind` | once per candidate the gate could not see | `candidate`, `state` |
+| `limits_are_estimates` | always | none |
+| `no_offset_assumed` | when a naming limit is shown | none |
+| `attempt` | from the second attempt, when no sequence was declared | `number`, `bound`, `across` |
+| `sequence` | when the plan declared a sequence of attempts | `attempts_planned`, `level` |
+
+#### The plan: `plan` (`poisson-prove.attribution-plan/1`)
+
+The plan an attribution was computed from, as `poisson_prove.attribution.read_plan` returns it:
+`schema`, then the keys below in this order, each as the plan's writer gave it. Any other key of
+the plan is left out.
+
+| key | meaning |
+|---|---|
+| `change_set` | the change set's id |
+| `try` | the writer's try of this change set; copied, not read |
+| `attempt` | the attempt's number on this change set, 1 or more |
+| `interim` | false; a plan with true is refused |
+| `mode` | `flat` |
+| `stage_index` | 0 |
+| `parent_attribution_id` | null, or the id of the attribution this one belongs to |
+| `plan_budget` | exactly `q` and `power` (the whole level and the target power, as text), `stages` (1), `range` (null) and `attempts_planned` (1 unless a sequence of attempts was declared before the first) |
+| `q`, `power` | the same two texts as the budget's |
+| `accepted_change` | the change a row must be able to catch for `no significant change`, as text |
+| `events` | each event's `name` and `kind` |
+| `scenario_axis` | the sweep axis whose value names a condition's scenario |
+| `scenarios` | the scenarios every arm of the gate runs |
+| `tested` | the tested candidates' keys, in order |
+| `reaches` | each tested candidate's key to the scenarios it reaches, in the order of `scenarios` |
+| `not_tested` | each candidate the plan did not test: `candidate`, `reason`, `service`, `kind`, `side`, `held_at` and `other_way` |
+| `gate_blind` | the keys of the candidates the gate cannot see |
+| `arms` | each arm: `arm` (its name), `pins` (its pin list's id) and `list`, the pin list: `schema`, `id`, `arm`, `kind`, `candidate` and `entries`, each entry with `service`, `kind`, `how`, `ref`, `route`, `side`, `version` and `declared` |
+| `all_before` | `all-before` |
+| `paired_with` | `all-before` |
+
 ### The long-form table: `conditions.parquet` (`poisson.table/1`)
 
 One row per (event, condition, arm, metric), so the table maps onto any tracker's metrics and onto
@@ -453,12 +589,14 @@ the mapping needs is in the format already:
 | `events.jsonl` | an artifact file of the run | an artifact file of the run |
 | a comparison | a run of its own, tagged `poisson.kind=comparison`, with the two run ids as params and the verdict as a tag; the long-form table as an artifact and as metrics keyed `<event>/<condition_hash>/<metric>` | a run of its own, the long-form table as a `wandb.Table`, the verdict in the summary |
 | a check | a run of its own, tagged `poisson.kind=check`, with `passed` and `fail_on` as tags and the table as an artifact | a run of its own with the table as a `wandb.Table` and `passed` in the summary |
+| an attribution | a run of its own, tagged `poisson.kind=attribution`, with every arm's run id and the plan's digest as params, the gate's word as a tag and `attribution.json` as an artifact | a run of its own, with `attribution.json` as an artifact file and the gate's word in the summary |
 | a chart | an artifact file (the SVG, with its data file) | a `wandb.Html` of the SVG, or an image |
 
 ## Versioning
 
 `poisson.store/1`, `poisson.artifact/1`, `poisson.run-event/1`, `poisson.table/1` and Prove's
-`poisson-prove.comparison/1`, `poisson-prove.check/1` and `poisson-prove.chart/1` are version 1.
+`poisson-prove.comparison/1`, `poisson-prove.check/1`, `poisson-prove.chart/1`,
+`poisson-prove.attribution/1` and `poisson-prove.attribution-plan/1` are version 1.
 
 - Adding an optional key, a kind or a column is a minor change a reader ignores when it does not
   know it.

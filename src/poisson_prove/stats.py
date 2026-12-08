@@ -32,12 +32,14 @@ __all__ = [
     "bh",
     "fisher_test",
     "holm",
+    "holm_directional",
     "interval_rd",
     "interval_rd_paired",
     "kaplan_meier",
     "logrank_test",
     "mcnemar_test",
     "mde_two_proportion",
+    "one_sided_p",
     "wilson",
 ]
 
@@ -111,6 +113,46 @@ def mcnemar_test(only_a: int, only_b: int) -> tuple[float, float]:
         return 0.0, 1.0
     p = float(_scipy_stats.binomtest(min(only_a, only_b), only_a + only_b, 0.5).pvalue)
     return float(only_a - only_b), p
+
+
+def one_sided_p(n01: int, n10: int) -> tuple[float, float]:
+    """The paired test read one way at a time (exact): of the matched pairs that differ, ``n01``
+    had the event in the second run only and ``n10`` in the first only. Returns two p-values. The
+    first is against "the share did not rise": the chance that ``n01`` or more of the differing
+    pairs fall that way when each falls either way at one half. The second is against "the share
+    did not fall": the chance of ``n01`` or fewer. Both are 1 when no pair differs, and twice the
+    smaller, at most 1, is the two-sided p of ``mcnemar_test``."""
+    if n01 < 0 or n10 < 0:
+        raise ValueError(f"the counts must not be negative, got {n01} and {n10}")
+    differing = n01 + n10
+    if differing == 0:
+        return 1.0, 1.0
+    # At one half the upper tail from n01 is the lower tail to n10, and a lower tail keeps its
+    # precision when it is small.
+    rise = float(_scipy_stats.binom.cdf(n10, differing, 0.5))
+    fall = float(_scipy_stats.binom.cdf(n01, differing, 0.5))
+    return min(1.0, rise), min(1.0, fall)
+
+
+def holm_directional(
+    p_rise: NDArray[Any], p_fall: NDArray[Any], q: float
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Holm's step-down over both directions of every row: ``K`` rows give ``2K`` one-sided
+    p-values, read in ascending order (ties in the rows' order, a row's rise before its fall),
+    and each adjusted value is the largest so far of ``min(1, (2K - j + 1) * p_(j))``. Returns
+    the adjusted values of the rises and of the falls, each the length of its input. A row moved
+    in a direction at the family-wise level ``q`` when its value there is below ``q``; so the
+    chance that any row is counted in a direction it did not move in is at most ``q``. ``q`` is
+    taken, as ``holm`` takes it, and not used."""
+    rise = np.asarray(p_rise, dtype=np.float64)
+    fall = np.asarray(p_fall, dtype=np.float64)
+    if rise.ndim != 1 or fall.ndim != 1 or rise.size != fall.size:
+        raise ValueError(
+            "the rises and the falls must each be one-dimensional and of one length, "
+            f"got shapes {rise.shape} and {fall.shape}"
+        )
+    adjusted = holm(np.column_stack([rise, fall]).reshape(-1), q).reshape(-1, 2)
+    return adjusted[:, 0].copy(), adjusted[:, 1].copy()
 
 
 def logrank_test(

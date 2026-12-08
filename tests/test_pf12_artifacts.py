@@ -1030,8 +1030,13 @@ def test_pf12_12_the_format_doc_lists_every_file_key_column_and_metric_prove_wri
                 event = json.loads(line)
                 written.setdefault("event kinds", set()).add(event["kind"])
                 written.setdefault("event keys", set()).update(_keys(event))
-    files = {"store.json", "artifact.json", "comparison.json", "check.json", "conditions.parquet", "events.jsonl", "manifest.json"}
-    schemas = {"poisson.store/1", "poisson.artifact/1", "poisson.run-event/1", "poisson.table/1", "poisson-prove.comparison/1", "poisson-prove.check/1", "poisson-prove.chart/1"}
+    # Amended 2026-12-08 (ruling of 2026-12-04 15:21, the frozen tests that move with the attribution
+    # statistics): the files gain ``attribution.json`` and the schemas its two strings.
+    files = {"store.json", "artifact.json", "comparison.json", "check.json", "attribution.json", "conditions.parquet", "events.jsonl", "manifest.json"}
+    schemas = {
+        "poisson.store/1", "poisson.artifact/1", "poisson.run-event/1", "poisson.table/1", "poisson-prove.comparison/1", "poisson-prove.check/1",
+        "poisson-prove.chart/1", "poisson-prove.attribution/1", "poisson-prove.attribution-plan/1",
+    }
     charts = {"charts/heatmap-<event>.svg", "charts/differences-<event>.svg", "charts/limits-<event>.svg", "charts/<condition hash>/incidence-<event>.svg"}
     missing = {"files": sorted(files - named), "schemas": sorted(schemas - named), "charts": sorted(charts - named)}
     missing |= {where: sorted(keys - named - (data if where not in ("table metrics", "table notes", "event kinds") else set())) for where, keys in written.items()}
@@ -1040,7 +1045,7 @@ def test_pf12_12_the_format_doc_lists_every_file_key_column_and_metric_prove_wri
 
 def test_pf12_12_the_format_doc_maps_each_kind_to_an_mlflow_run_and_a_wandb_run() -> None:
     """The format doc's export section: a table whose header names MLflow and W&B, with a row for the run record,
-    its event log, a comparison, a check and a chart, each with a mapping in both columns."""
+    its event log, a comparison, a check, an attribution and a chart, each with a mapping in both columns."""
     assert DOC.is_file(), DOC
     rows = [[c.strip() for c in line.strip().strip("|").split("|")] for line in DOC.read_text(encoding="utf-8").splitlines() if line.strip().startswith("|")]
     headers = [i for i, row in enumerate(rows) if "MLflow" in row and "W&B" in row]
@@ -1048,6 +1053,7 @@ def test_pf12_12_the_format_doc_maps_each_kind_to_an_mlflow_run_and_a_wandb_run(
     header = rows[headers[0]]
     body = [row for row in rows[headers[0] + 2:] if len(row) == len(header)]
     m, w = header.index("MLflow"), header.index("W&B")
-    for kind in ("run record", "events.jsonl", "comparison", "check", "chart"):
+    # Amended 2026-12-08 (ruling of 2026-12-04 15:21): the kinds the table must hold gain ``attribution``.
+    for kind in ("run record", "events.jsonl", "comparison", "check", "attribution", "chart"):
         found = [row for row in body if kind in row[0]]
         assert found and found[0][m] and found[0][w], (kind, body)

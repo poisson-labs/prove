@@ -1,0 +1,991 @@
+"""Attribution from runs in a store: how the arms are read, what is saved, what is refused and
+what the caller is answered.
+
+``gate`` reads two runs and answers whether the arm with every change applied moved against the
+arm with none. ``attribute`` reads the gate again and, when it moved, each tested candidate's own
+arm, saves the result as an artifact of the kind ``attribution`` and answers with its id, the gate
+and one line per candidate. Every store here is written through the store's own writer by
+``attribution_support``; no model, no network, no key.
+
+The worked example is ``attribution_support``'s: two tested candidates, eight conditions, one
+failure event, 24 replicates in every arm.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import attribution_support as support
+from attribution_support import EVENT, OTHER, condition, ended, whole, write_arm
+from conftest import skip_if_still_writable
+from poisson_prove import _limits, attribution, compare, core, stats
+from poisson_prove.attribution import Attributed, GateAnswer, Refused, attribute, gate
+from poisson_prove.core import _artifacts, _ops
+from poisson_prove.store import Store, StoreError
+
+Q = stats.DEFAULT_Q
+POWER = stats.POWER
+NOTHING = ("no significant change", "too small to tell")
+HEX16 = re.compile(r"^[0-9a-f]{16}$")
+
+
+@pytest.fixture(autouse=True)
+def _a_read_record_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test keeps its own record of which runs a comparison has read."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+
+
+def root_of(store: Store) -> Path:
+    return Path(store._root)
+
+
+def folder_of(store: Store, identity: str) -> Path:
+    return root_of(store) / ".poisson" / "artifacts" / "attribution" / identity
+
+
+def saved(store: Store, answer: Any) -> dict[str, Any]:
+    assert isinstance(answer, Attributed), answer
+    document: dict[str, Any] = json.loads((folder_of(store, answer.id) / "attribution.json").read_text(encoding="utf-8"))
+    return document
+
+
+def descriptor(store: Store, answer: Any) -> dict[str, Any]:
+    document: dict[str, Any] = json.loads((folder_of(store, answer.id) / "artifact.json").read_text(encoding="utf-8"))
+    return document
+
+
+def run_example(tmp_path: Path, plan: Mapping[str, Any] | None = None, **more: Any) -> tuple[Store, dict[str, Any], Any]:
+    store, arms = support.write_example(tmp_path / "runs", **more)
+    return store, arms, attribute(store, plan=support.plan() if plan is None else plan, arms=arms)
+
+
+def two_conditions() -> list[str]:
+    return support.scenarios(2)
+
+
+def arm(first: int, second: int, *, replicates: int = 24) -> list[tuple[dict[str, Any], list[str | None]]]:
+    """An arm over two conditions: the first replicates of each end in the event."""
+    one, two = two_conditions()
+    return [(condition(one), ended(first, replicates)), (condition(two), ended(second, replicates))]
+
+
+# ---------- the gate and the attribution agree, and a save is written once ----------
+
+
+def test_the_gate_and_the_attribution_give_one_answer_and_a_second_save_writes_nothing(tmp_path: Path) -> None:
+    """On the worked example: ``gate`` saves nothing; ``attribute`` reads the same gate; called
+    twice it returns one id, the saved result is byte for byte the same, and the descriptor is not
+    written again."""
+    store, arms = support.write_example(tmp_path / "runs")
+    plan = support.plan()
+    first = gate(store, plan=plan, all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"])
+    assert first == GateAnswer(moved=True, word="worse")
+    assert not (root_of(store) / ".poisson" / "artifacts").exists()
+    answer = attribute(store, plan=plan, arms=arms)
+    assert isinstance(answer, Attributed) and answer.gate == first
+    assert answer.candidates == (("pricing", "worse", None), ("decoy", "too small to tell", None))
+    folder = folder_of(store, answer.id)
+    kept = {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in folder.iterdir()}
+    again = attribute(store, plan=plan, arms=arms)
+    assert again == answer
+    assert {path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in folder.iterdir()} == kept
+    assert len(list(folder.parent.iterdir())) == 1
+
+
+def test_an_attribution_is_a_saved_kind_of_its_own_with_no_table(tmp_path: Path) -> None:
+    """Its folder holds the descriptor and ``attribution.json`` only; nothing is written under a
+    comparison's or a check's folder; the descriptor names the kind, every arm's run in the arms'
+    order, exactly five settings, the gate's word and the result's sentence, and lists
+    ``attribution.json`` alone. The id is the format's sixteen hex. The core lists it by kind and id
+    and returns it by its id."""
+    store, arms, answer = run_example(tmp_path)
+    root = root_of(store)
+    assert sorted(p.relative_to(root / ".poisson" / "artifacts").as_posix() for p in (root / ".poisson" / "artifacts").rglob("*")) == [
+        "attribution", f"attribution/{answer.id}", f"attribution/{answer.id}/artifact.json", f"attribution/{answer.id}/attribution.json",
+    ]
+    assert HEX16.match(answer.id)
+    described, result = descriptor(store, answer), saved(store, answer)
+    plan = support.plan()
+    assert (described["format"], described["kind"], described["id"]) == ("poisson.artifact/1", "attribution", answer.id)
+    assert described["inputs"]["runs"] == [arms[name]["run"] for name in ("all-before", "all-after", "only-pricing", "only-decoy")]
+    assert list(described["settings"]) == list(support.SETTINGS_KEYS)
+    assert described["settings"] == {
+        "plan_digest": described["settings"]["plan_digest"], "events": plan["events"], "q": "0.05", "power": "0.8", "accepted_change": "0.2",
+    }
+    assert (described["summary"]["verdict"], described["summary"]["sentence"]) == (result["verdict"], result["sentence"]) == (
+        "worse", "Replay moved with every tested change applied: worse. 1 of 2 tested changes named.")
+    assert not described["summary"].get("detail")
+    assert [entry["path"] for entry in described["files"]] == ["attribution.json"]
+    listed = described["files"][0]
+    assert (listed["role"], listed["media_type"], listed["schema"]) == ("result", "application/json", "poisson-prove.attribution/1")
+    assert listed["sha256"] == hashlib.sha256((folder_of(store, answer.id) / "attribution.json").read_bytes()).hexdigest()
+    assert answer.id == _artifacts.artifact_id("attribution", described["inputs"], described["settings"])
+    opened = core.open_store(root)
+    assert [(ref.kind, ref.id) for ref in core.artifacts(opened)] == [("attribution", answer.id)]
+    assert [(ref.kind, ref.id) for ref in core.artifacts(opened, kind="attribution")] == [("attribution", answer.id)]
+    assert core.artifacts(opened, kind="comparison") == []
+    assert core.artifact(opened, answer.id).descriptor == described
+
+
+def test_a_comparison_saved_beside_an_attribution_is_what_it_was(tmp_path: Path) -> None:
+    """A comparison of the gate's two runs, saved before the attribution, has the same files and
+    bytes after it, its table included; the store still lists its runs and compares them."""
+    store, arms = support.write_example(tmp_path / "runs")
+    root = root_of(store)
+    opened = core.open_store(root)
+    before, after = arms["all-before"]["run"], arms["all-after"]["run"]
+    ref = core.save(opened, core.compare(opened, before, after, method="mcnemar_bh"))
+    folder = root / ".poisson" / "artifacts" / "comparison" / ref.id
+    kept = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    assert "conditions.parquet" in kept and "comparison.json" in kept
+    answer = attribute(store, plan=support.plan(), arms=arms)
+    assert isinstance(answer, Attributed)
+    assert {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()} == kept
+    assert not (root / ".poisson" / "artifacts" / "check").exists()
+    again = core.open_store(root)
+    assert core.save(again, core.compare(again, before, after, method="mcnemar_bh")).id == ref.id
+    assert {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()} == kept
+    assert len(core.runs(again)) == 4
+    assert sorted((r.kind, r.id) for r in core.artifacts(again)) == sorted([("attribution", answer.id), ("comparison", ref.id)])
+
+
+# ---------- what the saved result holds ----------
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def check_shape(result: dict[str, Any], *, several: bool) -> None:
+    assert list(result) == list(support.RESULT_KEYS)
+    assert result["schema"] == "poisson-prove.attribution/1" and result["verdict"] == result["gate"]["word"]
+    assert (result["flag_rule"], result["verdict_rule"], result["next"]) == ("benjamini-hochberg", "holm-one-sided", [])
+    assert all(_is_number(result[key]) for key in ("q", "power", "accepted_change"))
+    assert isinstance(result["M_g"], int) and isinstance(result["M"], int)
+    assert list(result["gate"]) == list(support.GATE_KEYS) and result["gate"]["n_tests"] == result["M_g"]
+    assert list(result["candidates_family"]) == list(support.FAMILY_KEYS) and result["candidates_family"]["n_tests"] == result["M"]
+    assert list(result["attempt"]) == list(support.ATTEMPT_KEYS)
+    assert list(result["explained"]) == ["worse", "safer"]
+    assert list(result["plan"]) == ["schema", *support.PLAN_KEYS]
+    for shown in result["gate"]["rows"]:
+        assert list(shown) == list(support.ROW_KEYS)
+    for entry in result["candidates"]:
+        assert list(entry) == list(support.ENTRY_KEYS), entry["key"]
+        assert entry["status"] == ("tested" if entry["word"] is not None else "not_tested")
+        assert isinstance(entry["named"], bool) and isinstance(entry["in_family"], bool) and isinstance(entry["gate_blind"], bool)
+        assert entry["family"] in ("gate", "candidates", None)
+        for shown in entry["rows"]:
+            assert list(shown) == [*support.ROW_KEYS, *support.NAMING_KEYS]
+    for shown in [*result["gate"]["rows"], *(r for e in result["candidates"] for r in e["rows"])]:
+        assert shown["events_after"] == shown["events_before"] - shown["n10"] + shown["n01"]
+        assert (shown["direction"] is not None) == (shown["word"] is not None) == shown["holm"]
+        assert shown["direction"] in ("rise", "fall", None) and shown["word"] in ("worse", "safer", None)
+        assert shown["kind"] in ("failure", "success") and shown["ci_method"] == "tango"
+        assert all(isinstance(shown[key], bool) for key in ("holm", "flagged", "asked_rise", "asked_fall", "could_tell"))
+        assert all(isinstance(shown[key], int) for key in ("pairs", "n01", "n10", "events_before", "events_after"))
+        assert all(_is_number(shown[key]) for key in ("p", "p_rise", "p_fall", "q", "q_holm", "ci_lo", "ci_hi", "ci_level"))
+        if shown["pairs"]:
+            assert shown["share_before"] == shown["events_before"] / shown["pairs"]
+            assert shown["share_after"] == shown["events_after"] / shown["pairs"]
+            assert shown["delta"] == (shown["n01"] - shown["n10"]) / shown["pairs"]
+    codes = [s["code"] for s in result["statements"]]
+    assert codes == sorted(codes, key=list(attribution.STATEMENTS).index)
+    for statement in result["statements"]:
+        assert list(statement) == ["code", *support.STATEMENT_PARAMETERS[statement["code"]]], statement
+    assert result["candidates_family"]["read"] == (result["gate"]["moved"] and several)
+
+
+def test_the_saved_result_holds_every_key_in_its_order_and_needs_no_recomputation(tmp_path: Path) -> None:
+    """On the worked example and on a result with one tested candidate: the keys of the result, of
+    its gate, of the candidates' family, of a candidate's entry and of a row are the format's, in its
+    order; a row's later count is its earlier count less the pairs that lost the event plus those
+    that gained it; a direction and a word are on exactly the rows that count; the six naming keys
+    are on a candidate's own rows only; the plan is the plan as read and the arms are as given."""
+    store, arms, answer = run_example(tmp_path)
+    result = saved(store, answer)
+    check_shape(result, several=True)
+    plan = support.plan()
+    assert result["plan"] == attribution.read_plan(plan)
+    assert result["arms"] == {name: arms[name] for name in ("all-before", "all-after", "only-pricing", "only-decoy")}
+    assert list(result["arms"]) == ["all-before", "all-after", "only-pricing", "only-decoy"]
+    assert (result["q"], result["power"], result["accepted_change"], result["M_g"], result["M"]) == (0.05, 0.8, 0.2, 8, 16)
+    assert result["attempt"] == {"number": 1, "bound_scope": "this_attempt", "bound_across_attempts": 0.05}
+    assert result["peeking"] == []
+    names = support.scenarios(8)
+    hashes = [row["config_hash"] for row in result["gate"]["rows"]]
+    assert hashes == sorted(hashes) and [row["scenario"] for row in result["gate"]["rows"]] == names
+    assert [row["config"] for row in result["gate"]["rows"]] == [condition(name) for name in names]
+    assert [(r["n01"], r["n10"], r["pairs"]) for r in result["gate"]["rows"]] == [(21, 0, 24), (19, 0, 24), (3, 0, 24)] + [(0, 0, 24)] * 5
+    pricing, decoy = result["candidates"]
+    assert [(r["n01"], r["n10"]) for r in pricing["rows"]] == [(22, 0), (18, 0), (3, 0)] + [(0, 0)] * 5
+    assert [r["config_hash"] for r in pricing["rows"]] == hashes == [r["config_hash"] for r in decoy["rows"]]
+    assert (pricing["scenarios"], pricing["n_rows"], pricing["family"], pricing["held_with"]) == (names, 8, "candidates", [])
+    assert pricing["rows"][0]["q_holm"] == pytest.approx(32 * 0.5**22, rel=1e-12)
+    assert pricing["rows"][1]["q_holm"] == pytest.approx(31 * 0.5**18, rel=1e-12)
+    assert result["gate"]["rows"][0]["q_holm"] == pytest.approx(16 * 0.5**21, rel=1e-12)
+    assert result["candidates_family"]["interval_level"] == pytest.approx(0.99375)
+    assert decoy["rows"][0]["naming_rise"] == pytest.approx(0.5055, abs=1e-9)
+
+    one_store = Store(tmp_path / "one")
+    one_arms = {name: whole(write_arm(one_store, i + 1, name, support.example_cells(name))) for i, name in enumerate(("all-before", "all-after"))}
+    one = saved(one_store, attribute(one_store, plan=support.plan(["pricing"]), arms=one_arms))
+    check_shape(one, several=False)
+    assert list(one["arms"]) == ["all-before", "all-after"]
+    assert not any(key in row for row in one["gate"]["rows"] for key in support.NAMING_KEYS)
+
+
+def test_no_interaction_is_computed_for_two_candidates_though_four_arms_exist(tmp_path: Path) -> None:
+    """With two tested candidates the four arms are every combination of the two changes. The
+    result holds each candidate's own comparison and nothing computed across the two: no key at any
+    depth speaks of an interaction or a factorial."""
+    store, _, answer = run_example(tmp_path)
+    keys = set(_keys(saved(store, answer))) | set(_keys(descriptor(store, answer)))
+    assert not [key for key in keys if "interaction" in key.lower() or "factorial" in key.lower()]
+
+
+def _keys(value: Any) -> Iterator[str]:
+    if isinstance(value, Mapping):
+        for key, inner in value.items():
+            yield str(key)
+            yield from _keys(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _keys(inner)
+
+
+# ---------- the plan's digest, and what does not change a result ----------
+
+
+def test_the_digest_is_taken_over_the_plan_as_read(tmp_path: Path) -> None:
+    """The digest is the 64 hex of the SHA-256 of the canonical JSON of the plan as read (sorted
+    keys, no spaces). Two plans that differ only in a key an attribution does not read, the planned
+    pairs among them, give one digest, one id and the same result bytes; a plan that differs in
+    what a candidate reaches gives another digest and another id."""
+    store, arms = support.write_example(tmp_path / "runs")
+    plan = support.plan()
+    answer = attribute(store, plan=plan, arms=arms)
+    read = attribution.read_plan(plan)
+    canonical = json.dumps(read, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert canonical == _artifacts.canonical(read)
+    digest = descriptor(store, answer)["settings"]["plan_digest"]
+    assert re.fullmatch(r"[0-9a-f]{64}", digest) and digest == hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    kept = (folder_of(store, answer.id) / "attribution.json").read_bytes()
+    for other in (support.changed(plan, pairs=7), support.without(plan, "pairs"), support.changed(plan, written_by="another tool", pairs=1000)):
+        again = attribute(store, plan=other, arms=arms)
+        assert again == answer and (folder_of(store, answer.id) / "attribution.json").read_bytes() == kept
+    names = plan["scenarios"]
+    narrower = support.changed(plan, reaches={"pricing": names, "decoy": names[:3]})
+    different = attribute(store, plan=narrower, arms=arms)
+    assert isinstance(different, Attributed) and different.id != answer.id
+    assert descriptor(store, different)["settings"]["plan_digest"] != digest
+    assert saved(store, different)["M"] == 11
+
+
+def test_the_same_episodes_written_in_another_order_give_the_same_bytes(tmp_path: Path) -> None:
+    """Two stores holding the same episodes, written in opposite orders, give the same id and the
+    same ``attribution.json``, byte for byte."""
+    store, arms, answer = run_example(tmp_path / "one")
+    other, other_arms, again = run_example(tmp_path / "two", reverse=True)
+    assert arms == other_arms and isinstance(answer, Attributed) and answer == again
+    assert (folder_of(store, answer.id) / "attribution.json").read_bytes() == (folder_of(other, again.id) / "attribution.json").read_bytes()
+
+
+# ---------- how the arms are read ----------
+
+
+def test_the_gates_counts_are_a_plain_paired_comparisons(tmp_path: Path) -> None:
+    """For a pair of runs with a missing replicate, a conversation that raised, differing rows and
+    a shorter horizon in the later run: each gate row's pairs, counts, two-sided p,
+    Benjamini-Hochberg value and interval equal those of a plain paired comparison of the same two
+    runs, and the gate moved exactly when that comparison names a direction."""
+    one, two = two_conditions()
+    first = list(ended(10))
+    later_one: dict[int, str | None] = {k: (EVENT if k < 2 or k >= 14 else OTHER) for k in range(24)}
+    later_one[3] = None
+    del later_one[20]
+    later_two = {k: (EVENT if k % 3 == 0 else OTHER) for k in range(24)}
+    store = Store(tmp_path / "runs")
+    before = write_arm(store, 1, "all-before", [(condition(one), first), (condition(two), ended(6))], t={EVENT: 4.0, OTHER: 1.0})
+    after = write_arm(store, 2, "all-after", [(condition(one), later_one), (condition(two), later_two)], horizon=5.0)
+    plan = support.plan(["pricing"], scenario_names=[one, two])
+    answer = attribute(store, plan=plan, arms={"all-before": whole(before), "all-after": whole(after)})
+    result = saved(store, answer)
+    plain = compare.diff(root_of(store), before, after, method="mcnemar_bh").to_json()
+    cells = {cell["config_hash"]: cell for cell in plain["by_event"][EVENT]["cells"]}
+    assert len(result["gate"]["rows"]) == len(cells) == 2
+    for shown in result["gate"]["rows"]:
+        cell = cells[shown["config_hash"]]
+        assert (shown["pairs"], shown["n01"], shown["n10"]) == (cell["pairs"], cell["n01"], cell["n10"])
+        assert shown["p"] == pytest.approx(cell["p"], rel=1e-12) and shown["q"] == pytest.approx(cell["q"], rel=1e-12)
+        assert (shown["ci_lo"], shown["ci_hi"]) == pytest.approx((cell["ci_lo"], cell["ci_hi"]), rel=1e-12)
+        assert shown["ci_level"] == pytest.approx(cell["ci_level"]) and shown["config"] == cell["config"]
+        assert (shown["mde_rise"], shown["mde_fall"]) == (cell["mde_rise"], cell["mde_fall"])
+    assert [r["pairs"] for r in result["gate"]["rows"]] == [22, 24] or [r["pairs"] for r in result["gate"]["rows"]] == [24, 22]
+    assert result["gate"]["moved"] == (plain["verdict"] in ("worse", "safer", "trade"))
+    assert (result["flag_rule"], plain["flag_rule"], plain["verdict_rule"]) == ("benjamini-hochberg", "benjamini-hochberg", "holm")
+
+
+def test_each_comparison_is_cut_at_its_own_two_arms_horizon(tmp_path: Path) -> None:
+    """All-before ends six replicates of one condition in the event late, at 8 of its 10 steps. The
+    arm with every change ran 5 steps, so the gate is cut at 5 and counts none of them; the
+    candidate's own arm ran 10, so its row counts all six. One condition's earlier count differs
+    between the two."""
+    one, two = two_conditions()
+    store = Store(tmp_path / "runs")
+    before = write_arm(store, 1, "all-before", arm(6, 0), t={EVENT: 8.0, OTHER: 1.0})
+    after = write_arm(store, 2, "all-after", arm(24, 0), horizon=5.0)
+    own = write_arm(store, 3, "only-pricing", arm(24, 0))
+    quiet = write_arm(store, 4, "only-decoy", arm(6, 0), t={EVENT: 8.0, OTHER: 1.0})
+    arms = {"all-before": whole(before), "all-after": whole(after), "only-pricing": whole(own), "only-decoy": whole(quiet)}
+    result = saved(store, attribute(store, plan=support.plan(scenario_names=[one, two]), arms=arms))
+    gate_row = result["gate"]["rows"][0]
+    own_row = result["candidates"][0]["rows"][0]
+    assert gate_row["config_hash"] == own_row["config_hash"]
+    assert (gate_row["events_before"], gate_row["n01"], gate_row["n10"], gate_row["pairs"]) == (0, 24, 0, 24)
+    assert (own_row["events_before"], own_row["n01"], own_row["n10"], own_row["pairs"]) == (6, 18, 0, 24)
+    assert (own_row["naming_pairs"], own_row["naming_events_before"]) == (24, 0)
+    assert result["candidates"][1]["rows"][0]["events_before"] == 6
+
+
+def test_an_errored_conversation_is_in_no_pair_and_a_condition_with_no_matched_pair_is_a_row(tmp_path: Path) -> None:
+    """A conversation whose rollout raised is dropped from its arm, so its replicate is in no pair.
+    A condition whose replicates do not overlap between the two arms is a row all the same: no
+    pairs, every p-value 1, no limit either way with the note ``no matched pairs``, an interval of -1
+    to 1, and it could not tell. Nothing is refused."""
+    one, two = two_conditions()
+    store = Store(tmp_path / "runs")
+    raised: list[str | None] = list(ended(20))
+    raised[3] = None
+    before = write_arm(store, 1, "all-before", [(condition(one), ended(0)), (condition(two), dict(enumerate(ended(0, 12))))])
+    after = write_arm(store, 2, "all-after", [(condition(one), raised), (condition(two), {k: OTHER for k in range(12, 24)})])
+    plan = support.plan(["pricing"], scenario_names=[one, two])
+    answer = gate(store, plan=plan, all_before=before, all_after=after)
+    assert answer == GateAnswer(moved=True, word="worse")
+    result = saved(store, attribute(store, plan=plan, arms={"all-before": whole(before), "all-after": whole(after)}))
+    first, second = result["gate"]["rows"]
+    assert (first["pairs"], first["n01"], first["n10"], first["events_before"]) == (23, 19, 0, 0)
+    assert (second["pairs"], second["n01"], second["n10"], second["events_before"], second["events_after"]) == (0, 0, 0, 0, 0)
+    assert (second["p"], second["p_rise"], second["p_fall"], second["q_holm"], second["holm"]) == (1.0, 1.0, 1.0, 1.0, False)
+    assert (second["mde_rise"], second["mde_fall"]) == (None, None)
+    assert (second["mde_rise_note"], second["mde_fall_note"]) == ("no matched pairs", "no matched pairs") == (_limits.NO_MATCHED_PAIRS,) * 2
+    assert (second["ci_lo"], second["ci_hi"], second["could_tell"]) == (-1.0, 1.0, False)
+    assert (second["share_before"], second["share_after"], second["delta"]) == (None, None, None)
+
+
+def test_the_naming_limit_is_computed_on_the_replicates_matched_in_all_three_arms(tmp_path: Path) -> None:
+    """In one condition of 24 replicates the candidate's own arm lacks replicate 5 and the arm with
+    every change lacks replicate 9. The candidate's row has 23 pairs; its naming limit is computed
+    on the 22 replicates in all three arms, at all-before's count over those, and the row says so.
+    With no replicate missing the naming limit's pairs and count are the row's own, on every row."""
+    one, two = two_conditions()
+    store = Store(tmp_path / "runs")
+    earlier = {k: (EVENT if k in (0, 5) else OTHER) for k in range(24)}
+    before = write_arm(store, 1, "all-before", [(condition(one), earlier), (condition(two), ended(0))])
+    after = write_arm(store, 2, "all-after", [(condition(one), {k: v for k, v in earlier.items() if k != 9}), (condition(two), ended(24))])
+    own = write_arm(store, 3, "only-pricing", [(condition(one), {k: v for k, v in earlier.items() if k != 5}), (condition(two), ended(24))])
+    other = write_arm(store, 4, "only-decoy", [(condition(one), earlier), (condition(two), ended(0))])
+    arms = {"all-before": whole(before), "all-after": whole(after), "only-pricing": whole(own), "only-decoy": whole(other)}
+    result = saved(store, attribute(store, plan=support.plan(scenario_names=[one, two]), arms=arms))
+    assert result["gate"]["moved"] is True and (result["M_g"], result["M"]) == (2, 4)
+    shown = result["candidates"][0]["rows"][0]
+    assert (shown["pairs"], shown["events_before"], shown["naming_pairs"], shown["naming_events_before"]) == (23, 1, 22, 1)
+    assert result["gate"]["rows"][0]["pairs"] == 23 and result["gate"]["rows"][0]["events_before"] == 2
+    naming = _limits.naming_limits(1, 22, Q / 4, Q / 2, POWER)
+    row_limit = _limits.paired_limits(1, 23, Q / 4, POWER)
+    assert naming.rise.value >= row_limit.rise.value
+    assert (shown["naming_rise"], shown["mde_rise"]) == (naming.rise.value, row_limit.rise.value)
+    other_row = result["candidates"][1]["rows"][0]
+    assert other_row["config_hash"] == shown["config_hash"]
+    assert (other_row["pairs"], other_row["naming_pairs"], other_row["naming_events_before"]) == (24, 23, 2)
+    for entry in result["candidates"]:
+        assert (entry["rows"][1]["pairs"], entry["rows"][1]["naming_pairs"], entry["rows"][1]["naming_events_before"]) == (24, 24, 0)
+    whole_store, _, answer = run_example(tmp_path / "whole")
+    for entry in saved(whole_store, answer)["candidates"]:
+        for row in entry["rows"]:
+            assert (row["naming_pairs"], row["naming_events_before"]) == (row["pairs"], row["events_before"])
+
+
+def test_a_candidate_has_rows_only_for_the_conditions_it_reaches(tmp_path: Path) -> None:
+    """Three tested candidates reaching 8, 3 and 1 of the 8 conditions, one event: the family is
+    twelve rows, and each candidate's rows are the conditions of its scenarios, in the gate's order."""
+    names = support.scenarios(8)
+    plan = support.plan(["pricing", "decoy", "third"], reaches={"decoy": [names[1], names[4], names[6]], "third": [names[7]]})
+    store, arms = support.write_example(tmp_path / "runs")
+    arms["only-third"] = whole(write_arm(store, 9, "only-third", support.example_cells("only-decoy")))
+    result = saved(store, attribute(store, plan=plan, arms=arms))
+    assert (result["M_g"], result["M"], result["candidates_family"]["n_tests"]) == (8, 12, 12)
+    assert [(e["n_rows"], len(e["rows"])) for e in result["candidates"]] == [(8, 8), (3, 3), (1, 1)]
+    assert [r["scenario"] for r in result["candidates"][1]["rows"]] == [names[1], names[4], names[6]]
+    assert result["candidates"][1]["scenarios"] == [names[1], names[4], names[6]]
+    assert [r["scenario"] for r in result["candidates"][2]["rows"]] == [names[7]]
+    assert result["candidates"][0]["rows"][0]["q_holm"] == pytest.approx(24 * 0.5**22, rel=1e-12)
+
+
+def test_a_condition_outside_the_plans_scenarios_is_not_a_row_and_two_conditions_of_one_scenario_are_two(tmp_path: Path) -> None:
+    """A condition is one hash; its scenario is its value on the plan's scenario axis. A condition
+    of either arm whose scenario the plan does not hold is no row and no refusal; two conditions of
+    one scenario are two rows, and a candidate that reaches the scenario has both."""
+    one, two = two_conditions()
+    extra = (condition("elsewhere"), ended(24))
+    twice = [(condition(one, level=1), ended(0)), (condition(one, level=2), ended(0)), (condition(two, level=1), ended(0))]
+    later = [(condition(one, level=1), ended(24)), (condition(one, level=2), ended(24)), (condition(two, level=1), ended(0))]
+    store = Store(tmp_path / "runs")
+    arms = {
+        "all-before": whole(write_arm(store, 1, "all-before", [*twice, (condition("elsewhere", level=1), ended(0))])),
+        "all-after": whole(write_arm(store, 2, "all-after", [*later, (condition("other", level=1), extra[1])])),
+        "only-pricing": whole(write_arm(store, 3, "only-pricing", later)),
+        "only-decoy": whole(write_arm(store, 4, "only-decoy", twice)),
+    }
+    plan = support.plan(scenario_names=[one, two], reaches={"decoy": [one]})
+    result = saved(store, attribute(store, plan=plan, arms=arms))
+    assert (result["M_g"], result["M"]) == (3, 5)
+    assert sorted(r["scenario"] for r in result["gate"]["rows"]) == sorted([one, one, two])
+    assert [r["scenario"] for r in result["candidates"][1]["rows"]] == [one, one]
+    assert [r["config_hash"] for r in result["gate"]["rows"]] == sorted(r["config_hash"] for r in result["gate"]["rows"])
+
+
+def test_two_events_are_two_rows_a_condition_in_the_plans_order(tmp_path: Path) -> None:
+    """With two events, a failure and a success, each condition has two rows, the events in the
+    plan's order; a rise of the success reads ``safer`` and the families count both events."""
+    one, two = two_conditions()
+    events = (("passed", "success"), (EVENT, "failure"))
+    plan = support.plan(scenario_names=[one, two], events=events)
+
+    def cells(first: str, second: str) -> list[tuple[dict[str, Any], list[str | None]]]:
+        return [(condition(one), [first] * 24), (condition(two), [second] * 24)]
+
+    store = Store(tmp_path / "runs")
+    declared = {"failures": (EVENT,), "successes": ("passed",)}
+    arms = {
+        "all-before": whole(write_arm(store, 1, "all-before", cells(OTHER, OTHER), **declared)),
+        "all-after": whole(write_arm(store, 2, "all-after", cells("passed", EVENT), **declared)),
+        "only-pricing": whole(write_arm(store, 3, "only-pricing", cells("passed", OTHER), **declared)),
+        "only-decoy": whole(write_arm(store, 4, "only-decoy", cells(OTHER, EVENT), **declared)),
+    }
+    answer = attribute(store, plan=plan, arms=arms)
+    result = saved(store, answer)
+    assert (result["M_g"], result["M"], result["verdict"]) == (4, 8, "trade")
+    assert [(r["event"], r["kind"]) for r in result["gate"]["rows"]] == [("passed", "success"), (EVENT, "failure")] * 2
+    assert [r["word"] for r in result["gate"]["rows"]] == ["safer", None, None, "worse"]
+    assert answer.candidates == (("pricing", "safer", None), ("decoy", "worse", None))
+    assert result["explained"] == {"worse": {"explained": True, "by": ["decoy"]}, "safer": {"explained": True, "by": ["pricing"]}}
+    assert result["sentence"] == "Replay moved with every tested change applied: trade. 2 of 2 tested changes named."
+
+
+# ---------- one tested candidate ----------
+
+
+@pytest.mark.parametrize("moved", [True, False])
+def test_with_one_tested_candidate_the_gate_is_its_test(tmp_path: Path, moved: bool) -> None:
+    """One tested candidate that reaches 3 of the 8 scenarios, one event: both families are the
+    gate's eight rows, there is no candidates' family to read, the candidate's entry has the gate
+    for its family and no rows of its own, and its word is the gate's whether the gate moved or
+    not."""
+    names = support.scenarios(8)
+    plan = support.plan(["pricing"], reaches={"pricing": names[:3]})
+    store = Store(tmp_path / "runs")
+    arms = {
+        "all-before": whole(write_arm(store, 1, "all-before", support.example_cells("all-before"))),
+        "all-after": whole(write_arm(store, 2, "all-after", support.example_cells("all-after" if moved else "all-before"))),
+    }
+    answer = attribute(store, plan=plan, arms=arms)
+    result = saved(store, answer)
+    word = "worse" if moved else "too small to tell"
+    assert answer.gate == GateAnswer(moved=moved, word=word) and answer.candidates == (("pricing", word, None),)
+    assert (result["M_g"], result["M"]) == (8, 8)
+    assert result["candidates_family"] == {"n_tests": 8, "read": False, "n_flagged": 0, "n_flagged_only": 0, "interval_level": None}
+    (entry,) = result["candidates"]
+    assert (entry["key"], entry["status"], entry["in_family"], entry["reason"], entry["word"]) == ("pricing", "tested", True, None, word)
+    assert (entry["named"], entry["family"], entry["n_rows"], entry["rows"], entry["scenarios"]) == (moved, "gate", 8, [], names[:3])
+    assert entry["verdict_limit"] == result["gate"]["verdict_limit"]
+    statements = result["statements"]
+    assert {"code": "one_candidate", "candidate": "pricing"} in statements
+    assert {"code": "limits_are_estimates"} in statements and "no_offset_assumed" not in [s["code"] for s in statements]
+    if moved:
+        assert {"code": "named", "candidate": "pricing", "word": "worse"} in statements
+        assert {"code": "direction_explained", "direction": "worse", "by": ["pricing"]} in statements
+        assert result["explained"] == {"worse": {"explained": True, "by": ["pricing"]}, "safer": None}
+        assert result["sentence"] == "Replay moved with the one tested change applied: worse."
+        assert "nothing_blamed" not in [s["code"] for s in statements]
+    else:
+        assert statements[0] == {"code": "gate_not_moved", "word": word}
+        assert {"code": "nothing_blamed", "direction": None} in statements
+        assert "named" not in [s["code"] for s in statements]
+        assert result["sentence"] == "Replay was too small to tell whether the tested changes moved the agent. Nothing is blamed."
+
+
+def test_a_gate_with_no_failure_on_either_side_is_answered_and_saved(tmp_path: Path) -> None:
+    """Eight conditions, one event, no replicate with the event in either arm, 72 replicates: the
+    gate does not refuse. It reads ``no significant change`` with its limit of 0.1544, the sentence
+    says nothing is blamed, and with two tested candidates each is answered ``gate_not_moved``."""
+    names = support.scenarios(8)
+    quiet = [(condition(name), ended(0, 72)) for name in names]
+    store = Store(tmp_path / "runs")
+    before, after = write_arm(store, 1, "all-before", quiet), write_arm(store, 2, "all-after", quiet)
+    plan = support.plan()
+    assert gate(store, plan=plan, all_before=before, all_after=after) == GateAnswer(moved=False, word="no significant change")
+    answer = attribute(store, plan=plan, arms={"all-before": whole(before), "all-after": whole(after)})
+    result = saved(store, answer)
+    assert answer.candidates == (("pricing", None, "gate_not_moved"), ("decoy", None, "gate_not_moved"))
+    assert result["gate"]["verdict_limit"] == pytest.approx(0.1544, abs=1e-9)
+    assert result["sentence"] == "Replay showed no significant change with every tested change applied. Nothing is blamed."
+    assert result["statements"] == [
+        {"code": "gate_not_moved", "word": "no significant change"},
+        {"code": "nothing_blamed", "direction": None},
+        {"code": "not_tested", "candidate": "pricing", "reason": "gate_not_moved"},
+        {"code": "not_tested", "candidate": "decoy", "reason": "gate_not_moved"},
+        {"code": "limits_are_estimates"},
+    ]
+    assert result["candidates_family"] == {"n_tests": 16, "read": False, "n_flagged": 0, "n_flagged_only": 0, "interval_level": None}
+    for entry in result["candidates"]:
+        assert (entry["status"], entry["in_family"], entry["word"], entry["named"], entry["family"], entry["rows"], entry["n_rows"]) == (
+            "not_tested", True, None, False, None, [], 8)
+    assert descriptor(store, answer)["inputs"]["runs"] == [before, after]
+    assert list(result["arms"]) == ["all-before", "all-after"]
+
+
+# ---------- a tested candidate with no word ----------
+
+
+@pytest.mark.parametrize("ending", ["lost", "stopped", "spoiled", None])
+def test_a_tested_candidate_whose_arm_did_not_end_whole_stays_in_the_family(tmp_path: Path, ending: str | None) -> None:
+    """The worked example with the decoy's arm lost, stopped or spoiled, or never run: the family
+    stays at sixteen rows, the pricing rows' Holm values are unchanged (7.629e-6 and 1.183e-4), and
+    the decoy is in the family with its eight rows, none shown, not tested, answered with the word
+    its arm ended by (or with no reason when its arm never ran). The rows shown keep the level of
+    sixteen rows in their limits and their intervals."""
+    store, arms = support.write_example(tmp_path / "runs")
+    if ending is None:
+        del arms["only-decoy"]
+    else:
+        arms["only-decoy"] = {"run": arms["only-decoy"]["run"], "ended": ending, "marks": ["a mark"]}
+    answer = attribute(store, plan=support.plan(), arms=arms)
+    result = saved(store, answer)
+    assert answer.candidates == (("pricing", "worse", None), ("decoy", None, ending))
+    assert (result["M"], result["candidates_family"]["n_tests"], result["candidates_family"]["read"]) == (16, 16, True)
+    pricing, decoy = result["candidates"]
+    assert pricing["rows"][0]["q_holm"] == pytest.approx(32 * 0.5**22, rel=1e-12)
+    assert pricing["rows"][1]["q_holm"] == pytest.approx(31 * 0.5**18, rel=1e-12)
+    assert result["candidates_family"]["interval_level"] == pytest.approx(1 - result["q"] * 2 / 16)
+    for shown in pricing["rows"]:
+        assert shown["ci_level"] == pytest.approx(1 - result["q"] * 2 / 16)
+        sixteen = _limits.paired_limits(shown["events_before"], shown["pairs"], result["q"] / 16, POWER)
+        assert (shown["mde_rise"], shown["mde_fall"]) == (sixteen.rise.value, sixteen.fall.value)
+    assert (decoy["status"], decoy["in_family"], decoy["n_rows"], decoy["rows"], decoy["word"], decoy["reason"]) == (
+        "not_tested", True, 8, [], None, ending)
+    assert (decoy["named"], decoy["family"], decoy["verdict_limit"]) == (False, None, None)
+    assert {"code": "not_tested", "candidate": "decoy", "reason": ending} in result["statements"]
+    assert "not_named" not in [s["code"] for s in result["statements"]]
+    assert result["sentence"] == "Replay moved with every tested change applied: worse. 1 of 2 tested changes named."
+    wanted = ["all-before", "all-after", "only-pricing"] + ([] if ending is None else ["only-decoy"])
+    assert list(result["arms"]) == wanted and result["arms"] == {name: arms[name] for name in wanted}
+    assert descriptor(store, answer)["inputs"]["runs"] == [arms[name]["run"] for name in wanted]
+
+
+def test_an_unexplained_direction_lists_the_candidates_with_no_word(tmp_path: Path) -> None:
+    """The gate moved, the one candidate whose rows were read has no counting row and the other's
+    arm was lost: no single change explained the direction, nothing is blamed for it, and the
+    statement lists the candidate with no word as an explanation that was not tested."""
+    store, arms = support.write_example(tmp_path / "runs")
+    arms["only-pricing"] = {"run": arms["only-pricing"]["run"], "ended": "lost", "marks": []}
+    answer = attribute(store, plan=support.plan(), arms=arms)
+    result = saved(store, answer)
+    assert answer.candidates == (("pricing", None, "lost"), ("decoy", "too small to tell", None))
+    assert result["explained"] == {"worse": {"explained": False, "by": []}, "safer": None}
+    assert result["statements"] == [
+        {"code": "not_named", "candidate": "decoy", "word": "too small to tell", "limit": None},
+        {"code": "no_single_change_explained", "direction": "worse", "not_tested": ["pricing"]},
+        {"code": "nothing_blamed", "direction": "worse"},
+        {"code": "not_tested", "candidate": "pricing", "reason": "lost"},
+        {"code": "limits_are_estimates"},
+        {"code": "no_offset_assumed"},
+    ]
+    assert result["sentence"] == "Replay moved with every tested change applied: worse. No single change explained it."
+
+
+# ---------- candidates the plan did not test ----------
+
+
+def test_a_candidate_the_plan_did_not_test_is_in_the_result_with_its_state_and_outside_the_family(tmp_path: Path) -> None:
+    """A plan with one candidate held at ``before``, one held at ``after`` and one that runs outside
+    the replay: each is in the result as not tested with the plan's reason, has no row and is not in
+    the family; its entry carries the state it was held at (none for the one outside) and whether
+    the gate is blind to it; every candidate with a word carries every such candidate and its state;
+    and the statements say each of these."""
+    plan = support.plan(held={"cache": "before", "queue": "after"}, outside=["ledger"])
+    store, arms, answer = run_example(tmp_path, plan)
+    result = saved(store, answer)
+    assert answer.candidates == (
+        ("pricing", "worse", None), ("decoy", "too small to tell", None),
+        ("cache", None, "not_pinnable"), ("queue", None, "not_pinnable"), ("ledger", None, "not_runnable"),
+    )
+    assert (result["M_g"], result["M"]) == (8, 16)
+    held_with = [{"candidate": "cache", "held_at": "before"}, {"candidate": "queue", "held_at": "after"}, {"candidate": "ledger", "held_at": None}]
+    by_key = {entry["key"]: entry for entry in result["candidates"]}
+    assert list(by_key) == ["pricing", "decoy", "cache", "queue", "ledger"]
+    for key in ("pricing", "decoy"):
+        assert by_key[key]["held_with"] == held_with and by_key[key]["held_at"] is None and by_key[key]["gate_blind"] is False
+    for key, state, blind, reason in (("cache", "before", True, "not_pinnable"), ("queue", "after", True, "not_pinnable"), ("ledger", None, False, "not_runnable")):
+        entry = by_key[key]
+        assert (entry["status"], entry["in_family"], entry["reason"], entry["word"], entry["named"], entry["family"]) == (
+            "not_tested", False, reason, None, False, None)
+        assert (entry["scenarios"], entry["n_rows"], entry["rows"], entry["verdict_limit"], entry["held_with"]) == ([], 0, [], None, [])
+        assert (entry["held_at"], entry["gate_blind"]) == (state, blind)
+    assert result["statements"] == [
+        {"code": "named", "candidate": "pricing", "word": "worse"},
+        {"code": "not_named", "candidate": "decoy", "word": "too small to tell", "limit": None},
+        {"code": "direction_explained", "direction": "worse", "by": ["pricing"]},
+        {"code": "not_tested", "candidate": "cache", "reason": "not_pinnable"},
+        {"code": "not_tested", "candidate": "queue", "reason": "not_pinnable"},
+        {"code": "not_tested", "candidate": "ledger", "reason": "not_runnable"},
+        {"code": "held", "candidate": "cache", "state": "before"},
+        {"code": "held", "candidate": "queue", "state": "after"},
+        {"code": "measured_with_held", "candidate": "pricing", "held": "cache", "state": "before"},
+        {"code": "measured_with_held", "candidate": "pricing", "held": "queue", "state": "after"},
+        {"code": "measured_with_held", "candidate": "pricing", "held": "ledger", "state": None},
+        {"code": "measured_with_held", "candidate": "decoy", "held": "cache", "state": "before"},
+        {"code": "measured_with_held", "candidate": "decoy", "held": "queue", "state": "after"},
+        {"code": "measured_with_held", "candidate": "decoy", "held": "ledger", "state": None},
+        {"code": "gate_blind", "candidate": "cache", "state": "before"},
+        {"code": "gate_blind", "candidate": "queue", "state": "after"},
+        {"code": "limits_are_estimates"},
+        {"code": "no_offset_assumed"},
+    ]
+
+
+def test_an_unexplained_direction_names_a_held_candidate_as_not_tested(tmp_path: Path) -> None:
+    """With a candidate held and the tested candidates' rows not counting, the direction is not
+    explained and the held candidate is among the explanations that were not tested."""
+    plan = support.plan(held={"cache": "before"})
+    store, arms = support.write_example(tmp_path / "runs")
+    arms["only-pricing"] = whole(write_arm(store, 9, "quiet", support.example_cells("only-decoy")))
+    result = saved(store, attribute(store, plan=plan, arms=arms))
+    assert {"code": "no_single_change_explained", "direction": "worse", "not_tested": ["cache"]} in result["statements"]
+    assert {"code": "nothing_blamed", "direction": "worse"} in result["statements"]
+
+
+# ---------- what the caller is answered ----------
+
+
+def test_the_caller_is_answered_one_line_per_candidate_the_tested_first(tmp_path: Path) -> None:
+    """With two tested candidates and a gate that did not move, no tested candidate has a word:
+    each is ``gate_not_moved``, whether or not an arm of its own is given; the candidates the plan
+    did not test follow, in the plan's order, each with the plan's reason."""
+    plan = support.plan(held={"cache": "after"}, outside=["ledger"])
+    store = Store(tmp_path / "runs")
+    quiet = support.example_cells("all-before")
+    arms = {name: whole(write_arm(store, i + 1, name, quiet)) for i, name in enumerate(("all-before", "all-after", "only-pricing"))}
+    for given in (arms, {name: arms[name] for name in ("all-before", "all-after")}):
+        answer = attribute(store, plan=plan, arms=given)
+        assert isinstance(answer, Attributed) and answer.gate == GateAnswer(moved=False, word="too small to tell")
+        assert answer.candidates == (
+            ("pricing", None, "gate_not_moved"), ("decoy", None, "gate_not_moved"), ("cache", None, "not_pinnable"), ("ledger", None, "not_runnable"),
+        )
+        assert all(entry["rows"] == [] for entry in saved(store, answer)["candidates"])
+        assert "held_with" in saved(store, answer)["candidates"][0]
+
+
+# ---------- attempts ----------
+
+
+def test_a_second_attempt_says_its_bound_covers_this_attempt_alone(tmp_path: Path) -> None:
+    """Attempt 2 at a level of 0.05 with no sequence declared: the result carries the attempt's
+    number, that the bound is this attempt's, that two attempts carry up to 0.10, and the statement
+    ``attempt``; the levels are computed from 0.05 as on a first attempt, which carries no such
+    statement."""
+    store, arms, first = run_example(tmp_path)
+    second = attribute(store, plan=support.plan(attempt=2), arms=arms)
+    assert isinstance(second, Attributed) and second.id != first.id
+    one, two = saved(store, first), saved(store, second)
+    assert two["attempt"] == {"number": 2, "bound_scope": "this_attempt", "bound_across_attempts": pytest.approx(0.10)}
+    (statement,) = [s for s in two["statements"] if s["code"] == "attempt"]
+    assert (statement["number"], statement["across"]) == (2, pytest.approx(0.10))
+    assert list(statement) == ["code", "number", "bound", "across"] and isinstance(statement["bound"], float)
+    assert "sequence" not in [s["code"] for s in two["statements"]]
+    assert not [s for s in one["statements"] if s["code"] in ("attempt", "sequence")]
+    assert two["q"] == one["q"] == 0.05
+    assert [r["q_holm"] for r in two["gate"]["rows"]] == [r["q_holm"] for r in one["gate"]["rows"]]
+    assert [r["mde_rise"] for r in two["gate"]["rows"]] == [r["mde_rise"] for r in one["gate"]["rows"]]
+
+
+def test_a_declared_sequence_of_attempts_is_tested_at_the_level_split_over_it(tmp_path: Path) -> None:
+    """Attempt 2 of a sequence of three declared before the first: every level is computed from
+    ``0.05 / 3``, the bound is the sequence's 0.05, and the result carries the statement
+    ``sequence`` and no ``attempt``."""
+    store, arms = support.write_example(tmp_path / "runs")
+    result = saved(store, attribute(store, plan=support.plan(attempt=2, attempts_planned=3), arms=arms))
+    level = 0.05 / 3
+    assert result["q"] == pytest.approx(level, rel=1e-12) and result["power"] == 0.8
+    assert result["attempt"] == {"number": 2, "bound_scope": "sequence", "bound_across_attempts": 0.05}
+    (statement,) = [s for s in result["statements"] if s["code"] == "sequence"]
+    assert statement == {"code": "sequence", "attempts_planned": 3, "level": pytest.approx(level, rel=1e-12)}
+    assert "attempt" not in [s["code"] for s in result["statements"]]
+    assert result["gate"]["rows"][0]["mde_rise"] == _limits.paired_limits(0, 24, result["q"] / 8, POWER).rise.value
+    assert result["gate"]["rows"][0]["mde_rise"] > _limits.paired_limits(0, 24, Q / 8, POWER).rise.value
+    assert result["gate"]["interval_level"] == pytest.approx(1 - level * 2 / 8)
+    assert result["candidates"][1]["rows"][0]["naming_rise"] == max(
+        _limits.naming_limits(0, 24, result["q"] / 16, result["q"] / 8, POWER).rise.value, result["candidates"][1]["rows"][0]["mde_rise"])
+    first = saved(store, attribute(store, plan=support.plan(attempt=1, attempts_planned=3), arms=arms))
+    assert first["attempt"] == {"number": 1, "bound_scope": "sequence", "bound_across_attempts": 0.05}
+    assert [s for s in first["statements"] if s["code"] == "sequence"] == [statement]
+
+
+# ---------- peeking, and the record of what was read ----------
+
+
+def test_planned_comparisons_against_the_one_earlier_arm_are_not_peeking(tmp_path: Path) -> None:
+    """An attribution of four whole arms marks nothing, though the arm with no change is read once
+    per comparison, and so does the same attribution computed again. An arm that a resume added to
+    after a comparison read it is listed, and so is an arm that is partial."""
+    store, arms, answer = run_example(tmp_path)
+    assert saved(store, answer)["peeking"] == []
+    assert saved(store, attribute(store, plan=support.plan(attempt=2), arms=arms))["peeking"] == []
+    resumed = write_arm(store, 9, "resumed", support.example_cells("only-decoy"), resumes=[{"added": 3, "after_comparison": True}])
+    part = write_arm(store, 10, "part", support.example_cells("all-after"), complete=False)
+    marked = {**arms, "only-decoy": whole(resumed), "all-after": whole(part)}
+    result = saved(store, attribute(store, plan=support.plan(), arms=marked))
+    assert result["peeking"] == [
+        {"run_id": part, "run_name": "part", "reason": "partial"},
+        {"run_id": resumed, "run_name": "resumed", "reason": "resumed after a comparison"},
+    ]
+    assert gate(store, plan=support.plan(), all_before=arms["all-before"]["run"], all_after=part) == GateAnswer(moved=True, word="worse")
+
+
+def test_reading_the_arms_is_recorded_as_a_comparisons_read_is(tmp_path: Path) -> None:
+    """``gate`` records its two runs, each line with the four keys a comparison's read has.
+    ``attribute`` records every arm that has a run, each line with those four and the attribution's
+    id, its mode, its stage and its parent; and each run then counts as compared before."""
+    store, arms = support.write_example(tmp_path / "runs")
+    plan = support.plan()
+    record = _ops._read_record()
+    assert not record.exists()
+    for run in arms.values():
+        assert _ops._compared_before(store.manifest(run["run"])) is False
+    gate(store, plan=plan, all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"])
+    lines = [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
+    assert [line["run_id"] for line in lines] == [arms["all-before"]["run"], arms["all-after"]["run"]]
+    assert all(list(line) == ["run_id", "created_at", "episodes", "at"] for line in lines)
+    assert _ops._compared_before(store.manifest(arms["only-decoy"]["run"])) is False
+    arms["only-decoy"] = {"run": arms["only-decoy"]["run"], "ended": "lost", "marks": []}
+    answer = attribute(store, plan=plan, arms=arms)
+    written = [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()][2:]
+    assert [line["run_id"] for line in written] == [arms[name]["run"] for name in ("all-before", "all-after", "only-pricing", "only-decoy")]
+    for line in written:
+        assert list(line) == ["run_id", "created_at", "episodes", "at", "attribution", "mode", "stage_index", "parent_attribution_id"]
+        assert (line["attribution"], line["mode"], line["stage_index"], line["parent_attribution_id"]) == (answer.id, "flat", 0, None)
+        assert line["created_at"] == store.manifest(line["run_id"]).created_at and line["episodes"] == 192
+    for run in arms.values():
+        assert _ops._compared_before(store.manifest(run["run"])) is True
+
+
+def test_a_plain_read_record_line_is_written_as_before(tmp_path: Path) -> None:
+    """The record's writer, called with no extra keys, writes the four keys it always wrote; with
+    extra keys it writes them after those four."""
+    store, arms = support.write_example(tmp_path / "runs", arms=("all-before",))
+    run = arms["all-before"]["run"]
+    _ops._record_read(store, (run, 5))
+    _ops._record_read(store, (run, 5), extra={"attribution": "0123456789abcdef", "mode": "flat"})
+    plain, extra = [json.loads(line) for line in _ops._read_record().read_text(encoding="utf-8").splitlines()]
+    assert list(plain) == ["run_id", "created_at", "episodes", "at"] and plain["episodes"] == 5
+    assert list(extra) == ["run_id", "created_at", "episodes", "at", "attribution", "mode"]
+
+
+# ---------- refusals from the runs ----------
+
+
+def refused_by_both(store: Store, plan: dict[str, Any], arms: dict[str, Any], reason: str, detail: str | None, *, gate_too: bool = True) -> None:
+    answer = attribute(store, plan=plan, arms=arms)
+    assert answer == Refused(reason=reason, detail=detail), answer
+    if gate_too:
+        first = gate(store, plan=plan, all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"])
+        assert first == Refused(reason=reason, detail=detail), first
+    assert not (root_of(store) / ".poisson" / "artifacts").exists()
+    assert not _ops._read_record().exists()
+
+
+def four_arms(store: Store, **changed: Any) -> dict[str, Any]:
+    """The worked example's arms, with one arm written another way: ``changed`` maps an arm's name
+    (underscores for hyphens) to the keywords its run is written with."""
+    arms = {}
+    for i, name in enumerate(support.EXAMPLE):
+        more = dict(changed.get(name.replace("-", "_"), {}))
+        cells = more.pop("cells", support.example_cells(name))
+        arms[name] = whole(write_arm(store, i + 1, name, cells, **more))
+    return arms
+
+
+def test_a_comparisons_two_arms_must_carry_one_salt(tmp_path: Path) -> None:
+    """A differing salt on the arm with every change refuses the gate and the attribution with
+    ``salt_mismatch`` and that arm; a differing salt on one candidate's own arm refuses the
+    attribution with that arm, and the gate, which does not read it, is answered."""
+    store = Store(tmp_path / "gate")
+    refused_by_both(store, support.plan(), four_arms(store, all_after={"salt": "another"}), "salt_mismatch", "all-after")
+    store = Store(tmp_path / "own")
+    arms = four_arms(store, only_decoy={"salt": "another"})
+    assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="salt_mismatch", detail="only-decoy")
+    assert not (root_of(store) / ".poisson" / "artifacts").exists()
+    assert gate(store, plan=support.plan(), all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"]) == GateAnswer(moved=True, word="worse")
+
+
+def test_a_run_that_declares_another_kind_or_other_outcomes_is_a_conflict(tmp_path: Path) -> None:
+    """A run whose own declaration gives the event another kind than the plan is refused with
+    ``event_kind_conflict`` and the event; two runs of a comparison that declare different sets of
+    outcomes are refused with it and no event."""
+    store = Store(tmp_path / "kind")
+    arms = four_arms(store, all_after={"failures": (), "successes": (EVENT,)})
+    refused_by_both(store, support.plan(), arms, "event_kind_conflict", EVENT)
+    store = Store(tmp_path / "both")
+    arms = four_arms(store, all_before={"failures": (), "successes": (EVENT,)}, all_after={"failures": (), "successes": (EVENT,)})
+    refused_by_both(store, support.plan(), arms, "event_kind_conflict", EVENT)
+    store = Store(tmp_path / "sets")
+    arms = four_arms(store, all_before={"outcomes": (EVENT, OTHER)}, all_after={"outcomes": (EVENT, OTHER, "third")})
+    refused_by_both(store, support.plan(), arms, "event_kind_conflict", None)
+    store = Store(tmp_path / "own")
+    arms = four_arms(store, only_pricing={"failures": (), "successes": (EVENT,)})
+    assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="event_kind_conflict", detail=EVENT)
+
+
+def test_two_arms_that_record_time_in_different_units_are_refused(tmp_path: Path) -> None:
+    """``unit_mismatch``, with the later arm."""
+    store = Store(tmp_path / "gate")
+    refused_by_both(store, support.plan(), four_arms(store, all_after={"t_unit": "seconds"}), "unit_mismatch", "all-after")
+    store = Store(tmp_path / "own")
+    arms = four_arms(store, only_pricing={"t_unit": "seconds"})
+    assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="unit_mismatch", detail="only-pricing")
+
+
+def test_an_arm_with_no_conversation_that_ended_is_refused(tmp_path: Path) -> None:
+    """A run in which every conversation raised has no row with an outcome: ``arm_empty``, with
+    the arm."""
+    names = support.scenarios(8)
+    raised = [(condition(name), [None] * 24) for name in names]
+    store = Store(tmp_path / "after")
+    refused_by_both(store, support.plan(), four_arms(store, all_after={"cells": raised}), "arm_empty", "all-after")
+    store = Store(tmp_path / "before")
+    refused_by_both(store, support.plan(), four_arms(store, all_before={"cells": raised}), "arm_empty", "all-before")
+    store = Store(tmp_path / "own")
+    arms = four_arms(store, only_decoy={"cells": raised})
+    assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="arm_empty", detail="only-decoy")
+
+
+def test_a_condition_that_ran_more_than_one_case_is_refused(tmp_path: Path) -> None:
+    """A condition whose conversations name two cases in one arm: ``mixed_cases``, with that arm,
+    the earlier arm included."""
+    cases = {k: ("case-a" if k < 12 else "case-b") for k in range(24)}
+    store = Store(tmp_path / "gate")
+    refused_by_both(store, support.plan(), four_arms(store, all_after={"cases": cases}), "mixed_cases", "all-after")
+    store = Store(tmp_path / "own")
+    arms = four_arms(store, only_pricing={"cases": cases})
+    assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="mixed_cases", detail="only-pricing")
+    store = Store(tmp_path / "earlier")
+    refused_by_both(store, support.plan(), four_arms(store, all_before={"cases": cases}), "mixed_cases", "all-before")
+    store = Store(tmp_path / "one-case")
+    one_case = {k: "case-a" for k in range(24)}
+    arms = four_arms(store, all_before={"cases": one_case}, all_after={"cases": one_case})
+    assert isinstance(attribute(store, plan=support.plan(), arms=arms), Attributed)
+
+
+def test_two_arms_that_are_not_the_same_conversations_by_seed_are_refused(tmp_path: Path) -> None:
+    """A matched row whose seed differs between the two arms, and two arms that share no matched
+    row at all: ``not_paired``, with the later arm."""
+    store = Store(tmp_path / "seeds")
+    refused_by_both(store, support.plan(), four_arms(store, all_after={"seed_shift": 1}), "not_paired", "all-after")
+    store = Store(tmp_path / "own")
+    arms = four_arms(store, only_decoy={"seed_shift": 1})
+    assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="not_paired", detail="only-decoy")
+    names = support.scenarios(8)
+    apart = [(condition(name), {k: OTHER for k in range(24, 48)}) for name in names]
+    store = Store(tmp_path / "apart")
+    refused_by_both(store, support.plan(), four_arms(store, all_after={"cells": apart}), "not_paired", "all-after")
+
+
+def test_every_condition_the_rows_need_must_be_in_both_arms(tmp_path: Path) -> None:
+    """A condition of the arm with no change that the arm with every change lacks, a scenario of
+    the plan that no condition runs, and a condition a candidate reaches that its own whole arm
+    lacks: ``conditions_missing``, with the arm that lacks it. A candidate's arm may lack a condition
+    the candidate does not reach."""
+    names = support.scenarios(8)
+    store = Store(tmp_path / "after")
+    arms = four_arms(store, all_after={"cells": support.example_cells("all-after")[:7]})
+    refused_by_both(store, support.plan(), arms, "conditions_missing", "all-after")
+    store = Store(tmp_path / "scenario")
+    arms = four_arms(store)
+    plan = support.plan(scenario_names=[*names, "never-run"])
+    refused_by_both(store, plan, arms, "conditions_missing", "all-before")
+    store = Store(tmp_path / "own")
+    arms = four_arms(store, only_decoy={"cells": support.example_cells("only-decoy")[:7]})
+    assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="conditions_missing", detail="only-decoy")
+    assert not (root_of(store) / ".poisson" / "artifacts").exists()
+    reaching = support.plan(reaches={"decoy": names[:7]})
+    assert isinstance(attribute(store, plan=reaching, arms=arms), Attributed)
+
+
+def test_an_arm_that_did_not_end_whole_is_read_for_nothing(tmp_path: Path) -> None:
+    """A candidate's own arm that ended any other way than whole fails no check: with another salt
+    and no conversation that ended, the attribution is still computed and the candidate is not
+    tested."""
+    names = support.scenarios(8)
+    store = Store(tmp_path / "runs")
+    arms = four_arms(store, only_decoy={"salt": "another", "cells": [(condition(names[0]), [None] * 24)]})
+    arms["only-decoy"] = {"run": arms["only-decoy"]["run"], "ended": "spoiled", "marks": []}
+    answer = attribute(store, plan=support.plan(), arms=arms)
+    assert isinstance(answer, Attributed) and answer.candidates[1] == ("decoy", None, "spoiled")
+
+
+def test_runs_with_two_defects_are_refused_with_the_earlier_word(tmp_path: Path) -> None:
+    """Within one comparison the checks run in the refusals' order: the salt before the kinds, the
+    kinds before the unit, the unit before an empty arm, an empty arm before the seeds, the seeds
+    before a missing condition."""
+    names = support.scenarios(8)
+    raised = [(condition(name), [None] * 24) for name in names]
+    cases: list[tuple[dict[str, Any], str]] = [
+        ({"salt": "another", "failures": (), "successes": (EVENT,)}, "salt_mismatch"),
+        ({"failures": (), "successes": (EVENT,), "t_unit": "seconds"}, "event_kind_conflict"),
+        ({"t_unit": "seconds", "cells": raised}, "unit_mismatch"),
+        ({"cells": raised[:7], "seed_shift": 1}, "arm_empty"),
+        ({"cells": support.example_cells("all-after")[:7], "seed_shift": 1}, "not_paired"),
+        ({"cases": {k: f"case-{k % 2}" for k in range(24)}, "seed_shift": 1}, "mixed_cases"),
+    ]
+    for i, (how, reason) in enumerate(cases):
+        store = Store(tmp_path / f"runs-{i}")
+        arms = four_arms(store, all_after=how)
+        answer = attribute(store, plan=support.plan(), arms=arms)
+        assert isinstance(answer, Refused) and answer.reason == reason, (how, answer)
+    store = Store(tmp_path / "plan-first")
+    arms = four_arms(store, all_after={"salt": "another"})
+    assert attribute(store, plan=support.changed(support.plan(), interim=True), arms=arms) == Refused(reason="plan_invalid", detail="interim")
+    arms["all-after"] = {**arms["all-after"], "ended": "lost"}
+    assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="arm_not_whole", detail="all-after")
+
+
+def test_what_is_not_a_judgement_of_the_plan_or_the_runs_is_raised(tmp_path: Path) -> None:
+    """A run id the store does not hold raises the store's own error, from ``gate`` and from
+    ``attribute``; a store that cannot be written raises an ``OSError`` from ``attribute``. Neither
+    is answered with a refusal."""
+    store, arms = support.write_example(tmp_path / "runs")
+    plan = support.plan()
+    with pytest.raises(StoreError):
+        gate(store, plan=plan, all_before=arms["all-before"]["run"], all_after="no-such-run")
+    with pytest.raises(StoreError):
+        attribute(store, plan=plan, arms={**arms, "all-before": whole("no-such-run")})
+    with pytest.raises(StoreError):
+        attribute(store, plan=plan, arms={**arms, "only-decoy": whole("no-such-run")})
+    hidden = root_of(store) / ".poisson"
+    hidden.mkdir(exist_ok=True)
+    (hidden / "artifacts").mkdir(exist_ok=True)
+    (hidden / "artifacts").chmod(0o500)
+    try:
+        skip_if_still_writable(hidden / "artifacts")
+        with pytest.raises(OSError):
+            attribute(store, plan=plan, arms=arms)
+    finally:
+        (hidden / "artifacts").chmod(0o700)
