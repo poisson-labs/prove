@@ -370,15 +370,18 @@ def save_result(
                 "schema": f"{TOOL}.{kind}/1",
             }
         )
-        write_table(staging / "conditions.parquet", table_rows(identity, result))
-        files.append(
-            {
-                "path": "conditions.parquet",
-                "role": "table",
-                "media_type": "application/vnd.apache.parquet",
-                "schema": TABLE_FORMAT,
-            }
-        )
+        # The table is the per-condition rows of a result that has them; a kind with none has
+        # no table and lists none.
+        if "by_event" in result:
+            write_table(staging / "conditions.parquet", table_rows(identity, result))
+            files.append(
+                {
+                    "path": "conditions.parquet",
+                    "role": "table",
+                    "media_type": "application/vnd.apache.parquet",
+                    "schema": TABLE_FORMAT,
+                }
+            )
         for path, svg, data in charts:
             target = staging / path
             target.parent.mkdir(parents=True, exist_ok=True)

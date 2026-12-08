@@ -923,7 +923,11 @@ def _read_record() -> Path:
     return Path.home() / ".cache" / "poisson-prove" / "compared.jsonl"
 
 
-def _record_read(store: Store, *runs_: tuple[str, int]) -> None:
+def _record_read(
+    store: Store, *runs_: tuple[str, int], extra: Mapping[str, Any] | None = None
+) -> None:
+    """One line per run read by a comparison, in the user's read record; ``extra`` is written on
+    each line after the four keys every line has."""
     at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     try:
         path = _read_record()
@@ -935,6 +939,7 @@ def _record_read(store: Store, *runs_: tuple[str, int]) -> None:
                     "created_at": store.manifest(run_id).created_at,
                     "episodes": int(episodes_),
                     "at": at,
+                    **(extra or {}),
                 }
                 fh.write(json.dumps(entry, allow_nan=False) + "\n")
     except OSError:
