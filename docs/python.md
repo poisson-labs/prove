@@ -101,11 +101,14 @@ times.
 - `CIFCurve`: what `aalen_johansen` returns: the event times and each event's incidence.
 - `bh`: Benjamini and Hochberg's adjusted p-values, the flags' rule.
 - `holm`: Holm's step-down adjusted p-values, the verdict's rule.
+- `holm_directional`: Holm's step-down over both one-sided p-values of every row, the rule an
+  attribution counts rows by.
 - `interval_rd`: Miettinen and Nurminen's score interval on a change between two samples.
 - `interval_rd_paired`: Tango's score interval on a change over matched pairs.
 - `mde_two_proportion`: the smallest rise a normal-approximation test would catch.
 - `fisher_test`: Fisher's exact test on two separate samples.
 - `mcnemar_test`: the paired test on matched pairs (exact McNemar).
+- `one_sided_p`: the paired test read one way at a time: a p for a rise and a p for a fall.
 - `logrank_test`: the two-sample log-rank test of the cause-specific hazard.
 
 <!-- docs-check: run -->
@@ -120,12 +123,75 @@ seen = np.array([True, True, False, True])
 print(stats.logrank_test(t_a, seen, t_b, seen))
 p = np.array([0.001, 0.02, 0.04, 0.3])
 print(stats.bh(p, 0.05), stats.holm(p, 0.05))
+rise, fall = stats.one_sided_p(9, 1)
+print(rise, fall, stats.holm_directional(np.array([rise, 0.5]), np.array([fall, 0.5]), 0.05))
 print(stats.interval_rd(11, 30, 2, 30, alpha=0.05), stats.interval_rd_paired(9, 0, 30, alpha=0.05))
 print(stats.mde_two_proportion(0.3, 194, 194, alpha=0.05, power=0.8))
 curve = stats.kaplan_meier(t_a, seen)
 ended = np.array(["violated", "timeout", "completed", "violated"], dtype=object)
 incidence = stats.aalen_johansen(t_a, ended, ["violated", "timeout"])
 print(curve.survival, incidence.cif["violated"])
+```
+
+## `poisson_prove.attribution`
+
+Which single changes of a change set moved the agent in replayed runs.
+[Change attribution](attribution.md) says what is computed and what it assumes;
+[the artifact format](artifact-format.md#an-attribution-attributionjson-poisson-proveattribution1)
+gives every key of the plan and of the saved result.
+
+- `read_plan`: the plan as an attribution reads it, or the refusal of a plan that cannot be used.
+  Opens no store.
+- `gate`: whether the agent moved with every tested change applied, and the word. Saves nothing.
+- `attribute`: compute the attribution from the arms that ended and save it.
+- `decide`: the whole decision from counts alone; `gate` and `attribute` call it.
+- `stage_inputs`: the level and the power a plan's stage is tested at, from its budget.
+- `combine_readings`: one candidate's word under two readings of the same runs, combined.
+- `Counts`: one row's counts over the matched pairs of two arms.
+- `Candidate`: one tested change, with its rows when its own arm ended whole.
+- `Decision`: what `decide` returns: the two families' sizes, the gate, the candidates, which
+  directions are explained, and the statements.
+- `GateAnswer`: what `gate` returns: `moved` and `word`.
+- `Attributed`: what `attribute` returns: the saved result's `id`, the gate's answer, and each
+  candidate's key, word and reason.
+- `Refused`: what all three return for a plan or runs that cannot be judged: `reason` and `detail`.
+- `Reading`: what `combine_readings` returns.
+- `PLAN_FORMAT`: the schema string of the plan as `read_plan` returns it.
+- `RESULT_FORMAT`: the schema string every saved attribution's result carries first.
+- `REFUSALS`: the closed list of reasons a `Refused` can carry, in the order they are checked.
+- `STATEMENTS`: the closed list of codes a result's statements are taken from, in a result's order.
+- `SENTENCES`: the one-line sentence of a result for each case, as templates keyed by the case.
+
+`gate`, `attribute` and `read_plan` answer a plan or runs they cannot judge with a `Refused`;
+they raise only the store's own errors (a run the store does not hold, a newer format, a store
+that cannot be written).
+
+<!-- docs-check: run -->
+```python
+from poisson_prove.attribution import (
+    PLAN_FORMAT, REFUSALS, RESULT_FORMAT, SENTENCES, STATEMENTS,
+    Candidate, Counts, combine_readings, decide, read_plan, stage_inputs,
+)
+
+
+def row(scenario, n01, n10):
+    return Counts(
+        event="failed", config_hash=scenario, config={"scenario": scenario}, scenario=scenario,
+        pairs=24, n01=n01, n10=n10, events_before=n10,
+    )
+
+
+decision = decide(
+    [row("refund", 21, 0), row("search", 0, 0)],
+    [Candidate(key="pricing", n_rows=2, rows=[row("refund", 22, 0), row("search", 0, 0)]),
+     Candidate(key="cache", n_rows=2, rows=[row("refund", 0, 0), row("search", 0, 0)])],
+    kinds={"failed": "failure"}, q=0.05, power=0.8, accepted_change=0.2,
+)
+print(decision.gate["word"], [(entry["key"], entry["word"]) for entry in decision.candidates])
+print([statement["code"] for statement in decision.statements])
+print(stage_inputs({"q": "0.05", "power": "0.8", "stages": 1, "range": None, "attempts_planned": 1}, 0))
+print(read_plan({"change_set": "set-1"}), combine_readings("trade", "worse"))
+print(PLAN_FORMAT, RESULT_FORMAT, len(REFUSALS), len(STATEMENTS), sorted(SENTENCES))
 ```
 
 ## `poisson_prove.store`

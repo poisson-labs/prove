@@ -342,6 +342,13 @@ types only ever gain optional additions. [Python API](python.md#reading-a-run) g
 - `poisson_prove.store.config_hash`: a condition's cell key, the value a stored row carries as
   `config_hash`, from 0.6.0. Numbers are hashed as floats, a boolean apart from a number, key order
   not counted.
+- `poisson_prove.attribution`, from 0.7.0: `read_plan`, `gate`, `attribute`, `decide`,
+  `stage_inputs` and `combine_readings`; the types `Counts`, `Candidate`, `Decision`, `GateAnswer`,
+  `Attributed`, `Refused` and `Reading`; and the constants `PLAN_FORMAT`, `RESULT_FORMAT`,
+  `REFUSALS`, `STATEMENTS` and `SENTENCES`. The two closed lists only gain entries, and a saved
+  attribution's keys keep as [the artifact format](artifact-format.md) says a `/1` document does.
+- `poisson_prove.stats.one_sided_p` and `poisson_prove.stats.holm_directional`, from 0.7.0: the
+  paired test read one way at a time, and Holm's step-down over both directions of every row.
 
 The values inside `CONFIDENCE_THRESHOLDS` and the value of `DEFAULT_Q` change only with a
 `Changed` entry in the CHANGELOG.

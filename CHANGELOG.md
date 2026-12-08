@@ -4,6 +4,26 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.7.0 — Unreleased
+
+### Added
+
+- Change attribution, from Python: `poisson_prove.attribution` says which single changes of a
+  change set moved the agent in replayed runs. A gate compares the runs with every change applied
+  against the runs with none; when it moved, each change's own runs are compared with the runs
+  with none, and a change is named when one of its rows counts. A change set in which nothing
+  changed names a change at most `q` of the time. `docs/attribution.md` says what is computed and
+  what it assumes. There is no command for it in this version, and no existing command or saved
+  result changes.
+- Two functions in `poisson_prove.stats`: `one_sided_p`, the paired test read one way at a time,
+  and `holm_directional`, Holm's step-down over both directions of every row.
+- A new kind of saved result, `attribution`, under `.poisson/artifacts/attribution/<id>/`: its
+  descriptor and `attribution.json` (`poisson-prove.attribution/1`), with no table and no chart.
+  `docs/artifact-format.md` gives every key. `runs`, `diff`, `check`, `report`, `serve`, the
+  dashboard and the terminal app pass over it.
+- `poisson_prove.attribution`'s names and the two `stats` functions are among the Python names
+  that keep (`docs/stability.md`).
+
 ## 0.6.0 — 2026-12-06
 
 ### Added
