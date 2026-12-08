@@ -221,10 +221,19 @@ PUBLIC: dict[str, frozenset[str]] = {
         "Store", "RunManifest", "EpisodeRecord", "RunTally", "config_hash", "StoreError", "SchemaMismatch",
     }),
     # The lab release, M1 (LR-15): ``DEFAULT_Q`` is public, the level a comparison is read at.
+    # Amended 2026-12-08 (ruling of 2026-12-04 15:21, the frozen tests that move with the
+    # attribution statistics): ``one_sided_p`` and ``holm_directional`` are public.
     "poisson_prove.stats": frozenset({
         "wilson", "WilsonInterval", "WILSON_LEVEL", "POWER", "DEFAULT_Q", "kaplan_meier", "KMCurve", "aalen_johansen",
         "CIFCurve", "bh", "holm", "interval_rd", "interval_rd_paired", "mde_two_proportion", "fisher_test",
-        "mcnemar_test", "logrank_test",
+        "mcnemar_test", "logrank_test", "one_sided_p", "holm_directional",
+    }),
+    # Amended 2026-12-08 (the same ruling of 2026-12-04 15:21): ``attribution`` is a public module
+    # with exactly these names.
+    "poisson_prove.attribution": frozenset({
+        "Attributed", "Candidate", "Counts", "Decision", "GateAnswer", "PLAN_FORMAT", "REFUSALS", "RESULT_FORMAT",
+        "Reading", "Refused", "SENTENCES", "STATEMENTS", "attribute", "combine_readings", "decide", "gate",
+        "read_plan", "stage_inputs",
     }),
     # The lab release, M1 (LR-13): ``plain`` is public for its two constants; ``build_summary``
     # leaves its ``__all__``.
@@ -264,6 +273,8 @@ CORE = frozenset({
     # 0.3.0's cloud backend beside its executor (Remote Backends Spec §15, C1 to C3).
     "poisson_prove._cloud_head", "poisson_prove._cloud_record", "poisson_prove._prices_cloud",
     "poisson_prove._where_checks",
+    # Amended 2026-12-08 (ruling of 2026-12-04 15:21): the attribution statistics' module.
+    "poisson_prove.attribution",
 })
 
 #: The environment variables Prove's own code reads (PF5.8, reading s).
