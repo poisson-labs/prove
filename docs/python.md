@@ -100,9 +100,9 @@ times.
 - `aalen_johansen`: each event's cumulative incidence when several events compete.
 - `CIFCurve`: what `aalen_johansen` returns: the event times and each event's incidence.
 - `bh`: Benjamini and Hochberg's adjusted p-values, the flags' rule.
-- `holm`: Holm's step-down adjusted p-values, the verdict's rule.
-- `holm_directional`: Holm's step-down over both one-sided p-values of every row, the rule an
-  attribution counts rows by.
+- `holm`: Holm's step-down adjusted p-values, a cell's `q_holm`.
+- `holm_directional`: Holm's step-down over both one-sided p-values of every row, the rule a
+  comparison's verdict and an attribution count rows by.
 - `interval_rd`: Miettinen and Nurminen's score interval on a change between two samples.
 - `interval_rd_paired`: Tango's score interval on a change over matched pairs.
 - `mde_two_proportion`: the smallest rise a normal-approximation test would catch.

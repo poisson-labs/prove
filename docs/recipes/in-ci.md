@@ -46,7 +46,7 @@ if not text.strip():
     sys.exit()
 result = json.loads(text)
 print(f"**Prove: {result['verdict']}**\n\n{result['sentence']}")
-counted = [(event, cell) for event, e in result["by_event"].items() for cell in e["cells"] if cell["holm"]]
+counted = [(event, cell) for event, e in result["by_event"].items() for cell in e["cells"] if cell.get("holm_one_sided", cell["holm"])]
 if counted:
     print("\n| event | condition | before | after | change |\n|---|---|---|---|---|")
 for event, cell in counted:

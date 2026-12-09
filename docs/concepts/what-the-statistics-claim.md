@@ -43,8 +43,13 @@ guarantee is proven for tests that are independent or positively related; the ev
 condition compete with each other, so read it as close rather than exact.
 
 **The verdict word** is stricter than the flags. It counts only the changes that also hold at the
-family-wise level (Holm's procedure at q), where the chance of even one false alarm in the whole
-comparison is at most 5%. A condition flagged but not counted is shown as such
+family-wise level, where the chance of even one false alarm in the whole comparison is at most
+5%. Each condition is tested twice, for a rise and for a fall, and Holm's procedure at q runs over
+both tests of every condition, so a false alarm includes a change counted in the wrong direction,
+and the bound holds however the conditions depend on each other. The paired test gives the two
+p-values itself. Fisher's test and the log-rank test give one two-sided p, and a condition takes
+half of it the way it moved and one minus that half the other way; with runs of unequal size that
+half is not Fisher's own one-sided p. A condition flagged but not counted is shown as such
 (`flagged only`).
 
 **An interval on the change** comes with every condition, significant or not: a score interval

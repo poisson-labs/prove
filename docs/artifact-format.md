@@ -299,7 +299,7 @@ is `next`, the commands to run next. A check carries `passed` and `fail_on` as w
 | `interval_level`, `interval_rule`, `alpha_star` | the level every interval on a change is stated at, its rule (`benjamini-yekutieli` when anything is flagged, `bonferroni` when nothing is) and the per-test level it rests on |
 | `n_rejected`, `n_interval_only`, `n_verdict_only`, `n_flagged_only` | conditions flagged, flagged by their interval alone, counted by the verdict alone, and flagged at the false discovery rate without counting at the family-wise level |
 | `threshold`, `threshold_source` | the change the verdict asks about, and where it came from: `recorded` by both runs, `smaller` when the two runs recorded different thresholds and the smaller one was taken, or `default` |
-| `comparison_verdict`, `flag_rule`, `verdict_rule` | the verdict word, the rule a condition's flag follows (`benjamini-hochberg`) and the rule the verdict follows (`holm`) |
+| `comparison_verdict`, `flag_rule`, `verdict_rule` | the verdict word, the rule a condition's flag follows (`benjamini-hochberg`) and the rule the verdict follows (`holm-one-sided` from 0.7.0: Holm's step-down over both directions of every condition; `holm` in a comparison saved by 0.6.0 or earlier, Holm over the two-sided p-values) |
 | `verdict_limit` | under `no significant change`, the largest limit the verdict read; null otherwise |
 | `fragility`, `fragility_flips`, `fragility_note`, `fragility_exact` | how many stored outcomes would change the word, which (`config_hash`, `event`, `run`, `replicate_index`, `to`), why there is none, and whether the search was exhaustive |
 | `peeking` | runs whose tests do not hold their error rates (`run_id`, `run_name`, `reason`): a partial run, or one resumed after a comparison of it was read |
@@ -321,7 +321,7 @@ saves what `diff --save` saves.
 | `kind` | `failure`, `success` or null |
 | `n_higher`, `n_lower` | the direction counts |
 | `n_worse`, `n_safer`, `n_unchanged` | the judged counts; `n_worse` and `n_safer` are null when the kind is not known |
-| `n_holm_higher`, `n_holm_lower`, `n_holm_worse`, `n_holm_safer` | the counts that decided the word |
+| `n_holm_higher`, `n_holm_lower`, `n_holm_worse`, `n_holm_safer` | the counts that decided the word: the conditions that count for the verdict, by the direction each counts in |
 | `max_mde`, `max_mde_unchanged`, `max_mde_unchanged_cell` | the limits |
 | `cause_specific` | true under log-rank |
 | `n_unflaggable`, `together_needed`, `replicates_for_lone_flag` | what the design could not flag |
@@ -336,7 +336,8 @@ saves what `diff --save` saves.
 | `share_a`, `share_b` | each run's share of episodes ending in the event (under `mcnemar_bh`, of the condition's matched pairs, as `delta` is) with its Wilson interval: `value`, `lo`, `hi`, `level`, `method`; `share_a_differs`, `share_b_differs` mark a share that is not its rate (a run censored before the horizon) |
 | `delta` | the change, after minus before |
 | `pairs`, `n01`, `n10` | the pairs a paired test read, and the discordant ones among them: `n01` where only the after run had the event, `n10` where only the before run had it (null under the other tests) |
-| `stat`, `p`, `q`, `q_holm`, `holm` | the test statistic, its p, the Benjamini-Hochberg q, Holm's adjusted p, and whether the condition counted for the verdict |
+| `stat`, `p`, `q`, `q_holm`, `holm` | the test statistic, its p, the Benjamini-Hochberg q, Holm's adjusted p over the family's two-sided p-values, and whether that value is below `q`. Through 0.6.0 the verdict counted the conditions with `holm` true |
+| `q_holm_one_sided`, `holm_one_sided`, `holm_one_sided_direction` | what the verdict reads, from 0.7.0. Each condition has a p for a rise and a p for a fall: the paired test's own two, and under `fisher_bh` and `logrank_bh` half the two-sided p the way the condition moved and one minus that half the other way. `q_holm_one_sided` is Holm's adjusted value of the smaller of the two, over both directions of every condition and event of the family; `holm_one_sided` is whether the condition counts for the verdict (that value is below `q`); `holm_one_sided_direction` is the direction it counts in, `higher` or `lower`, and null when it does not count. A comparison saved by 0.6.0 or earlier has none of the three |
 | `direction`, `direction_note`, `verdict` | which way the rate moved, why no direction is given, and the condition's word (`worse`, `safer`, `higher`, `lower`, `unchanged`) |
 | `ci_lo`, `ci_hi`, `ci_level`, `ci_method` | the interval on the change, its level and its method (`tango` for the paired test, `miettinen-nurminen` otherwise) |
 | `mde_rise`, `mde_fall`, `mde_rise_note`, `mde_fall_note` | the smallest rise and the smallest fall this condition alone would be flagged for, each with the reason when it has none (`no room`, `none detectable`) |
@@ -518,7 +519,7 @@ The metrics, from each condition's row of the result:
 
 - per arm: `n`, `events`, `rate`, `share`, `share_lo` and `share_hi` (the share and its bounds
   carry the Wilson level);
-- for the pair, under `both`: `delta`, `stat`, `p`, `q`, `q_holm`, `ci_lo` and `ci_hi` (at the
+- for the pair, under `both`: `delta`, `stat`, `p`, `q`, `q_holm`, `q_holm_one_sided` (from 0.7.0), `ci_lo` and `ci_hi` (at the
   interval's level), `mde_rise` and `mde_fall` (at the limit's level), `mde_rise_verdict`,
   `mde_fall_verdict` and `p_min`.
 
