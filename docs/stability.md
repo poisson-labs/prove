@@ -293,6 +293,11 @@ and a `sweep --try` whose call was made and did not end in an Episode the sweep 
 prints `failed`. Every other exit 1, of `sweep`, `diff`, `check` or `runs`, and every exit 2 leave
 stdout empty under `--json`; the reason is on stderr.
 
+In this release that `failed` ending is the one exit 1 that can follow a paid call: the one call
+of `sweep --try` was made, and a target that charges per call has charged for it. So a script
+must not retry `sweep --try` on exit 1 blindly. Under `--json` it can tell the two apart first:
+`failed` means the call was made; `refused`, or nothing on stdout, that nothing ran.
+
 A sweep's exit 3 covers several cases. A sweep that stopped after work started in one of its own
 ways (`--max-rollouts` reached, every rollout errored, the first batch had no outcome) prints
 `stopped`, told apart by its `stopped_by` and its words. A sweep that fails on an error after

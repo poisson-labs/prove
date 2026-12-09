@@ -4,13 +4,22 @@ How every command of a Poisson Labs tool reads and behaves: the help, the first 
 problems go, the exit codes. Each tool's own conformance test runs its commands and checks
 them against this page.
 
+Every tool keeps this page byte for byte as `docs/cli-look.md`. What is one tool's own,
+including any dated difference from this page, is in that tool's `docs/cli-look-notes.md`.
+
 ## The rules
 
 1. **One command per tool, verbs under it.** `python -m <package>` runs the same command.
+   - `--version` prints a line whose first two words are `<distribution> <version>`; anything
+     after them is free, and a reader reads only those two.
+   - A verb that two tools share means the same in both, unless the difference is a recorded
+     exception, named in each tool's notes.
+   - `doctor`, where a tool has it, says `ok` or `not ready`, and exits 4 when not ready.
 
 2. **Help a stranger can act on.** Every verb's `--help` gives a description, help text for
    every argument with its default (or "no default"), and at least one example command.
    Help goes to stdout, exits 0, and never needs an optional dependency, the network or a key.
+   `--help` given with `--json` prints the help on stdout and exits 0.
 
 3. **The result comes first.** The first line a verb prints on stdout is a verdict line: a
    lowercase verdict word or phrase from that verb's closed set, two spaces, one sentence.
@@ -20,6 +29,8 @@ them against this page.
 4. **Problems go to stderr, one line each, and say what to do.**
    - An error is `error: <what happened, in plain words>`, with optional
      `  next: <exact command>` lines indented two spaces.
+   - A `next:` command is the tool's own, except where what is missing is an install: then it
+     is the install command.
    - A warning is `note: <sentence>`.
    - Where there are valid alternatives, the line lists them.
    - An error never contains a traceback, raw library exception text, a Python value printed
@@ -31,7 +42,8 @@ them against this page.
 5. **Exit codes mean the same in every tool** (below).
 
 6. **Ctrl-C is a stop, not a crash.** It prints `stopped  interrupted: <what was kept>`, then
-   `next: <the resume command>` where there is one, and exits 130.
+   `next: <the resume command>` where there is one, and exits 130. Under `--json`, stdout
+   carries the stop document instead (rule 9).
 
 7. **Anything that spends money shows the plan first, checks the cap before asking, and keeps
    the plan on screen when it refuses.**
@@ -41,18 +53,27 @@ them against this page.
    - `--dry-run` prints the plan and stops.
 
 8. **Keys are named, never read except to use, never shown.**
+   - A setting holds the name of the variable that holds a key, never the key.
 
 9. **`--json` makes stdout exactly one strict JSON document.**
    - `schema` is the first key, then `verdict` (the word) and `sentence` (the verdict line's
      sentence);
    - no `NaN` or `Infinity`;
    - the exit code is the same as without `--json`;
+   - exits 0, 3 and 4 print the verb's own document;
+   - exits 1 and 130 print a refusal or stop document: the verb's schema at its current major,
+     verdict `refused` or `stopped` (both are in every verb's set), `sentence`, `next`, and
+     only the other keys that apply;
+   - exit 2 prints nothing on stdout;
+   - an option that would print something else as the verb's result is refused with exit 2
+     when given with `--json` (`--help` is not such an option: rule 2);
    - errors stay on stderr, in text.
 
 10. **Numbers read the same everywhere.**
-    - rates and shares to three decimals;
+    - rates and shares the tool computes to three decimals;
     - p-values to three decimals, or `2.3e-08` below 0.001;
     - dollars as `$1.00`, or with two significant digits below $0.10 (`$0.021`, `$0.0052`);
+    - a rate a person declared is printed as they wrote it;
     - counts with thousands separators (`4,200`);
     - durations as `1 min 40 s` and `1 h 36 min`;
     - hashes at 12 hex characters in text and in full in JSON;
@@ -65,6 +86,8 @@ them against this page.
     `--force`.**
 
 13. **A verb with an obvious next step ends with `next: <exact command>`.**
+    - When an option naming a settings file was given, every `next:` command that reads that file
+      carries it as given.
 
 14. **Configs are strict.** An unknown key in any config or spec file is refused with the
     nearest known key.
@@ -77,7 +100,8 @@ them against this page.
     - **Plain**: text only, no escape sequence, standard library only. Tests, docs and the
       conformance test pin this rendering. It falls back to ASCII when the stream cannot encode the
       glyphs (`·`, `–`, `×`).
-    - **Pretty**: the same facts in the same order, drawn with Rich. It runs only when stdout and
+    - **Pretty**: the same facts in the same order, drawn with Rich and with questionary for a
+      dialogue's menus. It runs only when stdout and
       stderr are both terminals, `NO_COLOR` is unset or empty, `CI` is unset, `TERM` is not `dumb`,
       stdout is UTF-8, and neither `--json` nor `--plain` was given. Otherwise the plain rendering
       runs, byte for byte.
@@ -101,8 +125,10 @@ them against this page.
       and says nothing about it.
     - In a terminal, plain wraps its own long lines at the terminal's width with a hanging indent;
       piped, it prints one line per fact.
+    - A wrapped line is never broken inside a question's bracketed default.
     - When a table is too wide for the terminal, pretty moves a unit every cell repeats into the
-      header and prints a JSON key one field per line. Pretty is claimed on macOS and Linux
+      header, with nothing dropped, and prints a JSON key one field per line. Pretty is claimed on
+      macOS and Linux
       terminals; on Windows it is not claimed until someone has run it there; in CI it never runs.
 
 ## Exit codes
@@ -110,26 +136,14 @@ them against this page.
 | code | meaning |
 |---|---|
 | 0 | done: the result is printed, whatever it says |
-| 1 | refused: nothing was spent or written |
+| 1 | refused: nothing was spent; a refusal may write its own records |
 | 2 | the command line is wrong (usage) |
 | 3 | stopped or failed after work started, or an unexpected failure; what was kept is printed |
 | 4 | a check you asked for did not pass |
 | 130 | interrupted |
 
 Exit 4 belongs to a check the user asked for, never to a result the user did not ask to gate
-on.
-
-## Dated notes
-
-- 2026-11-23, rule 10's dollars: a rate a person declared is printed as they wrote it, not cut to
-  two significant digits. Poisson Prove prints what a sweep spec declares one rollout costs this
-  way (`800 rollouts at $0.0274 each`), so the count times the rate gives the amount printed
-  beside it. The amount itself is printed by rule 10.
-
-- 2026-12-05, rule 9's refusal document: a refusal a reader acts on by number may also print its
-  document on stdout, with verdict `refused` and the exit code unchanged; its `error:` and `next:`
-  lines still go to stderr, in text. Poisson Prove's power gate does this when it refuses a sweep
-  run with `--json`.
+on. Each code has one meaning, and there is no other code.
 
 ## The terminal app
 

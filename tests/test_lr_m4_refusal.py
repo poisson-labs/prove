@@ -1071,22 +1071,21 @@ def test_edge_the_bytes_of_the_document_are_the_ones_a_process_prints(folder: Fo
 
 
 def test_edge_the_look_rule_9_has_its_dated_note() -> None:
-    """The look (LR-36): ``docs/cli-look.md``'s rule 9 keeps errors on stderr and has a dated note
-    that a refusal a reader acts on by number may also print its document on stdout, verdict
-    ``refused``, the exit code unchanged.
-
-    Amended 2026-12-05 (M4B-2): the note sits under "## Dated notes", as the file's other dated
-    note does, as an item dated and naming rule 9; rule 9's own text is as before."""
+    """The look (LR-36): ``docs/cli-look.md``'s rule 9 keeps errors on stderr, and Prove's notes on
+    it, ``docs/cli-look-notes.md``, have a dated item naming rule 9 that says the power gate's
+    refusal prints its document on stdout, verdict ``refused``, on exit 1. From 0.7.0 the look file
+    is the shared page, byte for byte, and Prove's dated notes are in the notes file."""
     text = (DOCS / "cli-look.md").read_text(encoding="utf-8")
     start = text.index("9. **`--json` makes stdout exactly one strict JSON document.**")
     end = text.find("\n10. ", start)
     rule = text[start:end if end != -1 else None]
     assert "errors stay on stderr, in text." in rule, rule
-    notes = text[text.index("\n## Dated notes\n"):]
-    notes = notes[:notes.find("\n## ", 1)]
+    notes = (DOCS / "cli-look-notes.md").read_text(encoding="utf-8")
     items = [" ".join(item.split()) for item in re.split(r"^- ", notes, flags=re.M)[1:]]
-    (note,) = [item for item in items if re.match(r"20\d\d-\d\d-\d\d, rule 9\b", item)]
-    assert "`refused`" in note and "stdout" in note and "exit" in note, note
+    found = [item for item in items if re.match(r"20\d\d-\d\d-\d\d: rule 9\b", item) and "`refused`" in item]
+    assert len(found) == 1, items
+    (note,) = found
+    assert "stdout" in note and "exit 1" in note, note
 
 
 # ---------- section 6.4 and 9: the docs and the CHANGELOG ----------
