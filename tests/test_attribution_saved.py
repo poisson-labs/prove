@@ -331,7 +331,8 @@ def test_the_gates_counts_are_a_plain_paired_comparisons(tmp_path: Path) -> None
         assert (shown["mde_rise"], shown["mde_fall"]) == (cell["mde_rise"], cell["mde_fall"])
     assert [r["pairs"] for r in result["gate"]["rows"]] == [22, 24] or [r["pairs"] for r in result["gate"]["rows"]] == [24, 22]
     assert result["gate"]["moved"] == (plain["verdict"] in ("worse", "safer", "trade"))
-    assert (result["flag_rule"], plain["flag_rule"], plain["verdict_rule"]) == ("benjamini-hochberg", "benjamini-hochberg", "holm")
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1): a comparison's verdict rule is the gate's, ``holm-one-sided``; it was ``holm``.
+    assert (result["flag_rule"], plain["flag_rule"], plain["verdict_rule"]) == ("benjamini-hochberg", "benjamini-hochberg", "holm-one-sided")
 
 
 def test_each_comparison_is_cut_at_its_own_two_arms_horizon(tmp_path: Path) -> None:

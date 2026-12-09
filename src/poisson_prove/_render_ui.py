@@ -56,6 +56,7 @@ _NONE_WORDS = {
     "q": "none",
     "p": "none",
     "q_holm": "none",
+    "q_holm_one_sided": "none",
     "ci_lo": "no interval",
     "ci_hi": "no interval",
     "level": "none",
@@ -785,6 +786,17 @@ def _chart_figure(page: _Page, i: int, chart: Mapping[str, Any]) -> str:
     )
 
 
+def _holm_value(page: _Page, at: str, held: Mapping[str, Any], both: str) -> str:
+    """The Holm value a row's verdict read. A comparison saved from 0.7.0 holds the value over
+    both directions, shown with the two-sided one beside it as ``both`` lays them out; an earlier
+    one holds the two-sided value alone, which is the one its verdict read."""
+    two_sided = page.fact(f"{at}/q_holm", kind="p")
+    if held.get("q_holm_one_sided") is None:
+        return two_sided
+    shown = page.fact(f"{at}/q_holm_one_sided", kind="p")
+    return both.format(shown=shown, two_sided=two_sided)
+
+
 def _comparison(page: _Page) -> None:
     v = page.view
     page.title = str(v["name"])
@@ -938,7 +950,7 @@ def _comparison(page: _Page) -> None:
                 page.fact(f"{p}/delta", kind="signed"),
                 page.fact(f"{p}/p", kind="p"),
                 page.fact(f"{p}/q", kind="p"),
-                page.fact(f"{p}/q_holm", kind="p"),
+                _holm_value(page, p, r, '{shown} <span class="dim">two-sided {two_sided}</span>'),
                 page.fact(f"{p}/verdict", kind="plain", tag="b"),
                 _limit_cell(page, f"{p}/mde_rise"),
                 _limit_cell(page, f"{p}/mde_fall"),
@@ -1042,7 +1054,8 @@ def _condition(page: _Page) -> None:
             f"{page.fact(f'{p}/test/name', kind='plain')}: {pairs_text}; "
             f"statistic {page.fact(f'{p}/test/stat')}; p {page.fact(f'{p}/test/p', kind='p')}, "
             f"q {page.fact(f'{p}/test/q', kind='p')}, "
-            f"Holm {page.fact(f'{p}/test/q_holm', kind='p')}"
+            "Holm "
+            + _holm_value(page, f"{p}/test", block["test"], "{shown} (two-sided {two_sided})")
         )
         test_key = str(block.get("mde_test") or "")
         test_words = _test_words(test_key)

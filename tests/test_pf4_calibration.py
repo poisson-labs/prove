@@ -15,7 +15,10 @@ rule PF4.13 and PF4.14 fix (B's observed minus expected events under log-rank). 
 the first ``SUBSET`` draws (40) are also run through ``multi_diff`` itself on the drawn runs, every row
 real, and must flag the same rows the same way, count the same rows by Holm, and give the word those
 rows make (``comparison_verdict()``: the direction words, or one of the two nothing-moved words when no
-row counts). Where a design's log-rank rows are many, the rows that did not move are drawn from a pool
+row counts). Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-6): the rows that count are those of
+Holm over both directions of every row (``_counted``), the rule the word reads from 0.7.0, and the
+subset holds each cell's ``holm_one_sided_direction`` to them; a cell's ``holm`` is still held to
+Holm over the two-sided p-values. Where a design's log-rank rows are many, the rows that did not move are drawn from a pool
 of 4,000 draws of the same truth, sampled with replacement; the subset's rows are drawn fresh. The
 group limit runs ``multi_diff`` and ``tree.tree`` on every draw.
 
@@ -126,23 +129,30 @@ def _word_of(holm_flags: np.ndarray) -> str | None:
     return "mixed" if up and down else "higher" if up else "lower" if down else None
 
 
-def _through_prove(rows: Sequence[Row], method: str, events: Sequence[str], bh_flags: np.ndarray, holm_flags: np.ndarray,
+def _through_prove(rows: Sequence[Row], method: str, events: Sequence[str], bh_flags: np.ndarray, counted: np.ndarray,
                    what: Any) -> None:
     """The seeded subset: Prove's whole comparison on the drawn runs flags the same rows the
     same way, counts the same rows by Holm, and gives the word those rows make. Flags are event-major:
-    every row of the first event, then of the second."""
+    every row of the first event, then of the second.
+
+    Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-6): ``counted`` is ``_counted``'s, the rows of Holm over both
+    directions, held against each cell's ``holm_one_sided_direction``; the word is those rows' word. A
+    cell's ``holm`` is held to Holm over the cells' own two-sided p-values."""
     fa, fb = _frames_from_counts(rows)
     result = _run_multi(fa, fb, method, events=events)
-    got_bh, got_holm = [], []
+    got_bh, got_counted, got_holm, got_p = [], [], [], []
     for event in events:
         cells = result.by_event[event].cells.set_index("config_hash")
         for name, *_ in rows:
             sign = {"higher": 1, "lower": -1, "unchanged": 0}[cells.loc[name, "direction"]]
             got_bh.append(sign)
-            got_holm.append(sign if bool(cells.loc[name, "holm"]) else 0)
+            got_counted.append({"higher": 1, "lower": -1, None: 0}[cells.loc[name, "holm_one_sided_direction"]])
+            got_holm.append(bool(cells.loc[name, "holm"]))
+            got_p.append(float(cells.loc[name, "p"]))
     np.testing.assert_array_equal(got_bh, bh_flags, err_msg=f"flags {what}")
-    np.testing.assert_array_equal(got_holm, holm_flags, err_msg=f"Holm {what}")
-    word = _word_of(np.asarray(holm_flags))
+    np.testing.assert_array_equal(got_counted, counted, err_msg=f"Holm over both directions {what}")
+    np.testing.assert_array_equal(got_holm, holm(np.asarray(got_p), Q) < Q, err_msg=f"Holm {what}")
+    word = _word_of(np.asarray(counted))
     got = result.comparison_verdict()
     assert got in NOTHING if word is None else got == word, (what, word, got)
 
@@ -193,6 +203,18 @@ def _flags(p: np.ndarray, signed: np.ndarray, correction: Callable[..., np.ndarr
     return np.where(adjusted < Q, np.sign(signed), 0).astype(int)
 
 
+def _counted(p: np.ndarray, signed: np.ndarray) -> np.ndarray:
+    """+1 a row that counts for the verdict upward, -1 downward, 0 a row that does not: Prove's Holm
+    over both directions of every row. A row's two one-sided p-values are half its two-sided p the way
+    it moved and one minus that half the other way (half the paired test's exact two-sided p is its
+    exact tail). Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-6): the verdict read ``_flags(p, signed, holm)``."""
+    p, way = np.asarray(p, dtype=float), np.sign(np.asarray(signed, dtype=float))
+    half = np.minimum(0.5, p / 2)
+    sides = np.column_stack([np.where(way > 0, half, 1 - half), np.where(way < 0, half, 1 - half)])
+    adjusted = holm(sides.ravel(), Q).reshape(-1, 2)
+    return np.where(adjusted[:, 0] < Q, 1, np.where(adjusted[:, 1] < Q, -1, 0)).astype(int)
+
+
 def _logrank_arm(rng: np.random.Generator, n: int, h_event: np.ndarray, h_other: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """n runs over the steps: at each step the event with chance h_event[s], else another ending with
     chance h_other[s] among those that did not have the event; the rest reach the horizon."""
@@ -232,7 +254,7 @@ def test_pf4_36_with_nothing_changed_the_word_names_a_change_at_most_q_of_the_ti
             ya, yb = rng.random((rows, n)) < base, rng.random((rows, n)) < base
             p, signed = _paired_p(ya, yb)
             drawn = [_paired_row(f"r{j:03d}", ya[j], yb[j]) for j in range(rows)] if d < SUBSET else []
-        counted = _flags(p, signed, holm)
+        counted = _counted(p, signed)
         moved += int(np.any(counted != 0))
         if drawn:
             _through_prove(drawn, method, ("fell",), _flags(p, signed, bh), counted, (method, rows, d))
@@ -249,7 +271,7 @@ def test_pf4_36_with_nothing_changed_under_logrank_with_a_competing_outcome_the_
         arms = [(_logrank_arm(rng, n, h_event, h_other), _logrank_arm(rng, n, h_event, h_other)) for _ in range(rows)]
         tested = [_logrank(a, b) for a, b in arms]
         p, signed = np.array([x[0] for x in tested]), np.array([x[1] for x in tested])
-        counted = _flags(p, signed, holm)
+        counted = _counted(p, signed)
         moved += int(np.any(counted != 0))
         if d < SUBSET:
             drawn = [_logrank_row(f"r{j:03d}", a, b) for j, (a, b) in enumerate(arms)]
@@ -296,7 +318,7 @@ def test_pf4_36_when_some_conditions_truly_fell_the_word_rarely_names_a_rise(met
         else:
             tested = np.concatenate([pools["fell"][rng.integers(0, POOL, true)], pools["same"][rng.integers(0, POOL, rows - true)]])
             p, signed = tested[:, 0], tested[:, 1]
-        counted, flagged = _flags(p, signed, holm), _flags(p, signed, bh)
+        counted, flagged = _counted(p, signed), _flags(p, signed, bh)
         rise_word += int(np.any(counted > 0))
         flagged_rise += int(np.any(flagged[true:] > 0))
         if drawn:
@@ -386,7 +408,7 @@ def test_pf4_36_the_flags_false_discovery_rate_holds_with_two_competing_events(m
         r = int(np.count_nonzero(flagged))
         fdp.append(0.0 if r == 0 else float(np.count_nonzero((flagged != 0) & ~truth)) / r)
         if drawn:
-            _through_prove(drawn, method, ("fell", "stuck"), flagged, _flags(p, signed, holm), (method, share, d))
+            _through_prove(drawn, method, ("fell", "stuck"), flagged, _counted(p, signed), (method, share, d))
     rate = float(np.mean(fdp))
     assert rate <= Q + 3 * float(np.std(fdp)) / math.sqrt(NULL_DRAWS), rate
 
@@ -444,7 +466,7 @@ def test_pf4_26_fishers_limits_are_caught_four_times_in_five_by_the_flag_prove_r
         flags = np.stack([_flags(p[d], signed[d], bh) for d in range(DRAWS)])
         for d in range(SUBSET):
             drawn = [_count_row(f"r{j:03d}", int(xa[d, j]), na, int(xb[d, j]), nb) for j in range(rows)]
-            _through_prove(drawn, "fisher_bh", ("fell",), flags[d], _flags(p[d], signed[d], holm), (na, nb, base, rows, way, d))
+            _through_prove(drawn, "fisher_bh", ("fell",), flags[d], _counted(p[d], signed[d]), (na, nb, base, rows, way, d))
         want = 1 if way == "rise" else -1
         _check_power(int((flags[:, 0] == want).sum()), DRAWS, min(na, nb) >= 30, (na, nb, base, rows, way, delta))
 
@@ -473,7 +495,7 @@ def test_pf4_26_the_paired_limits_are_caught_four_times_in_five(pairs: int, base
             caught += int(flags[0] == (1 if way == "rise" else -1))
             if d < SUBSET:
                 drawn = [_paired_row(f"r{j:03d}", ya[j], yb[j]) for j in range(rows)]
-                _through_prove(drawn, "mcnemar_bh", ("fell",), flags, _flags(p, signed, holm), (pairs, base, rows, way, d))
+                _through_prove(drawn, "mcnemar_bh", ("fell",), flags, _counted(p, signed), (pairs, base, rows, way, d))
         _check_power(caught, DRAWS, True, (pairs, base, rows, way, delta))
 
 
@@ -519,7 +541,7 @@ def test_pf4_26_the_logrank_limits_are_caught_four_times_in_five(base: float, co
             caught += int(flags[0] == want)
             if d < SUBSET:
                 drawn = [_logrank_row("r000", a, b)] + [_logrank_row(f"r{j + 1:03d}", x, y) for j, (x, y) in enumerate(others)]
-                _through_prove(drawn, "logrank_bh", ("fell",), flags, _flags(tested[:, 0], tested[:, 1], holm), (base, competing, way, d))
+                _through_prove(drawn, "logrank_bh", ("fell",), flags, _counted(tested[:, 0], tested[:, 1]), (base, competing, way, d))
         # The expected-moments power is an approximation that errs cautious when few
         # events are expected (a fall from 0.2 with a competing outcome is caught about 86% of the
         # time), so the upper bound under log-rank allows 0.10.
@@ -559,7 +581,7 @@ def test_pf4_43_the_zero_baseline_limit_is_caught_four_times_in_five(n: int, oth
         caught += int(flags[0] == 1)
         if d < SUBSET:
             drawn = [_logrank_row("r000", a, b)] + [_logrank_row(f"r{j:03d}", quiet, quiet) for j in range(1, rows)]
-            counted = _flags(np.concatenate([[p], np.ones(rows - 1)]), np.concatenate([[signed], np.zeros(rows - 1)]), holm)
+            counted = _counted(np.concatenate([[p], np.ones(rows - 1)]), np.concatenate([[signed], np.zeros(rows - 1)]))
             _through_prove(drawn, "logrank_bh", ("fell",), flags, counted, (n, other, spread, d))
     _check_power(caught, DRAWS, n >= 30 and not spread, (n, other, spread, rows, delta))
 
@@ -574,7 +596,9 @@ def test_pf4_47_rows_that_move_together_are_caught_at_their_limits_and_the_verdi
     cell = _run_multi(fa, fb, "fisher_bh", events=("fell", "ok")).by_event["fell"].cells.iloc[0]
     assert cell["mde_moves_with"] == "ok"
     table = _fisher_table(n, n)
-    for key, correction in (("mde_rise", bh), ("mde_rise_verdict", holm)):
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-6): the verdict's limit is caught when the row counts by
+    # Holm over both directions (``_counted``); it was ``_flags(p, signed, holm)``.
+    for key, rule in (("mde_rise", lambda p, signed: _flags(p, signed, bh)), ("mde_rise_verdict", _counted)):
         delta = float(cell[key])
         rng = np.random.default_rng(4700 + (key == "mde_rise"))
         xa = rng.binomial(n, events_a / n, size=(DRAWS, conds))
@@ -586,10 +610,10 @@ def test_pf4_47_rows_that_move_together_are_caught_at_their_limits_and_the_verdi
         for d in range(DRAWS):
             p = np.concatenate([p_fell[d], p_ok[d]])
             signed = np.concatenate([xb[d] - xa[d], xa[d] - xb[d]]).astype(float)
-            caught += int(_flags(p, signed, correction)[0] == 1)
+            caught += int(rule(p, signed)[0] == 1)
             if d < SUBSET:
                 drawn = [_count_row(f"c{j}", int(xa[d, j]), n, int(xb[d, j]), n) for j in range(conds)]
-                _through_prove(drawn, "fisher_bh", ("fell", "ok"), _flags(p, signed, bh), _flags(p, signed, holm), (key, d))
+                _through_prove(drawn, "fisher_bh", ("fell", "ok"), _flags(p, signed, bh), _counted(p, signed), (key, d))
         _check_power(caught, DRAWS, True, key)
 
 
@@ -656,7 +680,7 @@ def test_pf4_30_the_gates_limit_is_caught_four_times_in_five_at_its_worst_base_r
         caught += int(flags[0] == (1 if rise else -1))
         if d < SUBSET:
             drawn = [_paired_row(f"r{j:03d}", ya[j], yb[j]) for j in range(rows)]
-            _through_prove(drawn, method, ("fell",), flags, _flags(p, signed, holm), (test, d))
+            _through_prove(drawn, method, ("fell",), flags, _counted(p, signed), (test, d))
     _check_power(caught, DRAWS, True, (test, base, rise, power))
 
 

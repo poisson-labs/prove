@@ -27,6 +27,9 @@ first ``n`` replicates of the block.
 (Holm over the two-sided p-values, the direction from the sign of the difference), from the same
 draws: the gate moves and a candidate is named in exactly the same draws under both, and no row
 count is higher under attribution's own rule (Holm over the one-sided p-values).
+Amended 2026-12-08 (ruling of 2026-12-04 19:26; HSA-7; wording only): that was a plain
+comparison's rule through 0.6.0. From 0.7.0 a plain comparison counts rows by attribution's own
+rule; "a plain comparison's" and ``old`` in this file name the two-sided rule it had.
 
 **The printed rates.** ``fixtures/attribution/printed-rates.jsonl`` holds, for each design, the
 rates the same model gave when the procedure was first simulated, with the same generator. Each

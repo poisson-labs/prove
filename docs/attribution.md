@@ -35,6 +35,8 @@ every event. The rows that moved are the ones Holm's step-down counts over both 
 every row (`poisson_prove.stats.holm_directional`) at the level `q`. The gate moved when at least
 one row counts. A row that counts upward is `worse` for a failure and `safer` for a success, and
 the reverse downward; the gate's word is `worse`, `safer`, or `trade` when rows count both ways.
+A comparison counts its rows by the same rule: `diff` on `all-before` and `all-after` with the
+paired test, the plan's events and kinds, and the plan's `q`, gives the gate's word.
 
 **The candidates** are read only when the gate moved and two or more are tested. Each
 candidate's own arm is compared with `all-before` over the conditions that candidate reaches.

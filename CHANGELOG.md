@@ -6,6 +6,30 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ## 0.7.0 — Unreleased
 
+### Changed
+
+- A comparison's verdict word counts conditions by Holm's step-down over both directions of every
+  condition: each condition is tested for a rise and for a fall apart, and the step-down runs
+  over all of those tests. This is the rule an attribution's gate counts by, so `diff` and the
+  gate give the same word for the same two runs. A comparison can now read `worse` where 0.6.0
+  read `trade` (or `safer`, or one direction word where it read `mixed`): 0.6.0 ran the step-down
+  over the two-sided tests, which bounds the chance of counting a condition that did not move,
+  but bounds the chance of a word in the wrong direction only when the tests are independent.
+  Over both directions that chance is at most `q` however the tests depend on each other.
+  Whether anything counts does not change, so neither do the two nothing-moved words, the
+  detection limits or `verdict_limit`; no condition counts that did not count in 0.6.0, and one
+  that counts does so in the direction it did. `verdict_rule` reads `holm-one-sided`. Each cell's
+  `q_holm` and `holm` keep their 0.6.0 meaning (Holm over the two-sided p-values), and each cell
+  gains three keys for what the verdict reads: `q_holm_one_sided`, `holm_one_sided` and
+  `holm_one_sided_direction`. Under the paired test the one-sided p-values are the test's own;
+  under Fisher's test and the log-rank test they are half the two-sided p the way the condition
+  moved and one minus that half the other way. What describes the verdict follows it:
+  `check --fail-on`, the counts `n_holm_higher`, `n_holm_lower`, `n_holm_worse` and
+  `n_holm_safer`, `n_flagged_only`, and `fragility` with `fragility_flips`, which can differ from
+  0.6.0's for the same two runs. The dashboard and the terminal app show the Holm value the
+  verdict read with the two-sided one beside it, and the saved comparison's table gains the
+  metric `q_holm_one_sided`.
+
 ### Added
 
 - Change attribution, from Python: `poisson_prove.attribution` says which single changes of a

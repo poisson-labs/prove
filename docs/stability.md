@@ -26,6 +26,14 @@ older Prove may lack a key a newer one prints; a reader treats a missing optiona
 [The artifact format](artifact-format.md) gives both files in full. The rows below say "from
 0.5.0" or "from 0.6.0" where a key first appeared in that version.
 
+From 0.7.0 a comparison's verdict counts conditions by Holm's step-down over both directions of
+every condition, where 0.6.0 ran it over the two-sided tests. No key changed its meaning or its
+type: a cell's `q_holm` and `holm` are Holm over the two-sided p-values, as before, and three
+optional cell keys were added for what the verdict reads. The values a comparison of the same
+two runs gives can differ from 0.6.0's in the keys that describe the verdict: `verdict` can name
+one direction where it named two, `verdict_rule` reads `holm-one-sided`, and `fragility` and
+`fragility_flips` can differ from 0.6.0's for the same two runs.
+
 ## The named keys
 
 How to read the tables. A type is JSON's. "Number or null" means null where Prove has no value,
@@ -77,6 +85,9 @@ Printed by `poisson-prove diff --json`.
 | cell `n_a`, `n_b`, `events_a`, `events_b` | whole number | always |
 | cell `rate_a`, `rate_b` | number | always |
 | cell `q`, `p` | number or null | always |
+| cell `q_holm_one_sided` | number or null: Holm's adjusted value over both directions of every condition, the one the verdict reads | always; from 0.7.0 |
+| cell `holm_one_sided` | true or false: whether the condition counts for the verdict | always; from 0.7.0 |
+| cell `holm_one_sided_direction` | one of `higher`, `lower`, or null: the direction the condition counts in; null when it does not count | always; from 0.7.0 |
 | cell `ci_lo`, `ci_hi`, `ci_level` | number or null | always |
 | cell `mde`, `mde_rise`, `mde_fall` | number or null: a fraction, not points | always |
 | cell `mde_rise_note`, `mde_fall_note` | string or null: today one of `no room`, `none detectable`, `cannot be flagged`, `no matched pairs` | always |

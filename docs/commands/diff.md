@@ -104,7 +104,8 @@ examples:
   separate samples, the default otherwise; `logrank_bh` compares the time to the event. Naming
   `fisher_bh` on paired runs works and prints a `note:` saying the pairing is unused.
 - `--q Q` is the false discovery rate the flags are held to, 0.05 by default; the verdict word
-  counts the changes that also hold at the family-wise level at `q` (Holm).
+  counts the changes that also hold at the family-wise level at `q` (Holm, over a rise and a
+  fall of every condition).
 - `--methods all` also runs the other two methods and prints their counts in a table beside the
   first.
 - `--full` also prints the machine sections, in the order `diff` has always printed them: the

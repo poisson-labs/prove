@@ -170,7 +170,9 @@ CELL_KEYS = (
     "direction", "direction_note", "pairs", "n01", "n10", "mde_note",
     # PF4.34 to PF4.47: Holm's q and flag, the limit keys, the competing shift and the
     # interval, after mde_note; the order is the one ``viewer.py`` writes.
-    "q_holm", "holm", "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note", "mde_test", "mde_basis",
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1): three keys added after ``holm``, what the verdict reads.
+    "q_holm", "holm", "q_holm_one_sided", "holm_one_sided", "holm_one_sided_direction",
+    "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note", "mde_test", "mde_basis",
     "mde_level", "mde_family", "mde_power", "mde_anchor", "mde_hr", "p_min", "flaggable", "mde_moves_with",
     "mde_rise_verdict", "mde_fall_verdict", "competing_shift", "ci_lo", "ci_hi", "ci_level", "ci_method",
     "share_a", "share_b", "share_a_differs",

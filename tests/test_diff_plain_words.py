@@ -111,10 +111,13 @@ def _limits_clause(out: str) -> str:
 
 def _no_limit(document: dict[str, Any]) -> tuple[int, int, int]:
     """The rows that did not count with no limit: on the fall alone, on the rise alone, on both. A
-    direction with no room to move is not one with no limit."""
+    direction with no room to move is not one with no limit.
+
+    Amended 2026-12-09 (ruling of 2026-12-04 19:26; HS-1; HSA-10): a row counts when
+    ``holm_one_sided`` is true, the rule the verdict reads from 0.7.0; it was ``holm``."""
     fall, rise, both = 0, 0, 0
     for _, cell in _cells(document):
-        if cell["holm"]:
+        if cell["holm_one_sided"]:
             continue
         no_rise = cell["mde_rise"] is None and cell["mde_rise_note"] != "no room"
         no_fall = cell["mde_fall"] is None and cell["mde_fall_note"] != "no room"
@@ -460,6 +463,11 @@ def test_the_json_document_is_as_it_was(reading_world: dict[str, Path]) -> None:
     # Moved by LR-29 and LR-30 (Lab Release Spec section 5.1): from 0.6.0 the document also names
     # its two runs and gives what each was priced at; the rest is as it was, key for key.
     assert [key for key in printed if key in ("runs", "run_names", "cost")] == ["runs", "run_names", "cost"]
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-9): the verdict counts rows by Holm over
+    # both directions, so the committed document changed with it: ``verdict_rule`` reads
+    # ``holm-one-sided``, each cell gains ``q_holm_one_sided``, ``holm_one_sided`` and
+    # ``holm_one_sided_direction`` after ``holm``, and ``fragility_flips`` lists the flips that
+    # change the word under that rule (still ten). Every other key and value is as it was.
     got = _rounded({key: value for key, value in printed.items() if key not in ("runs", "run_names", "cost")})
     want = _rounded(json.loads(GOLDEN.read_text(encoding="utf-8")))
     assert json.dumps(got, indent=1) == json.dumps(want, indent=1)

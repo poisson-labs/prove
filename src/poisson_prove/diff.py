@@ -66,6 +66,9 @@ CELLS_COLUMNS = (
     # under log-rank, and the interval on the change.
     "q_holm",
     "holm",
+    "q_holm_one_sided",
+    "holm_one_sided",
+    "holm_one_sided_direction",
     "mde_rise",
     "mde_fall",
     "mde_rise_note",
@@ -115,6 +118,8 @@ _OBJECT_COLUMNS = (
     "mde_rise_verdict",
     "mde_fall_verdict",
     "holm",
+    "holm_one_sided",
+    "holm_one_sided_direction",
     "flaggable",
 )
 COVERAGE_COLUMNS = (
@@ -431,20 +436,36 @@ _TIMING_NOTE = (
 
 
 def _correct(rows: list[dict[str, Any]], q: float, method: str, kinds: Mapping[str, str]) -> None:
-    """The one pass over every row: Benjamini-Hochberg's ``q`` (the flag), Holm's ``q_holm`` and
-    whether the row counts for the verdict, its direction, its verdict word, and the
+    """The one pass over every row: Benjamini-Hochberg's ``q`` (the flag); Holm's ``q_holm`` and
+    ``holm`` over the two-sided p-values; ``q_holm_one_sided``, ``holm_one_sided`` and
+    ``holm_one_sided_direction`` from Holm over both directions of every row, which say whether
+    the row counts for the verdict and which way; its direction, its verdict word, and the
     log-rank timing note on a flagged row whose horizon difference is 0 or the other way."""
     if not rows:
         return
     p = np.array([r["p"] for r in rows], dtype=np.float64)
-    for r, flag_q, verdict_q in zip(rows, bh(p, q), holm(p, q), strict=True):
-        r["q"], r["q_holm"], r["holm"] = float(flag_q), float(verdict_q), bool(verdict_q < q)
+    values, ways = _verdict.both_ways([_each_way(r, method) for r in rows], q)
+    for r, flag_q, two_sided_q, value, way in zip(
+        rows, bh(p, q), holm(p, q), values, ways, strict=True
+    ):
+        r["q"], r["q_holm"], r["holm"] = float(flag_q), float(two_sided_q), bool(two_sided_q < q)
+        r["q_holm_one_sided"], r["holm_one_sided"] = value, way is not None
+        r["holm_one_sided_direction"] = way
         r["direction"] = _direction(flag_q < q, r["_signed"])
         r["verdict"] = _verdict_word(r["direction"], kinds.get(r["event"]))
         timing = method == "logrank_bh" and r["direction"] != _verdict.UNCHANGED
         if timing and (r["delta"] == 0 or (r["delta"] > 0) != (r["_signed"] > 0)):
             way = "sooner" if r["_signed"] > 0 else "later"
             r["direction_note"] = _TIMING_NOTE.format(way=way, delta=r["delta"])
+
+
+def _each_way(r: Mapping[str, Any], method: str) -> tuple[float, float]:
+    """A row's p for a rise and for a fall, as the verdict reads them: the paired test's own
+    two, and under the other tests half the two-sided p the way the test read the change and one
+    minus that half the other way."""
+    if method == "mcnemar_bh":
+        return _verdict.paired_sides(int(r["n01"]), int(r["n10"]))
+    return _verdict.halved(float(r["p"]), float(r["_signed"]))
 
 
 def _cells_frame(records: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
@@ -1360,7 +1381,7 @@ class MultiDiffResult:
         out["threshold_source"] = self.threshold_source
         out["comparison_verdict"] = self.comparison_verdict()
         out["flag_rule"] = "benjamini-hochberg"
-        out["verdict_rule"] = "holm"
+        out["verdict_rule"] = "holm-one-sided"
         out["n_flagged_only"] = int(self.n_flagged_only)
         out["verdict_limit"] = self.verdict_limit
         out["fragility"] = self.fragility
@@ -1398,7 +1419,7 @@ class MultiDiffResult:
         for ev in self.by_event.values():
             for record in ev.cells.to_dict(orient="records"):
                 direction = _direction_of_record(record, ev.kind)
-                counted = record.get("holm")
+                counted = record.get("holm_one_sided", record.get("holm"))
                 # A frame built by hand carries no Holm column; its flagged rows count.
                 if direction == _verdict.UNCHANGED or (counted is not None and not counted):
                     continue
@@ -2007,8 +2028,8 @@ def _event_diff(
         kind=kind,
         n_higher=n_higher,
         n_lower=n_lower,
-        n_holm_higher=sum(1 for r in rows if r["holm"] and r["direction"] == _verdict.HIGHER),
-        n_holm_lower=sum(1 for r in rows if r["holm"] and r["direction"] == _verdict.LOWER),
+        n_holm_higher=sum(1 for r in rows if r["holm_one_sided_direction"] == _verdict.HIGHER),
+        n_holm_lower=sum(1 for r in rows if r["holm_one_sided_direction"] == _verdict.LOWER),
         n_unflaggable=len(unflaggable),
         _matched=matched,
         together_needed=(
@@ -2307,7 +2328,15 @@ def multi_diff(
     if method == "logrank_bh":
         _set_competing_shift(rows, q)
     facts = [
-        _verdict.RowFacts(r["p"], r["_signed"], event_kinds.get(r["event"]), limits)
+        _verdict.RowFacts(
+            r["p"],
+            r["_signed"],
+            event_kinds.get(r["event"]),
+            limits,
+            # Only the paired test has p-values of its own each way; the other tests' are read
+            # from ``p`` and the sign, which a flipped row replaces.
+            _each_way(r, method) if method == "mcnemar_bh" else None,
+        )
         for r, limits in zip(rows, verdict_limits, strict=True)
     ]
     decided = _verdict.decide(facts, q, threshold)
@@ -2374,7 +2403,7 @@ def multi_diff(
         threshold_source=threshold_source,
         word=decided.word,
         verdict_limit=decided.verdict_limit,
-        n_flagged_only=sum(1 for r in rows if r["q"] < q and not r["holm"]),
+        n_flagged_only=sum(1 for r in rows if r["q"] < q and not r["holm_one_sided"]),
         peeking=tuple(_peeking(manifest_a, manifest_b)),
         errors_differ=tuple(errors_differ),
         fragility_search=search,

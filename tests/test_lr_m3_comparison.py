@@ -162,6 +162,24 @@ def without(document: dict[str, Any], *keys: str) -> dict[str, Any]:
     return {key: value for key, value in document.items() if key not in keys}
 
 
+#: What each cell row gained in 0.7.0, after ``holm``: Holm over both directions, which the verdict reads.
+ONE_SIDED = ("q_holm_one_sided", "holm_one_sided", "holm_one_sided_direction")
+
+
+def without_the_one_sided_keys(document: Any) -> Any:
+    """``document`` with ``ONE_SIDED`` taken out of every cell row, at any depth; every row that
+    has ``holm`` must carry the three, right after it."""
+    if isinstance(document, list):
+        return [without_the_one_sided_keys(item) for item in document]
+    if not isinstance(document, dict):
+        return document
+    if "holm" in document:
+        keys = list(document)
+        at = keys.index("holm")
+        assert tuple(keys[at + 1 : at + 4]) == ONE_SIDED, keys
+    return {key: without_the_one_sided_keys(value) for key, value in document.items() if key not in ONE_SIDED}
+
+
 def test_the_world_is_the_runs_and_the_comparisons_its_tables_name(world: World) -> None:
     """The fixture itself: every sweep ended as its table says (``partial`` stopped, exit 3), the
     list holds the nine runs, and every comparison of ``PAIRS`` was printed with exit 0."""
@@ -460,10 +478,16 @@ def test_v1_without_the_option_the_document_is_0_5_0s_but_for_runs_run_names_and
     assert BLOCK not in document
     assert [key for key in document if key not in old] == list(NEW), [key for key in document if key not in old]
     rest = without(document, *NEW)
-    found = m1.differences(old, rest)
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-9): from 0.7.0 the verdict counts rows by
+    # Holm over both directions. Each cell row gains the three keys of ``ONE_SIDED``; the rule's name
+    # and the two keys that count flips under it are held by ``m1.apart_from_the_verdicts_rule``;
+    # with those taken out the document is 0.5.0's, as before.
+    was = m1.apart_from_the_verdicts_rule(old, m1.VERDICT_RULE_0_5_0)
+    now = m1.apart_from_the_verdicts_rule(without_the_one_sided_keys(rest), m1.VERDICT_RULE)
+    found = m1.differences(was, now)
     assert not found, found[:10]
     if m1.same_install():
-        assert m1.as_printed(rest) == m1.printed_by_050(name)
+        assert m1.as_printed(now) == m1.as_printed(was)
 
 
 @pytest.mark.parametrize(("a", "b"), [("base", "other"), ("base", "partial"), ("narrow", "base")])

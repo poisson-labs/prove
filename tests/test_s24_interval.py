@@ -1195,7 +1195,9 @@ def test_c14_the_cells_columns_are_unchanged(lattice_pair: Any) -> None:
         "config_hash", "config", "n_a", "n_b", "events_a", "events_b",
         "rate_a", "rate_b", "delta", "stat", "p", "q", "verdict", "mde",
         "direction", "direction_note", "pairs", "n01", "n10", "mde_note",
-        "q_holm", "holm", "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note", "mde_test",
+        # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1): three keys added after ``holm``, what the verdict reads.
+        "q_holm", "holm", "q_holm_one_sided", "holm_one_sided", "holm_one_sided_direction",
+        "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note", "mde_test",
         "mde_basis", "mde_level", "mde_family", "mde_power", "mde_anchor", "mde_hr", "p_min",
         "flaggable", "mde_moves_with", "mde_rise_verdict", "mde_fall_verdict", "competing_shift",
         "ci_lo", "ci_hi", "ci_level", "ci_method",

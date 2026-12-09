@@ -70,6 +70,13 @@ Amended 2026-12-06 (M5L-4; a trial's call that was made and failed, as a documen
 on stdout for) is read by ``test_s4_*`` beside the corpus and the refusals. Its ``call`` keys are
 held against the page by ``test_lr_m5_one_conversation.py`` (O14, O16).
 
+Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-5; the comparison's verdict counts rows by Holm
+over both directions): ``test_s11_this_builds_document_cut_to_0_5_0s_keys_is_0_5_0s_document``
+holds three keys apart from the rest. ``verdict_rule`` read ``holm`` in 0.5.0 and reads
+``holm-one-sided`` now, and that is held. ``fragility`` and ``fragility_flips`` count flips under
+the rule the verdict reads, so their values are not 0.5.0's; their JSON types are held. Every other
+key is held as before.
+
 **Suite.** The code suite. Every command runs as a child process.
 
 **Invariant-to-test map**
@@ -690,6 +697,26 @@ def differences(old: Any, new: Any, at: str = "") -> list[str]:
     return [] if type(old) is type(new) and old == new else [f"{at}: {new!r} for {old!r}"]
 
 
+VERDICT_RULE_0_5_0, VERDICT_RULE = "holm", "holm-one-sided"
+FOLLOW_THE_VERDICTS_RULE = ("fragility", "fragility_flips")
+
+
+def apart_from_the_verdicts_rule(document: Any, rule: str) -> Any:
+    """``document`` without the keys the verdict's rule moves, at any depth: wherever it carries
+    ``verdict_rule`` the value must be ``rule``, and ``fragility`` must be a whole number or null and
+    ``fragility_flips`` a list; the three are then taken out."""
+    if isinstance(document, list):
+        return [apart_from_the_verdicts_rule(item, rule) for item in document]
+    if not isinstance(document, dict):
+        return document
+    if "verdict_rule" in document:
+        assert document["verdict_rule"] == rule, document["verdict_rule"]
+        assert document["fragility"] is None or type(document["fragility"]) is int, document["fragility"]
+        assert isinstance(document["fragility_flips"], list)
+    held = ("verdict_rule", *FOLLOW_THE_VERDICTS_RULE)
+    return {key: apart_from_the_verdicts_rule(value, rule) for key, value in document.items() if key not in held}
+
+
 def same_install() -> bool:
     """Whether the bytes can be held to 0.5.0's: the machine's kind and the numeric libraries
     are the ones the corpus was printed with (reading (f))."""
@@ -1078,10 +1105,13 @@ def test_s11_this_builds_document_cut_to_0_5_0s_keys_is_0_5_0s_document(name: st
     assert ran.code == COMMANDS[name]["exit"], (ran.code, ran.err[-600:])
     assert ran.out == as_printed(ran.doc), "the document is not printed as 0.5.0 printed one"
     cut = cut_to(ran.doc, strict(old))
-    found = differences(strict(old), cut)
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-5): the rule's name and the two keys that
+    # count flips under it are held by ``apart_from_the_verdicts_rule``, the rest as before.
+    was, now = apart_from_the_verdicts_rule(strict(old), VERDICT_RULE_0_5_0), apart_from_the_verdicts_rule(cut, VERDICT_RULE)
+    found = differences(was, now)
     assert not found, found[:20]
     if same_install():
-        assert as_printed(cut) == old
+        assert as_printed(now) == as_printed(was)
 
 
 def test_s11_a_key_0_5_0_did_not_print_moves_nothing_and_a_key_it_printed_cannot_move() -> None:
