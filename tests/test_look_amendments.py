@@ -1,10 +1,11 @@
 """The look file's two amendments: labels in the static UI may be in the system's sans, and a banner
 section the tools share.
 
-``docs/cli-look.md`` is the canonical copy, so these are made here first and the other tools copy
-them. The file is pinned whole by its sha256 in ``test_pf6_look``; this file says what the change to
-that hash is: ``tests/fixtures/cli-look/amendments.json`` holds each amendment's text, and taking them
-back out of the file gives the file as it was, byte for byte.
+Both were made in Prove's copy first and are now in the shared page every tool keeps byte for byte
+as ``docs/cli-look.md``, pinned whole by its sha256 in ``test_pf6_look``.
+``tests/fixtures/cli-look/amendments.json`` holds each amendment's text. It also holds the two dated
+notes Prove's copy once carried, a declared rate printed as written and rule 9's refusal document:
+from 0.7.0 they are not in the shared page, and what they said is in ``docs/cli-look-notes.md``.
 
 **Readings this file fixes.**
 
@@ -16,7 +17,6 @@ back out of the file gives the file as it was, byte for byte.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from pathlib import Path
@@ -27,22 +27,14 @@ from poisson_prove import __version__, _banner
 
 ROOT = Path(__file__).resolve().parents[1]
 LOOK = ROOT / "docs" / "cli-look.md"
+NOTES = ROOT / "docs" / "cli-look-notes.md"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 CHANGES = json.loads((FIXTURES / "cli-look" / "amendments.json").read_text(encoding="utf-8"))["changes"]
 STYLE = ROOT / "src" / "poisson_prove" / "_ui_bundle" / "style.css"
-#: The file before the amendments.
-BEFORE_SHA256 = "92e71488c2824c056252be9a7b340e7fc138d15359fbcb7431bcfc6fa267d85f"
-# First run M6 (M6A-3, ruled 2026-11-23): a third amendment, the dated note that a declared rate
-# is printed as written, which sits before the terminal app's section.
-# Amended 2026-12-05 (M4B-4): a fourth, the dated note on rule 9's refusal document, which sits
-# after the rate note and before the terminal app's section.
+#: The amendments, then the two dated notes Prove's copy carried before 0.7.0.
 TYPE_RULE, BANNER, RATE_NOTE, REFUSAL_NOTE = CHANGES
 SANS = "system-ui"
 MONO = "ui-monospace"
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _look() -> str:
@@ -53,29 +45,26 @@ def _section(text: str, heading: str) -> str:
     return heading + text.split(heading, 1)[1].split("\n## ", 1)[0]
 
 
-# ---------- the file is the file before plus the two amendments ----------
+# ---------- the two amendments are in the shared page; the two notes are Prove's own ----------
 
 
-def test_the_fixture_is_the_two_amendments_of_the_file_before() -> None:
-    """On the file as it was, each old text occurs once: the fixture can be applied. This holds the
-    fixture to the file's history: green before the change and after it.
-
-    Amended 2026-12-05 (M4B-4): the second dated note, on rule 9's refusal document, is taken out
-    first, from directly before the terminal app's section; the rate note then sits where it did."""
-    undone = _look().replace(BANNER["new"], "").replace(TYPE_RULE["new"], TYPE_RULE["old"])
-    assert undone.count(REFUSAL_NOTE["new"] + REFUSAL_NOTE["before"]) == 1
-    undone = undone.replace(REFUSAL_NOTE["new"], "")
-    # First run M6: the dated note is taken back out too, and it sits before the section it names.
-    assert undone.count(RATE_NOTE["new"] + RATE_NOTE["before"]) == 1
-    undone = undone.replace(RATE_NOTE["new"], "")
-    assert _sha256(undone) == BEFORE_SHA256
-    assert undone.count(TYPE_RULE["old"]) == 1
-    assert undone.count(BANNER["before"]) == 1
-
-
-@pytest.mark.parametrize("change", CHANGES, ids=["type-rule", "banner", "rate-note", "refusal-note"])
+@pytest.mark.parametrize("change", [TYPE_RULE, BANNER], ids=["type-rule", "banner"])
 def test_each_amendment_is_in_the_file_once(change: dict[str, str]) -> None:
     assert _look().count(change["new"]) == 1, change["what"]
+
+
+@pytest.mark.parametrize("note", [RATE_NOTE, REFUSAL_NOTE], ids=["rate-note", "refusal-note"])
+def test_the_dated_notes_are_not_in_the_shared_page(note: dict[str, str]) -> None:
+    assert note["new"].strip() not in _look(), note["what"]
+    assert not re.search(r"^## Dated notes$", _look(), re.MULTILINE)
+
+
+def test_prove_s_notes_say_what_the_two_dated_notes_said() -> None:
+    """The rate: Prove prints a declared rate as written, with its own example. The refusal: under
+    ``--json`` the power gate's refusal prints its ``refused`` document on exit 1."""
+    notes = " ".join(NOTES.read_text(encoding="utf-8").split())
+    assert "`800 rollouts at $0.0274 each`" in notes and "as written" in notes, notes
+    assert "power gate's refusal (`refused`)" in notes and "exit 1" in notes, notes
 
 
 def test_the_old_type_rule_is_gone() -> None:

@@ -1,7 +1,8 @@
 """PF6, the look's file and the pretty rendering: the frozen tests (the code suite).
 
-Written from the invariants PF6.0 to PF6.7 and the look file, ``docs/cli-look.md``, which is
-Prove's own: pretty output on a terminal, plain output everywhere else.
+Written from the invariants PF6.0 to PF6.7 and the look file, ``docs/cli-look.md``: pretty output
+on a terminal, plain output everywhere else. From 0.7.0 the look file is the shared page every
+Poisson Labs tool keeps byte for byte, and Prove's own dated notes are in ``docs/cli-look-notes.md``.
 ``tests/test_pf6_app.py`` holds the terminal app.
 
 **How the rendering is reached.** Every command runs as ``python -m poisson_prove`` in a process of
@@ -21,10 +22,11 @@ test at the end (reading L3).
 
 **Readings, named here.**
 
-- L1 PF6.0's "equal, byte for byte, the base with the three changes applied": the base is committed
-  as ``tests/fixtures/cli-look/bfe802d.md`` with each change's old and new text in ``changes.json``
-  (each old text occurs exactly once), and the file's first 120 lines are the result;
-  ``docs/cli-look.md`` itself is held to its sha256 (``2fdf38df…0d4c`` since First run M6's dated note; ``c6765e0e…9338`` before it).
+- L1 PF6.0's look file: ``docs/cli-look.md`` is held to its sha256, the shared page's
+  (``fed12546…d358e``, 337 lines, from 0.7.0; ``0ead7604…b047`` with Prove's two dated notes
+  before it). The base it grew from is committed as ``tests/fixtures/cli-look/bfe802d.md`` with
+  each of the three changes Prove made to it in ``changes.json``; rule 10's dollars and rule 15's
+  options are in the shared page as made, and rule 16's two renderings have grown since.
 - L2 "Piped, the pretty build's output equals the plain build's": the same code on streams that are
   not terminals gives the same bytes with and without ``--plain`` and with Rich unimportable, each
   variant running the whole corpus through the command's own entry point in a process of its own; a
@@ -86,12 +88,11 @@ from pf6_support import (
     run_pty, sha256_of, shared_world, split_first_line, squash, strip_escapes, styled, styled_lines,
 )
 
-#: First run M6 (M6A-3, ruled 2026-11-23): the file gained a dated note after the exit-code table,
-#: that a declared rate is printed as written; its first 120 lines are as they were.
-# Amended 2026-12-05 (M4B-2): the second dated note, on rule 9's refusal document.
-LOOK_SHA256 = "0ead7604c5925eeb8ca4275dce4388bfc00f1f33f7796783c33bb42d5990b047"
+#: The shared page of the tools' command-line rules, byte for byte (337 lines, 18,883 bytes).
+LOOK_SHA256 = "fed12546b9c36d5dafaa7c75f33f81b025594a6aebd24a1a4d85e6533ecd358e"
 BASE_SHA256 = "af0bb656e8a955befbdcdc031cce7c78d62248cd3b90adebf1e63d837298ce79"
-PREFIX_SHA256 = "fca2017b1923ed0725d54fd8829e288f677b75a78b93eff12bd862ad07312697"
+#: Prove's own notes on the shared page: where its commands differ from it, dated.
+NOTES = ROOT / "docs" / "cli-look-notes.md"
 #: The look file's two added sections, the terminal app and the static UI, each from its heading to the next one (or the end).
 APP_SECTION_SHA256 = "2b18ab73f23aa95571ab971d548e464ed5dfeec1678e836e0b35eee5a1312049"
 UI_SECTION_SHA256 = "4cd818b59514a24af59142c6500b2b9ae24dc1f33d65a1e5272fb58c8c0f663e"
@@ -99,7 +100,7 @@ UI_SECTION_SHA256 = "4cd818b59514a24af59142c6500b2b9ae24dc1f33d65a1e5272fb58c8c0
 #: its second.
 EXIT_CODES = {
     "0": "done: the result is printed, whatever it says",
-    "1": "refused: nothing was spent or written",
+    "1": "refused: nothing was spent; a refusal may write its own records",
     "2": "the command line is wrong",
     "3": "stopped or failed after work started, or an unexpected failure",
     "4": "a check you asked for did not pass",
@@ -128,26 +129,26 @@ def _amended_base() -> str:
 
 
 def test_pf6_0_the_look_file_has_its_canonical_sha256() -> None:
-    """``docs/cli-look.md`` is Prove's canonical copy: its sha256 is the one filed with it, so any
-    later edit means a new hash here."""
+    """``docs/cli-look.md`` is the shared page, byte for byte: its sha256 is the page's, so any later
+    edit means a new hash here."""
     assert sha256_of(LOOK) == LOOK_SHA256
 
 
-def test_pf6_0_its_rules_and_exit_code_table_are_the_base_with_the_three_changes() -> None:
-    """Rules 1 to 16 and the exit-code table, up to the paragraph that closes it, equal byte for byte
-    the base (``bfe802d.md``) with rule 10's dollars, rule 16's two renderings and rule 15's options
-    applied (reading L1); rule 16 has eleven bullets; there are sixteen rules."""
-    amended = _amended_base()
-    assert squash(amended) and len(amended.splitlines()) == 120
+def test_pf6_0_it_states_the_sixteen_rules_and_the_bases_changes_to_rules_10_and_15() -> None:
+    """Rules 1 to 16, then the exit-code table, then the terminal app's, the banner's and the static
+    UI's sections. The base (``bfe802d.md``) still takes the three changes; of them, rule 10's dollars
+    and rule 15's options are in the file once as made (reading L1). Rule 16 has twelve bullets."""
     look = _look()
-    assert look.startswith(amended), "the file's rules or exit-code table differ from the amended base"
-    import hashlib
-
-    assert hashlib.sha256(amended.encode("utf-8")).hexdigest() == PREFIX_SHA256
-    rules = re.findall(r"^(\d+)\. \*\*", amended, re.MULTILINE)
+    _amended_base()
+    for change in json.loads((LOOK_FIXTURES / "changes.json").read_text(encoding="utf-8"))["changes"]:
+        if change["rule"] in (10, 15):
+            assert look.count(change["new"]) == 1, change["what"]
+    assert re.findall(r"^## .+$", look, re.MULTILINE) == [
+        "## The rules", "## Exit codes", "## The terminal app", "## The banner", "## The static UI"]
+    rules = re.findall(r"^(\d+)\. \*\*", look, re.MULTILINE)
     assert rules == [str(i) for i in range(1, 17)], rules
-    rule_16 = amended.split("\n16. ", 1)[1].split("\n## ", 1)[0]
-    assert len(re.findall(r"^    - ", rule_16, re.MULTILINE)) == 11
+    rule_16 = look.split("\n16. ", 1)[1].split("\n## ", 1)[0]
+    assert len(re.findall(r"^    - ", rule_16, re.MULTILINE)) == 12
 
 
 def test_pf6_0_the_exit_code_table_has_the_six_codes_and_their_meanings() -> None:
@@ -158,31 +159,15 @@ def test_pf6_0_the_exit_code_table_has_the_six_codes_and_their_meanings() -> Non
         assert rows[code].startswith(meaning), (code, rows[code])
 
 
-def test_pf6_0_the_new_sections_follow_the_files_old_end_and_the_one_dated_note_holds_the_only_date() -> None:
-    """After the exit-code table's closing paragraph come the dated notes, then exactly the
-    terminal app's and the static UI's sections, in that order, as filed; the file carries no
-    date outside its one "Dated notes" section, and nothing between the title and the first
-    paragraph but a blank line.
-
-    First run M6 (M6A-3, ruled 2026-11-23): until then the file carried no dated note at all, and
-    the terminal app's section followed the table directly. The one note says a declared rate is
-    printed as written, an exception to rule 10's dollars.
-
-    Amended 2026-12-05 (M4B-2): the section holds two notes, rule 10's first, then rule 9's: a
-    refusal a reader acts on by number may also print its document on stdout, verdict
-    ``refused``, the exit code unchanged."""
+def test_pf6_0_the_sections_are_as_filed_the_file_holds_no_date_and_the_notes_hold_provess_own() -> None:
+    """The terminal app's and the static UI's sections are as filed; the file carries no date and
+    nothing between the title and the first paragraph but a blank line. Prove's own notes are in
+    ``docs/cli-look-notes.md``, one dated item each naming the rule it is about: among them the
+    declared rate printed as written (rule 10) and the two endings of exit 1 that print a document
+    under ``--json`` (rule 9)."""
     look = _look()
-    rest = look[len(_amended_base()):]
-    assert rest.startswith("\n## Dated notes\n"), rest[:60]
-    assert re.findall(r"^## .+$", rest, re.MULTILINE) == ["## Dated notes", "## The terminal app", "## The banner", "## The static UI"]
-    notes, rest = rest.split("## The terminal app\n", 1)
-    rest = "\n## The terminal app\n" + rest
-    items = [line for line in notes.splitlines() if line.startswith("- ")]
-    assert len(items) == 2 and re.match(r"- \d{4}-\d\d-\d\d, rule 10\b", items[0]), items
-    assert "as they wrote it" in " ".join(notes.split()), notes
-    look = look.replace(notes, "\n", 1)
-    app = rest[1:].split("## The banner", 1)[0]
-    ui = "## The static UI" + rest.split("## The static UI", 1)[1]
+    app = "## The terminal app\n" + look.split("\n## The terminal app\n", 1)[1].split("## The banner", 1)[0]
+    ui = "## The static UI" + look.split("## The static UI", 1)[1]
     import hashlib
 
     assert hashlib.sha256(app.encode("utf-8")).hexdigest() == APP_SECTION_SHA256
@@ -190,6 +175,11 @@ def test_pf6_0_the_new_sections_follow_the_files_old_end_and_the_one_dated_note_
     assert not re.search(r"\b\d{4}-\d\d-\d\d\b", look), re.findall(r"^.*\d{4}-\d\d-\d\d.*$", look, re.MULTILINE)
     lines = look.splitlines()
     assert lines[0] == "# The command-line look" and lines[1] == "" and not lines[2].startswith(">"), lines[:4]
+    notes = NOTES.read_text(encoding="utf-8")
+    items = [" ".join(item.split()) for item in re.split(r"^- ", notes, flags=re.MULTILINE)[1:]]
+    assert items and all(re.match(r"\d{4}-\d\d-\d\d: rule \d+\b", item) for item in items), items
+    assert any(item.split(":", 1)[1].startswith(" rule 10") and "$0.0274" in item and "as written" in item for item in items), items
+    assert any(item.split(":", 1)[1].startswith(" rule 9") and "`refused`" in item and "`failed`" in item for item in items), items
 
 
 # ---------- the corpus ----------
