@@ -27,7 +27,8 @@ All notable changes to Poisson Prove are written here. The format follows
   `check --fail-on`, the counts `n_holm_higher`, `n_holm_lower`, `n_holm_worse` and
   `n_holm_safer`, `n_flagged_only`, and `fragility` with `fragility_flips`, which can differ from
   0.6.0's for the same two runs. The dashboard and the terminal app show the Holm value the
-  verdict read, and the saved comparison's table gains the metric `q_holm_one_sided`.
+  verdict read with the two-sided one beside it, and the saved comparison's table gains the
+  metric `q_holm_one_sided`.
 
 ### Added
 
