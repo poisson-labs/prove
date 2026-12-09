@@ -1480,7 +1480,7 @@ class Screens:
                     Detail(
                         "test",
                         f"{test.get('name')}: {pairs}; p {pv(test.get('p'))}, q "
-                        f"{pv(test.get('q'))}, Holm's p {pv(test.get('q_holm'))}{stat}",
+                        f"{pv(test.get('q'))}, Holm's p {pv(_holm_read(test))}{stat}",
                     ),
                     Detail("rise", _limit_words(b, "rise")),
                     Detail(
@@ -2053,3 +2053,10 @@ def _rows_of(doc: Mapping[str, Any]) -> list[dict[str, Any]]:
                 }
             )
     return out
+
+
+def _holm_read(test: Mapping[str, Any]) -> Any:
+    """The Holm value a condition's verdict read: the value over both directions, or the
+    two-sided ``q_holm`` in a comparison saved before 0.7.0, which holds no other."""
+    over_both = test.get("q_holm_one_sided")
+    return test.get("q_holm") if over_both is None else over_both

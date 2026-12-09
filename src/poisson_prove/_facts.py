@@ -259,7 +259,7 @@ def _without_limit(multi: MultiDiffResult) -> str:
     counted: dict[str, dict[str, int]] = {"both": {}, "fall": {}, "rise": {}}
     for event in multi.events:
         for record in multi.by_event[event].records():
-            if record.get("holm"):
+            if record.get("holm_one_sided", record.get("holm")):
                 continue
             no_rise = record.get("mde_rise") is None and record.get("mde_rise_note") != NO_ROOM
             no_fall = record.get("mde_fall") is None and record.get("mde_fall_note") != NO_ROOM

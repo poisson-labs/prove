@@ -1321,7 +1321,8 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
         ev = multi.by_event[event]
         for record in ev.records():
             direction = record["direction"]
-            if direction == "unchanged" or not record.get("holm", True):
+            counted = record.get("holm_one_sided", record.get("holm", True))
+            if direction == "unchanged" or not counted:
                 continue
             worse = fail_on == "worse" and record["verdict"] == "worse"
             bad = worse or fail_on in ("any", direction)

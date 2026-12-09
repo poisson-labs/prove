@@ -1,11 +1,18 @@
 """The comparison's word and how many outcomes would change it.
 
-The word is read over the rows that count at the family-wise level, by Holm's procedure at ``q``:
-the table of words by event kind when every compared event's kind is known (``trade``, ``worse``,
-``safer``), the direction words when one is not (``mixed``, ``higher``, ``lower``), and, when no
-row counts, one of the two nothing-moved words, decided by one question over every row that does
-not count: ``no significant change`` when each could have told a change of the threshold, from
-where it was, at the verdict's level ``q / M``; ``too small to tell`` otherwise.
+The word is read over the rows that count at the family-wise level ``q``. A row counts in a
+direction by Holm's step-down over both directions of every row: ``M`` rows give ``2M`` one-sided
+p-values, a rise's and a fall's for each, and the step-down runs over all of them
+(``stats.holm_directional``, the rule an attribution's gate counts by). The paired test gives the
+two p-values itself (``stats.one_sided_p``); Fisher's test and the log-rank test give one two-sided
+p, and a row takes half of it the way the test read the change and one minus that half the other
+way. So the chance that the word names a direction no row moved in is at most ``q`` however the
+rows depend on each other. The word is the table of words by event kind when every compared
+event's kind is known (``trade``, ``worse``, ``safer``), the direction words when one is not
+(``mixed``, ``higher``, ``lower``), and, when no row counts, one of the two nothing-moved words,
+decided by one question over every row that does not count: ``no significant change`` when each
+could have told a change of the threshold, from where it was, at the verdict's level ``q / M``;
+``too small to tell`` otherwise.
 
 The fragility is the fewest stored outcomes, over both runs, whose flipping gives a different word.
 A flip moves one run's outcome, keeping its time, so that it moves exactly one row: a
@@ -14,14 +21,18 @@ outside them is made to end in the event. The search tries three ways the word c
 first, and decides the word again on the flipped rows before it accepts a set, so the flips it names
 always change the word:
 
-- **a direction appears.** One row that does not count is moved below ``q / (M - R)``, ``R`` the
-  rows that count, in a direction the word does not hold; or the step-down is made to go a few
+- **a direction appears.** One row that does not count is moved below ``2q / (2M - R)``, ``R``
+  the rows that count, in a direction the word does not hold; or the step-down is made to go a few
   places further, so a row the word does not hold counts without a flip of its own;
 - **a direction disappears.** For a direction the word rests on and each place ``k`` the step-down
-  could be made to stop (``tau = q / (M - k)``), every row of that direction below ``tau`` is moved
-  to or above it, and of the other rows below ``tau`` all but the ``k`` costliest to move are too;
+  could be made to stop (``tau = 2q / (2M - k)``), every row of that direction below ``tau`` is
+  moved to or above it, and of the other rows below ``tau`` all but the ``k`` costliest to move
+  are too;
 - **the nothing-moved word switches.** With no row counting, one row that could tell is made unable
   to, or every row that could not is made able to, by flips in run A (the limits read A only).
+
+Each level above is on a row's two-sided p: place ``k + 1`` of the ``2M`` one-sided p-values is
+passed below ``q / (2M - k)``, and a moved row's one-sided p is half its two-sided p.
 
 Within a row the cheapest move is exhaustive for Fisher's test and the paired test, whose p-values
 are functions of counts; under the log-rank test it is a greedy path, each step the one flip that
@@ -90,12 +101,18 @@ class RowFacts:
     """What the word reads from one row of the pass: its p, the sign of its change, its event's
     kind, and its limits at the verdict's level ``q / M`` (``at_verdict``: the limits, or how to
     compute them, so a flipped row's are computed only when the nothing-moved question reads
-    them)."""
+    them). ``sides`` are the row's p-values for a rise and for a fall when its test gives them
+    (the paired test does); without them they are read from ``p`` and the sign."""
 
     p: float
     signed: float
     kind: str | None
     at_verdict: _limits.Limits | Callable[[], _limits.Limits]
+    sides: tuple[float, float] | None = None
+
+    def each_way(self) -> tuple[float, float]:
+        """The row's p for a rise and its p for a fall."""
+        return self.sides if self.sides is not None else halved(self.p, self.signed)
 
     @cached_property
     def limits(self) -> _limits.Limits:
@@ -121,26 +138,63 @@ class Verdict:
     verdict_limit: float | None
 
 
+def halved(p: float, signed: float) -> tuple[float, float]:
+    """A row's p for a rise and for a fall when its test gives one two-sided p: half of it the
+    way the test read the change (the sign of ``signed``) and one minus that half the other way.
+    A row with no way has the larger value both ways, so it cannot count. With arms of unequal
+    size the half is not Fisher's exact one-sided p."""
+    half = min(p, 1.0) / 2.0
+    way = direction_of(signed)
+    return (half if way == HIGHER else 1.0 - half, half if way == LOWER else 1.0 - half)
+
+
+@lru_cache(maxsize=4096)
+def paired_sides(n01: int, n10: int) -> tuple[float, float]:
+    """The paired test's p for a rise and for a fall, from the pairs that had the event only
+    after (``n01``) and only before (``n10``)."""
+    # Imported here: ``stats`` imports ``diff``, which imports this module.
+    from poisson_prove import stats as _stats
+
+    return _stats.one_sided_p(int(n01), int(n10))
+
+
+def both_ways(
+    sides: Sequence[tuple[float, float]], q: float
+) -> tuple[list[float], list[str | None]]:
+    """Holm's step-down over both directions of every row, from each row's p for a rise and for
+    a fall. For each row: the adjusted value of the smaller of its two p-values, and the way it
+    counts at the family-wise level ``q`` (``higher``, ``lower``, or None when it does not)."""
+    from poisson_prove import stats as _stats
+
+    if not len(sides):
+        return [], []
+    each = np.asarray(sides, dtype=np.float64).reshape(-1, 2)
+    rise, fall = _stats.holm_directional(each[:, 0], each[:, 1], q)
+    values = [float(fall[i] if each[i, 1] < each[i, 0] else rise[i]) for i in range(each.shape[0])]
+    ways: list[str | None] = [
+        HIGHER if up < q else LOWER if down < q else None
+        for up, down in zip(rise, fall, strict=True)
+    ]
+    return values, ways
+
+
 def decide(
     rows: Sequence[RowFacts], q: float, threshold: float, *, word_only: bool = False
 ) -> Verdict:
     """The comparison's word over ``rows``, one per row of the pass, in the pass's order. With
     ``word_only`` a word that names a change is returned without asking the nothing-moved
     question, which it does not read (its ``tells`` and verdict limit are then empty)."""
-    # Imported here: ``diff`` defines the two corrections and imports this module.
-    from poisson_prove.diff import holm
-
     kinds_known = all(r.kind is not None for r in rows)
-    counts = tuple(bool(c) for c in holm(np.array([r.p for r in rows], dtype=np.float64), q) < q)
-    directions: list[str] = []
+    ways = both_ways([r.each_way() for r in rows], q)[1]
+    counts = tuple(way is not None for way in ways)
+    directions = [
+        judged(way, row.kind) if kinds_known else way
+        for row, way in zip(rows, ways, strict=True)
+        if way is not None
+    ]
     tells: dict[int, bool] = {}
     largest: float | None = None
     unread = False
-    for row, counted in zip(rows, counts, strict=True):
-        if counted:
-            way = row.way(kinds_known)
-            if way is not None:
-                directions.append(way)
     if word_only and directions:
         return Verdict(word_of(directions, kinds_known, True), counts, {}, None)
     for index, (row, counted) in enumerate(zip(rows, counts, strict=True)):
@@ -404,7 +458,13 @@ class PairedRow:
         )
         return replace(
             self,
-            facts=replace(self.facts, p=_limits.paired_p(b, c), signed=c - b, at_verdict=limits),
+            facts=replace(
+                self.facts,
+                p=_limits.paired_p(b, c),
+                signed=c - b,
+                at_verdict=limits,
+                sides=paired_sides(c, b),
+            ),
             only_a=tuple(types["only_a"]),
             only_b=tuple(types["only_b"]),
             both=tuple(types["both"]),
@@ -706,7 +766,7 @@ def _add_a_direction(search: _Search, kinds_known: bool) -> None:
     if counted >= len(rows):
         return
     present = _present(search, kinds_known)
-    tau = search.q / (len(rows) - counted)
+    tau = 2.0 * search.q / (2 * len(rows) - counted)
     for index, row in enumerate(rows):
         if before.counts[index]:
             continue
@@ -725,7 +785,7 @@ _FURTHER = 4
 def _step_further(search: _Search, kinds_known: bool) -> None:
     """A direction appears because Holm's step-down goes further: for each place ``k`` up to
     ``_FURTHER`` past the rows that count, fill places 1 to ``k`` in turn, each with the row whose
-    p is already below that place's threshold ``q / (M - j + 1)``, else with the cheapest row to
+    p is already below that place's threshold ``2q / (2M - j + 1)``, else with the cheapest row to
     move below it; a row the word does not hold may then count without a flip of its own."""
     rows, before, q, m = search.rows, search.before, search.q, len(search.rows)
     words = {"worse", "safer"} if kinds_known else {HIGHER, LOWER}
@@ -738,7 +798,7 @@ def _step_further(search: _Search, kinds_known: bool) -> None:
         plan: list[tuple[int, Move]] = []
         cost = 0
         for j in range(1, k + 1):
-            tau = q / (m - j + 1)
+            tau = 2.0 * q / (2 * m - j + 1)
             free = next((i for i in order if i not in placed and rows[i].facts.p < tau), None)
             if free is not None:
                 placed.add(free)
@@ -766,7 +826,7 @@ def _remove_a_direction(search: _Search, kinds_known: bool) -> None:
     rows, m = search.rows, len(search.rows)
     for gone in sorted(_present(search, kinds_known)):
         for keep in range(m):
-            tau = search.q / (m - keep)
+            tau = 2.0 * search.q / (2 * m - keep)
             must: list[tuple[int, Move]] = []
             others: list[tuple[int, Move | None]] = []
             for index, row in enumerate(rows):

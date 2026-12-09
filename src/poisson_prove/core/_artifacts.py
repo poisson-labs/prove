@@ -46,6 +46,7 @@ PAIR_METRICS = (
     "p",
     "q",
     "q_holm",
+    "q_holm_one_sided",
     "ci_lo",
     "ci_hi",
     "mde_rise",

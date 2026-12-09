@@ -805,7 +805,7 @@ def build_structure(
         "summary": {
             # The comparison's word and what it rests on, first.
             "verdict": multi.comparison_verdict(),
-            "verdict_rule": "holm",
+            "verdict_rule": "holm-one-sided",
             "verdict_line": report.verdict_line,
             "verdict_limit": multi.verdict_limit,
             "fragility": multi.fragility,
