@@ -1241,7 +1241,8 @@ def test_pf4_34_the_word_counts_the_holm_rows_and_a_step_up_flag_does_not_make_a
         assert (not r["holm"]) or r["q"] < Q
     doc = result.to_json()
     assert doc["comparison_verdict"] == word
-    assert (doc["verdict_rule"], doc["flag_rule"]) == ("holm", "benjamini-hochberg")
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1): the rule's name is ``holm-one-sided``; it was ``holm``.
+    assert (doc["verdict_rule"], doc["flag_rule"]) == ("holm-one-sided", "benjamini-hochberg")
     assert doc["n_flagged_only"] == 1
     ev = doc["by_event"]["fell"]
     assert (ev["n_higher"], ev["n_lower"], ev["n_holm_higher"], ev["n_holm_lower"]) == (1, 9, 0, 9)
@@ -2021,3 +2022,418 @@ def test_pf4_33_the_limits_and_the_fragility_cost_what_the_spec_allows_on_the_ru
         record_property("limits_seconds", round(seconds, 3))
         if os.environ.get("POISSON_PROVE_TIMING") == "assert":
             assert seconds < 5.0, seconds
+
+
+# ---------- the verdict counts rows by Holm over both directions of every row ----------
+#
+# From 0.7.0 the comparison's word reads Holm's step-down over the 2M one-sided p-values, a rise and
+# a fall of every row tested apart, the rule an attribution's gate uses. ``q_holm`` and ``holm`` stay
+# what they were (Holm over the M two-sided p-values); each cell also carries ``q_holm_one_sided``,
+# ``holm_one_sided`` and ``holm_one_sided_direction``, what the word reads. The references here are
+# written from the definition: a paired row's one-sided p-values are the two binomial tails at one
+# half; a Fisher or log-rank row's are half its two-sided p the way it moved and one minus that half
+# the other way.
+
+ONE_SIDED_KEYS = ("q_holm_one_sided", "holm_one_sided", "holm_one_sided_direction")
+
+
+def _pairs_cell(n01: int, n10: int, n: int = 40, *, event: str = "fell", other: str = "ok") -> tuple[list[tuple[int, str, float]], list[tuple[int, str, float]]]:
+    """A paired condition's two arms: ``n10`` pairs had the event before only, ``n01`` after only."""
+    before = [(i, event, 1.0) if i < n10 else (i, other, 10.0) for i in range(n)]
+    after = [(i, event, 1.0) if n10 <= i < n10 + n01 else (i, other, 10.0) for i in range(n)]
+    return before, after
+
+
+def _paired_design(rows: Sequence[tuple[int, int]], n: int = 40) -> tuple[dict[str, Any], dict[str, Any]]:
+    a, b = {}, {}
+    for i, (n01, n10) in enumerate(rows):
+        a[f"c{i:02d}"], b[f"c{i:02d}"] = _pairs_cell(n01, n10, n)
+    return a, b
+
+
+def _pass_rows(result: Any) -> list[dict[str, Any]]:
+    """Every cell in the pass's own order: condition by condition, and within one the events in the
+    order compared."""
+    by = {e: {str(r["config_hash"]): r for r in result.by_event[e].cells.to_dict(orient="records")} for e in result.events}
+    names = sorted({name for cells in by.values() for name in cells})
+    return [{**by[e][name], "event": e} for name in names for e in result.events]
+
+
+def _ref_sides(method: str, row: dict[str, Any]) -> tuple[float, float]:
+    """A row's p for a rise and its p for a fall."""
+    if method == "mcnemar_bh":
+        n01, n10 = int(row["n01"]), int(row["n10"])
+        if n01 + n10 == 0:
+            return 1.0, 1.0
+        return (min(1.0, float(sps.binom.cdf(n10, n01 + n10, 0.5))), min(1.0, float(sps.binom.cdf(n01, n01 + n10, 0.5))))
+    half = min(0.5, float(row["p"]) / 2.0)
+    # The way a row moved is the way its test read it, which its flag's direction gives. Under the
+    # log-rank test that is when the events came, and the rates at the horizon need not follow it.
+    # A row with no flag cannot count, and its two values are the same two whichever way they go.
+    moved = {"higher": 1.0, "lower": -1.0}.get(str(row["direction"]), float(row["delta"]))
+    return (half if moved > 0 else 1.0 - half, half if moved < 0 else 1.0 - half)
+
+
+def _ref_both_directions(sides: Sequence[tuple[float, float]], q: float) -> tuple[list[float], list[str | None]]:
+    """Holm over all the one-sided p-values, ascending, ties in the rows' order and a row's rise
+    before its fall: each row's adjusted value of its smaller p, and the way it counts."""
+    flat = [p for pair in sides for p in pair]
+    total = len(flat)
+    adjusted = [0.0] * total
+    running = 0.0
+    for place, at in enumerate(sorted(range(total), key=lambda i: (flat[i], i)), start=1):
+        running = max(running, min(1.0, (total - place + 1) * flat[at]))
+        adjusted[at] = running
+    values, ways = [], []
+    for i, (rise, fall) in enumerate(sides):
+        values.append(adjusted[2 * i] if rise <= fall else adjusted[2 * i + 1])
+        ways.append("higher" if adjusted[2 * i] < q else "lower" if adjusted[2 * i + 1] < q else None)
+    return values, ways
+
+
+def _ref_word(rows: Sequence[dict[str, Any]], ways: Sequence[str | None], kinds: dict[str, str] | None) -> str | None:
+    """The word the counting rows make; None when no row counts."""
+    known = kinds is not None and all(r["event"] in kinds for r in rows)
+    said = set()
+    for r, way in zip(rows, ways, strict=True):
+        if way is not None:
+            rise_is_worse = not known or kinds[r["event"]] == "failure"  # type: ignore[index]
+            said.add(("worse" if (way == "higher") == rise_is_worse else "safer") if known else way)
+    up, down, both = ("worse", "safer", "trade") if known else ("higher", "lower", "mixed")
+    return both if {up, down} <= said else up if up in said else down if down in said else None
+
+
+def _assert_one_sided(result: Any, method: str, q: float, kinds: dict[str, str] | None) -> list[dict[str, Any]]:
+    """Every cell's three keys are the reference's, the word is the counting rows' word, and the
+    counts that describe the word are counts of those rows."""
+    rows = _pass_rows(result)
+    values, ways = _ref_both_directions([_ref_sides(method, r) for r in rows], q)
+    np.testing.assert_allclose([r["q_holm_one_sided"] for r in rows], values, rtol=0, atol=1e-12)
+    for r, way in zip(rows, ways, strict=True):
+        assert r["holm_one_sided"] is (way is not None), (r["config_hash"], r["event"], way)
+        assert r["holm_one_sided_direction"] == way, (r["config_hash"], r["event"], way)
+    doc = result.to_json()
+    word = _ref_word(rows, ways, kinds)
+    if word is None:
+        assert doc["comparison_verdict"] in ("no significant change", "too small to tell")
+    else:
+        assert doc["comparison_verdict"] == word
+    assert doc["n_flagged_only"] == sum(1 for r, way in zip(rows, ways, strict=True) if r["q"] < q and way is None)
+    for event in result.events:
+        ev = doc["by_event"][event]
+        mine = [way for r, way in zip(rows, ways, strict=True) if r["event"] == event]
+        assert (ev["n_holm_higher"], ev["n_holm_lower"]) == (mine.count("higher"), mine.count("lower")), event
+        kind = None if kinds is None else kinds.get(event)
+        if kind is None:
+            assert ev["n_holm_worse"] is None and ev["n_holm_safer"] is None
+        else:
+            worse, safer = ("higher", "lower") if kind == "failure" else ("lower", "higher")
+            assert (ev["n_holm_worse"], ev["n_holm_safer"]) == (mine.count(worse), mine.count(safer)), event
+    return rows
+
+
+def _assert_two_sided_keys_kept(rows: Sequence[dict[str, Any]], q: float) -> None:
+    """``q_holm`` is Holm over the rows' two-sided p-values and ``holm`` whether it is below ``q``,
+    as before; a row that counts for the word has ``holm`` true and its flag, and counts the way
+    its flag points."""
+    np.testing.assert_allclose([r["q_holm"] for r in rows], holm(np.array([r["p"] for r in rows]), q), rtol=0, atol=1e-15)
+    for r in rows:
+        assert r["holm"] is bool(r["q_holm"] < q)
+        if r["holm_one_sided"]:
+            assert r["holm"] and r["q"] < q
+            assert r["holm_one_sided_direction"] == r["direction"] in ("higher", "lower")
+    assert any(r["holm"] for r in rows) is any(r["holm_one_sided"] for r in rows)
+
+
+@pytest.mark.parametrize("kinds,before,now", [({"fell": "failure"}, "trade", "worse"), ({"fell": "success"}, "trade", "safer"), (None, "mixed", "higher")],
+                         ids=["failure", "success", "no-kind"])
+def test_a_rise_and_a_weaker_fall_read_one_way_where_the_two_sided_rule_read_both(kinds: dict[str, str] | None, before: str, now: str) -> None:  # noqa: ARG001
+    """Two paired conditions: ten pairs changed one way in the first (10 after only, 0 before only), and
+    in the second one pair rose and eight fell. Two-sided p: 0.001953125 and 0.0390625. Over the two
+    two-sided p-values Holm gives 0.00390625 and 0.0390625, both under 0.05: a rise and a fall, the
+    word 0.6.0 gave (``before``). Over the four one-sided p-values the rise is 4 x 0.0009765625 =
+    0.00390625 and counts; the fall is 3 x 0.01953125 = 0.05859375 and does not."""
+    a, b = _paired_design([(10, 0), (1, 8)])
+    result = _compare(a, b, method="mcnemar_bh", kinds=kinds)
+    rise, fall = _cell(result, "fell", "c00"), _cell(result, "fell", "c01")
+    assert (rise["p"], fall["p"]) == (0.001953125, 0.0390625)
+    assert (rise["q_holm"], fall["q_holm"]) == (0.00390625, 0.0390625) and rise["holm"] is True and fall["holm"] is True
+    assert (rise["q_holm_one_sided"], fall["q_holm_one_sided"]) == (0.00390625, 0.05859375)
+    assert (rise["holm_one_sided"], rise["holm_one_sided_direction"]) == (True, "higher")
+    assert (fall["holm_one_sided"], fall["holm_one_sided_direction"]) == (False, None)
+    doc = result.to_json()
+    assert doc["comparison_verdict"] == now and result.comparison_verdict() == now
+    ev = doc["by_event"]["fell"]
+    assert (ev["n_higher"], ev["n_lower"], ev["n_holm_higher"], ev["n_holm_lower"]) == (1, 1, 1, 0)
+    assert doc["n_flagged_only"] == 1
+    assert (fall["direction"], fall["q"] < Q) == ("lower", True)
+    assert result.check(fail_on="higher") is False and result.check(fail_on="lower") is True and result.check(fail_on="any") is False
+    if kinds is not None:
+        assert result.check(fail_on="worse") is (now == "safer")
+
+
+def test_two_rises_read_the_same_word_with_one_row_fewer_counting() -> None:
+    """The same first condition and a second that rose (8 after only, 1 before only): ``worse`` under
+    both rules; two rows have ``holm`` true and one counts for the word."""
+    a, b = _paired_design([(10, 0), (8, 1)])
+    result = _compare(a, b, method="mcnemar_bh", kinds={"fell": "failure"})
+    first, second = _cell(result, "fell", "c00"), _cell(result, "fell", "c01")
+    assert result.comparison_verdict() == "worse"
+    assert first["holm"] is True and second["holm"] is True
+    assert (first["holm_one_sided"], second["holm_one_sided"]) == (True, False)
+    assert (second["q_holm"], second["q_holm_one_sided"]) == (0.0390625, 0.05859375)
+    ev = result.to_json()["by_event"]["fell"]
+    assert (ev["n_worse"], ev["n_holm_worse"], ev["n_holm_safer"]) == (2, 1, 0)
+
+
+#: Per method, a design of several conditions with rises, falls and rows that did not move, in which
+#: the two rules count different rows.
+BOTH_WAYS = {
+    "mcnemar_bh": lambda: _paired_design([(10, 0), (1, 9), (0, 10), (3, 3)]),
+    "fisher_bh": lambda: (
+        {"c0": _counts(0, 40), "c1": _counts(9, 40), "c2": _counts(20, 40), "c3": _counts(3, 40), "c4": _counts(10, 40), "c5": _counts(0, 40)},
+        {"c0": _counts(12, 40), "c1": _counts(2, 40), "c2": _counts(8, 40), "c3": _counts(11, 40), "c4": _counts(10, 40), "c5": _counts(0, 40)},
+    ),
+    "logrank_bh": lambda: (
+        {"c0": _counts(0, 40), "c1": _counts(9, 40), "c2": _counts(20, 40), "c3": _counts(3, 40), "c4": _counts(10, 40)},
+        {"c0": _counts(12, 40), "c1": _counts(1, 40), "c2": _counts(10, 40), "c3": _counts(13, 40), "c4": _counts(10, 40)},
+    ),
+}
+
+
+@pytest.mark.parametrize("method", list(BOTH_WAYS))
+@pytest.mark.parametrize("kinds", [None, {"fell": "failure"}, {"fell": "success"}], ids=["no-kind", "failure", "success"])
+def test_each_cell_carries_holm_over_both_directions_and_the_word_reads_it(method: str, kinds: dict[str, str] | None) -> None:
+    a, b = BOTH_WAYS[method]()
+    result = _compare(a, b, method=method, kinds=kinds)
+    rows = _assert_one_sided(result, method, Q, kinds)
+    _assert_two_sided_keys_kept(rows, Q)
+    for r in rows:
+        assert isinstance(r["q_holm_one_sided"], float) and isinstance(r["holm_one_sided"], bool)
+        assert r["holm_one_sided_direction"] in ("higher", "lower", None)
+    assert sum(r["holm"] for r in rows) > sum(r["holm_one_sided"] for r in rows) >= 1, method
+
+
+def test_a_log_rank_row_counts_the_way_the_test_read_it_when_the_rates_differ_the_other_way() -> None:
+    """Condition ``c0``: 30 of 40 runs fell late before, 28 of 40 fell early after. The rate at the
+    horizon is lower after, and the log-rank test reads the events as coming sooner: the row is
+    flagged ``higher`` with its timing note, as in 0.6.0. It counts for the verdict as a rise, with
+    ``c1``'s rise and against ``c2``'s fall: ``trade``, two rows up and one down."""
+    a = {"c0": _counts(30, 40, t_event=9.0), "c1": _counts(0, 40), "c2": _counts(12, 40)}
+    b = {"c0": _counts(28, 40, t_event=1.0), "c1": _counts(12, 40), "c2": _counts(1, 40)}
+    kinds = {"fell": "failure"}
+    result = _compare(a, b, method="logrank_bh", kinds=kinds)
+    rows = {str(r["config_hash"]): r for r in _assert_one_sided(result, "logrank_bh", Q, kinds)}
+    timed = rows["c0"]
+    assert timed["delta"] < 0 and timed["direction"] == "higher" and "sooner" in str(timed["direction_note"])
+    assert (timed["holm"], timed["holm_one_sided"], timed["holm_one_sided_direction"]) == (True, True, "higher")
+    assert [rows[name]["holm_one_sided_direction"] for name in ("c1", "c2")] == ["higher", "lower"]
+    doc = result.to_json()
+    event = doc["by_event"]["fell"]
+    assert doc["comparison_verdict"] == "trade" and (event["n_holm_higher"], event["n_holm_lower"]) == (2, 1)
+
+
+def test_a_fisher_row_of_unequal_arms_takes_half_its_two_sided_p_each_way() -> None:
+    """15 runs before against 90 after, three conditions under Fisher's test: 1 of 15 to 40 of 90,
+    9 of 15 to 20 of 90, and 2 of 15 to 14 of 90. Fisher's two-sided p sums every table no more
+    likely than the one seen. With arms this unequal that is one tail alone for the second
+    condition, whose two-sided p is its exact one-sided p, and the exact one-sided p of the first is
+    well above half its two-sided p. The verdict reads half the two-sided p the way the row moved
+    all the same: over the six values the first counts at ``6 x p / 2`` and the second, at the
+    running maximum, at that value too. An exact one-sided test would give the first a larger
+    value."""
+    a = {"c0": _counts(1, 15), "c1": _counts(9, 15), "c2": _counts(2, 15)}
+    b = {"c0": _counts(40, 90), "c1": _counts(20, 90), "c2": _counts(14, 90)}
+    kinds = {"fell": "failure"}
+    result = _compare(a, b, kinds=kinds)
+    found = _assert_one_sided(result, "fisher_bh", Q, kinds)
+    _assert_two_sided_keys_kept(found, Q)
+    rows = {str(r["config_hash"]): r for r in found}
+    rise, fall = rows["c0"], rows["c1"]
+    exact_rise = float(sps.fisher_exact([[40, 50], [1, 14]], alternative="greater")[1])
+    exact_fall = float(sps.fisher_exact([[20, 70], [9, 6]], alternative="less")[1])
+    assert exact_fall == pytest.approx(fall["p"], rel=1e-9) and exact_rise > 1.5 * rise["p"] / 2
+    assert 5 * fall["p"] / 2 < 6 * rise["p"] / 2 < Q
+    assert rise["q_holm_one_sided"] == pytest.approx(6 * rise["p"] / 2, rel=1e-12)
+    assert fall["q_holm_one_sided"] == pytest.approx(6 * rise["p"] / 2, rel=1e-12)
+    assert rise["q_holm_one_sided"] < 6 * exact_rise
+    assert (rise["holm_one_sided_direction"], fall["holm_one_sided_direction"], rows["c2"]["holm_one_sided_direction"]) == ("higher", "lower", None)
+    assert result.to_json()["comparison_verdict"] == "trade"
+
+
+def test_an_adjusted_value_equal_to_q_does_not_count_either_way() -> None:
+    """One paired condition, five pairs all one way: the one-sided p is 0.03125 and Holm over the two
+    directions gives 2 x 0.03125 = 0.0625, which at q = 0.0625 is not below it."""
+    result = _compare({"c": _counts(0, 20)}, {"c": _counts(5, 20)}, method="mcnemar_bh", q=0.0625)
+    row = _cell(result, "fell", "c")
+    assert (row["q_holm_one_sided"], row["holm_one_sided"], row["holm_one_sided_direction"]) == (0.0625, False, None)
+    assert result.comparison_verdict() in ("no significant change", "too small to tell")
+
+
+@pytest.mark.parametrize("method", ["fisher_bh", "mcnemar_bh"])
+@settings(max_examples=60, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    tables=st.lists(st.tuples(st.integers(0, 12), st.integers(0, 12)), min_size=1, max_size=6),
+    q=st.sampled_from([0.01, 0.05, 0.2]),
+    kind=st.sampled_from([None, "failure", "success"]),
+)
+def test_on_any_small_comparison_the_word_reads_the_one_sided_rows_and_the_two_sided_keys_keep(
+    method: str, tables: list[tuple[int, int]], q: float, kind: str | None
+) -> None:
+    """Up to six conditions of 24 a side. The three one-sided keys are the reference's; the word, the
+    per-event counts that decided it, ``n_flagged_only`` and ``check`` read the rows that count that
+    way; ``q_holm`` and ``holm`` are Holm over the two-sided p-values; something counts under one
+    rule exactly when something counts under the other; and a cell's own ``direction`` and
+    ``verdict`` still follow its flag."""
+    kinds = None if kind is None else {"fell": kind}
+    if method == "mcnemar_bh":
+        a, b = _paired_design(tables, 24)
+    else:
+        a = {f"c{i:02d}": _counts(first, 24) for i, (first, _) in enumerate(tables)}
+        b = {f"c{i:02d}": _counts(second, 24) for i, (_, second) in enumerate(tables)}
+    result = _compare(a, b, method=method, q=q, kinds=kinds)
+    rows = _assert_one_sided(result, method, q, kinds)
+    _assert_two_sided_keys_kept(rows, q)
+    ways = [r["holm_one_sided_direction"] for r in rows]
+    assert result.check(fail_on="higher") is ("higher" not in ways)
+    assert result.check(fail_on="lower") is ("lower" not in ways)
+    assert result.check(fail_on="any") is (not any(ways))
+    if kinds is not None:
+        worse = "higher" if kind == "failure" else "lower"
+        assert result.check(fail_on="worse") is (worse not in ways)
+    for r in rows:
+        flagged = r["q"] < q and r["delta"] != 0
+        assert r["direction"] == (("higher" if r["delta"] > 0 else "lower") if flagged else "unchanged")
+
+
+# ---------- a comparison and an attribution's gate give the same word ----------
+
+
+def _gate_and_diff(rows: Sequence[tuple[str, str, Sequence[str], Sequence[str]]], events: Sequence[str], kinds: dict[str, str],
+                   q: float = Q, accepted_change: float = 0.2) -> tuple[Any, Any]:
+    """One pair of paired runs, read twice: by ``multi_diff`` under the paired test, and by an
+    attribution's decision on the same counts with no candidate (the gate alone). ``rows`` are
+    (condition, scenario, outcomes before, outcomes after), replicate by replicate."""
+    from poisson_prove.attribution import Counts, decide
+
+    a = {name: [(i, o, 1.0) for i, o in enumerate(before)] for name, _, before, _ in rows}
+    b = {name: [(i, o, 1.0) for i, o in enumerate(after)] for name, _, _, after in rows}
+    result = _compare(a, b, method="mcnemar_bh", events=events, kinds=kinds, q=q, env={"max_mde_accepted": accepted_change})
+    gate_rows = []
+    for name, scenario, before, after in sorted(rows):
+        for event in events:
+            had = [(x == event, y == event) for x, y in zip(before, after, strict=True)]
+            gate_rows.append(Counts(event=event, config_hash=name, config={"cell": name}, scenario=scenario, pairs=len(had),
+                                    n01=sum(1 for was, is_ in had if is_ and not was), n10=sum(1 for was, is_ in had if was and not is_),
+                                    events_before=sum(1 for was, _ in had if was)))
+    decision = decide(gate_rows, [], kinds=kinds, q=q, power=POWER, accepted_change=accepted_change, intervals=False)
+    return result, decision
+
+
+def _assert_gate_and_diff_agree(result: Any, decision: Any, what: Any) -> None:
+    gate = decision.gate
+    assert result.comparison_verdict() == gate["word"], what
+    cells = _pass_rows(result)
+    assert len(cells) == len(gate["rows"]), what
+    for cell, row in zip(cells, gate["rows"], strict=True):
+        assert (cell["config_hash"], cell["event"]) == (row["config_hash"], row["event"]), what
+        assert cell["holm_one_sided"] is row["holm"], (what, row)
+        assert cell["holm_one_sided_direction"] == {"rise": "higher", "fall": "lower", None: None}[row["direction"]], (what, row)
+        assert abs(cell["q_holm_one_sided"] - row["q_holm"]) <= 1e-12, (what, row)
+    doc = result.to_json()
+    assert doc["n_flagged_only"] == gate["n_flagged_only"], what
+    assert bool(gate["moved"]) is any(c["holm_one_sided"] for c in cells), what
+    if gate["word"] == "no significant change":
+        assert doc["verdict_limit"] == pytest.approx(gate["verdict_limit"], abs=1e-12), what
+
+
+def _attribution_designs() -> list[dict[str, Any]]:
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent / "fixtures" / "attribution" / "designs.json"
+    designs = json.loads(path.read_text(encoding="utf-8"))
+    assert len(designs) == 244
+    return list(designs)
+
+
+def _gate_draw(design: dict[str, Any], rng: np.random.Generator) -> list[tuple[str, str, list[str], list[str]]]:
+    """One draw of a design's two gate arms (the arm with no change and the arm with every change),
+    by the suite's model: each replicate has a shared uniform, read by an arm with probability ``w``,
+    and an arm's run ends in event ``e`` when its uniform falls in that event's slice of the shares."""
+    rates = np.array(design["rates"], dtype=float)[:2]
+    cumulative = np.cumsum(rates, axis=2)
+    rows = []
+    for s in range(design["C"]):
+        n = int(design["pairs"][s])
+        shared = rng.random(n)
+        ended = []
+        for arm in range(2):
+            own, use = rng.random(n), rng.random(n) < design["w"]
+            uniform = np.where(use, shared, own)
+            at = (uniform[:, None] >= cumulative[arm, s][None, :]).sum(axis=1)
+            ended.append([f"event-{e + 1}" if e < design["E"] else "ok" for e in at.tolist()])
+        rows.append((f"c{s:02d}", f"scenario-{s + 1}", ended[0], ended[1]))
+    return rows
+
+
+@pytest.mark.parametrize("part", range(12))
+def test_on_every_design_of_the_attribution_suite_a_comparison_reads_the_gates_word(part: int) -> None:
+    """Each of the 244 designs the attribution simulations hold has one gate. One seeded draw of its
+    two gate arms, read by a comparison under the paired test and by the gate: the same word, the same
+    rows counting the same way with the same adjusted values, the same count of rows flagged without
+    counting, and under ``no significant change`` the same verdict limit."""
+    designs = _attribution_designs()[part::12]
+    words: set[str] = set()
+    for design in designs:
+        rng = np.random.default_rng(design["seed"])
+        events = [f"event-{e + 1}" for e in range(design["E"])]
+        kinds = {name: "failure" if int(sign) > 0 else "success" for name, sign in zip(events, design["kinds"], strict=True)}
+        result, decision = _gate_and_diff(_gate_draw(design, rng), events, kinds)
+        _assert_gate_and_diff_agree(result, decision, design["seed"])
+        words.add(str(decision.gate["word"]))
+    assert len(words) >= 2, words
+
+
+def test_fragility_counts_the_flips_that_change_the_word_the_one_sided_rule_gives() -> None:
+    """Two paired conditions of 10 pairs: all ten gained the event in the first; in the second two
+    gained it and eight lost it. The word is ``worse``. One flip takes the second to one against
+    eight, two-sided p 0.0390625: over the two two-sided p-values that fall would count and the word
+    would be ``trade``, a fragility of 1. Over the four one-sided p-values it is 3 x 0.01953125 =
+    0.05859375 and does not count, and no single flip changes the word: the fragility is 2, found
+    here by trying every one and every two of the 40 stored outcomes."""
+    a, b = _paired_design([(10, 0), (2, 8)], 10)
+    kinds = {"fell": "failure"}
+    doc = _compare(a, b, method="mcnemar_bh", kinds=kinds).to_json()
+    assert doc["comparison_verdict"] == "worse"
+    assert doc["fragility"] == 2 and doc["fragility_exact"] is True and len(doc["fragility_flips"]) == 2
+    assert _exhaustive_fragility(a, b, "mcnemar_bh", kinds, 2) == 2
+    fa, fb = _apply_witness(a, b, doc["fragility_flips"])
+    assert _word(fa, fb, "mcnemar_bh", kinds) != "worse"
+
+
+def test_fragility_finds_the_flip_that_lets_the_step_down_reach_a_second_direction() -> None:
+    """Three conditions of 400 runs an arm under Fisher's test: a clear rise (60 to 140), a rise at
+    two-sided p 0.0219 (60 to 86) and a fall at 0.02498 (121 to 92). Over the six one-sided p-values
+    the second place needs a two-sided p below 0.02 and the third below 0.025: the step-down stops at
+    the second rise and the word is ``worse``. One flip in that rise takes it below 0.02, the
+    step-down goes on, the fall counts and the word is ``trade``: a fragility of 1, the one flip in
+    the middle condition. No single flip brings the fall itself below 0.02. Every net change of one
+    event is tried here. Over the three two-sided p-values all three rows count and 0.6.0 read
+    ``trade``."""
+    cells_a = {"c0": (60, 400), "c1": (60, 400), "c2": (121, 400)}
+    cells_b = {"c0": (140, 400), "c1": (86, 400), "c2": (92, 400)}
+    a = {name: _counts(k, n) for name, (k, n) in cells_a.items()}
+    b = {name: _counts(k, n) for name, (k, n) in cells_b.items()}
+    kinds = {"fell": "failure"}
+    result = _compare(a, b, kinds=kinds)
+    rows = {str(r["config_hash"]): r for r in _assert_one_sided(result, "fisher_bh", Q, kinds)}
+    assert [(rows[name]["holm"], rows[name]["holm_one_sided"]) for name in ("c0", "c1", "c2")] == [(True, True), (True, False), (True, False)]
+    assert 0.02 <= rows["c1"]["p"] < rows["c2"]["p"] < 0.025
+    doc = result.to_json()
+    assert doc["comparison_verdict"] == "worse"
+    assert doc["fragility"] == 1 and doc["fragility_exact"] is True
+    assert [flip["config_hash"] for flip in doc["fragility_flips"]] == ["c1"]
+    assert _count_space_fragility(cells_a, cells_b, kinds, None, 1) == 1
+    fa, fb = _apply_witness(a, b, doc["fragility_flips"])
+    assert _word(fa, fb, "fisher_bh", kinds) == "trade"
