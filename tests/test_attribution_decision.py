@@ -96,7 +96,11 @@ def two_sided(counts: Sequence[Counts]) -> np.ndarray[Any, Any]:
 
 def plain_rule(counts: Sequence[Counts], q: float = Q) -> list[str | None]:
     """Each row's direction as a plain comparison counts it: Holm over the two-sided p-values, the
-    direction from the sign of the difference."""
+    direction from the sign of the difference.
+
+    Amended 2026-12-08 (ruling of 2026-12-04 19:26; HSA-7; wording only): that was a plain comparison's rule
+    through 0.6.0. From 0.7.0 a plain comparison counts rows by the directional rule tested here;
+    "a plain comparison" and "the plain rule" in this file name the two-sided rule it had."""
     adjusted = stats.holm(two_sided(counts), q)
     return [("rise" if r.n01 > r.n10 else "fall") if value < q else None for r, value in zip(counts, adjusted, strict=True)]
 

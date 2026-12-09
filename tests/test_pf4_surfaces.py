@@ -1586,12 +1586,13 @@ def test_pf4_35_every_surface_names_the_flags_rule_and_the_verdicts(standard: Pa
             assert _says(text, words), (name, words)
     for name in ("diff --json", "check --json", "report --json"):
         doc = s[name]
-        assert (doc["flag_rule"], doc["verdict_rule"]) == ("benjamini-hochberg", "holm"), name
+        # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1): the rule's name is ``holm-one-sided``; it was ``holm``.
+        assert (doc["flag_rule"], doc["verdict_rule"]) == ("benjamini-hochberg", "holm-one-sided"), name
         ev = doc["by_event"]["fell"]
         assert (ev["n_holm_higher"], ev["n_holm_lower"], ev["n_holm_safer"], ev["n_holm_worse"]) == (1, 1, 1, 1), name
         for c in ev["cells"]:
             assert isinstance(c["q_holm"], float) and isinstance(c["holm"], bool), name
-    assert s["page"]["panels"][0]["flag_rule"] == "benjamini-hochberg" and s["page"]["summary"]["verdict_rule"] == "holm"
+    assert s["page"]["panels"][0]["flag_rule"] == "benjamini-hochberg" and s["page"]["summary"]["verdict_rule"] == "holm-one-sided"
 
 
 # ---------- PF4.38: one case per condition ----------

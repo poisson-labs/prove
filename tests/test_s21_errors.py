@@ -163,7 +163,9 @@ PF4_CELL_KEYS = (
     # PF4.34, PF4.27, PF4.32, PF4.41, PF4.42, PF4.47: each page cell also carries
     # Holm's adjusted p and whether the row counts, the limit keys, the competing outcomes and the
     # interval on the change; the names are the code's (E16 does not pin their order).
-    "q_holm", "holm", "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note", "mde_test",
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1): three keys added after ``holm``, what the verdict reads.
+    "q_holm", "holm", "q_holm_one_sided", "holm_one_sided", "holm_one_sided_direction",
+    "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note", "mde_test",
     "mde_basis", "mde_level", "mde_family", "mde_power", "mde_anchor", "mde_hr", "p_min",
     "flaggable", "mde_moves_with", "mde_rise_verdict", "mde_fall_verdict", "competing_shift",
     "ci_lo", "ci_hi", "ci_level", "ci_method",

@@ -1550,6 +1550,8 @@ def _snapshot_text(g: Grid, cid: str, keep: set[str]) -> str:
 def test_pf6_14_snapshot(name: str, old_world: tuple[Path, dict[str, Any]], request: pytest.FixtureRequest, tmp_path: Path) -> None:
     """One screen of the 0.0.1 quickstart pair, whole, rows and colour roles, against its snapshot;
     rewritten only by the documented command and reviewed in the pull request."""
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-4; HSA-8): ``condition-120x40.txt`` was
+    # rewritten. Its Holm's p is the value the verdict read, over both directions.
     folder = _copy(old_world, tmp_path)
     size, path = SNAPSHOT_SCREENS[name]
 

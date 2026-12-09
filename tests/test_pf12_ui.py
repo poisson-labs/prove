@@ -1214,6 +1214,9 @@ assert len(SNAPSHOT_PAGES) <= 8  # snapshots stay few: at most eight
 def test_pf12_13_snapshot(name: str, old_world: Any, request: pytest.FixtureRequest) -> None:
     """One page of the 0.0.1 quickstart pair, whole, against its snapshot; rewritten only by
     the documented command, and reviewed in the pull request."""
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-4; HSA-8): ``comparison.html`` and
+    # ``condition.html`` were rewritten. Each shows the Holm value the verdict read, over both
+    # directions, and beside it the two-sided one, marked "two-sided".
     store, cid = _store(old_world), old_world[1]["comparison"]
     address = SNAPSHOT_PAGES[name].format(cid=cid)
     text = normalise((_ui(store) / address).read_text(encoding="utf-8"), fixture_times(store)).replace(cid, "<comparison-id>")

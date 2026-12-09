@@ -89,6 +89,11 @@ CELLS_COLUMNS = [
     # both ways, the competing shift and the interval on the change, in this order.
     "q_holm",
     "holm",
+    # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1): each cell row also carries what the verdict reads, Holm over
+    # both directions of every row: its adjusted value, whether the row counts and which way.
+    "q_holm_one_sided",
+    "holm_one_sided",
+    "holm_one_sided_direction",
     "mde_rise",
     "mde_fall",
     "mde_rise_note",

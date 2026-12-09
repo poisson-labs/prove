@@ -576,7 +576,9 @@ TABLE_COLUMNS = (
 #: the limits both ways at the row's level and at the verdict's, and the smallest possible p.
 ARM_METRICS = {"n": "n", "events": "events", "rate": "rate"}
 SHARE_METRICS = ("share", "share_lo", "share_hi")
-BOTH_METRICS = ("delta", "stat", "p", "q", "q_holm", "ci_lo", "ci_hi", "mde_rise", "mde_fall", "mde_rise_verdict", "mde_fall_verdict", "p_min")
+# Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1): the pair's metrics gain ``q_holm_one_sided`` after ``q_holm``, the
+# value the verdict reads.
+BOTH_METRICS = ("delta", "stat", "p", "q", "q_holm", "q_holm_one_sided", "ci_lo", "ci_hi", "mde_rise", "mde_fall", "mde_rise_verdict", "mde_fall_verdict", "p_min")
 #: The metrics whose rows carry a level, and where the level comes from in the row.
 LEVELLED = {"share": "share", "share_lo": "share", "share_hi": "share", "ci_lo": "ci_level", "ci_hi": "ci_level", "mde_rise": "mde_level", "mde_fall": "mde_level"}
 
