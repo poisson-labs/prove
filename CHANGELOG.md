@@ -4,14 +4,16 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.7.0 — Unreleased
+## 0.7.0 — 2026-12-09
 
 ### Changed
 
 - A comparison's verdict word counts conditions by Holm's step-down over both directions of every
   condition: each condition is tested for a rise and for a fall apart, and the step-down runs
-  over all of those tests. This is the rule an attribution's gate counts by, so `diff` and the
-  gate give the same word for the same two runs. A comparison can now read `worse` where 0.6.0
+  over all of those tests. This is the rule an attribution's gate counts by: `diff` on the gate's
+  two runs, under the paired test with the gate's events, their kinds and its `q`, counts the
+  same conditions the same way, so when the gate moved it gives the gate's word. A comparison can
+  now read `worse` where 0.6.0
   read `trade` (or `safer`, or one direction word where it read `mixed`): 0.6.0 ran the step-down
   over the two-sided tests, which bounds the chance of counting a condition that did not move,
   but bounds the chance of a word in the wrong direction only when the tests are independent.
@@ -34,11 +36,12 @@ All notable changes to Poisson Prove are written here. The format follows
 
 - Change attribution, from Python: `poisson_prove.attribution` says which single changes of a
   change set moved the agent in replayed runs. A gate compares the runs with every change applied
-  against the runs with none; when it moved, each change's own runs are compared with the runs
-  with none, and a change is named when one of its rows counts. A change set in which nothing
-  changed names a change at most `q` of the time. `docs/attribution.md` says what is computed and
-  what it assumes. There is no command for it in this version, and no existing command or saved
-  result changes.
+  against the runs with none. When it moved and two or more changes are tested, each change's own
+  runs are compared with the runs with none, and a change is named when one of its rows counts;
+  with one change tested, the gate is that change's test. A change set in which nothing changed
+  names a change at most `q` of the time. `docs/attribution.md` says what is computed and what it
+  assumes. There is no command for it in this version, and adding it changes no existing command
+  or saved result.
 - Two functions in `poisson_prove.stats`: `one_sided_p`, the paired test read one way at a time,
   and `holm_directional`, Holm's step-down over both directions of every row.
 - A new kind of saved result, `attribution`, under `.poisson/artifacts/attribution/<id>/`: its
