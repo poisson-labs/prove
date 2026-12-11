@@ -18,3 +18,23 @@ a rule in Prove's own commands, one dated line each.
   gate's refusal (`refused`) and the `sweep --try` ending above (`failed`). Every other exit 1 of
   `sweep`, `diff`, `check` and `runs` leaves stdout empty, with the reason on stderr; each gains
   its document in that same breaking release.
+- 2026-12-11: rule 9 and the exit codes. Every exit 1 of `init`, `report`, `paired`, `serve`,
+  `inspect`, `ui` and `where` under `--json` leaves stdout empty too, with the reason on stderr:
+  none of them prints a refusal document yet. And under `--json` an exit 3 (a sweep that failed after
+  work started, an unexpected failure of any verb, and `where` when a cloud stop could not be
+  confirmed) leaves stdout empty, where `cli-look.md` has exit 3 print the verb's document
+  ([stability](stability.md#the-exit-codes)). Each gains its document in the breaking release
+  above.
+- 2026-12-11: rule 9 and the question. `sweep --try` with stdin not a terminal and no `--yes`
+  prints its plan (the `try` and `cost` lines, without `--json`) and exits 2, where a paid sweep
+  prints its plan and exits 1. Declining `Call it? [y/N]` prints `stopped` and exits 0, where
+  declining a sweep's `Proceed? [y/N]` exits 1.
+- 2026-12-11: rule 4, `next:` lines. Some refusals print a `next:` line that is advice, not a
+  command: `next: sweep fewer conditions: ...` when a sweep is over its `--max-cost` or cannot
+  catch the change asked, and `next: the traceback is in ~/.cache/poisson-prove/errors.log` after
+  an unexpected failure. When a cloud provider's sign-in is missing, the `next:` line is that
+  provider's own command (`aws login`, `aws sso login`, `modal setup`), not Prove's.
+- 2026-12-11: rule 13, a settings file in `next:`. Two `next:` commands leave out a settings file
+  the command was given: `sweep <file> --backend burla` suggests `poisson-prove where cloud`, and
+  `sweep <file> --try` with an option `--try` does not take (such as `--dry-run`) suggests
+  `poisson-prove sweep --try`.

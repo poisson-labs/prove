@@ -163,18 +163,23 @@ def both_ways(
 ) -> tuple[list[float], list[str | None]]:
     """Holm's step-down over both directions of every row, from each row's p for a rise and for
     a fall. For each row: the adjusted value of the smaller of its two p-values, and the way it
-    counts at the family-wise level ``q`` (``higher``, ``lower``, or None when it does not)."""
+    counts at the family-wise level ``q`` (``higher``, ``lower``, or None when it does not).
+
+    A row counts in the direction of its smaller p-value. Above a ``q`` of 0.5 both of a row's
+    adjusted values can fall below ``q``; the row still counts once, the way it moved."""
     from poisson_prove import stats as _stats
 
     if not len(sides):
         return [], []
     each = np.asarray(sides, dtype=np.float64).reshape(-1, 2)
     rise, fall = _stats.holm_directional(each[:, 0], each[:, 1], q)
-    values = [float(fall[i] if each[i, 1] < each[i, 0] else rise[i]) for i in range(each.shape[0])]
-    ways: list[str | None] = [
-        HIGHER if up < q else LOWER if down < q else None
-        for up, down in zip(rise, fall, strict=True)
-    ]
+    values: list[float] = []
+    ways: list[str | None] = []
+    for i in range(each.shape[0]):
+        falls = bool(each[i, 1] < each[i, 0])
+        value = float(fall[i] if falls else rise[i])
+        values.append(value)
+        ways.append((LOWER if falls else HIGHER) if value < q else None)
     return values, ways
 
 

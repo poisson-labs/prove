@@ -169,7 +169,8 @@ METADATA_CASES = {
                        and _url_in_tree(p["urls"]["Changelog"]) and p["urls"]["Changelog"].endswith("CHANGELOG.md")),
     "classifiers": lambda p: _classifiers_hold(p.get("classifiers", [])),
     "keywords": lambda p: bool(p.get("keywords")) and all(isinstance(k, str) and k.strip() == k and k for k in p["keywords"]),
-    "script": lambda p: p.get("scripts") == {"poisson-prove": "poisson_prove.cli:main"},
+    # Amended 2026-12-10 (PR-11, PA-4): the script starts in a module that answers --version before the command's modules load
+    "script": lambda p: p.get("scripts") == {"poisson-prove": "poisson_prove._start:main"},
 }
 
 

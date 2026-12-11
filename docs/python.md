@@ -142,8 +142,11 @@ gives every key of the plan and of the saved result.
 
 - `read_plan`: the plan as an attribution reads it, or the refusal of a plan that cannot be used.
   Opens no store.
-- `gate`: whether the agent moved with every tested change applied, and the word. Saves nothing.
-- `attribute`: compute the attribution from the arms that ended and save it.
+- `gate`: whether the agent moved with every tested change applied, and the word. Saves no
+  result; like a comparison it adds the runs it read to `~/.cache/poisson-prove/compared.jsonl`,
+  so a partial run it read and that is resumed later is marked as resumed after a comparison.
+- `attribute`: compute the attribution from the arms that ended and save it. It adds the runs it
+  read to the same record.
 - `decide`: the whole decision from counts alone; `gate` and `attribute` call it.
 - `stage_inputs`: the level and the power a plan's stage is tested at, from its budget.
 - `combine_readings`: one candidate's word under two readings of the same runs, combined.
@@ -358,7 +361,7 @@ print(next((label for bound, label in CONFIDENCE_THRESHOLDS if q < bound), None)
 
 ## Private modules
 
-These are private and may change in any release: `executor`, `executor_modal`, `executor_cloud`,
+These are private and may change in any release, but for the names [What stays the same](stability.md#the-python-names) promises in them (`plan` in `executor`, `SweepSpec` in `sampler`): `executor`, `executor_modal`, `executor_cloud`,
 `sampler`, `diff`, `tree`, `report`, `viewer`, `paired`, `capture`, `chaos_catalog`,
 `survival` (its functions are public through `stats`), `cli`, `_compat`, `_resolve`,
 `_cloud_submit`, `_cloud_head`, `_cloud_record`, `_prices_cloud`, `_where`, `_where_checks`, and
