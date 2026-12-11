@@ -4,7 +4,7 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.7.1 — Unreleased
+## 0.7.1 — 2026-12-11
 
 ### Added
 
