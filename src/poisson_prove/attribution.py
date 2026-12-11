@@ -365,7 +365,21 @@ def _not_well_formed(plan: Mapping[str, Any]) -> str | None:
     for key in ("q", "power"):
         if plan[key] != plan["plan_budget"][key]:
             return key
+    if not 0.0 < float(plan["q"]) < 1.0:
+        return "q"
+    if not 0.0 < float(plan["power"]) < 1.0:
+        return "power"
+    if not 0.0 < float(plan["accepted_change"]) <= 1.0:
+        return "accepted_change"
+    if plan["plan_budget"]["stages"] < 1:
+        return "plan_budget"
+    names = [event["name"] for event in plan["events"]]
+    if not names or len(set(names)) != len(names):
+        # no event to compare, or one named twice
+        return "events"
     tested, scenarios, reaches = plan["tested"], plan["scenarios"], plan["reaches"]
+    if len(set(tested)) != len(tested):
+        return "tested"
     if set(reaches) != set(tested):
         return "reaches"
     for key in tested:
@@ -387,7 +401,18 @@ def _pin_state(entry: Mapping[str, Any]) -> tuple[Any, Any, Any]:
 
 def _pins_not_isolated(plan: Mapping[str, Any]) -> str | None:
     """The first arm whose pins break the rule that every arm lists the same pins and differs
-    from all-before only in the tested changes it applies, or None."""
+    from all-before only in the tested changes it applies, or None. A pin list that names its
+    arm or its candidate names its own: an ``only-<key>`` arm's list names ``<key>``, and the
+    lists of all-before and all-after name none. A list that names neither cannot be told from
+    another's, so the pins themselves are all that is checked of it."""
+    for arm in plan["arms"]:
+        listed = arm["list"]
+        name = str(arm["arm"])
+        own_key = name[len("only-") :] if name.startswith("only-") else None
+        if listed.get("arm") is not None and listed["arm"] != name:
+            return name
+        if listed.get("candidate") is not None and listed["candidate"] != own_key:
+            return name
     pins: dict[str, list[Mapping[str, Any]]] = {
         arm["arm"]: arm["list"]["entries"] for arm in plan["arms"]
     }
@@ -429,15 +454,18 @@ def _pins_not_isolated(plan: Mapping[str, Any]) -> str | None:
 def read_plan(plan: Mapping[str, Any]) -> dict[str, Any] | Refused:
     """The plan as an attribution reads it: ``schema``, then the keys it reads, in their order,
     each as given. Every other key is dropped, so two plans that differ only in those read the
-    same. A plan is refused when it is not well formed (``plan_invalid``, with the key), names a
-    mode or a stage that is not built (``mode_not_built``), tests no change
+    same. A plan is refused when it is not well formed (``plan_invalid``, with the key: among
+    others a ``q`` or a ``power`` outside 0 to 1, an ``accepted_change`` of 0 or less or over 1,
+    no event, an event or a tested change named twice), names a mode or a stage that is not
+    built, a plan of more than one stage among them (``mode_not_built``), tests no change
     (``no_tested_candidate``), has an event whose kind is not ``failure`` or ``success``
     (``event_kind_missing``, with the event), or has an arm that differs from all-before in more
     or less than the changes it applies (``pins_not_isolated``, with the arm). Opens no store."""
     key = _not_well_formed(plan)
     if key is not None:
         return Refused(reason="plan_invalid", detail=key)
-    if plan["mode"] == "bisection" or (plan["mode"] == "flat" and plan["stage_index"] != 0):
+    flat_stage = plan["stage_index"] == 0 and plan["plan_budget"]["stages"] == 1
+    if plan["mode"] == "bisection" or (plan["mode"] == "flat" and not flat_stage):
         return Refused(reason="mode_not_built")
     if plan["mode"] != "flat":
         return Refused(reason="plan_invalid", detail="mode")
@@ -605,8 +633,11 @@ def _read_family(
         if kind not in _diff.KINDS:
             raise ValueError(f"event {slot.event!r} has the kind {kind!r}, not failure or success")
         rise, fall, two_sided = tails[at]
-        up, down = bool(holm_rise[at] < q), bool(holm_fall[at] < q)
-        direction = "rise" if up else "fall" if down else None
+        # A row counts once, in the direction of its smaller p-value: above a q of 0.5 both of
+        # its adjusted values can be below q.
+        falls = fall < rise
+        counts = bool((holm_fall[at] if falls else holm_rise[at]) < q)
+        direction = ("fall" if falls else "rise") if counts else None
         if direction is None:
             word = None
             flagged_only += flags[at]
@@ -1144,7 +1175,10 @@ def gate(
 ) -> GateAnswer | Refused:
     """The gate of a plan, from its two runs in ``store``: whether the agent moved with every
     tested change applied, and the word. ``plan`` is the plan as written before the first arm
-    ran; ``all_before`` and ``all_after`` are run ids. Saves nothing.
+    ran; ``all_before`` and ``all_after`` are run ids. Saves no result. Like a comparison, it
+    adds the two runs to the user's record of runs a comparison has read
+    (``~/.cache/poisson-prove/compared.jsonl``), so a partial run it read and that is resumed
+    later carries the peeking mark ``resumed after a comparison``.
 
     Returns a ``Refused`` when the plan or the runs cannot be judged. Raises only the store's own
     errors: a run id it does not hold, a record it cannot read, a newer format."""
@@ -1225,7 +1259,10 @@ def attribute(
     are tested, each change whose own arm ended whole is read; a change whose arm ended another
     way or never ran has no word, and its rows stay in the family. The result is saved under
     ``.poisson/artifacts/attribution/<id>/``; the same plan and runs give the same id, and a
-    second call writes nothing.
+    second call saves nothing new. Every call, like a comparison, adds the runs it read to the
+    user's record of runs a comparison has read (``~/.cache/poisson-prove/compared.jsonl``), so
+    a partial run it read and that is resumed later carries the peeking mark ``resumed after a
+    comparison``.
 
     Returns the saved result's id, the gate's answer and each candidate's ``(key, word,
     reason)``, or a ``Refused`` when the plan or the runs cannot be judged (a gate arm that did
