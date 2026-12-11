@@ -30,9 +30,15 @@ From 0.7.0 a comparison's verdict counts conditions by Holm's step-down over bot
 every condition, where 0.6.0 ran it over the two-sided tests. No key changed its meaning or its
 type: a cell's `q_holm` and `holm` are Holm over the two-sided p-values, as before, and three
 optional cell keys were added for what the verdict reads. The values a comparison of the same
-two runs gives can differ from 0.6.0's in the keys that describe the verdict: `verdict` can name
-one direction where it named two, `verdict_rule` reads `holm-one-sided`, and `fragility` and
-`fragility_flips` can differ from 0.6.0's for the same two runs.
+two runs gives can differ from 0.6.0's in every key that follows what the verdict counts:
+`verdict` can name one direction where it named two, and `comparison_verdict`, `sentence` and
+`fragility_note` follow it; `verdict_rule` reads `holm-one-sided`; each event's `n_holm_higher`,
+`n_holm_lower`, `n_holm_worse` and `n_holm_safer` count the conditions the verdict counts, so they
+need not add up to the cells whose `holm` is true; `n_flagged_only` can differ; `verdict_limit`,
+read over the conditions the verdict does not count, can be a number where it was null, a larger
+number, or null where it was a number; and `fragility` and `fragility_flips` can differ. A check
+of the same two runs reads the same conditions, with or without `--fail-on`, so its `passed`, its
+`verdict` and its exit code can differ too: it can pass, and exit 0, where 0.6.0's failed with 4.
 
 ## The named keys
 
@@ -293,10 +299,19 @@ and a `sweep --try` whose call was made and did not end in an Episode the sweep 
 prints `failed`. Every other exit 1, of `sweep`, `diff`, `check` or `runs`, and every exit 2 leave
 stdout empty under `--json`; the reason is on stderr.
 
-In this release that `failed` ending is the one exit 1 that can follow a paid call: the one call
-of `sweep --try` was made, and a target that charges per call has charged for it. So a script
-must not retry `sweep --try` on exit 1 blindly. Under `--json` it can tell the two apart first:
-`failed` means the call was made; `refused`, or nothing on stdout, that nothing ran.
+In this release that `failed` ending is the one exit 1 that can follow a call of the rollout:
+the one call of `sweep --try` was made, and a target that charges per call has charged for it.
+`failed` is also printed when importing the target raised, ran out of time or ended its own
+process, before the rollout was called. So a script must not retry `sweep --try` on exit 1
+blindly. Under `--json` it can tell the cases apart first: `failed` with `call.during` `call`
+means the rollout was called, and with `call.during` `import` that it was not; `failed` with
+`call.ended` `exited` (its `during` null) does not say which. `refused`, or nothing on stdout,
+means the rollout was not called.
+
+Not calling the rollout is not the same as spending nothing. A sweep on this machine, without
+`--dry-run` or `--try` (which import the target with the network blocked), imports the target's
+module before the power gate, `--max-cost` and its question, so code the module runs
+when it is imported has run, and may have paid for a call, before any of them refuses.
 
 A sweep's exit 3 covers several cases. A sweep that stopped after work started in one of its own
 ways (`--max-rollouts` reached, every rollout errored, the first batch had no outcome) prints
@@ -368,6 +383,135 @@ types only ever gain optional additions. [Python API](python.md#reading-a-run) g
 
 The values inside `CONFIDENCE_THRESHOLDS` and the value of `DEFAULT_Q` change only with a
 `Changed` entry in the CHANGELOG.
+
+### Promised names
+
+From 0.7.1 these names keep under the same rule: within `/1` a name only gains, and none is
+renamed or removed or changes its meaning. A name marked "warned" has a weaker promise: it stays
+where it is, and a move or rename is warned of, with a deprecation warning, one release before it
+lands. `sampler` and `executor` are otherwise private modules.
+
+| Name | Promise |
+|---|---|
+| `poisson_prove.stats.wilson` | kept |
+| `poisson_prove.stats.WilsonInterval` | kept |
+| `poisson_prove.stats.fisher_test` | kept |
+| `poisson_prove.stats.interval_rd` | kept |
+| `poisson_prove.stats.mde_two_proportion` | kept |
+| `poisson_prove.stats.holm` | kept |
+| `poisson_prove.stats.kaplan_meier` | kept |
+| `poisson_prove.stats.KMCurve` | kept |
+| `poisson_prove.stats.POWER` | kept |
+| `poisson_prove.stats.WILSON_LEVEL` | kept |
+| `poisson_prove.sampler.SweepSpec` | kept |
+| `poisson_prove.store.EpisodeRecord` | kept |
+| `poisson_prove.store.StoreError` | kept |
+| `poisson_prove.store.RunManifest` | kept |
+| `poisson_prove.store.RunTally` | kept |
+| `poisson_prove.store.Store.create_run` | kept |
+| `poisson_prove.store.Store.append` | kept |
+| `poisson_prove.store.Store.mark_complete` | kept |
+| `poisson_prove.store.Store.count` | kept |
+| `poisson_prove.store.Store.runs` | kept |
+| `poisson_prove.store.Store.tally` | kept |
+| `poisson_prove.store.EpisodeRecord.from_episode` | kept |
+| `poisson_prove.store.EpisodeRecord.errored` | kept |
+| `poisson_prove.chaos.position` | kept |
+| `poisson_prove.trace.from_otel` | kept |
+| `poisson_prove.trace.KINDS` | kept |
+| `poisson_prove.executor.plan` | warned: stays where it is; a move or rename is warned of one release before it lands |
+
+### Calls
+
+A bare name is given by place, a name with `=` by keyword.
+
+| Call | Takes | Gives |
+|---|---|---|
+| `poisson_prove.stats.wilson(k, n, level=)` | whole numbers | a `WilsonInterval` with `lo`, `hi`, `level` and `method` |
+| `poisson_prove.stats.fisher_test(events_a, n_a, events_b, n_b)` | whole numbers | a pair whose second item is the two-sided p-value |
+| `poisson_prove.stats.interval_rd(events_a, n_a, events_b, n_b, alpha=)` | whole numbers | a pair `(lo, hi)` on the share of b minus the share of a |
+| `poisson_prove.stats.mde_two_proportion(p_a, n_a, n_b, alpha=, power=)` | a share and two sizes | a float: `NaN` at a share of 1; exactly `1.0 - p_a` when even the largest rise would not be caught |
+| `poisson_prove.stats.holm(p, q)` | p-values, a tuple of plain Python numbers among them | adjusted p-values, one per input, in the input's order |
+| `poisson_prove.stats.kaplan_meier(t, observed)` | times and whether each ended in the event, tuples of plain Python numbers and bools among them | a `KMCurve` |
+| `poisson_prove.stats.KMCurve.at(t)` | one number | a float |
+| `poisson_prove.store.Store.create_run(manifest, produced_by=)` | a `RunManifest` and what made the run | the run opened, `partial` |
+| `poisson_prove.chaos.position(name, attempt=)` | a step's name and its 1-based attempt | a block every call inside is keyed on |
+| `poisson_prove.trace.from_otel(payload)` | an OpenTelemetry trace as JSON | a `Trace` |
+
+### Stored spans
+
+`Store.read(run, meta=False, trace="envelope")` gives one further column, `trace`, last: each
+row's envelope. The envelope is the full trace less its observation values: each span's `input`
+and `output`, and the attributes routed out of it. Each stored span keeps these fields:
+
+| Span field | Holds |
+|---|---|
+| `kind` | `str`: one of `KINDS` |
+| `name` | `str`; for an imported span, its `gen_ai.tool.name`, else its `gen_ai.request.model`, else its own name |
+| `parent_id` | `str` or `None` |
+| `span_id` | `str` |
+| `start_ns` | `int` |
+| `end_ns` | `int` or `None` |
+| `error` | `str` or `None`; for an imported span with an error status, the status message when it has one, ahead of `error.type`, else `error.type`, else `STATUS_CODE_ERROR`. When a message is given the `error.type` is not kept |
+| `operation` | `str` or `None` |
+| `step_name` | `str` or `None` |
+| `attrs` | `dict` |
+| `tokens` | `dict` or `None` |
+| `attempt` | `int` or `None` |
+
+What stays in `attrs`: every attribute but those below. A key on a `field` row is read into that
+field and is not in `attrs`; a key on an `out` row is in the full trace and not in the envelope,
+and so is a cut value's wrapper and any other value over 8,192 bytes
+(`OBSERVATION_ROUTING_BYTES`), a string by its UTF-8 and anything else by its JSON. A key ending in
+`.` stands for every key under it. So a short attribute such as `poisson.simulated_user`,
+`tool.name`, `graph.node.id` or `agent.name` stays, unless the run's own `max_observation_bytes`
+cuts it.
+
+The keys routed out are a closed list within `/1`: a key added to them is a `/2`. The keys read
+into a field are an open list: a later release may read more of them, and a key lifted into a
+field in a later release is also kept in `attrs`, so no reader loses an attribute it saw there.
+
+| Key | Where it goes |
+|---|---|
+| `gen_ai.request.model` | field: `name`, when no tool name is given |
+| `gen_ai.tool.name` | field: `name` |
+| `gen_ai.usage.input_tokens` | field: `tokens` |
+| `gen_ai.usage.output_tokens` | field: `tokens` |
+| `gen_ai.operation.name` | field: `operation` and `kind` |
+| `code.file.path` | field: `code` |
+| `code.function.name` | field: `code` |
+| `code.line.number` | field: `code` |
+| `error.type` | field: `error` |
+| `openinference.span.kind` | field: `kind` and `operation` |
+| `traceloop.span.kind` | field: `kind` and `operation` |
+| `graph.node.name` | field: `step_name` |
+| `poisson_prove.step_name` | field: `step_name` |
+| `poisson_prove.outcome` | field: `outcome` |
+| `poisson_prove.outcome_by` | field: `outcome_by` |
+| `poisson_prove.attempt` | field: `attempt` |
+| `poisson_prove.gate` | field: `gate` |
+| `gen_ai.input.messages` | out |
+| `gen_ai.output.messages` | out |
+| `gen_ai.tool.call.arguments` | out |
+| `gen_ai.tool.call.result` | out |
+| `traceloop.entity.input` | out |
+| `traceloop.entity.output` | out |
+| `input.value` | out |
+| `output.value` | out |
+| `poisson_prove.logprobs` | out |
+| `gen_ai.prompt.` | out |
+| `gen_ai.completion.` | out |
+| `llm.input_messages.` | out |
+| `llm.output_messages.` | out |
+| `poisson_prove.run_id` | stays, whatever its size |
+| `poisson_prove.episode` | stays, whatever its size |
+
+### Files and tables another tool reads
+
+The page bundle a report links, `style.css` and `ui.js`, ships as package resources in
+`poisson_prove/_ui_bundle`. A saved table (`poisson.table/1`) has its nine key columns first, in
+the artifact format's order; extra columns may follow the nine key columns, and a reader ignores
+a column it does not know.
 
 ## One conversation
 

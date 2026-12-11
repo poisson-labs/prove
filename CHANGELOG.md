@@ -4,6 +4,100 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.7.1 — Unreleased
+
+### Added
+
+- Promises for the Python names other tools read, on `docs/stability.md` under "The Python
+  names". They keep under the page's rule: within `/1` a name only gains, and none is renamed,
+  removed or changes its meaning.
+  - Ten names of `poisson_prove.stats`: `wilson`, `WilsonInterval`, `fisher_test`,
+    `interval_rd`, `mde_two_proportion`, `holm`, `kaplan_meier`, `KMCurve`, `POWER` and
+    `WILSON_LEVEL`, with what each call takes by place and by keyword and what it gives: among
+    them that `holm` and `kaplan_meier` take tuples of plain Python values, and that
+    `mde_two_proportion` gives `NaN` at a share of 1 and exactly `1.0 - p_a` when even the largest
+    rise would not be caught.
+  - The store's write path: `Store.create_run`, `append`, `mark_complete`, `count`, `runs` and
+    `tally`, `EpisodeRecord` with `from_episode` and `errored`, `StoreError`, `RunManifest` and
+    `RunTally`; `sampler.SweepSpec`; `chaos.position`; `trace.from_otel` and `trace.KINDS`.
+    `executor.plan` has a weaker promise: it stays where it is, and a move or rename is warned of
+    one release before it lands. `sampler` and `executor` stay private modules apart from these
+    two names (`docs/python.md`).
+  - What a stored span holds: its twelve fields and their types; that `Store.read(run,
+    meta=False, trace="envelope")` gives each row's envelope in a last column, `trace`, and that
+    the envelope is the full trace less each span's `input` and `output` and the attributes routed
+    out of it; which attribute keys are read into a field, which are routed out (and a value over
+    8,192 bytes), and that every other attribute stays in `attrs`. The keys routed out are a closed
+    list within `/1`. The keys read into a field are an open list: a later release may read more,
+    and a key it starts to read into a field is also kept in `attrs`, so no reader loses an
+    attribute it saw. An imported span's `error` is its status message when it has one, else its
+    `error.type`, as in 0.7.0.
+  - The page bundle a report links (`style.css` and `ui.js` in `poisson_prove/_ui_bundle`), and
+    that a saved table's nine key columns come first and extra columns may follow them.
+
+### Changed
+
+- `poisson-prove --version` and `python -m poisson_prove --version` answer before the command's
+  own modules load: numpy, pandas, pyarrow and scipy are no longer imported to print the version
+  line, so the first `--version` after an install is fast. The line is unchanged. The console
+  script now starts in `poisson_prove._start:main`, which hands every other command to
+  `poisson_prove.cli:main`.
+
+### Fixed
+
+- A comparison or an attribution read at a level above 0.5 (`--q 0.8`, say) could count a
+  condition whose share fell as a rise: above 0.5 both of a condition's one-sided adjusted values
+  can be below the level, and the rise was looked at first. A `diff` could then say `worse` while
+  the cell's own direction was `lower`, and `check --fail-on worse` passed. A condition now counts
+  once, in the direction of its smaller one-sided p-value, in `diff`, `check` and an
+  attribution's rows. Below 0.5 nothing changes.
+- `poisson_prove.attribution.read_plan` refuses, as `gate` and `attribute` do, plans they used to
+  raise an uncaught `ValueError` or `DiffError` on: a budget of a number of stages other than 1
+  (`mode_not_built` for more, `plan_invalid` for none), no event, an event named twice, a tested
+  change named twice, and a `q` outside 0 to 1 (each `plan_invalid`, with the key). It also
+  refuses a `power` outside 0 to 1 and an `accepted_change` of 0 or less or over 1
+  (`plan_invalid`), which were read and gave a word at a power or a change that means nothing. A pin list that
+  names its arm or its candidate must name its own (`pins_not_isolated`), so two `only-<key>` arms'
+  lists swapped whole are refused.
+- `gate`'s docstring and `docs/python.md` said it saves nothing. It saves no result, but like a
+  comparison it adds the runs it read to `~/.cache/poisson-prove/compared.jsonl`, as `attribute`
+  does on every call.
+- `docs/stability.md`, `docs/artifact-format.md`, `docs/attribution.md` and
+  `docs/cli-look-notes.md` corrected where they said more or less than the code does: which keys
+  of a comparison and a check can differ from 0.6.0's for the same two runs; `verdict_limit` and
+  `n_verdict_only`; which keys of an attribution's plan are required, checked or kept as given,
+  when `no_offset_assumed` and `gate_blind` are stated, and an unnamed run's `run_name` in its
+  `peeking`; when `diff` on an attribution's two gate runs gives the gate's word; what a
+  `sweep --try` exit 1 says about whether the rollout was called; and the places Prove's printed
+  lines and exit codes differ from the shared command-line rules.
+
+### Corrections to the 0.7.0 entry
+
+- It said `verdict_limit` does not change from 0.6.0's. It can: it is read over the conditions
+  the verdict does not count, and a condition that counted in 0.6.0 may not count now.
+- It said a condition that counts does so in the direction it did in 0.6.0. Above a level of 0.5,
+  0.7.0 could count a condition that fell as a rise; 0.7.1 fixes that (above).
+- It said `diff` on an attribution's two gate runs counts the conditions the gate counts. That
+  holds when `diff` is read at the level the gate was tested at (the plan's `q` over the attempts
+  planned when a sequence was declared), the two runs hold only the plan's scenarios, and no
+  condition of the plan has every episode errored in either run.
+- Under the log-rank test a condition's one-sided p-values are taken the way its hazards moved,
+  which can differ from the way its share at the horizon moved.
+- Besides `check --fail-on`, `check` without it, `compare.check` and `compare.diff` follow the
+  new rule, so a check's `passed`, its `verdict`, its sentence and its exit code (0 where 0.6.0
+  gave 4) can differ for the same two runs, as can a comparison's `comparison_verdict`,
+  `sentence`, `fragility_note` and the cells and summary of `serve --json`. A saved check's table
+  also gains the metric `q_holm_one_sided`. For a comparison saved before 0.7.0 the dashboard and
+  the terminal app show `q_holm` alone, as it has no other value; the terminal app shows Holm's
+  value on a condition's own screen, not in its conditions table.
+- It said adding attribution changes no existing command or saved result. `gate` saves nothing
+  and `attribute` saves only its own result, but both add the runs they read to the record
+  comparisons keep, so a partial run an
+  attribution read and that is resumed later is marked as resumed after a comparison, and later
+  comparisons of it carry that `peeking` mark. This is by design: an attribution reads the run's
+  results as a comparison does. It also said `docs/artifact-format.md` gives every key; the plan's
+  nested values are kept as the writer gave them, so a key the writer added there is kept too.
+
 ## 0.7.0 — 2026-12-09
 
 ### Changed

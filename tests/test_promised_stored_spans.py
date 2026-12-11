@@ -19,6 +19,12 @@ records its spans, and from an OpenTelemetry trace imported with ``from_otel``. 
 envelope is computed from the page's own routing table, so a page and a build that disagree fail.
 
 Amendment 2026-12-10 (PR-8, PR-10, PR-12 P-8): written for 0.7.1's promises.
+
+Amended 2026-12-10 (PA-2): the observation keys stay a closed list within ``/1``; the lifted keys
+are an open list under one rule the page states, that a key lifted into a field in a later release
+is also kept in ``attrs``. The lifted-key test now holds that every key the build lifts is on the
+page and that the page states that rule; a new test holds the rule for today's build, a key on
+neither list staying in ``attrs``.
 """
 
 from __future__ import annotations
@@ -333,12 +339,44 @@ def test_the_page_routes_every_observation_key_of_the_build_out() -> None:
         assert probe in trace.OBSERVATION_KEYS and page_says_out(probe, keys), probe
 
 
-def test_the_page_lists_every_key_the_build_reads_into_a_field_and_no_other() -> None:
-    """The lifted keys are a closed list on the page: a key the build lifts that the page does not
-    name, or one the page names that the build keeps, fails by its name."""
+def test_the_page_lists_every_key_the_build_reads_into_a_field_and_states_the_copy_rule() -> None:
+    """The lifted keys are an open list on the page: every key the build lifts today is on it (a
+    key the build lifts that the page does not name, or one the page says is lifted that the build
+    keeps, fails by its name), and the page says that a key lifted into a field in a later release
+    is also kept in ``attrs``."""
     lifted = {k for k, where in page_keys().items() if where == "field"}
     build = set(trace._LIFTED_KEYS)
     assert lifted == build, {"not on the page": sorted(build - lifted), "not lifted": sorted(lifted - build)}
+    sentences = re.split(r"(?<=[.:;])\s+", flat(body()))
+    rule = [
+        s for s in sentences
+        if "later release" in s.lower() and "lifted" in s.lower() and "`attrs`" in s and re.search(r"\balso\b", s)
+    ]
+    assert rule, "the page does not say a key lifted in a later release is also kept in attrs"
+
+
+#: Keys on neither of the page's lists, as another tool might set them.
+NEITHER = {"llm.token_count.prompt": 12, "agent.name": "planner", "custom.flag": True, "graph.node.id": "n1"}
+
+
+def test_a_key_on_neither_list_stays_in_attrs_of_the_span_and_of_the_envelope() -> None:
+    """The copy rule as today's build can hold it: a key the page neither lifts nor routes out is
+    kept in ``attrs`` when imported and stays in the envelope."""
+    keys = page_keys()
+    for key in NEITHER:
+        assert key not in keys and not page_says_out(key, keys), key
+        assert key not in trace._LIFTED_KEYS and key not in trace.OBSERVATION_KEYS, key
+
+    def value(v: Any) -> dict[str, Any]:
+        if isinstance(v, bool):
+            return {"boolValue": v}
+        return {"intValue": str(v)} if isinstance(v, int) else {"stringValue": v}
+
+    imported = trace.from_otel([{"spanId": "aa", "name": "s", "startTimeUnixNano": "1", "endTimeUnixNano": "2",
+                                 "attributes": [{"key": k, "value": value(v)} for k, v in NEITHER.items()]}])
+    assert {k: imported.spans[0].attrs.get(k) for k in NEITHER} == NEITHER
+    envelope, _ = trace.split(imported)
+    assert {k: envelope["spans"][0]["attrs"].get(k) for k in NEITHER} == NEITHER
 
 
 def test_the_routing_stamps_stay_whatever_their_size() -> None:

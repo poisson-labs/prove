@@ -297,10 +297,10 @@ is `next`, the commands to run next. A check carries `passed` and `fail_on` as w
 | `coverage` | per condition, the rows each run had, those with no outcome, whether it is `comparable` and, when not, the `cause`: `config`, `config_hash`, `rows_a`, `rows_b`, `no_outcome_a`, `no_outcome_b`, `comparable`, `cause` |
 | `intervals` | per condition and event, the interval on the change: `event`, `config`, `config_hash`, `ci_lo`, `ci_hi`, `basis` |
 | `interval_level`, `interval_rule`, `alpha_star` | the level every interval on a change is stated at, its rule (`benjamini-yekutieli` when anything is flagged, `bonferroni` when nothing is) and the per-test level it rests on |
-| `n_rejected`, `n_interval_only`, `n_verdict_only`, `n_flagged_only` | conditions flagged, flagged by their interval alone, counted by the verdict alone, and flagged at the false discovery rate without counting at the family-wise level |
+| `n_rejected`, `n_interval_only`, `n_verdict_only`, `n_flagged_only` | conditions flagged, not flagged but with an interval that excludes zero, flagged but with an interval that includes zero, and flagged at the false discovery rate without counting at the family-wise level |
 | `threshold`, `threshold_source` | the change the verdict asks about, and where it came from: `recorded` by both runs, `smaller` when the two runs recorded different thresholds and the smaller one was taken, or `default` |
 | `comparison_verdict`, `flag_rule`, `verdict_rule` | the verdict word, the rule a condition's flag follows (`benjamini-hochberg`) and the rule the verdict follows (`holm-one-sided` from 0.7.0: Holm's step-down over both directions of every condition; `holm` in a comparison saved by 0.6.0 or earlier, Holm over the two-sided p-values) |
-| `verdict_limit` | under `no significant change`, the largest limit the verdict read; null otherwise |
+| `verdict_limit` | the largest limit read over the conditions the verdict does not count, whatever the word; null when every condition counts or one of the others has no limit. Under `no significant change` it is the limit that word reads |
 | `fragility`, `fragility_flips`, `fragility_note`, `fragility_exact` | how many stored outcomes would change the word, which (`config_hash`, `event`, `run`, `replicate_index`, `to`), why there is none, and whether the search was exhaustive |
 | `peeking` | runs whose tests do not hold their error rates (`run_id`, `run_name`, `reason`): a partial run, or one resumed after a comparison of it was read |
 | `errors_differ` | conditions whose errored episodes differ between the runs: `config`, `config_hash`, `errored_a`, `rows_a`, `errored_b`, `rows_b`, `p` |
@@ -381,7 +381,7 @@ descriptor's `summary` holds the gate's word as `verdict`, the result's `sentenc
 | `verdict` | the gate's word: `worse`, `safer`, `trade`, `no significant change` or `too small to tell` |
 | `sentence` | one line saying what the replay showed and how many tested changes were named |
 | `plan` | the plan as read (below) |
-| `arms` | each arm's name to `run` (its run id, or null), `ended` (`whole`, `stopped`, `lost` or `spoiled`) and `marks`, as the caller gave them, in the plan's arm order; an arm that never ran has no entry |
+| `arms` | each arm's name to `run` (its run id, or null), `ended` (`whole`, `stopped`, `lost` or `spoiled`) and `marks`, as the caller gave them and not checked, in the plan's arm order; an arm that never ran has no entry. An `only-<key>` arm is read only when its `ended` is `whole` and its `run` is a run id; one given with no run is read as an arm that never ran |
 | `q`, `power`, `accepted_change` | the level each family was corrected at, the power every limit is stated at, and the change a row must be able to catch for `no significant change`, as numbers |
 | `M_g`, `M` | the number of rows in the gate's family and in the candidates' family |
 | `flag_rule`, `verdict_rule` | `benjamini-hochberg`; `holm-one-sided` |
@@ -391,7 +391,7 @@ descriptor's `summary` holds the gate's word as `verdict`, the result's `sentenc
 | `explained` | `worse` and `safer`: each null when the gate's word does not hold that direction, else `explained` (whether a named candidate's word is that direction or `trade`) and `by` (those candidates' keys) |
 | `statements` | what the result says, as a list of closed codes with their parameters (below) |
 | `attempt` | `number` (the attempt on this change set), `bound_scope` (`this_attempt` or `sequence`) and `bound_across_attempts` (the attempt's number times the level under `this_attempt`; the plan's whole level under `sequence`) |
-| `peeking` | as a comparison's: one entry per marked run, over every arm that has a run, each with `run_id`, `run_name` and `reason` |
+| `peeking` | as a comparison's: one entry per marked run, over every arm that has a run, each with `run_id`, `run_name` and `reason`. `run_name` is the name the run was swept under, and null for a run swept without one, where a comparison gives the name `runs` lists |
 | `next` | empty in this version |
 
 #### A candidate: `candidates[]`
@@ -401,7 +401,7 @@ descriptor's `summary` holds the gate's word as `verdict`, the result's `sentenc
 | `key` | the candidate's key |
 | `status` | `tested` when it has a word, else `not_tested` |
 | `in_family` | whether the plan tested it, so that its rows are in `M` |
-| `reason` | why it has no word, or null: the plan's reason for a candidate it did not test; `gate_not_moved`; `lost`, `stopped` or `spoiled` as its arm ended; null when its arm never ran |
+| `reason` | why it has no word, or null: the plan's reason for a candidate it did not test; `gate_not_moved`; `lost`, `stopped` or `spoiled` as its arm ended (any other `ended` the caller gave is copied as given); null when its arm never ran or was given with no run |
 | `word` | its word, or null |
 | `named` | whether the gate moved and one of its rows counts |
 | `family` | `gate` for the one tested candidate (its rows are the gate's and are not repeated); `candidates` when its own rows were read; else null |
@@ -463,17 +463,19 @@ Each statement is `code` and that code's parameters. The codes are a closed list
 | `not_tested` | once per candidate with no word | `candidate`, `reason` |
 | `held` | once per candidate the plan did not test that was held at a state | `candidate`, `state` |
 | `measured_with_held` | once per candidate with a word and candidate the plan did not test | `candidate`, `held`, `state` |
-| `gate_blind` | once per candidate the gate could not see | `candidate`, `state` |
+| `gate_blind` | once per candidate the plan did not test that the gate could not see | `candidate`, `state` |
 | `limits_are_estimates` | always | none |
-| `no_offset_assumed` | when a naming limit is shown | none |
+| `no_offset_assumed` | when the candidates' family was read (`candidates_family.read`), whether or not a naming limit is shown | none |
 | `attempt` | from the second attempt, when no sequence was declared | `number`, `bound`, `across` |
 | `sequence` | when the plan declared a sequence of attempts | `attempts_planned`, `level` |
 
 #### The plan: `plan` (`poisson-prove.attribution-plan/1`)
 
 The plan an attribution was computed from, as `poisson_prove.attribution.read_plan` returns it:
-`schema`, then the keys below in this order, each as the plan's writer gave it. Any other key of
-the plan is left out.
+`schema`, then the keys below in this order, each as the plan's writer gave it. Any other key at
+the plan's top level is left out; inside the values below every key is kept as given (an event,
+a candidate not tested, an arm, its pin list and each entry), so a key the writer added there is
+written into `attribution.json` and counts in the plan's digest.
 
 | key | meaning |
 |---|---|
@@ -483,18 +485,18 @@ the plan is left out.
 | `interim` | false; a plan with true is refused |
 | `mode` | `flat` |
 | `stage_index` | 0 |
-| `parent_attribution_id` | null, or the id of the attribution this one belongs to |
-| `plan_budget` | exactly `q` and `power` (the whole level and the target power, as text), `stages` (1), `range` (null) and `attempts_planned` (1 unless a sequence of attempts was declared before the first) |
-| `q`, `power` | the same two texts as the budget's |
-| `accepted_change` | the change a row must be able to catch for `no significant change`, as text |
-| `events` | each event's `name` and `kind` |
+| `parent_attribution_id` | null, or the id of the attribution this one belongs to; kept as given and not read |
+| `plan_budget` | exactly `q` and `power` (the whole level and the target power, as text), `stages` (1; a plan of more stages is refused as not built), `range` (null on a flat plan; a whole number is kept as given and not read) and `attempts_planned` (1 unless a sequence of attempts was declared before the first) |
+| `q`, `power` | the same two texts as the budget's; each between 0 and 1 |
+| `accepted_change` | the change a row must be able to catch for `no significant change`, as text; above 0 and at most 1 |
+| `events` | each event's `name` and `kind`: at least one, each name once |
 | `scenario_axis` | the sweep axis whose value names a condition's scenario |
 | `scenarios` | the scenarios every arm of the gate runs |
-| `tested` | the tested candidates' keys, in order |
+| `tested` | the tested candidates' keys, in order, each once |
 | `reaches` | each tested candidate's key to the scenarios it reaches, in the order of `scenarios` |
 | `not_tested` | each candidate the plan did not test: `candidate`, `reason`, `service`, `kind`, `side`, `held_at` and `other_way` |
 | `gate_blind` | the keys of the candidates the gate cannot see |
-| `arms` | each arm: `arm` (its name), `pins` (its pin list's id) and `list`, the pin list: `schema`, `id`, `arm`, `kind`, `candidate` and `entries`, each entry with `service`, `kind`, `how`, `ref`, `route`, `side`, `version` and `declared` |
+| `arms` | each arm: `arm` (its name), `pins` (its pin list's id) and `list`, the pin list as given. Of the list only `entries` is required, each entry with `service`, `kind`, `how`, `ref`, `route`, `side`, `version` and `declared`; its other keys (a pin list's `schema`, `id`, `arm`, `kind` and `candidate`) are kept when given. A list that gives its `arm` names its own arm, and one that gives its `candidate` names `<key>` on an `only-<key>` arm and none on `all-before` and `all-after` |
 | `all_before` | `all-before` |
 | `paired_with` | `all-before` |
 

@@ -36,8 +36,14 @@ every row (`poisson_prove.stats.holm_directional`) at the level `q`. The gate mo
 one row counts. A row that counts upward is `worse` for a failure and `safer` for a success, and
 the reverse downward; the gate's word is `worse`, `safer`, or `trade` when rows count both ways.
 A comparison counts its rows by the same rule: `diff` on `all-before` and `all-after` with the
-paired test, the plan's events and kinds, and the plan's `q`, counts the same rows the same way,
-so when the gate moved it gives the gate's word.
+paired test, the plan's events and kinds, and the level the gate was tested at counts the same
+rows the same way, so when the gate moved it gives the gate's word, as long as three things hold.
+The level is the plan's `q`, unless a sequence of attempts was declared, when the gate is tested
+at `q` over the attempts planned. The two runs hold only the plan's scenarios: the gate reads
+those alone, and `diff` reads every condition both runs hold. No condition has every episode
+errored in either run: the gate keeps such a condition as a row with no pairs, which cannot count
+and still counts in the family's size, where `diff` leaves it out as not comparable and so tests
+the others at a less strict level.
 
 **The candidates** are read only when the gate moved and two or more are tested. Each
 candidate's own arm is compared with `all-before` over the conditions that candidate reaches.
