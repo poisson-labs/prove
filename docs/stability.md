@@ -436,7 +436,7 @@ A bare name is given by place, a name with `=` by keyword.
 | `poisson_prove.stats.KMCurve.at(t)` | one number | a float |
 | `poisson_prove.store.Store.create_run(manifest, produced_by=)` | a `RunManifest` and what made the run | the run opened, `partial` |
 | `poisson_prove.chaos.position(name, attempt=)` | a step's name and its 1-based attempt | a block every call inside is keyed on |
-| `poisson_prove.trace.from_otel(payload)` | an OpenTelemetry trace as JSON | a `Trace` |
+| `poisson_prove.trace.from_otel(payload)` | an OpenTelemetry trace parsed from JSON: an OTLP/JSON mapping, or a list of span mappings. JSON text (`str` or `bytes`) is refused with `TypeError` | a `Trace` |
 
 ### Stored spans
 
@@ -459,13 +459,59 @@ and `output`, and the attributes routed out of it. Each stored span keeps these 
 | `tokens` | `dict` or `None` |
 | `attempt` | `int` or `None` |
 
-What stays in `attrs`: every attribute but those below. A key on a `field` row is read into that
-field and is not in `attrs`; a key on an `out` row is in the full trace and not in the envelope,
-and so is a cut value's wrapper and any other value over 8,192 bytes
-(`OBSERVATION_ROUTING_BYTES`), a string by its UTF-8 and anything else by its JSON. A key ending in
-`.` stands for every key under it. So a short attribute such as `poisson.simulated_user`,
-`tool.name`, `graph.node.id` or `agent.name` stays, unless the run's own `max_observation_bytes`
-cuts it.
+What stays in `attrs`: every attribute but those below.
+
+- The `field` rows apply to a span imported from OpenTelemetry (`from_otel`, and so every span
+  `[capture]` stores): a key on a `field` row is read into that field and is not in `attrs`. A
+  span made with `record()` keeps the `attrs` it was given as given, these keys among them; its
+  fields come from `record()`'s own arguments.
+- The `out` rows apply to every span: a key on an `out` row is in the full trace and not in the
+  envelope, and so is a cut value's wrapper (a mapping whose one key is `poisson_prove.truncated`)
+  and any other value over 8,192 bytes (`OBSERVATION_ROUTING_BYTES`), a string by its UTF-8 and
+  anything else by its JSON. A key ending in `.` stands for every key under it and not for the bare
+  key: a bare `gen_ai.prompt` stays unless its size routes it out.
+- The two `stays` rows, the routing stamps, stay whatever their size.
+
+So a short attribute such as `poisson.simulated_user`, `tool.name`, `graph.node.id` or
+`agent.name` stays, unless the run's own `max_observation_bytes` cuts it.
+
+On an imported span, also:
+
+- An older spelling is read as the key it stands for, and is not in `attrs` under either name
+  (the table below). A span that gives both spellings is read by the current one, and the older
+  one is dropped.
+- A key under the prefix the earlier private builds used is read as the same key under
+  `poisson_prove.`: that prefix's `step_name` into `step_name`, and any other one kept in `attrs`
+  under its `poisson_prove.` name. A span that gives both is read by the `poisson_prove.` one.
+- `error.type` on a span without an error status sets no field: it is kept in `attrs` as
+  `poisson_prove.error_type`. On a span with an error status it is read into `error` as that row
+  says.
+- `openinference.span.kind` of `GUARDRAIL`, in any case, sets `gate` to `emitted`.
+- The import adds two attributes of its own: `otel.trace_id`, the span's trace id when it has
+  one, and `otel.status_code`, `OK`, `ERROR` or `UNSET`.
+- With `[capture]`'s `content = false`, the default, the content keys are dropped before the
+  import, so they are in neither the full trace nor the envelope: `gen_ai.input.messages`,
+  `gen_ai.output.messages`, the bare keys `gen_ai.prompt`, `gen_ai.completion`,
+  `traceloop.entity.input`, `traceloop.entity.output`, `llm.input_messages` and
+  `llm.output_messages` with every key under each of them, and on a model call `input.value` and
+  `output.value` (`CONTENT_KEYS`; [What capture stores](what-capture-stores.md)).
+
+| Older spelling | Read as |
+|---|---|
+| `code.filepath` | `code.file.path` |
+| `code.function` | `code.function.name` |
+| `code.lineno` | `code.line.number` |
+| `gen_ai.usage.prompt_tokens` | `gen_ai.usage.input_tokens` |
+| `gen_ai.usage.completion_tokens` | `gen_ai.usage.output_tokens` |
+| `llm.usage.prompt_tokens` | `gen_ai.usage.input_tokens` |
+| `llm.usage.completion_tokens` | `gen_ai.usage.output_tokens` |
+| `llm.request.model` | `gen_ai.request.model` |
+| `llm.request.type` | `gen_ai.operation.name` |
+| `exception.type` | `error.type` |
+
+An envelope stored by a build before 0.1.0, whose spans lack the later fields (`operation`,
+`step_name`, `attempt` and others), comes back from `trace="envelope"` as it was stored; the full
+read gives those fields as `None`. Every release from 0.1.0 on stores them.
 
 The keys routed out are a closed list within `/1`: a key added to them is a `/2`. The keys read
 into a field are an open list: a later release may read more of them, and a key lifted into a

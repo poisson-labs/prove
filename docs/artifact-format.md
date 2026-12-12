@@ -487,16 +487,16 @@ written into `attribution.json` and counts in the plan's digest.
 | `stage_index` | 0 |
 | `parent_attribution_id` | null, or the id of the attribution this one belongs to; kept as given and not read |
 | `plan_budget` | exactly `q` and `power` (the whole level and the target power, as text), `stages` (1; a plan of more stages is refused as not built), `range` (null on a flat plan; a whole number is kept as given and not read) and `attempts_planned` (1 unless a sequence of attempts was declared before the first) |
-| `q`, `power` | the same two texts as the budget's; each between 0 and 1 |
+| `q`, `power` | the same two texts as the budget's; each between 0 and 1. A `q` so small that a row's level over the runs' family comes out as zero is refused by `gate` and `attribute` once they have read the runs |
 | `accepted_change` | the change a row must be able to catch for `no significant change`, as text; above 0 and at most 1 |
 | `events` | each event's `name` and `kind`: at least one, each name once |
 | `scenario_axis` | the sweep axis whose value names a condition's scenario |
 | `scenarios` | the scenarios every arm of the gate runs |
 | `tested` | the tested candidates' keys, in order, each once |
 | `reaches` | each tested candidate's key to the scenarios it reaches, in the order of `scenarios` |
-| `not_tested` | each candidate the plan did not test: `candidate`, `reason`, `service`, `kind`, `side`, `held_at` and `other_way` |
+| `not_tested` | each candidate the plan did not test: `candidate`, `reason`, `service`, `kind`, `side`, `held_at` and `other_way`. `candidate` is its key, as text, named once and not also in `tested`; `held_at` is `before`, `after`, or null for one that runs outside the replay |
 | `gate_blind` | the keys of the candidates the gate cannot see |
-| `arms` | each arm: `arm` (its name), `pins` (its pin list's id) and `list`, the pin list as given. Of the list only `entries` is required, each entry with `service`, `kind`, `how`, `ref`, `route`, `side`, `version` and `declared`; its other keys (a pin list's `schema`, `id`, `arm`, `kind` and `candidate`) are kept when given. A list that gives its `arm` names its own arm, and one that gives its `candidate` names `<key>` on an `only-<key>` arm and none on `all-before` and `all-after` |
+| `arms` | each arm: `arm` (its name), `pins` (its pin list's id) and `list`, the pin list as given. Of the list only `entries` is required, each entry with `service`, `kind`, `how`, `ref`, `route`, `side`, `version` and `declared`; its other keys (a pin list's `schema`, `id`, `arm`, `kind` and `candidate`) are kept when given. A list that gives its `arm`, null included, names its own arm. A list that gives its `candidate` as text names `<key>` on an `only-<key>` arm and none on `all-before` and `all-after`; a null `candidate` names no candidate, and such a list is checked by its `arm` and its pins. So two `only-<key>` lists swapped whole are refused when they give their `arm` or their `candidate` |
 | `all_before` | `all-before` |
 | `paired_with` | `all-before` |
 

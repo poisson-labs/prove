@@ -167,7 +167,10 @@ gives every key of the plan and of the saved result.
 
 `gate`, `attribute` and `read_plan` answer a plan or runs they cannot judge with a `Refused`;
 they raise only the store's own errors (a run the store does not hold, a newer format, a store
-that cannot be written).
+that cannot be written). A `q` so small that a row's level comes out as zero (`q` over a family's
+rows underflows) cannot be told from the plan alone, since a family's size is the runs'
+conditions times the events: `read_plan` reads it, and `gate` and `attribute` refuse it
+(`plan_invalid`, `q`) once they have read the runs.
 
 <!-- docs-check: run -->
 ```python
