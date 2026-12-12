@@ -1717,7 +1717,15 @@ def from_otel(payload: Mapping[str, Any] | Iterable[Mapping[str, Any]]) -> Trace
 
     Unusable spans are dropped, counted and logged at WARNING on the ``poisson_prove.trace``
     logger, one record per span: data loss is never silent and never fatal.
+
+    JSON text is refused with ``TypeError``: iterated, a string is its characters, none of them a
+    span, and the trace would come back empty with nothing said. Parse it first (``json.loads``).
     """
+    if isinstance(payload, (str, bytes, bytearray)):
+        raise TypeError(
+            "from_otel takes an OpenTelemetry trace parsed from JSON (a mapping, or a list of span "
+            f"mappings), not JSON text ({type(payload).__name__}): parse it first with json.loads"
+        )
     spans: list[Span] = []
     seen: set[str] = set()
     dropped = 0
