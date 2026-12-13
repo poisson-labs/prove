@@ -267,6 +267,8 @@ _BUDGET_KEYS = frozenset({"q", "power", "stages", "range", "attempts_planned"})
 _NOT_TESTED_KEYS = frozenset(
     {"candidate", "reason", "service", "kind", "side", "held_at", "other_way"}
 )
+#: Where a candidate the plan did not test was held in every arm; null is outside the replay.
+_HELD_AT = ("before", "after", None)
 _PIN_KEYS = frozenset({"service", "kind", "how", "ref", "route", "side", "version", "declared"})
 
 
@@ -380,6 +382,16 @@ def _not_well_formed(plan: Mapping[str, Any]) -> str | None:
     tested, scenarios, reaches = plan["tested"], plan["scenarios"], plan["reaches"]
     if len(set(tested)) != len(tested):
         return "tested"
+    held = [entry["candidate"] for entry in plan["not_tested"]]
+    if (
+        not all(isinstance(key, str) for key in held)
+        or len(set(held)) != len(held)
+        or not set(held).isdisjoint(tested)
+        or any(entry["held_at"] not in _HELD_AT for entry in plan["not_tested"])
+    ):
+        # a candidate the plan did not test is a key, named once, never also tested, and held
+        # before, after, or outside the replay (null)
+        return "not_tested"
     if set(reaches) != set(tested):
         return "reaches"
     for key in tested:
@@ -401,15 +413,17 @@ def _pin_state(entry: Mapping[str, Any]) -> tuple[Any, Any, Any]:
 
 def _pins_not_isolated(plan: Mapping[str, Any]) -> str | None:
     """The first arm whose pins break the rule that every arm lists the same pins and differs
-    from all-before only in the tested changes it applies, or None. A pin list that names its
-    arm or its candidate names its own: an ``only-<key>`` arm's list names ``<key>``, and the
-    lists of all-before and all-after name none. A list that names neither cannot be told from
-    another's, so the pins themselves are all that is checked of it."""
+    from all-before only in the tested changes it applies, or None. A pin list that gives its
+    ``arm`` names its own arm, a null among them, which names no arm and so not its own. One that
+    gives its ``candidate`` names its own: an ``only-<key>`` arm's list names ``<key>``, and the
+    lists of all-before and all-after name none; a null ``candidate`` names none and is checked
+    by the list's ``arm`` and pins. A list that names neither cannot be told from another's, so
+    the pins themselves are all that is checked of it."""
     for arm in plan["arms"]:
         listed = arm["list"]
         name = str(arm["arm"])
         own_key = name[len("only-") :] if name.startswith("only-") else None
-        if listed.get("arm") is not None and listed["arm"] != name:
+        if "arm" in listed and listed["arm"] != name:
             return name
         if listed.get("candidate") is not None and listed["candidate"] != own_key:
             return name
@@ -456,11 +470,14 @@ def read_plan(plan: Mapping[str, Any]) -> dict[str, Any] | Refused:
     each as given. Every other key is dropped, so two plans that differ only in those read the
     same. A plan is refused when it is not well formed (``plan_invalid``, with the key: among
     others a ``q`` or a ``power`` outside 0 to 1, an ``accepted_change`` of 0 or less or over 1,
-    no event, an event or a tested change named twice), names a mode or a stage that is not
+    no event, an event or a tested change named twice, a candidate not tested that is also
+    tested, named twice, or held other than before, after or outside the replay), names a mode
+    or a stage that is not
     built, a plan of more than one stage among them (``mode_not_built``), tests no change
     (``no_tested_candidate``), has an event whose kind is not ``failure`` or ``success``
     (``event_kind_missing``, with the event), or has an arm that differs from all-before in more
-    or less than the changes it applies (``pins_not_isolated``, with the arm). Opens no store."""
+    or less than the changes it applies, or whose pin list names another arm (an ``arm`` given as
+    null among them) or another candidate (``pins_not_isolated``, with the arm). Opens no store."""
     key = _not_well_formed(plan)
     if key is not None:
         return Refused(reason="plan_invalid", detail=key)
@@ -956,6 +973,15 @@ class _Refusal(Exception):
         self.refused = Refused(reason=reason, detail=detail)
 
 
+def _require_level(q: float, *sizes: int) -> None:
+    """Refuse a ``q`` so small that a family of one of ``sizes`` rows tests a row at a level of
+    zero: ``q`` over the family's size underflows, and no interval or limit can be stated at it.
+    The plan alone cannot say, since a family's size is the runs' conditions times the events,
+    so this is asked once the runs are read."""
+    if any(size > 0 and q / size == 0.0 for size in sizes):
+        raise _Refusal("plan_invalid", "q")
+
+
 @dataclass(frozen=True)
 class _Run:
     """One arm's run as read from the store: its record, every conversation, and those that
@@ -1188,6 +1214,7 @@ def gate(
     kinds, _, level, power, accepted_change = _settings(read)
     try:
         found = _read_gate(store, read, all_before, all_after)
+        _require_level(level, len(found.rows))
     except _Refusal as refusal:
         return refusal.refused
     decision = decide(
@@ -1281,6 +1308,7 @@ def attribute(
     own_arms = {key: arms.get(f"only-{key}") for key in tested} if several else {}
     try:
         found = _read_gate(store, read, arms[_BEFORE]["run"], arms[_AFTER]["run"])
+        _require_level(level, len(found.rows))
         own_runs: dict[str, _Run] = {}
         for key, given in own_arms.items():
             if given is not None and isinstance(given.get("run"), str):
@@ -1297,6 +1325,7 @@ def attribute(
             if gate_only.gate["moved"] and whole:
                 rows = _own_rows(found, own_runs[key], reached, kinds, events)
             candidates.append(Candidate(key=key, n_rows=len(reached) * len(events), rows=rows))
+        _require_level(level, sum(candidate.n_rows for candidate in candidates))
     except _Refusal as refusal:
         return refusal.refused
     decision = decide(

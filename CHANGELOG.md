@@ -4,7 +4,7 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.7.1 — Unreleased
+## 0.7.1 — 2026-12-11
 
 ### Added
 
@@ -27,11 +27,15 @@ All notable changes to Poisson Prove are written here. The format follows
     meta=False, trace="envelope")` gives each row's envelope in a last column, `trace`, and that
     the envelope is the full trace less each span's `input` and `output` and the attributes routed
     out of it; which attribute keys are read into a field, which are routed out (and a value over
-    8,192 bytes), and that every other attribute stays in `attrs`. The keys routed out are a closed
+    8,192 bytes, and a cut value's wrapper), and what else stays in `attrs` or is left out of it,
+    case by case: the older spellings an import reads, a span made with `record()`, `error.type`
+    on a span without an error status, the import's own two attributes and what `[capture]` drops
+    with `content = false` (`docs/stability.md`, "Stored spans"). The keys routed out are a closed
     list within `/1`. The keys read into a field are an open list: a later release may read more,
     and a key it starts to read into a field is also kept in `attrs`, so no reader loses an
-    attribute it saw. An imported span's `error` is its status message when it has one, else its
-    `error.type`, as in 0.7.0.
+    attribute it saw. An imported span with an error status has as its `error` its status message
+    when it has one, else its `error.type`, else `STATUS_CODE_ERROR`, as in 0.7.0. An envelope
+    stored by a build before 0.1.0 comes back from the envelope read as it was stored.
   - The page bundle a report links (`style.css` and `ui.js` in `poisson_prove/_ui_bundle`), and
     that a saved table's nine key columns come first and extra columns may follow them.
 
@@ -51,14 +55,28 @@ All notable changes to Poisson Prove are written here. The format follows
   the cell's own direction was `lower`, and `check --fail-on worse` passed. A condition now counts
   once, in the direction of its smaller one-sided p-value, in `diff`, `check` and an
   attribution's rows. Below 0.5 nothing changes.
-- `poisson_prove.attribution.read_plan` refuses, as `gate` and `attribute` do, plans they used to
-  raise an uncaught `ValueError` or `DiffError` on: a budget of a number of stages other than 1
-  (`mode_not_built` for more, `plan_invalid` for none), no event, an event named twice, a tested
-  change named twice, and a `q` outside 0 to 1 (each `plan_invalid`, with the key). It also
-  refuses a `power` outside 0 to 1 and an `accepted_change` of 0 or less or over 1
-  (`plan_invalid`), which were read and gave a word at a power or a change that means nothing. A pin list that
-  names its arm or its candidate must name its own (`pins_not_isolated`), so two `only-<key>` arms'
-  lists swapped whole are refused.
+- `poisson_prove.attribution.read_plan` refuses, as `gate` and `attribute` now do, plans 0.7.0
+  could not judge. In 0.7.0 a budget of more than one stage or of none, and a plan with no event,
+  made `gate` and `attribute` raise `ValueError`, and a `q` outside 0 to 1 made both raise
+  `DiffError`. Now a budget of fewer than one stage is `plan_invalid` with `plan_budget`; more
+  than one stage, or a stage other than 0, on the `flat` mode, and the `bisection` mode, are
+  `mode_not_built`; another mode is `plan_invalid` with `mode`; no event and a `q` outside 0 to 1
+  are `plan_invalid` with the key. An event named twice was answered in 0.7.0 (or refused
+  `event_kind_conflict` when its two kinds differ), and a tested change named twice was refused
+  `pins_not_isolated`; both are now `plan_invalid`, with `events` and `tested`. A candidate the
+  plan did not test that it also tests, names twice, gives a key that is not text, or holds
+  other than `before`, `after` or null is `plan_invalid` with `not_tested`. It also refuses a
+  `power` outside 0 to 1 and an `accepted_change` of 0 or less or over 1 (`plan_invalid`), which
+  were read and gave a word at a power or a change that means nothing. `gate` and `attribute`
+  refuse a `q` so small that a row's level over the runs' family comes out as zero (`plan_invalid`,
+  `q`), on which they raised `DiffError`. A pin list that gives its `arm`, null included, must name
+  its own arm, and one that gives its `candidate` as text must name its own (`pins_not_isolated`);
+  a null `candidate` names none. So two `only-<key>` arms' lists swapped whole are refused when
+  they give their `arm` or their `candidate`.
+- `poisson_prove.trace.from_otel` handed JSON text (`str` or `bytes`) returned an empty trace and
+  said nothing, as a string iterates as its characters. It now raises `TypeError`, saying to parse
+  the text first; a parsed payload, an OTLP/JSON mapping or a list of span mappings, is read as
+  before.
 - `gate`'s docstring and `docs/python.md` said it saves nothing. It saves no result, but like a
   comparison it adds the runs it read to `~/.cache/poisson-prove/compared.jsonl`, as `attribute`
   does on every call.
@@ -96,7 +114,8 @@ All notable changes to Poisson Prove are written here. The format follows
   attribution read and that is resumed later is marked as resumed after a comparison, and later
   comparisons of it carry that `peeking` mark. This is by design: an attribution reads the run's
   results as a comparison does. It also said `docs/artifact-format.md` gives every key; the plan's
-  nested values are kept as the writer gave them, so a key the writer added there is kept too.
+  nested values and the result's `arms` entries are kept as the writer and the caller gave them,
+  so a key added there is kept too.
 
 ## 0.7.0 — 2026-12-09
 

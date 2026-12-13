@@ -240,14 +240,18 @@ def test_aws2_instances_still_shutting_down_at_the_limit_end_the_wait_without_an
     w.set_constant("_CLOUD_WAIT_S", 1.0)
     w.script_cluster(shutdown_s=60)
     w.write_spec(table=cloud_table(nodes=2))
-    t0 = time.time()
     done = w.sweep()
     assert done.code == 0, done
-    assert time.time() - t0 < 30, "the wait did not end at its limit"
-    assert {i["state"] for i in w.instances()} == {"shutting-down"}, w.instances()
-    assert done.errors == [] and terminations(w) == [], done
     record = w.record()
     assert record is not None and record["state"] == "stopped", record
+    # The wait alone, from its first read of the cloud to the stop's record: the sweep's start
+    # before it stretches with a busy machine's load and is not the wait. A wait that ignored its
+    # limit would run until the instances end their 60 s shutdown.
+    reads = [c["time"] for c in w.aws_calls() if c["argv"][:2] == ["ec2", "describe-instances"]]
+    assert reads, w.aws_calls()
+    assert float(record["stopped_at"]) - min(reads) < 30, "the wait did not end at its limit"
+    assert {i["state"] for i in w.instances()} == {"shutting-down"}, w.instances()
+    assert done.errors == [] and terminations(w) == [], done
 
 
 @pytest.mark.parametrize("ending", ["coordinator-failed", "foreign-nodes"])
