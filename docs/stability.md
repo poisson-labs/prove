@@ -481,8 +481,10 @@ On an imported span, also:
   (the table below). A span that gives both spellings is read by the current one, and the older
   one is dropped.
 - A key under the prefix the earlier private builds used is read as the same key under
-  `poisson_prove.`: that prefix's `step_name` into `step_name`, and any other one kept in `attrs`
-  under its `poisson_prove.` name. A span that gives both is read by the `poisson_prove.` one.
+  `poisson_prove.`, and then follows the table like any `poisson_prove.` key: `step_name`,
+  `outcome`, `outcome_by`, `attempt` and `gate` are read into their fields, `logprobs` is routed
+  out, and any other one stays in `attrs` under its `poisson_prove.` name unless its size routes
+  it out. A span that gives both is read by the `poisson_prove.` one.
 - `error.type` on a span without an error status sets no field: it is kept in `attrs` as
   `poisson_prove.error_type`. On a span with an error status it is read into `error` as that row
   says.
