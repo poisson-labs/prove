@@ -295,7 +295,8 @@ def horizon_run(store: Store, run_id: str, horizon: float, rows: Sequence[tuple[
 def test_rows_past_the_common_horizon_count_as_no_event(tmp_path: Path) -> None:
     """Run ``a`` stops at t = 5, run ``b`` at t = 10. Compared at 5, ``b``'s eight failures at t = 8
     and its eight survivors at t = 10 are censored at 5: ``b`` has 4 failures in 20 by the horizon,
-    as ``a`` has, and not 12."""
+    as ``a`` has, and not 12. The horizons differ, so ``a``'s sixteen survivors, on the horizon at
+    t = 5, are cut with them: 32 rows."""
     store = Store(tmp_path / "store")
     horizon_run(store, "a", 5.0, [("fail", 2.0)] * 4 + [("ok", 5.0)] * 16, SALT)
     horizon_run(store, "b", 10.0, [("fail", 2.0)] * 4 + [("fail", 8.0)] * 8 + [("ok", 10.0)] * 8, SALT + "-b")
@@ -303,7 +304,7 @@ def test_rows_past_the_common_horizon_count_as_no_event(tmp_path: Path) -> None:
         store.read("a"), store.read("b"), events=["fail"], method="fisher_bh",
         manifest_a=store.manifest("a"), manifest_b=store.manifest("b"),
     )
-    assert multi.horizon == 5.0 and multi.truncated == 16, (multi.horizon, multi.truncated)
+    assert multi.horizon == 5.0 and multi.truncated == 32, (multi.horizon, multi.truncated)
     (row,) = multi.by_event["fail"].cells.to_dict(orient="records")
     assert (row["n_a"], row["n_b"], row["events_a"], row["events_b"]) == (20, 20, 4, 4), row
     assert row["rate_b"] == pytest.approx(0.2) and row["rate_a"] == pytest.approx(0.2), row
