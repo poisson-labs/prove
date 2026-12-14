@@ -193,3 +193,47 @@ def test_the_python_api_runs_the_edited_code_as_the_terminal_app_does(project: P
     second = core.start(core.plan(spec, store=store, overrides={**options, "pair_with": "latest"}))
     assert project.outcomes(first.run_id) == ["resolved"]
     assert project.outcomes(second.run_id) == ["violated"]
+
+
+def test_installed_packages_prove_itself_and_main_are_never_the_folders_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A virtual environment inside the spec's folder, Prove's own modules when the folder holds
+    its checkout, and ``__main__`` are not the person's modules: an edit beside them forgets
+    none of them."""
+    import importlib
+    import types
+
+    from poisson_prove import _fresh
+
+    packages = tmp_path / ".venv" / "lib" / "site-packages"
+    packages.mkdir(parents=True)
+    (packages / "edit65_installed.py").write_text("X = 1\n", encoding="utf-8")
+    (tmp_path / "edit65_mine.py").write_text("X = 1\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(packages))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    names = ("edit65_installed", "edit65_mine")
+    for name in names:
+        sys.modules.pop(name, None)
+    try:
+        installed, mine = (importlib.import_module(name) for name in names)
+        inside_prove = types.ModuleType("poisson_prove.edit65_fake")
+        inside_prove.__spec__ = importlib.machinery.ModuleSpec(
+            "poisson_prove.edit65_fake", None, origin=str(tmp_path / "edit65_fake.py")
+        )
+        (tmp_path / "edit65_fake.py").write_text("X = 1\n", encoding="utf-8")
+        monkeypatch.setitem(sys.modules, "poisson_prove.edit65_fake", inside_prove)
+        main_module = sys.modules["__main__"]
+        _fresh.remember(tmp_path)
+        assert _fresh.forget_edited(tmp_path) == ()
+        (tmp_path / "edit65_mine.py").write_text("X = 2\n", encoding="utf-8")
+        (packages / "edit65_installed.py").write_text("X = 2\n", encoding="utf-8")
+        assert _fresh.forget_edited(tmp_path) == ("edit65_mine",)
+        assert "edit65_mine" not in sys.modules
+        assert sys.modules["edit65_installed"] is installed
+        assert sys.modules["poisson_prove.edit65_fake"] is inside_prove
+        assert sys.modules["__main__"] is main_module
+        assert mine.X == 1
+    finally:
+        for name in names:
+            sys.modules.pop(name, None)
