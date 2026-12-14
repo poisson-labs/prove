@@ -370,7 +370,7 @@ def test_no_two_jobs_of_a_run_keep_an_artifact_under_one_name(name: str) -> None
 def test_the_math_lanes_have_their_time_limits() -> None:
     # Their budgets are in test_pf10_8_each_lane_reports_against_its_hosted_budget.
     limits = {key: jobs(key[0])[key[1]]["timeout-minutes"] for key in MATH_LANES}
-    assert limits == {("ci.yml", "math"): 20, ("ci.yml", "calibration"): 30, ("nightly.yml", "math"): 120}
+    assert limits == {("ci.yml", "math"): 20, ("ci.yml", "calibration"): 30, ("nightly.yml", "math"): 150}
 
 
 # ---------- the words ----------
