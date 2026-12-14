@@ -83,7 +83,8 @@ Printed by `poisson-prove diff --json`.
 | `by_event.<event>.n_safer`, `.n_worse` | whole number, or null when `kind` is null | always |
 | `by_event.<event>.n_unchanged`, `.n_higher`, `.n_lower` | whole number | always |
 | `by_event.<event>.max_mde` | number or null | always |
-| `by_event.<event>.max_mde_unchanged` | number or null: null when every condition moved | always |
+| `by_event.<event>.max_mde_unchanged` | number or null: the largest detection limit over the conditions that did not move; null when every condition moved, and, from 0.7.2, when a condition that did not move has no limit | always |
+| `by_event.<event>.n_unchanged_without_limit` | whole number: the conditions that did not move and have no detection limit; above 0 exactly when `max_mde_unchanged` is null for that reason | always; from 0.7.2 |
 | `by_event.<event>.cells` | list: one item per condition both runs have, in the order of `config_hash` | always |
 | cell `config` | object: each axis name to its value | always |
 | cell `config_hash` | string: 16 hex characters | always |

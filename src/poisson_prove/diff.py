@@ -897,8 +897,15 @@ class EventDiff:
     ``kind`` is the event's kind when the command line or the runs gave one; ``n_safer``
     and ``n_worse`` are counts then and None otherwise, while ``n_higher`` and ``n_lower`` count
     the flagged rows either way. ``n_holm_higher`` and ``n_holm_lower`` count the rows that count
-    for the verdict; the last three are the design facts when a condition cannot be flagged
-    alone."""
+    for the verdict; ``n_unflaggable``, ``together_needed`` and ``replicates_for_lone_flag`` are
+    the design facts when a condition cannot be flagged alone.
+
+    ``max_mde_unchanged`` is the largest limit over the conditions that did not move, read as
+    "none of them could have hidden a change larger than this". A condition that did not move and
+    has no limit could have hidden a change of any size, so with one among them the value is NaN
+    (null in a document), ``max_mde_unchanged_cell`` names the first such condition, and
+    ``n_unchanged_without_limit`` counts them, which tells that null from the null of an event
+    whose every condition moved."""
 
     event: str
     cells: pd.DataFrame
@@ -917,6 +924,8 @@ class EventDiff:
     n_unflaggable: int = 0
     together_needed: int | None = None
     replicates_for_lone_flag: int | None = None
+    #: The conditions that did not move and have no limit; read from the cells when not given.
+    n_unchanged_without_limit: int | None = None
     #: Under the paired test, each condition's matched pairs: ``config_hash`` to the pairs in which
     #: A had the event, those in which B had it, and how many there are. The shares count these.
     _matched: Mapping[str, tuple[int, int, int]] = field(default_factory=dict, repr=False)
@@ -928,6 +937,10 @@ class EventDiff:
             directions = [_direction_of_record(r, self.kind) for r in records]
             object.__setattr__(self, "n_higher", directions.count(_verdict.HIGHER))
             object.__setattr__(self, "n_lower", directions.count(_verdict.LOWER))
+        if self.n_unchanged_without_limit is None:
+            quiet = self.cells[self.cells["verdict"] == "unchanged"] if len(self.cells) else None
+            without = 0 if quiet is None else int(quiet["mde"].isna().sum())
+            object.__setattr__(self, "n_unchanged_without_limit", without)
 
     def words(self) -> tuple[str, str]:
         """The event's two words for a significant change, the one for a rise first:
@@ -1009,6 +1022,7 @@ class EventDiff:
         out["n_unflaggable"] = int(self.n_unflaggable)
         out["together_needed"] = self.together_needed
         out["replicates_for_lone_flag"] = self.replicates_for_lone_flag
+        out["n_unchanged_without_limit"] = int(self.n_unchanged_without_limit or 0)
         out["cells"] = self.records()
         return out
 
@@ -1997,8 +2011,14 @@ def _event_diff(
     unchanged = [r for r in rows if r["direction"] == _verdict.UNCHANGED]
     limits = [r["mde"] for r in rows if not math.isnan(r["mde"])]
     quiet = [r for r in unchanged if not math.isnan(r["mde"])]
-    max_unchanged = max((r["mde"] for r in quiet), default=math.nan)
-    where = next((r["config_hash"] for r in quiet if r["mde"] == max_unchanged), None)
+    # An unchanged condition with no limit is above every number: no largest limit can be given
+    # for the unchanged conditions while one of them has none.
+    without = [r for r in unchanged if math.isnan(r["mde"])]
+    if without:
+        max_unchanged, where = math.nan, without[0]["config_hash"]
+    else:
+        max_unchanged = max((r["mde"] for r in quiet), default=math.nan)
+        where = next((r["config_hash"] for r in quiet if r["mde"] == max_unchanged), None)
     unflaggable = [r for r in rows if not r["flaggable"]]
     n_higher, n_lower = directions.count(_verdict.HIGHER), directions.count(_verdict.LOWER)
     judged = {
@@ -2031,6 +2051,7 @@ def _event_diff(
         n_holm_higher=sum(1 for r in rows if r["holm_one_sided_direction"] == _verdict.HIGHER),
         n_holm_lower=sum(1 for r in rows if r["holm_one_sided_direction"] == _verdict.LOWER),
         n_unflaggable=len(unflaggable),
+        n_unchanged_without_limit=len(without),
         _matched=matched,
         together_needed=(
             _limits.together_needed([r["p_min"] for r in rows], q, family) if unflaggable else None

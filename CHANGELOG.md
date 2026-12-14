@@ -20,6 +20,16 @@ All notable changes to Poisson Prove are written here. The format follows
   smallest change Prove would have counted 4 times in 5 had that condition alone changed, and a
   condition that did not count can still have moved by more. The opening now says that, in the
   words `docs/concepts/what-the-statistics-claim.md` uses.
+- An event's `max_mde_unchanged` is null when a condition that did not move has no detection
+  limit. It was the largest limit among the unchanged conditions that had one, so an event with
+  one large condition and one too small to flag at all gave the large one's limit as "the largest
+  change the unchanged conditions could have hidden", though the small one could have hidden any.
+  With such a condition the value is now null, `max_mde_unchanged_cell` names the first of them,
+  and the new key `n_unchanged_without_limit` (in `by_event.<event>` of `diff --json`,
+  `check --json` and `comparison.json`, always present) counts them: above 0 it tells this null
+  from the null of an event whose every condition moved. An event whose unchanged conditions all
+  have a limit is unchanged, and so are the verdict, the flags and `max_mde`. A reader that took
+  null to mean "every condition moved" should read the count first.
 
 ## 0.7.1 — 2026-12-11
 
