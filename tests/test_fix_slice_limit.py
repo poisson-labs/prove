@@ -234,3 +234,87 @@ def test_the_summary_never_says_all_moved_of_a_view_with_an_unchanged_condition(
     assert limit["line"] == "2 of 2 compared conditions were not flagged, and this view holds no limit for them."
     assert limit["label"] is None and limit["mde"] is None and limit["where"] is None
     assert plain._limit({**panel, "n_unchanged": 0}, 0)["line"] == "All 2 compared conditions moved significantly."
+
+
+# ---------- the second line of the block: the least sensitive condition of all ----------
+
+
+def _overall(honesty: str) -> str:
+    found = [line for line in honesty.splitlines() if line.startswith("Worst-powered cell overall")]
+    assert len(found) == 1, honesty
+    return found[0]
+
+
+def test_the_least_sensitive_condition_overall_is_one_of_the_slice(tmp_path: Path) -> None:
+    """The largest limit of all, 0.4452, is outside the slice: the slice's own is 0.153."""
+    pair = Pair(tmp_path, OUTSIDE_LARGEST)
+    whole, _ = pair.serve(None)
+    assert _overall(whole["honesty"]) == "Worst-powered cell overall: 45pp (cell=c1, grp=g2)."
+    panel, _ = pair.serve("g1")
+    assert _overall(panel["honesty"]) == "Worst-powered cell overall: 15pp (cell=c1)."
+    assert _overall(pair.report("g1")) == "Worst-powered cell overall: 0.153 (cell=c1)."
+    other, _ = pair.serve("g2")
+    assert _overall(other["honesty"]) == "Worst-powered cell overall: 45pp (cell=c1)."
+
+
+def test_a_slice_with_no_limit_at_all_is_not_given_one_from_outside(tmp_path: Path) -> None:
+    cells: Cells = {("g1", "c1"): NO_LIMIT, ("g1", "c2"): NO_LIMIT, ("g2", "c1"): BOTH_WAYS, ("g2", "c2"): BOTH_WAYS}
+    pair = Pair(tmp_path, cells)
+    panel, _ = pair.serve("g1")
+    assert all(cell["mde"] is None for cell in panel["cells"])
+    assert _overall(panel["honesty"]) == "Worst-powered cell overall: no condition has a limit (each row says why)."
+    assert _overall(pair.report("g1")) == "Worst-powered cell overall: no condition has a limit (each row says why)."
+
+
+def test_a_moved_condition_counts_towards_the_slices_least_sensitive_overall(tmp_path: Path) -> None:
+    """The second line is over every condition shown, moved or not, as ``max_mde`` is."""
+    before: Cells = {("g1", "c1"): (40, 0), ("g1", "c2"): SHARPER, ("g2", "c1"): WIDE, ("g2", "c2"): BOTH_WAYS}
+    after: Cells = {("g1", "c1"): (40, 36), ("g1", "c2"): SHARPER, ("g2", "c1"): WIDE, ("g2", "c2"): BOTH_WAYS}
+    panel, _ = Pair(tmp_path, before, after).serve("g1")
+    by_coords = {cell["coords"]: cell for cell in panel["cells"]}
+    assert by_coords["cell=c1"]["verdict"] == "worse" and by_coords["cell=c2"]["verdict"] == "unchanged"
+    assert by_coords["cell=c1"]["mde"] > by_coords["cell=c2"]["mde"]
+    assert panel["mde_unchanged"]["where"] == "cell=c2"
+    assert _overall(panel["honesty"]) == f"Worst-powered cell overall: {by_coords['cell=c1']['text']['mde']}pp (cell=c1)."
+
+
+# ---------- the summary's line names the way its number is about ----------
+
+#: At 160 of 200 the larger limit is the fall's: a rise of 0.1185, a fall of 0.153.
+HIGH, HIGH_SHARPER = (200, 160), (300, 240)
+
+
+def test_the_summary_says_a_fall_when_the_number_is_the_falls_limit(tmp_path: Path) -> None:
+    cells: Cells = {("g1", "c1"): HIGH, ("g1", "c2"): HIGH_SHARPER, ("g2", "c1"): SHARPER, ("g2", "c2"): SHARPER}
+    pair = Pair(tmp_path, cells)
+    for grp, where, n in ((None, "cell=c1, grp=g1", "200/200"), ("g1", "cell=c1", "200/200")):
+        panel, entry = pair.serve(grp)
+        cell = next(c for c in panel["cells"] if c["coords"] == where)
+        assert cell["mde_fall"] == pytest.approx(0.153) and cell["mde_rise"] == pytest.approx(0.1185)
+        assert panel["mde_unchanged"] == {"value": pytest.approx(0.153), "text": "15", "where": where}
+        assert entry["limit"]["line"] == (
+            f"The least sensitive condition among those this run did not call a change ({where}, n = {n}) could only have seen a fall of 15pp or more."
+        )
+        # The honesty block says the same way.
+        assert f"({where}, n={n}) can only detect a 15pp fall." in panel["honesty"]
+
+
+def test_the_summary_says_a_rise_when_the_number_is_the_rises_limit(tmp_path: Path) -> None:
+    cells: Cells = {("g1", "c1"): BOTH_WAYS, ("g1", "c2"): SHARPER, ("g2", "c1"): SHARPER, ("g2", "c2"): SHARPER}
+    _, entry = Pair(tmp_path, cells).serve(None)
+    assert entry["limit"]["line"].endswith("(cell=c1, grp=g1, n = 200/200) could only have seen a rise of 15pp or more.")
+
+
+def test_a_condition_with_no_room_to_rise_is_said_to_see_a_fall() -> None:
+    """Every run of A had the event: the one limit is the fall's, and the line says so."""
+    cell = {
+        "coords": "cell=c1", "n_a": 50, "n_b": 50, "mde": 0.2, "mde_rise": None, "mde_fall": 0.2,
+        "mde_note": None, "mde_rise_note": "no room", "mde_fall_note": None,
+    }
+    panel = {
+        "event": "fail", "kind": None, "n_present": 1, "n_unchanged": 1, "cells": [cell], "threshold": 0.5,
+        "mde_unchanged": {"value": 0.2, "text": "20", "where": "cell=c1"},
+    }
+    assert plain._limit(panel, 0)["line"].endswith("(cell=c1, n = 50/50) could only have seen a fall of 20pp or more.")
+    equal = {**cell, "mde_rise": 0.2, "mde_rise_note": None}
+    assert plain._limit({**panel, "cells": [equal]}, 0)["line"].endswith("could only have seen a rise of 20pp or more.")
