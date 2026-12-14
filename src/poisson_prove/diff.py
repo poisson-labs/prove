@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import math
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Literal
@@ -926,7 +926,8 @@ class EventDiff:
     direction could have hidden a change of any size, so with one among the unchanged the value
     is NaN (null in a document), ``max_mde_unchanged_cell`` names the first such condition, and
     ``n_unchanged_without_limit`` counts them, which tells that null from the null of an event
-    whose every condition moved."""
+    whose every condition moved. ``unchanged_limit`` reads the same two keys over some of the
+    conditions, for a view that shows part of the comparison."""
 
     event: str
     cells: pd.DataFrame
@@ -951,6 +952,10 @@ class EventDiff:
     #: Under the paired test, each condition's matched pairs: ``config_hash`` to the pairs in which
     #: A had the event, those in which B had it, and how many there are. The shares count these.
     _matched: Mapping[str, tuple[int, int, int]] = field(default_factory=dict, repr=False)
+    #: ``config_hash`` to the largest change the condition could have hidden had it not moved
+    #: (``Limits.largest_hidden``), None for one with no limit either way; read from the cells
+    #: when not given.
+    _hidden: Mapping[str, float | None] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         # A result built by hand carries no direction counts; they are read from its cells.
@@ -967,6 +972,44 @@ class EventDiff:
             elif quiet is not None:
                 without = int(quiet["mde"].isna().sum())
             object.__setattr__(self, "n_unchanged_without_limit", without)
+
+    def unchanged_limit(
+        self, conditions: Collection[str] | None = None
+    ) -> tuple[float, str | None]:
+        """``max_mde_unchanged`` and ``max_mde_unchanged_cell`` read over the conditions whose
+        ``config_hash`` is in ``conditions`` (every condition when None), by the same rule: NaN
+        and the first of them with no limit either way when there is one, else the largest
+        change one of them could have hidden and the first condition with it; NaN and None when
+        none of them is unchanged. Each condition's limits are the comparison's own, at the level
+        its whole family gave them: only which conditions are read changes."""
+        hidden = self._hidden if self._hidden is not None else self._hidden_from_cells()
+        unchanged = [
+            (str(r["config_hash"]), hidden[str(r["config_hash"])])
+            for r in self.records()
+            if r["direction"] == _verdict.UNCHANGED
+            and (conditions is None or str(r["config_hash"]) in conditions)
+        ]
+        value, where, _ = _largest_hidden(unchanged)
+        return value, where
+
+    def _hidden_from_cells(self) -> dict[str, float | None]:
+        """For a result built by hand, which carries no rooms: a condition's ``mde``; with a limit
+        one way only, the larger of it and the other way's room as the share in A gives it; None
+        with no limit."""
+        out: dict[str, float | None] = {}
+        for r in self.records():
+            ways = (
+                (r.get("mde_rise"), 1.0 - float(r["rate_a"])),
+                (r.get("mde_fall"), float(r["rate_a"])),
+            )
+            if r["mde"] is not None:
+                found: float | None = float(r["mde"])
+            elif all(limit is None for limit, _ in ways):
+                found = None
+            else:
+                found = max(room if limit is None else float(limit) for limit, room in ways)
+            out[str(r["config_hash"])] = found
+        return out
 
     def words(self) -> tuple[str, str]:
         """The event's two words for a significant change, the one for a rise first:
@@ -2043,6 +2086,23 @@ def _set_competing_shift(rows: list[dict[str, Any]], q: float) -> None:
         r["competing_shift"] = shifted
 
 
+def _largest_hidden(
+    unchanged: Sequence[tuple[str, float | None]],
+) -> tuple[float, str | None, int]:
+    """Over conditions that did not move, each with what it could have hidden: the largest of
+    those and the first condition with it, and how many have no limit either way. What a condition
+    could have hidden is its limit; with a limit one way only, the larger of that limit and the
+    room of the way it cannot catch. A condition with no limit either way is above every number,
+    so with one the largest is NaN and the condition named is the first of them. NaN and None when
+    there is no condition."""
+    without = [config_hash for config_hash, hidden in unchanged if hidden is None]
+    if without:
+        return math.nan, without[0], len(without)
+    top = max((hidden for _, hidden in unchanged if hidden is not None), default=math.nan)
+    where = next((config_hash for config_hash, hidden in unchanged if hidden == top), None)
+    return top, where, 0
+
+
 def _event_diff(
     event: str, rows: Sequence[dict[str, Any]], kind: str | None, method: str, q: float, family: int
 ) -> EventDiff:
@@ -2052,15 +2112,9 @@ def _event_diff(
     directions = [r["direction"] for r in rows]
     unchanged = [r for r in rows if r["direction"] == _verdict.UNCHANGED]
     limits = [r["mde"] for r in rows if not math.isnan(r["mde"])]
-    # What each unchanged condition could have hidden: its limit; for a condition with a limit one
-    # way only, the larger of that limit and the room of the way it cannot catch. A condition with
-    # no limit either way is above every number: no largest one can be given while there is one.
-    without = [r for r in unchanged if r["_hidden"] is None]
-    if without:
-        max_unchanged, where = math.nan, without[0]["config_hash"]
-    else:
-        max_unchanged = max((r["_hidden"] for r in unchanged), default=math.nan)
-        where = next((r["config_hash"] for r in unchanged if r["_hidden"] == max_unchanged), None)
+    max_unchanged, where, without = _largest_hidden(
+        [(r["config_hash"], r["_hidden"]) for r in unchanged]
+    )
     unflaggable = [r for r in rows if not r["flaggable"]]
     n_higher, n_lower = directions.count(_verdict.HIGHER), directions.count(_verdict.LOWER)
     judged = {
@@ -2093,8 +2147,9 @@ def _event_diff(
         n_holm_higher=sum(1 for r in rows if r["holm_one_sided_direction"] == _verdict.HIGHER),
         n_holm_lower=sum(1 for r in rows if r["holm_one_sided_direction"] == _verdict.LOWER),
         n_unflaggable=len(unflaggable),
-        n_unchanged_without_limit=len(without),
+        n_unchanged_without_limit=without,
         _matched=matched,
+        _hidden={str(r["config_hash"]): r["_hidden"] for r in rows},
         together_needed=(
             _limits.together_needed([r["p_min"] for r in rows], q, family) if unflaggable else None
         ),

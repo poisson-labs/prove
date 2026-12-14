@@ -111,7 +111,9 @@ def _worse(panel: Mapping[str, Any], top_n: int) -> list[dict[str, Any]]:
 def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
     """The detection limit the event's conditions that did not move rest on. A condition with no
     limit counts above every threshold and is named with its reason; with no unchanged
-    condition the line counts what was compared and what was not."""
+    condition the line counts what was compared and what was not. "All moved" is said only of a
+    panel that counts no unchanged condition: one that counts some and carries no limit for them
+    gets a line that says that."""
     block = panel["mde_unchanged"]
     threshold = panel.get("threshold", TOO_SMALL_TO_TELL)
     if block["value"] is None:
@@ -123,12 +125,21 @@ def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
                 f"{cell['mde_note']}."
             )
             return {"label": _TOO_SMALL_LABEL, "mde": None, "where": cell["coords"], "line": line}
+        if panel["n_unchanged"]:
+            line = (
+                f"{panel['n_unchanged']} of {panel['n_present']} compared conditions were not "
+                "flagged, and this view holds no limit for them."
+            )
+            return {"label": None, "mde": None, "where": None, "line": line}
         tail = f"; {not_compared} were not compared." if not_compared else "."
         line = f"All {panel['n_present']} compared conditions moved significantly{tail}"
         return {"label": None, "mde": None, "where": None, "line": line}
     cell = next(c for c in panel["cells"] if c["coords"] == block["where"])
     where, n_a, n_b, mde = block["where"], cell["n_a"], cell["n_b"], block["text"]
-    seen = f"could only have seen a rise of {mde}pp or more"
+    # The number is the larger of the condition's two limits, or its one limit when the other way
+    # has no room: the rise's unless it is the fall's alone.
+    fall = cell.get("mde_fall") == block["value"] and cell.get("mde_rise") != block["value"]
+    seen = f"could only have seen a {'fall' if fall else 'rise'} of {mde}pp or more"
     if cell.get("mde") is None and cell.get("mde_rise") is None and cell.get("mde_note"):
         # A limit on a fall and none on a rise: the number is the fall's, or the room of the rise
         # the condition could not catch when that is larger.
