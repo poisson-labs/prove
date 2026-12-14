@@ -676,7 +676,8 @@ def test_o2_the_rebuild_truncates_at_the_minimum_horizon_the_way_multi_diff_does
     root = tree().omnibus(a, b, multi, n_permutations=200, seed=GOLDEN_SEED)
     cells = multi.by_event["fail"].cells
     # 16 late events plus arm a's 44 ``ok`` rows at t = 5.0: everything past the horizon is re-censored.
-    assert multi.horizon == 3.0 and multi.truncated == 60
+    # The horizons differ, so arm b's 51 ``ok`` rows on the horizon, at t = 3.0, are too.
+    assert multi.horizon == 3.0 and multi.truncated == 111
     assert sorted(cells["events_a"]) == [0, 4]
     cols = ["config_hash", "n_a", "n_b", "events_a", "events_b"]
     sub = root.units[root.units["event"] == "fail"]

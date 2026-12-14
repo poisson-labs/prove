@@ -279,8 +279,9 @@ def test_episodes_the_comparison_cut_are_said_in_words(reading_world: dict[str, 
     document = _json(reading_world, "cut")
     assert document["truncated"] > 0, document["truncated"]
     said = [line for line in _diff(reading_world, "cut").out.splitlines() if "horizon" in line]
-    assert len(said) == 1, said
-    assert re.search(rf"\b{document['truncated']}\b", said[0]), said
+    # The two runs' horizons differ, so a line says how both were read, and then the count.
+    assert len(said) == 2 and said[0].split()[0] == "horizons" and said[1].split()[0] == "cut", said
+    assert re.search(rf"\b{document['truncated']}\b", said[1]), said
 
 
 def test_a_comparison_that_cut_nothing_says_nothing_of_it(reading_world: dict[str, Path]) -> None:  # noqa: F811
@@ -468,6 +469,10 @@ def test_the_json_document_is_as_it_was(reading_world: dict[str, Path]) -> None:
     # ``holm-one-sided``, each cell gains ``q_holm_one_sided``, ``holm_one_sided`` and
     # ``holm_one_sided_direction`` after ``holm``, and ``fragility_flips`` lists the flips that
     # change the word under that rule (still ten). Every other key and value is as it was.
+    # From 0.7.2 an event's ``max_mde_unchanged`` also reads an unchanged condition with a limit one
+    # way only, at the larger of that limit and the room of the way it cannot catch: ``timeout`` has
+    # three (a rise limit each, and no fall they could catch), so its 0.123 is 0.1829, on one of
+    # them. Each event gains ``n_unchanged_without_limit`` after ``replicates_for_lone_flag``, 0 here.
     got = _rounded({key: value for key, value in printed.items() if key not in ("runs", "run_names", "cost")})
     want = _rounded(json.loads(GOLDEN.read_text(encoding="utf-8")))
     assert json.dumps(got, indent=1) == json.dumps(want, indent=1)

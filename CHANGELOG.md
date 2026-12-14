@@ -8,6 +8,106 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ### Fixed
 
+- Two writers appending to one run at the same moment no longer lose rows. `Store.append` named
+  its part one past the highest it had read and renamed a shared temporary file into place, so
+  two writers (two processes, or two `Store` objects, such as a sweep and a `--resume` of the
+  same run) could pick one name, and the second replaced the first writer's part after its
+  append had returned. Each append now writes a temporary file of its own
+  (`episodes/append-<pid>-<random>.parquet.tmp`) and takes the part's name with a hard link,
+  which fails when the name is taken; the writer then reads the run again and takes the next
+  name. No part is replaced, and the duplicate check holds across writers: of two appending one
+  `(config_hash, replicate_index)`, one gets `DuplicateEpisode`. On a folder with no hard links
+  (exFAT, some network shares) a writer holds `episodes/append.lock` while it names its part,
+  and an append that finds it held for ten seconds is refused and names the file. A part is in
+  place whole or not at all, as before; a `.tmp` file a killed writer left is never read, and a
+  later append removes one over an hour old whose process is gone. Rows, the schema and the
+  part names one writer gives are unchanged, and so is every stored run.
+- A condition read back from the store is the condition the sweep passed. Every number came
+  back as a float, so a sweep that passed `3` got `3.0` from `Store.read`, `inspect --json`'s
+  `reproduce`, the Python line and the `sweep --try --config` line `inspect` prints, and the
+  call made from a stored config passed the rollout a `float` where the sweep passed an `int`.
+  A row's condition is now read from the conditions its run's manifest holds
+  (`environment["sweep"]["configs"]`), which every sweep since 0.1.0 has written as passed, so
+  this holds for runs already stored. Nothing written changes: the `config` column still holds
+  every number as a float and `config_hash` is as it was. What changes for a reader: a whole
+  number in a condition is an `int`, and text built from it reads `3` where it read `3.0`
+  (`inspect`'s config line, a report's and a tree's condition labels, a saved comparison's
+  `condition` text). A row whose condition the manifest does not list, as in a run another
+  tool wrote, reads as before, and so does a reader of the Parquet parts themselves.
+- A second sweep in one process runs the agent's code as it is on disk. A sweep keeps the
+  modules it imported, so in the terminal app, or from Python with two sweeps in one process,
+  "sweep, edit the agent, sweep again" ran the first sweep's code twice and the comparison read
+  `no significant change`, while the second run's manifest recorded the edited file's digest.
+  Before a sweep imports its target it now checks the modules loaded from the spec's folder
+  against their files; when one changed since the last sweep, every module from that folder is
+  imported again, and what those modules held in memory starts over. With no change nothing is
+  imported again. Installed packages, Prove's own modules and `__main__` are never imported
+  again. A typed command is a process of its own and was not affected.
+- Two ways a note got past the note rule are closed. A note may no longer hold an invisible
+  format character (Unicode category Cf), such as U+202E, which shows `gnp.exe` as `exe.png` on
+  a terminal, the other characters that reverse or isolate the direction of text, the direction
+  marks and the zero width space; the zero width joiner (inside an emoji) and the zero width
+  non-joiner (Persian, the Indic scripts) are kept. `sweep --note` refuses such a note, and one
+  already stored reads as no note on every face, its manifest left as it is. And a saved
+  comparison's or check's `note_a` and `note_b` are read back by the same rule, so a note
+  written into the saved file by another tool that the rule refuses is in no result.
+- The `verdict rule` line under a comparison's verdict gives the count Holm's step-down ran over.
+  The verdict has counted a condition over a rise and a fall of every row since 0.7.0, twice as
+  many tests as there are rows, and the line still gave the number of rows: with 18 rows it said
+  "Holm, q 0.05 over 18 tests" and now says "Holm, q 0.05 over 36 one-sided tests, a rise and a
+  fall for each of the 18 rows". Only the line changed, on every face that prints it (`diff`,
+  `check`, `report.md`, the page and the terminal app); no verdict, count or key did. The line's
+  second half, the flags' false discovery rate over the rows, was right and is as it was.
+- The README's opening no longer reads a detection limit as a bound on the change. It said Prove
+  tells you whether failures "did not move by more than it could have detected"; a limit is the
+  smallest change Prove would have counted 4 times in 5 had that condition alone changed, and a
+  condition that did not count can still have moved by more. The opening now says that, in the
+  words `docs/concepts/what-the-statistics-claim.md` uses.
+- An event's `max_mde_unchanged` reads every condition that did not move. It was the largest
+  limit among the unchanged conditions whose `mde` is a number, so two kinds of condition were
+  left out of a number read as "the largest change the unchanged conditions could have hidden".
+  A condition with no limit in either direction (too small to flag at all, say) could have hidden
+  any change: with one, the value is now null, `max_mde_unchanged_cell` names the first of them,
+  and the new key `n_unchanged_without_limit` (in `by_event.<event>` of `diff --json`,
+  `check --json` and `comparison.json`, always present) counts them, which tells this null from
+  the null of an event whose every condition moved. A condition with a limit one way only (at 1
+  failure in 100 a rise has a limit and no fall could be caught; its `mde` is null) now enters
+  with the larger of that limit and the room of the way it cannot catch, the most it could have
+  hidden: on the quickstart pair `timeout` reads 0.183 where 0.7.1 gave 0.123. When the condition
+  with the largest number has a limit on a fall only, the report's and the page's line say it
+  could see no rise and name no count of rises. An event whose unchanged conditions all have an
+  `mde` is unchanged, and so are the verdict, the flags and `max_mde`. A reader that took null to
+  mean "every condition moved" should read the count first.
+- A comparison of two runs whose horizons differ no longer turns a budget outcome into a change.
+  An outcome a run gives when an episode reaches its budget, a timeout say, is stamped at the
+  run's own horizon. Both runs were read up to and including the shorter horizon, so the run with
+  the shorter budget kept those outcomes while the other run's same episodes were still running
+  at that time: one agent run twice on the same seeds, with a budget of 20 steps and then 30,
+  read `safer` on `timeout`. When the horizons differ, an episode that reached the shorter one
+  now counts as still running there in both runs; the same two runs read `no significant
+  change`. Such a comparison says so in a `horizons` line under the verdict, its `cut` line
+  counts the rows that reached the horizon as well, and `diff --json`, `check --json` and
+  `comparison.json` carry the two new keys `horizon_a` and `horizon_b`, each run's own horizon,
+  present only then. The tree and the attribution of the Python package cut the same way. Every
+  count, share, p-value, limit and the verdict of a comparison across different horizons can
+  differ from 0.7.1's, and a reader that recounts `n01` and `n10` from `conversations.pairs`
+  counts an ending on `horizon` only in a document without `horizon_a`. A comparison of two runs
+  with one horizon is unchanged.
+- The power gate passes a number of replicates only when every larger number passes too. The
+  power of the test for two separate samples is not monotone in the replicates: it saws up and
+  down as they are added. With one condition and one event at the default `--max-mde` 0.200 it
+  reaches 4 times in 5 at 102 replicates (0.8008), not at 103 to 107 (0.7749 at 103), and again
+  from 108. The gate passed 102 and refused 103, so adding a replicate could get a passing design
+  refused, and the replicates a refusal offered were not always the fewest. Under that test a
+  number of replicates is now refused when a larger one falls short: the refusal says which, and
+  `replicates_needed` is the fewest from which every number passes (108 there, from any smaller
+  number). What changes: a sweep at one of those few numbers (102 there; 188 with 18 tests; 199
+  with 27; 238 and 239 with 100; 404 to 408 for one test at `--max-mde 0.1`) is refused where
+  0.7.1 planned it, and a partial run planned at one is refused on `--resume` until it is given
+  the `--max-mde` the refusal offers. What does not: each number's own reading, so `design_mde`
+  and the refusal's `mde` are the exact limit of the replicates asked for, and in such a refusal
+  that limit is just under the accepted change; the paired test's reading, which showed no such
+  gap; every design that passed with all larger ones; and no key is added, renamed or removed.
 - A span attribute under the prefix the earlier private builds used is stored as the same key
   under `poisson_prove.` on every span, not only on one imported from OpenTelemetry. On a span
   made with `record()`, or in a trace a rollout returns, the log-probabilities key under that

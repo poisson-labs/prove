@@ -40,6 +40,7 @@
       "n_unflaggable": 0,
       "together_needed": null,
       "replicates_for_lone_flag": null,
+      "n_unchanged_without_limit": 0,
       "cells": [
         {
           "config_hash": "1ad7c42d72bbb09d",
@@ -652,8 +653,8 @@
       "n_worse": null,
       "n_unchanged": 7,
       "max_mde": 0.2712,
-      "max_mde_unchanged": 0.12300000000000001,
-      "max_mde_unchanged_cell": "aa41370fbf30bb3a",
+      "max_mde_unchanged": 0.1829,
+      "max_mde_unchanged_cell": "b7b476846d983a43",
       "cause_specific": false,
       "kind": null,
       "n_higher": 1,
@@ -665,6 +666,7 @@
       "n_unflaggable": 0,
       "together_needed": null,
       "replicates_for_lone_flag": null,
+      "n_unchanged_without_limit": 0,
       "cells": [
         {
           "config_hash": "1ad7c42d72bbb09d",

@@ -174,7 +174,9 @@ names them:
   cannot move that way (a rate of 0 cannot fall).
 
 Under the table, only when there is any: the conditions one run lacks or that had no outcome in
-one, the episodes that ended with no outcome, and the episodes cut at the comparison's horizon.
+one, the episodes that ended with no outcome, and the episodes cut at the comparison's horizon
+(those that ran past it, and those that reached it when the two runs' horizons differ: see
+[censoring](../concepts/censoring-and-competing-risks.md)).
 Then the line naming `--full`. Each number is in the comparison's JSON, where a tool reads it.
 
 ## Examples
@@ -189,7 +191,7 @@ trade  timeout: … safer, … worse · violated: … safer, … worse (paired t
   before  mock-agent 2026-10-26 a
   after  mock-agent 2026-10-26 b
 …
-  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 18 tests); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 18 tests
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 36 one-sided tests, a rise and a fall for each of the 18 rows); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 18 tests
 …
   limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (the paired test (McNemar), q 0.05 over 18 tests); …
   intervals  on each condition's change: Tango at 97.5%, false coverage (Benjamini-Yekutieli) over the … flagged; …

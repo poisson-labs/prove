@@ -905,7 +905,16 @@ def assert_honesty_facts(built: Built, panel: Mapping[str, Any]) -> None:
     first, second = honesty.splitlines()
     assert not re.search(r"\bnan", honesty, re.IGNORECASE), (built.name, honesty)
     unchanged = [row for row in records if row["direction"] == "unchanged"]
-    numbers = {row["config_hash"]: limits[row["config_hash"]][0] for row in unchanged if limits[row["config_hash"]][0] is not None}
+    # From 0.7.2 an unchanged condition with a limit one way only is read at the larger of that
+    # limit and the room of the way it cannot catch; one with no limit either way has no number.
+    def hidden(row: Mapping[str, Any]) -> float | None:
+        value, rise, fall = limits[row["config_hash"]]
+        base = row["events_a"] / row["n_a"]
+        if value is not None or (rise is None and fall is None):
+            return value
+        return max(rise, base) if rise is not None else max(fall, 1.0 - base)
+
+    numbers = {row["config_hash"]: hidden(row) for row in unchanged if hidden(row) is not None}
     if not unchanged:
         # No condition is unchanged: the line counts the conditions compared and, when there are
         # any, those not compared, and names no limit.
@@ -913,7 +922,7 @@ def assert_honesty_facts(built: Built, panel: Mapping[str, Any]) -> None:
         stated = [int(n) for n in re.findall(r"\d+", first)]
         assert stated == ([panel["n_present"], n_not] if n_not else [panel["n_present"]]), (built.name, first)
         assert "pp" not in first and "honest claim" not in first, (built.name, first)
-    elif numbers:
+    elif len(numbers) == len(unchanged):
         worst = max(numbers.values())
         found = re.fullmatch(r'Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) can only detect a (\d+)pp (rise|fall)\. '
                              r'"(\d+) higher" is an honest claim only above that\.', first)
@@ -926,7 +935,7 @@ def assert_honesty_facts(built: Built, panel: Mapping[str, Any]) -> None:
     else:
         found = re.fullmatch(r"Least sensitive unchanged condition \((.*), n=(\d+)/(\d+)\) has no limit: (.+)\.", first)
         assert found and found.group(4) in LIMIT_NOTES, (built.name, first)
-        assert any(texts.get(row["config_hash"]) == found.group(1) for row in unchanged), (built.name, first)
+        assert any(texts.get(row["config_hash"]) == found.group(1) for row in unchanged if row["config_hash"] not in numbers), (built.name, first)
     overall = {h: v for h, (v, _, _) in limits.items() if v is not None}
     if overall:
         top = max(overall.values())

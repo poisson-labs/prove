@@ -23,6 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from poisson_prove import __version__
+from poisson_prove._names import stored_note
 
 TOOL = "poisson-prove"
 STORE_FORMAT = "poisson.store/1"
@@ -471,10 +472,24 @@ def read_descriptor(folder: Path) -> dict[str, Any]:
     return document
 
 
+#: The keys of a saved result that hold a run's note.
+_NOTE_KEYS = ("note", "note_a", "note_b")
+
+
 def read_result(folder: Path, kind: str) -> dict[str, Any]:
+    """A saved result as its file holds it, but for the runs' notes: each is read by the rule
+    a manifest's note is read by, trimmed, and a note that rule refuses is left out, as it is
+    for a run with no note."""
     document = _read_json(folder / f"{kind}.json")
     if not isinstance(document, dict):
         raise ValueError(f"{folder / f'{kind}.json'} does not hold a result")
+    for key in _NOTE_KEYS:
+        if key in document:
+            note = stored_note(document[key])
+            if note is None:
+                del document[key]
+            else:
+                document[key] = note
     return document
 
 

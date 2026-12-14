@@ -2627,8 +2627,10 @@ def _plain_reading(io: _IO, result: core.Comparison) -> None:
     if multi.truncated:
         io.detail(
             "cut",
-            f"{n(multi.truncated)} episodes ran past the comparison's horizon of "
-            f"{_look.fmt_num(multi.horizon)} and count as not having ended by it",
+            f"{n(multi.truncated)} episodes "
+            f"{'reached or ran past' if getattr(multi, 'horizons_differ', False) else 'ran past'} "
+            f"the comparison's horizon of {_look.fmt_num(multi.horizon)} and count as not having "
+            "ended by it",
         )
     io.detail(
         "more",

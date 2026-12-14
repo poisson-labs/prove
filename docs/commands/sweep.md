@@ -147,7 +147,10 @@ examples:
   in the run's manifest. `diff`, `check` and `report` show each run's note under that run, and
   `runs`, `inspect`, the dashboard and the terminal app show it with the run. A note is one line
   of 1 to 200 characters once the spaces at its ends are trimmed, with no tab or other control
-  character; one that is not is refused before anything is written. A note may begin with a dash,
+  character and no invisible format character (Unicode category Cf: the characters that reverse
+  or isolate the direction of text, the direction marks, the zero width space and the like);
+  the zero width joiner inside an emoji and the zero width non-joiner of Persian and the Indic
+  scripts are kept. One that is not is refused before anything is written. A note may begin with a dash,
   written `--note=-TEXT`. A resume keeps the note the run was opened with, and `--resume` with
   `--note` is refused.
 - `--episode-timeout S` stops an episode that runs longer than `S` seconds and stores it with no
@@ -161,6 +164,14 @@ examples:
 - `--max-mde FRACTION` is the largest smallest-detectable-change you accept, 0.200 by default: the
   plan refuses a design whose worst condition could not catch a change that size 4 times in 5,
   in this sweep or, for a sweep paired with nothing, in the sweep paired with it afterwards.
+  From 0.7.2 a number of replicates passes only when every larger number would too: the power of
+  the test for two separate samples saws up and down as replicates are added, so a few numbers
+  reach it just below one that does not (102 for one condition and one event at 0.200, where 103
+  to 107 fall short). Such a number is refused, and the refusal says which larger number falls
+  short and offers the fewest replicates from which every number passes (108 there). A partial
+  run planned at such a number by an earlier version is refused on `--resume` the same way;
+  resume it with the `--max-mde` the refusal offers. See
+  [the power gate](../concepts/what-the-statistics-claim.md).
 - `--dry-run` prints the plan and stops. It checks the spec, imports the rollout in a process of
   its own with the network blocked, and checks it takes `(cfg, seed)`, without calling it.
 - `--try` calls the rollout once, for real, on this machine, on the spec's first condition, and

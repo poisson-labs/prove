@@ -430,8 +430,8 @@ def _recorded_design(manifest: RunManifest) -> dict[str, Any] | None:
 
 def _fewest(start: int, passes: Callable[[int], bool]) -> int:
     """The fewest replicates above ``start`` at which ``passes`` holds, by doubling then bisection:
-    an N that passes whose N - 1 does not. (Fisher's pass is not monotone in N, so this is the
-    boundary the search meets, which is what a refusal has always offered.)"""
+    an N that passes whose N - 1 does not. A count passes the gate only when every larger count
+    does, so there is one such N and the bisection finds it."""
     lo, hi = start, max(start + 1, 2)
     while not passes(hi) and hi < _N_SEARCH_LIMIT:
         lo, hi = hi, hi * 2
@@ -590,6 +590,15 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
             f"no change its worst base rate, {named.base_rate:.3f}, leaves room for would be "
             f"flagged in {where} {_look.times_in(named.power)}"
         )
+    elif named.passes_alone and named.refused_above is not None:
+        # The count reaches the power and a larger one does not: its own limit is under the
+        # accepted change, so the sentence names the count that falls short and not the limit.
+        sentence = (
+            f"with {n} replicates a side one condition alone would be flagged "
+            f"{_look.times_in(named.power)} for a change of {accepted:.3f}, but with "
+            f"{named.refused_above} it would not, and a design passes only when every larger "
+            "count passes too"
+        )
     elif named is paired:
         sentence = (
             f"a sweep paired with this one would flag a change of {mde:.3f} at its worst base "
@@ -600,8 +609,9 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
             f"one condition alone would be flagged for a change of {mde:.3f} at its worst base "
             f"rate, {named.base_rate:.3f}"
         )
+    lone = named.passes_alone and named.refused_above is not None
     raise UnderpoweredDesign(
-        f"underpowered design: {sentence}, and you accept {accepted:.3f}",
+        f"underpowered design: {sentence}" + ("" if lone else f", and you accept {accepted:.3f}"),
         mde=mde,
         accepted=accepted,
         replicates=n,

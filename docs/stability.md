@@ -40,6 +40,23 @@ number, or null where it was a number; and `fragility` and `fragility_flips` can
 of the same two runs reads the same conditions, with or without `--fail-on`, so its `passed`, its
 `verdict` and its exit code can differ too: it can pass, and exit 0, where 0.6.0's failed with 4.
 
+From 0.7.2 two values can differ from 0.7.1's, with no key renamed, removed or changed in type.
+An event's `max_mde_unchanged` is null in one more case: when a condition that did not move has
+no detection limit in either direction, since no number is then the largest limit of the
+unchanged conditions. `max_mde_unchanged_cell` names the first such condition, and the new
+`n_unchanged_without_limit` counts them, so a reader tells that null from the null of an event
+whose every condition moved. And a condition that did not move and has a limit one way only (a
+rate of 0.01 has a limit on a rise and none on a fall, and its `mde` is null) now enters the
+number, with the larger of that limit and the room of the way it cannot catch: 0.7.1 left such a
+condition out, so the number can be larger than 0.7.1's. And a comparison of two
+runs whose horizons differ reads an episode that reached the shorter horizon as still running
+there, in both runs, where 0.7.1 counted an ending on the shorter horizon: every count, share,
+p-value, limit, `truncated` and the verdict of such a comparison can differ, and it carries the
+two new keys `horizon_a` and `horizon_b`. A reader that recounts a cell's `n01` and `n10` from
+`conversations.pairs` counts an ending on `horizon` only in a document without `horizon_a`. A
+comparison of two runs with one horizon is unchanged.
+A check of the same two runs follows the comparison in both cases.
+
 ## The named keys
 
 How to read the tables. A type is JSON's. "Number or null" means null where Prove has no value,
@@ -76,6 +93,7 @@ Printed by `poisson-prove diff --json`.
 | `seed_identity_match` | true or false, as defined below | always |
 | `unpaired_analysis` | true or false, as defined below | always |
 | `n_tests` | whole number | always |
+| `horizon_a`, `horizon_b` | number: the baseline's and the candidate's own horizon, in the runs' `t_unit`. The comparison's `horizon` is the smaller, and an episode that reached it counts as still running there in both runs | only when the two runs' horizons differ; from 0.7.2 |
 | `events` | list of strings: the events compared, in the order compared | always |
 | `left_out` | list of strings: the outcomes the comparison left out | only when an outcome was left out; from 0.5.0 |
 | `by_event` | object: one key per name in `events`, in that order | always |
@@ -83,7 +101,8 @@ Printed by `poisson-prove diff --json`.
 | `by_event.<event>.n_safer`, `.n_worse` | whole number, or null when `kind` is null | always |
 | `by_event.<event>.n_unchanged`, `.n_higher`, `.n_lower` | whole number | always |
 | `by_event.<event>.max_mde` | number or null | always |
-| `by_event.<event>.max_mde_unchanged` | number or null: null when every condition moved | always |
+| `by_event.<event>.max_mde_unchanged` | number or null: the largest detection limit over the conditions that did not move, a condition with a limit one way only counted (from 0.7.2) at the larger of that limit and the room of the way it cannot catch; null when every condition moved, and, from 0.7.2, when a condition that did not move has no limit in either direction | always |
+| `by_event.<event>.n_unchanged_without_limit` | whole number: the conditions that did not move and have no detection limit in either direction; above 0 exactly when `max_mde_unchanged` is null for that reason | always; from 0.7.2 |
 | `by_event.<event>.cells` | list: one item per condition both runs have, in the order of `config_hash` | always |
 | cell `config` | object: each axis name to its value | always |
 | cell `config_hash` | string: 16 hex characters | always |
@@ -584,7 +603,8 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
   keys below. These keys keep within `/1`, though `inspect/1` is otherwise not one of the four
   documents. `inspect` prints the two Python lines, and the command as its `next:` line.
 - The same four values are in a `poisson-prove.runs/1` entry's `target` and a `Store.read` row's
-  `config` and `seed`.
+  `config` and `seed`. From 0.7.2 the `config` is the condition as the sweep passed it, a whole
+  number an `int`; 0.6.0 to 0.7.1 gave every number as a float.
 - A condition's cell key is `poisson_prove.store.config_hash(config)`, the value a stored row
   carries as `config_hash`. A named case prints no `config_hash`; a caller that needs it for a
   case in no run calls the function.
@@ -616,10 +636,13 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
 
 What is not promised, and why:
 
-- A number in a stored config comes back as a float. A sweep that passed `3` stores it, and gives
-  it back from `Store.read`, `reproduce` and the Python line, as `3.0`, so the call made from a
-  stored config passes `3.0` where the sweep passed `3`. A rollout that tells an `int` from a
-  `float` sees the difference.
+- A number in a row another tool appended comes back as a float. From 0.7.2 a condition a
+  sweep passed is given back as it was passed, from `Store.read`, `reproduce` and the Python
+  line: a `3` is `3` again and a `3.0` is `3.0`, in every run a sweep has stored since 0.1.0,
+  read from the conditions the run's manifest holds (`environment["sweep"]["configs"]`). The
+  `config` column itself holds every number as a float, the form the cell key is hashed from,
+  and a row whose condition the manifest does not list is given back as the column holds it,
+  `3` as `3.0`. A reader of the Parquet parts themselves sees the column.
 - No trial and neither of the two lines applies the spec's `[chaos]`: a conversation a sweep
   stored under injected faults is not called again by its config and seed alone.
 - The working directory is not part of the call. A sweep, a trial and the two lines each run in

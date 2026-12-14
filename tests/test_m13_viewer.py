@@ -1149,11 +1149,17 @@ def test_v19_honesty_appears_unescaped_above_the_svg_and_uncollapsed(lattice_bui
         # carries the count), and the report's own honesty line names that count in direction
         # words too, as the page does.
         assert ev.n_worse is None
-        assert f'"{ev.n_higher} higher"' in library and f'"{ev.n_higher} worse"' not in library
+        # From 0.7.2 the unchanged condition with the largest number can be one with a limit on a
+        # fall only (``held`` on the lattice): the line then says it could see no rise, and names
+        # no count of rises.
+        no_rise = "could see no rise" in library
+        assert no_rise == (event == lattice.OTHER), (event, library)
+        assert no_rise or f'"{ev.n_higher} higher"' in library
+        assert f'"{ev.n_higher} worse"' not in library and not (no_rise and "honest claim" in library)
         honesty = library
         assert panel["honesty"] == honesty
         lines = honesty.splitlines()
-        assert '"' in honesty, "the honesty text has no double quote to escape"
+        assert no_rise or '"' in honesty, "the honesty text has no double quote to escape"
         # PF4.22: a limit is the larger of the two directions, so the lattice's two
         # complementary events have the same limits and their honesty lines can share a line of
         # text; each line is found after the line before it, which keeps the order pinned.

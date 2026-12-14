@@ -75,6 +75,17 @@ comparison that follows it: it is read with the test for two separate samples an
 test, with no credit for pairing, and passes only when both limits are within the change you
 accept. A run records the change it accepted; the comparison uses it as its threshold.
 
+An exact test's power does not rise evenly with the replicates: the counts the test rejects move
+in whole steps, so the power saws up and down as replicates are added. With one condition and one
+event, the test for two separate samples catches a change of 0.20 from every base rate 4 times
+in 5 at 102 replicates, not at 103 to 107, and again from 108 on. So from 0.7.2 the gate passes a
+number of replicates under that test only when that number and every larger one reach the power:
+102 is refused, and 108 is the fewest it names. Larger numbers are read one by one until one
+falls short or one clears the power by 0.75 / sqrt(N), twice the largest fall measured over
+designs of 1 to 100 tests. The limit a design records is still its own, so a design refused this
+way records a limit just under the change it accepted. The paired test showed no such gap in the
+designs measured and is read at its own number.
+
 **The fragility** is how many episodes would have to have ended differently for the verdict word
 to change. A small number means the word rests on a few episodes.
 

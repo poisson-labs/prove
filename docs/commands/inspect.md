@@ -127,10 +127,11 @@ its own folder first, so it runs `sys.path.insert(0, "<the spec's folder>")` bef
 - The four values are `inspect --json`'s `reproduce` (`module`, `function`, `config`, `seed`),
   and the same values are in `runs --json`'s `target` and a `Store.read` row's `config` and
   `seed`. [What stays the same](../stability.md#one-conversation) names their keys and types.
-- A number in a stored config comes back as a float: a sweep that passed `3` stored it, and gives
-  it back from `Store.read`, `inspect --json` and these lines, as `3.0`. The call made from a
-  stored config passes `3.0` where the sweep passed `3`; a rollout that tells an `int` from a
-  `float` sees the difference.
+- A stored config comes back as the sweep passed it: a sweep that passed `3` gets `3` back
+  from `Store.read`, `inspect --json` and these lines, so the call made from a stored config
+  passes the rollout what the sweep did. Before 0.7.2 every number came back as a float, `3` as
+  `3.0`. A row another tool appended, whose condition the run's manifest does not list, still
+  does.
 - The working directory is not part of the call: the sweep, the trial and the two lines each run
   in the directory they were started in, and Prove sets none. A rollout that opens a file by a
   relative path behaves the same only when started in the same directory.

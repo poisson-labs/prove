@@ -40,6 +40,8 @@ NOTE_LONGEST = 200
 IMPORTED = "import:"
 #: the most runs a refusal lists before it says how many more there are
 SHOWN = 10
+#: The two format characters a note may hold: the zero width non-joiner and the zero width joiner.
+_JOINERS = frozenset("\u200c\u200d")
 # the characters str.splitlines breaks a line at
 _BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85  ")
 
@@ -95,8 +97,12 @@ def unfit(text: str) -> str | None:
 def note_unfit(text: str) -> str | None:
     """Why ``text``, already trimmed, cannot be a run's note (``sweep --note``), or None when it
     can: a note is not empty and is one line of at most 200 characters, with no control
-    character (a tab is one) and no line or paragraph separator. Unlike a name it may open with
-    a dash: nothing reads a note back as a word."""
+    character (a tab is one), no line or paragraph separator and no format character. A format
+    character (Unicode category Cf) is invisible and changes how the line around it is shown:
+    the ones that reverse or isolate the direction of text, the direction marks, the zero
+    width space. The two a person's writing needs are kept, the zero width joiner (inside an
+    emoji) and the zero width non-joiner (Persian, the Indic scripts). Unlike a name a note may
+    open with a dash: nothing reads a note back as a word."""
     if not text:
         return "a note is not empty"
     if len(text) > NOTE_LONGEST:
@@ -106,7 +112,22 @@ def note_unfit(text: str) -> str | None:
         return "a note is one line"
     if any(unicodedata.category(ch) == "Cc" for ch in text):
         return "a note holds no control character, and a tab is one"
+    if any(unicodedata.category(ch) == "Cf" and ch not in _JOINERS for ch in text):
+        return (
+            "a note holds no invisible format character, such as one that reverses the "
+            "direction of the text after it"
+        )
     return None
+
+
+def stored_note(value: Any) -> str | None:
+    """A note another file holds (a manifest's ``note``, a saved comparison's ``note_a``) as a
+    reader takes it: trimmed, and a note only when ``sweep --note`` would have recorded it
+    (``note_unfit``). Anything else is not a note."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return text if note_unfit(text) is None else None
 
 
 def _letters(n: int) -> str:
