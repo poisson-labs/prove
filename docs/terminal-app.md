@@ -60,7 +60,11 @@ task_id --y tool_fail_rate
   and each condition's share of each outcome with its interval; `g` shows its event log. A run
   swept with `--note` shows its note.
 - **sweep**: the plan `sweep` prints, the same question, then the sweep's progress; declining
-  writes nothing.
+  writes nothing. The app sweeps inside its own process, and each sweep runs your agent's code
+  as it is on disk: when a module loaded from the spec's folder has changed since the last
+  sweep, every module from that folder is imported again, so what those modules held in memory
+  starts over. With no change they are kept as they are. Installed packages are never imported
+  again.
 - **compare**: pick two runs, `space` for before then after, or `l` for previous and latest, and
   `enter` compares them; the comparison is saved, as `diff --save` saves it.
 - **comparison**: the verdict block `diff` prints, each run's note under that run, then each

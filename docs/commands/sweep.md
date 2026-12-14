@@ -147,7 +147,10 @@ examples:
   in the run's manifest. `diff`, `check` and `report` show each run's note under that run, and
   `runs`, `inspect`, the dashboard and the terminal app show it with the run. A note is one line
   of 1 to 200 characters once the spaces at its ends are trimmed, with no tab or other control
-  character; one that is not is refused before anything is written. A note may begin with a dash,
+  character and no invisible format character (Unicode category Cf: the characters that reverse
+  or isolate the direction of text, the direction marks, the zero width space and the like);
+  the zero width joiner inside an emoji and the zero width non-joiner of Persian and the Indic
+  scripts are kept. One that is not is refused before anything is written. A note may begin with a dash,
   written `--note=-TEXT`. A resume keeps the note the run was opened with, and `--resume` with
   `--note` is refused.
 - `--episode-timeout S` stops an episode that runs longer than `S` seconds and stores it with no

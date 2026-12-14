@@ -210,6 +210,10 @@ Reading runs from Python.
 - `EpisodeRecord`: one stored episode.
 - `RunTally`: how a run's rows divide into rows with an outcome and rows without one.
 - `config_hash`: the digest of a condition, the key every stored row carries.
+- `Store.append(run_id, records)`: add rows to a run as one new part. Two writers may append to
+  one run at the same moment, from two processes or two `Store` objects: each part's name is
+  taken once, no part is replaced, and of two writers appending the same
+  `(config_hash, replicate_index)` one is refused with `DuplicateEpisode`.
 - `StoreError`: a store that cannot be read or written as asked.
 - `SchemaMismatch`: a run written in a schema this Prove does not read.
 
