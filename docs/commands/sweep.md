@@ -159,8 +159,11 @@ examples:
 - `--episode-timeout S` stops an episode that runs longer than `S` seconds and stores it with no
   outcome, as an error of kind `episode_timeout`; `--event episode_timeout` reaches those episodes
   (as `--event timeout` does in a run whose agent has no `timeout` outcome of its own). On the local
-  backend each episode then runs in a child process that can be stopped. With `--try` it is how
-  long the one call may take, 300 s when it is not given.
+  backend each episode then runs in a child process that can be stopped. That process runs in a
+  session of its own, which Prove ends with everything the episode started, at a timeout and
+  when the sweep is stopped; a terminal's Ctrl-C reaches Prove and not the episode. One that ends
+  without reporting (killed, or a crash in native code) is stored as one errored episode and the
+  sweep goes on. With `--try` it is how long the one call may take, 300 s when it is not given.
 - `--max-rollouts N` stops after `N` rollouts and leaves the run partial, to resume later.
 - `--batch-size N` is how many rows are written to the store at a time; a stopped run keeps every
   whole batch.
@@ -927,7 +930,10 @@ do. A local sweep is not stopped this way.
   not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints
   its document on stdout, verdict `refused`, and a trial's call that was made and failed prints
   one with verdict `failed`, which is how a program tells the two meanings of 1 apart; the exit
-  code is 1 as before.
+  code is 1 as before. With `--json`, every `--dry-run` that is refused prints a document, verdict
+  `refused`, whose `reason` says what the refusal is about: `store`, `spec`, `option`, `run`,
+  `target`, `setup`, `cost`, or `underpowered` for the power gate. The same refusal of a sweep
+  that is not a dry run prints nothing on stdout, the power gate's excepted.
 - `2`: the command line is wrong, such as `--pair-with` and `--resume` together. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal
   without `--yes`. With a named case, also a `--config` that is not one strict JSON object or a
@@ -939,12 +945,22 @@ do. A local sweep is not stopped this way.
   the first batch had no outcome in any rollout (the run is partial), or on a cloud account the
   spend reached `stop_cost`, the cluster failed to start after a node was started, or Prove could
   not confirm the nodes stopped. Also a target that called `sys.exit`, with `--json` or without.
-- `130`: interrupted with Ctrl-C; what ran is kept and the run is partial, to resume, and the run
-  records that it was interrupted. With `--try`, Ctrl-C at the question or during the call: the
-  call's process is ended and nothing is written. On a cloud sweep SIGTERM and SIGHUP (a `kill`, a closed
-  terminal) are handled as Ctrl-C is: the cluster is stopped first, then the sweep exits 130. The
-  code is 130 even when the output pipe is closed, as when the sweep is piped into a program that
-  has already exited.
+  With `--json` each of these prints one document: its verdict is `stopped` for a stop and
+  `failed` for an error after work started, `stopped_by` says which case it is (`max_rollouts`,
+  `first_batch_errored`, `stop_cost`, `error`, or null when every rollout errored), and it names
+  the run and counts the rows kept once the run was written. Without `--json` the last line's
+  first word is the same: `failed` for an error, `stopped` for a stop.
+- `130`: interrupted; what ran is kept and the run is partial, to resume, and the run records
+  that it was interrupted. On macOS and Linux a sweep takes three signals this way wherever it
+  runs, on this machine, on Modal and on a cloud account: Ctrl-C (SIGINT), a `kill` (SIGTERM)
+  and a closed terminal (SIGHUP). The conversations that had finished are written first; the one
+  in flight is not kept, and a resume runs it again. A sweep with nothing left to run when the
+  signal comes ends as it would have, with exit 0. With `--try` or `--dry-run`, a signal at the
+  question, during the call or during the check ends the process Prove started, and nothing is
+  written. On a cloud account the cluster is stopped first, then the sweep exits 130. With
+  `--json` the document says `stopped_by` `interrupt` and, in `signal`, which signal came first.
+  The code is 130 even when the output pipe is closed, as when the sweep is piped into a program
+  that has already exited.
 
 ## What it writes
 

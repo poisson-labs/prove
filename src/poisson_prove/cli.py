@@ -54,7 +54,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, TextIO
 if TYPE_CHECKING:
     from _typeshed import SupportsWrite
 
-from poisson_prove import _look, core
+from poisson_prove import _look, _reason, _stop, core
 from poisson_prove._render_term import Terminal, is_table_line
 from poisson_prove.core import (
     CAUSES,
@@ -69,6 +69,7 @@ from poisson_prove.core import (
     WHOLE_GRID,
     __version__,
 )
+from poisson_prove.executor import ExecutorError
 from poisson_prove.report import (
     MultiReport,
     ReportError,
@@ -78,6 +79,8 @@ from poisson_prove.report import (
     build_multi_report,
     build_survival_report,
 )
+from poisson_prove.sampler import SamplerError
+from poisson_prove.store import StoreError
 from poisson_prove.viewer import _HOST, ViewerError, build_structure, render_html, serve_page
 
 __all__ = ["main"]
@@ -295,6 +298,11 @@ class _State:
     #: Whether the verb saved its comparison before it was interrupted (``serve``), so the
     #: stopped line does not say nothing was written.
     saved: bool = False
+    #: ``sweep --dry-run``: under ``--json`` its every refusal prints a document.
+    dry_run: bool = False
+    #: The plan's keys of a sweep's document, once the sweep's plan is made: a sweep that then
+    #: fails with no run written still carries them.
+    plan_keys: dict[str, Any] = field(default_factory=dict)
 
 
 class _Exit(Exception):
@@ -1477,7 +1485,16 @@ def _run(args: list[str], io: _IO) -> int:
     if ns.verb is None:
         _write_error(io, "no verb given", [f"{_COMMAND} --help"])
         return 2
-    return _dispatch(ns, io, args)
+    if ns.verb != "sweep":
+        return _dispatch(ns, io, args)
+    # For the whole of a sweep, a dry run and a trial call included, SIGTERM and SIGHUP are
+    # taken as Ctrl-C is: until the last line is out, so a stop signal never ends the command
+    # between its rows and what it says about them.
+    with _stop.handling():
+        code = _dispatch(ns, io, args)
+        io.flush()
+        io.err.flush()
+        return code
 
 
 def _write_error(io: _IO, message: str, nexts: Sequence[str] = ()) -> None:
@@ -1530,6 +1547,7 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
         verb=ns.verb,
         debug=bool(getattr(ns, "debug", False)),
         argv=list(argv),
+        dry_run=ns.verb == "sweep" and bool(getattr(ns, "dry_run", False)),
     )
     try:
         with _notes(io):
@@ -1541,13 +1559,17 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
                 )
             if ns.verb == "sweep" and ns.backend == "cloud" and os.name == "nt":
                 # The cloud backend's launcher needs fcntl, select on pipes and process groups.
-                raise _Refusal(
-                    "your cloud account is not available on Windows yet; run the sweep from "
-                    "macOS or Linux"
+                raise _reason.tagged(
+                    _Refusal(
+                        "your cloud account is not available on Windows yet; run the sweep "
+                        "from macOS or Linux"
+                    ),
+                    "setup",
                 )
             # ``where`` reads the spec, not the store: like ``init`` it needs no run to exist.
             opens_as = "init" if ns.verb == "where" else ns.verb
-            store = core.open_store(getattr(ns, "store", None), verb=opens_as)
+            with _reason.about("store"):
+                store = core.open_store(getattr(ns, "store", None), verb=opens_as)
             for note in store.notes:
                 io.note(note)
             return _VERBS[ns.verb](ns, io, store, state)
@@ -1555,6 +1577,9 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
         _write_error(io, str(exc), exc.nexts)
         return 2
     except _Refusal as exc:
+        if state.json and state.dry_run:
+            sentence = _look.reprint(_look.one_line(_look.plain_words(str(exc))))
+            _write_json(io, state.verb, "refused", sentence, _refused_keys(exc, None), exc.nexts)
         _write_error(io, str(exc), exc.nexts)
         return 1
     except core.Refusal as exc:
@@ -1562,14 +1587,24 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
             _print_plan(io, exc.plan)
         if state.json and exc.document is not None:
             _write_json(io, state.verb, "refused", str(exc), exc.document, exc.next)
+        elif state.json and state.dry_run and not exc.usage:
+            # A refused dry run always has a document: what the refusal is about, and the
+            # plan's keys when the plan was made before it. A wrong command line (exit 2) and
+            # the same refusal outside a dry run print none.
+            _write_json(io, state.verb, "refused", str(exc), _refused_keys(exc, exc.plan), exc.next)
         _refused(io, exc)
         return 2 if exc.usage else 1
     except (ReportError, ViewerError) as exc:
         _write_error(io, str(exc), getattr(exc, "nexts", ()))
         return 1
     except core.Stopped as exc:
-        if not state.json:
-            io.verdict("stopped", exc.sentence)
+        # The verdict says which it was: ``failed`` for an error after work started, ``stopped``
+        # for a limit the sweep file set. With --json the document names the run and counts
+        # what was kept; stderr is the one error line either way.
+        if state.json:
+            _write_json(io, state.verb, exc.verdict, exc.sentence, exc.payload, exc.next)
+        else:
+            io.verdict(exc.verdict, exc.sentence)
             for command in exc.next:
                 io.next(command)
         io.error(exc.error)
@@ -1579,7 +1614,9 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
         # gets nothing more, and the exit code carries the result.
         try:
             if state.json:
-                _write_json(io, state.verb, "stopped", exc.sentence, {}, exc.next)
+                _write_json(
+                    io, state.verb, "stopped", exc.sentence, _signalled(exc.payload), exc.next
+                )
             else:
                 io.verdict("stopped", exc.sentence)
                 for command in exc.next:
@@ -1590,9 +1627,12 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
         return 130
     except KeyboardInterrupt:
         sentence = "interrupted" if state.saved else "interrupted; nothing was written"
+        # A sweep says what stopped it, and which signal when one did; the other verbs print
+        # the four keys they always have.
+        payload = _signalled({"stopped_by": "interrupt"}) if state.verb == "sweep" else {}
         try:
             if state.json:
-                _write_json(io, state.verb, "stopped", sentence, {}, [])
+                _write_json(io, state.verb, "stopped", sentence, payload, [])
             else:
                 io.verdict("stopped", sentence)
             io.flush()
@@ -1612,12 +1652,69 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
 
 def _unexpected(io: _IO, state: _State, exc: BaseException) -> int:
     """An unexpected failure: the log gets the command and the traceback, the user gets one
-    line naming the log. Exit 3."""
+    line naming the log. Exit 3. A sweep under ``--json`` also prints its document, verdict
+    ``failed``: the run and what it kept when the run was written, the plan's keys when only
+    the plan was made."""
     sentence = _record_failure([_COMMAND, *state.argv], exc)
     if state.debug:
         io.err_write("".join(traceback.format_exception(exc)))
+    if state.json and state.verb == "sweep":
+        failure = getattr(exc, "sweep_failure", None)
+        if isinstance(failure, core.Failure):
+            said, payload, nexts = failure.sentence or sentence, failure.payload, failure.next
+        else:
+            said, payload, nexts = sentence, {**state.plan_keys, "stopped_by": "error"}, ()
+        _write_json(io, state.verb, "failed", said, payload, nexts)
     io.error(sentence)
     return 3
+
+
+#: The plan's keys of a sweep's document.
+_PLAN_KEYS = ("plan", "cost", "run_salt", "target_file", "design_mde", "design_paired")
+
+
+def _plan_keys(payload: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: payload[key] for key in _PLAN_KEYS if key in payload}
+
+
+def _refused_keys(exc: BaseException, plan: Any) -> dict[str, Any]:
+    """A refused dry run's keys between ``sentence`` and ``next``: ``reason``, one word for what
+    the refusal is about, and the plan's keys when the plan was made before it. No key of a run
+    and none of the power gate's reading: that refusal carries its own document."""
+    keys: dict[str, Any] = {"reason": _reason.of(exc) or _reason_by_kind(exc)}
+    if plan is not None:
+        payload = getattr(plan, "payload", None) or {}
+        keys.update({key: payload[key] for key in ("run_salt", "target_file") if key in payload})
+        keys.update({key: value for key, value in _plan_keys(payload).items() if key not in keys})
+    return keys
+
+
+def _reason_by_kind(exc: BaseException) -> str:
+    """The word for a refusal that does not say what it is about, by the error it came from: a
+    store's is about the store, a sampler's about the sweep file, an executor's about the run
+    named. Anything else is about the sweep file, where most of what a person writes is."""
+    at: BaseException | None = exc
+    seen: set[int] = set()
+    while at is not None and id(at) not in seen:
+        seen.add(id(at))
+        for kind, word in ((StoreError, "store"), (SamplerError, "spec"), (ExecutorError, "run")):
+            if isinstance(at, kind):
+                return word
+        at = at.__cause__
+    return "spec"
+
+
+def _signalled(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """An interrupted sweep's keys, with ``signal`` after ``stopped_by`` when a stop signal
+    caused the interrupt: the first that came. An interrupt nothing signalled (a rollout that
+    raised it) has none."""
+    name = _stop.first_signal()
+    out: dict[str, Any] = {}
+    for key, value in payload.items():
+        out[key] = value
+        if key == "stopped_by" and name is not None:
+            out["signal"] = name
+    return out
 
 
 def _record_failure(typed: Sequence[str], exc: BaseException) -> str:
@@ -2268,6 +2365,7 @@ def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
         )
     named = _named_case(ns)
     planned = core.plan(None, store=store, overrides={**_sweep_overrides(ns, state), **named})
+    state.plan_keys = _plan_keys(planned.payload)
     _notes_of(io, planned)
     if not ns.json:
         io.verdict("try", core.trial_sentence(planned))
@@ -2344,6 +2442,7 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
             [f"{_COMMAND} sweep --help"],
         )
     planned = core.plan(None, store=store, overrides=_sweep_overrides(ns, state))
+    state.plan_keys = _plan_keys(planned.payload)
     _notes_of(io, planned)
     if not ns.json:
         _print_plan(io, planned)

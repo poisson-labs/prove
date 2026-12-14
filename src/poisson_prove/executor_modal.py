@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poisson_prove import _cost, _look
+from poisson_prove import _cost, _look, _stop
 from poisson_prove._resolve import resolve, split_import_path
 from poisson_prove.capture import CaptureSpec, CaptureStatus, install
 from poisson_prove.chaos import ChaosSpec, ChaosStatus, _installed_hooks
@@ -243,6 +243,35 @@ class ModalOptions:
 
 
 _DEFAULT_OPTIONS = ModalOptions()
+
+
+#: What each ``[modal]`` value is read as: a whole number, a number, or text.
+_OPTION_KINDS = {
+    "concurrency": "a whole number",
+    "batch_size": "a whole number",
+    "infra_retries": "a whole number",
+    "max_rollouts": "a whole number",
+    "episode_timeout": "a number",
+    "max_cost": "a number",
+    "est_seconds_per_episode": "a number",
+    "app_name": "text",
+}
+
+
+def wrong_types(table: Mapping[str, Any]) -> str | None:
+    """The first value of a ``[modal]`` table that is not of the kind its key is read as, as a
+    sentence for a refusal; None when each is. A key ``ModalOptions`` does not know, and
+    ``secrets``, are left to their own checks."""
+    for name, kind in _OPTION_KINDS.items():
+        if name not in table:
+            continue
+        value = table[name]
+        whole = isinstance(value, int) and not isinstance(value, bool)
+        number = whole or isinstance(value, float)
+        fits = {"a whole number": whole, "a number": number, "text": isinstance(value, str)}[kind]
+        if not fits:
+            return f"{name} must be {kind}, got {value!r}"
+    return None
 
 
 def _validate_options(options: ModalOptions) -> None:
@@ -827,10 +856,21 @@ def run_with_mapper(
     t_run = time.perf_counter()
     first = _FirstBatch(size, sum(len(batches[k]) for k in range(n_submit)))
 
+    asked = sum(len(batches[k]) for k in range(n_submit))
+
     def store_batch(records: list[EpisodeRecord]) -> None:
         nonlocal executed
-        store.append(p.run_id, list(records))
+        # A batch that arrived is stored whole: a stop signal that comes while its part is
+        # written waits for it. It then interrupts only if something asked for is still unrun;
+        # after the last batch nothing is left to stop, and from there a signal changes nothing.
+        before = _stop.count()
+        with _stop.writing():
+            store.append(p.run_id, list(records))
         executed += len(records)
+        if executed >= asked:
+            _stop.settle()
+        elif _stop.count() > before:
+            raise KeyboardInterrupt
         first.stored(records, executed)
         if on_progress is not None:
             on_progress(executed, total)

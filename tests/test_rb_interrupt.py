@@ -405,16 +405,19 @@ def test_k5_a_closed_pipe_with_no_interrupt_still_exits_0_quietly(tmp_path: Path
     assert_quiet(child)
 
 
-# ---------- K7, RB-34: local and Modal keep Python's default ----------
+# ---------- K7, RB-34: local and Modal stop on SIGTERM and SIGHUP as on Ctrl-C ----------
 
 
+# Amended 2026-12-14: a local or Modal sweep now takes SIGTERM and SIGHUP as it takes Ctrl-C (it
+# died of the signal before, with its pending rows lost), so the four cases hold exit 130 and the
+# ``interrupted`` line where they held ``code == -sig``.
 @pytest.mark.parametrize("backend", ["local", "modal"])
 @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP], ids=["SIGTERM", "SIGHUP"])
-def test_k7_rb34_a_local_or_modal_sweep_keeps_pythons_default_for_sigterm_and_sighup(
+def test_k7_rb34_a_local_or_modal_sweep_stops_as_interrupted_on_sigterm_and_sighup(
     tmp_path: Path, backend: str, sig: signal.Signals
 ) -> None:
-    """No handler in this release outside the cloud backend: the signal ends the process as Python's
-    default does, by the signal itself."""
+    """The signal ends the sweep as Ctrl-C does: exit 130, and the run's event log ends with
+    ``interrupted``."""
     marker = folder(tmp_path, modal=backend == "modal")
     argv = [*SWEEP, *(["--backend", "modal"] if backend == "modal" else [])]
     child = Child(tmp_path, argv)
@@ -424,4 +427,5 @@ def test_k7_rb34_a_local_or_modal_sweep_keeps_pythons_default_for_sigterm_and_si
         code = child.finish()
     finally:
         reap(marker)
-    assert code == -sig, (code, child.report())
+    assert code == 130, (code, child.report())
+    assert_interrupted_run(tmp_path, child)

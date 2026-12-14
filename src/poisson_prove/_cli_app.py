@@ -96,6 +96,8 @@ class ProveApp(App[int], Screens):
         #: this machine leaves them (minutes), and the interrupts so far. ``None``: no such sweep.
         self.cluster_bound: float | None = None
         self.presses = 0
+        #: The signals the app has taken over while a sweep runs.
+        self._watched: set[int] = set()
         #: The sweep screen whose sweep is running: it cannot be left until the sweep ends.
         self.sweep_page: Page | None = None
         #: Whether the static UI was built (``None``: not tried yet), and where it is.
@@ -451,12 +453,15 @@ class ProveApp(App[int], Screens):
             return ch != "?" and ch.isprintable() and len(ch) == 1
         self.sweeping, self.sweep_page = True, page
         self.presses = 0
+        # A stop asked for during the last rollout of the sweep before this one found nothing
+        # left to stop; it is not this sweep's.
+        self.cancel.clear()
         on_cloud = getattr(plan, "cloud", None)
         if on_cloud is not None:
             from poisson_prove.executor_cloud import _bound_minutes
 
             self.cluster_bound = _bound_minutes(on_cloud.idle_minutes)
-            self._watch_signals(True)
+        self._watch_signals(True)
         page.keys = [("ctrl-c", "stop and keep what is done")]
         progress = Line("  starting")
         named = Line("")
@@ -512,9 +517,11 @@ class ProveApp(App[int], Screens):
                 sentence = _record_failure([COMMAND, "sweep", "--yes"], exc)
                 self.from_worker(self._failed, page, lines, sentence, [])
                 return
-            if self.cancel.is_set():
+            if self.cancel.is_set() and result.verdict != "done":
                 self.from_worker(self._stopped, str(result.sentence), list(result.next))
                 return
+            # Also when a stop was asked for during the last rollout: the run had finished, so
+            # it is shown as the finished run it is, and the app stays open.
             self.from_worker(self._done, page, lines, result)
 
         if on_cloud is not None:
@@ -535,9 +542,10 @@ class ProveApp(App[int], Screens):
         self.redraw()
 
     def _watch_signals(self, on: bool) -> None:
-        """While a sweep runs on a cloud account, SIGTERM and SIGHUP (a ``kill``, a closed
-        terminal) are Ctrl-C, as they are for the command line: Python's default would end the
-        app with the nodes up. Local and Modal sweeps keep the default."""
+        """While a sweep runs, SIGTERM and SIGHUP (a ``kill``, a closed terminal) are the
+        app's Ctrl-C, wherever the sweep runs: Python's default would end the app with the
+        finished rows unwritten, or with a cloud account's nodes up. A signal the app was
+        started ignoring (``nohup``) stays ignored."""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -549,14 +557,17 @@ class ProveApp(App[int], Screens):
             # Only the main thread of a Unix process can take a signal this way.
             with contextlib.suppress(NotImplementedError, ValueError, RuntimeError):
                 if on:
+                    if signal.getsignal(sig) is signal.SIG_IGN:
+                        continue
                     loop.add_signal_handler(sig, self.action_interrupt)
-                else:
+                    self._watched.add(sig)
+                elif sig in self._watched:
+                    self._watched.discard(sig)
                     loop.remove_signal_handler(sig)
 
     def _sweep_ended(self) -> None:
         self.sweeping, self.sweep_page = False, None
-        if self.cluster_bound is not None:
-            self._watch_signals(False)
+        self._watch_signals(False)
         self.cluster_bound = None
 
     def _done(self, page: Page, lines: list[Line], result: Any) -> None:
@@ -600,8 +611,7 @@ class ProveApp(App[int], Screens):
         the terminal, ``sweep``'s stopped line and its next command; exit 130."""
         if self.after is None:  # not already left, on a third Ctrl-C
             self.after = ("stopped", sentence, nexts)
-        if self.cluster_bound is not None:
-            self._watch_signals(False)
+        self._watch_signals(False)
         self.exit(return_code=130)
 
     # ---------- keys ----------

@@ -69,6 +69,10 @@ KEPT = (
     # The trace import another tool reads spans through.
     "poisson_prove.trace.from_otel",
     "poisson_prove.trace.KINDS",
+    # Amended 2026-12-14: what a rollout returns, and the warning category a reader may filter on
+    # (the page's cell for it opens "kept as a warning category").
+    "poisson_prove.Episode",
+    "poisson_prove.diff.UnpairedAnalysis",
 )
 
 #: The names with the weaker promise: where they are, with a release's warning before a move.
@@ -86,6 +90,8 @@ CALLS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "poisson_prove.store.Store.create_run": (("manifest",), ("produced_by",)),
     "poisson_prove.chaos.position": (("name",), ("attempt",)),
     "poisson_prove.trace.from_otel": (("payload",), ()),
+    # Amended 2026-12-14: building the Episode a rollout returns is a promised call.
+    "poisson_prove.Episode": (("outcome", "t", "horizon"), ("confidence", "meta")),
 }
 
 CALL = re.compile(r"\A(?P<name>[\w.]+)\((?P<params>[^)]*)\)\Z")

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poisson_prove import _prices_cloud, _session
+from poisson_prove import _prices_cloud, _reason, _session
 
 INSTALL = 'pip install "poisson-prove[cloud]"'
 _AWS_CLI_DOCS = "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
@@ -36,10 +36,12 @@ class CloudReady:
     notes: tuple[str, ...] = field(default_factory=tuple)
 
 
-def _refuse(message: str, nexts: tuple[str, ...] = ()) -> Exception:
+def _refuse(message: str, nexts: tuple[str, ...] = (), *, about: str = "setup") -> Exception:
+    """A refusal of the checks: about this machine or the account (``setup``) unless it is
+    about what the sweep file asks for (``spec``)."""
     from poisson_prove.executor_cloud import CloudRefusal
 
-    return CloudRefusal(message, nexts)
+    return _reason.tagged(CloudRefusal(message, nexts), about)
 
 
 def _probe(provider: str, region: str) -> dict[str, Any]:
@@ -149,7 +151,7 @@ def check_cloud(options: Any) -> CloudReady:
         )
     if provider not in _prices_cloud.OFFERED:
         offered = ", ".join(_prices_cloud.NAMES[p] for p in _prices_cloud.OFFERED)
-        raise _refuse(f"{name} is not yet supported by Prove; {offered} is")
+        raise _refuse(f"{name} is not yet supported by Prove; {offered} is", about="spec")
     aws = shutil.which("aws")
     if aws is None:
         raise _refuse(
@@ -168,24 +170,28 @@ def check_cloud(options: Any) -> CloudReady:
             "this machine is not signed in to AWS",
             ("aws sso login" if _sso_profile() else "aws login",),
         )
-    resolved = resolve(options)
+    with _reason.about("spec"):
+        resolved = resolve(options)
     minor = f"3.{sys.version_info.minor}"
     match = re.fullmatch(r"python:3\.(\d+)(?:[.\-].*)?", resolved.image)
     if match is None:
         raise _refuse(
             f"image {resolved.image} does not name the Python it runs; the rollouts must run on "
-            f'this machine\'s {minor} (image = "python:{minor}")'
+            f'this machine\'s {minor} (image = "python:{minor}")',
+            about="spec",
         )
     if f"3.{match[1]}" != minor:
         raise _refuse(
             f"image {resolved.image} runs Python 3.{match[1]} and this machine runs {minor}; the "
-            f'rollouts must run on the same minor version (image = "python:{minor}")'
+            f'rollouts must run on the same minor version (image = "python:{minor}")',
+            about="spec",
         )
     need = options.nodes * resolved.vcpus
     if need > resolved.max_vcpus:
         raise _refuse(
             f"{options.nodes} × {options.machine_type} is {need} vCPUs, over max_vcpus "
-            f"{resolved.max_vcpus}"
+            f"{resolved.max_vcpus}",
+            about="spec",
         )
     allowed = _quota(aws, options.region)
     if allowed is None:

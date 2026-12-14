@@ -6,6 +6,71 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ## 0.7.2 — Unreleased
 
+### Added
+
+- `sweep` handles SIGTERM as it handles Ctrl-C, on this machine and on Modal as on a cloud account:
+  it writes every conversation that had finished, ends the run's `events.jsonl` with `interrupted`,
+  and exits 130; `sweep --resume` continues it. Before, the process died of the signal and up to 63
+  finished conversations were lost. A closed terminal (SIGHUP) ends a sweep the same way. A signal
+  the sweep was started ignoring, such as SIGHUP under `nohup`, is left ignored. The handlers are
+  the command line's, for the whole of `sweep`, a `--dry-run` and a `--try` included; a caller of
+  the Python API keeps its own. This holds on macOS and Linux.
+- Under `--json`, every `sweep` that exits 3 prints one `poisson-prove.sweep/1` document, and a
+  sweep interrupted after its run was written prints the same keys: the run's id and name, the rows
+  kept, and `stopped_by`, which now also says `stop_cost`, `error` or `interrupt`. The verdict is
+  `stopped` for a stop and `failed` for an error after work started. Stdout was empty before for a
+  sweep that failed on an error; the exit codes are unchanged, and so is stderr: the one `error:`
+  line, which still ends with the run's id. What the error says to run first is in the document's
+  `next`, ahead of the resume.
+- `signal` in a stopped sweep's document names the signal: `SIGINT`, `SIGTERM` or `SIGHUP`, the
+  first that came.
+- `sweep --dry-run --json` that is refused prints a document, verdict `refused`, with `reason`
+  saying what the refusal is about: `store`, `spec`, `option`, `run`, `target`, `setup`, `cost`, or
+  `underpowered` as before. Stdout was empty before for every refusal but the power gate's; the
+  exit code is 1 as it always was. A refusal for cost on this machine or on Modal carries the
+  plan's keys; no refused document names a run.
+- `docs/stability.md` now promises: `sweep --backend` (`local`, `modal`, `cloud`) and `sweep
+  --resume`; `serve`'s `--json`, `--store`, `--event`, `--x` and `--method`;
+  `poisson_prove.Episode`; `poisson_prove.diff.UnpairedAnalysis` as a warning category; the names
+  `outcomes`, `failures`, `successes`, `steps`, `gates` of a manifest's `declared`, and `active`
+  and `reason` of its `environment["capture"]`; and the keys of `poisson-prove.viewpair/7` that its
+  new table names.
+- `docs/stability.md` states what each exit 3 of `sweep` means, by `stopped_by`, and what a stop
+  signal keeps and a SIGKILL loses.
+
+### Changed
+
+- A sweep that fails on an error after work started prints `failed` on the terminal where it
+  printed `stopped`; a sweep stopped at a limit or by a person still prints `stopped`.
+- In `poisson-prove.sweep/1`, `call` is there when the verdict is `failed` with `--try`. A sweep
+  that failed after work started also prints `failed`, with `stopped_by` `error` and no `call`.
+- In a `refused` document the keys of the power gate's reading (`reading`, `mde`, `accepted`,
+  `replicates`, `replicates_needed`, `offered`, `most_conditions`, `earlier_run`,
+  `earlier_run_name`, `earlier_replicates`) are there only when `reason` is `underpowered`, and the
+  plan's keys only when the plan was made before the refusal. Every `refused` document 0.6.0 to
+  0.7.1 printed was the power gate's, so no document that was printed changes.
+- The conversation in flight when a sweep is stopped is never stored, also when its rollout caught
+  the interrupt and returned or turned it into an error of its own; `--resume` runs it again.
+- Under `--episode-timeout` each conversation runs in a session of its own, and Prove ends it
+  together with every process it started, at a timeout and at a stop. A terminal's Ctrl-C reaches
+  Prove and no longer the rollout itself.
+- A sweep interrupted under `--json` before it wrote anything prints `stopped_by`, and `signal`
+  when a signal caused it, beside the four keys it printed.
+- A `[modal]` value of the wrong type or out of range, and `--batch-size`, `--max-rollouts` or
+  `--episode-timeout` under its least value, are refused when the sweep is planned, so `sweep
+  --dry-run` refuses them with exit 1 and the sweep itself refuses them before its question.
+  Before, a dry run passed or failed with exit 3 and the sweep refused them at its start.
+- `docs/stability.md`: a run's manifest is read through `Store.manifest`; the keys of
+  `manifest.json` as a file are not promised. `http.method` and `http.url` are not read as signs of
+  an `http` step. A reader's filter on `UnpairedAnalysis` applies to a direct call of
+  `poisson_prove.diff.multi_diff`; the command line and `poisson_prove.core` show the warning as a
+  note.
+- In the terminal app, a `kill` or a closed terminal during a sweep on this machine or on Modal
+  stops it as Ctrl-C does there: when the conversation in flight ends. An app started with SIGHUP
+  ignored is not stopped by a closed terminal.
+- On a cloud account the plan's rehearsal of the first job runs in a session of its own, as the
+  plan's other processes do, so a stop of the sweep ends it with whatever the rollout started.
+
 ### Fixed
 
 - Two writers appending to one run at the same moment no longer lose rows. `Store.append` named
@@ -158,6 +223,33 @@ All notable changes to Poisson Prove are written here. The format follows
   already carried the run's `--replicates`, so a resume typed from it was right.
   `poisson_prove.executor.plan` with `resume=` refuses a spec that gives fewer replicates than the
   run's, as it refuses one with another target.
+- A Ctrl-C taken just after a batch was written could end the sweep with a duplicate-row error and
+  exit 3; it now ends as an interrupt. A write that failed is no longer tried a second time, so the
+  error reported is the first one.
+- A second Ctrl-C during the stop could lose the rows being written. It now waits until the rows
+  and the run's `interrupted` line are written.
+- An interrupted sweep could say "nothing was written" when its run and rows were in the store,
+  also when the Ctrl-C came after the last conversation had finished; a sweep that had finished now
+  ends `done`.
+- A rollout that caught the interrupt kept the sweep running to its end.
+- A sweep ended by SIGTERM during `--dry-run` or `--try` left the process it had started running. A
+  stop signal that arrived while such a process, a rollout's process or the capture check was being
+  started could be dropped or leave that process running; all three signals are now held until the
+  process can be ended.
+- Under `--episode-timeout`, a conversation whose process died without reporting failed the whole
+  sweep; it is now one errored row. A Ctrl-C that reached that process first could be stored as an
+  errored row.
+- Under `--episode-timeout` with `[capture]`, a capture check whose process ignored SIGTERM raised
+  an error; it is now ended with SIGKILL.
+- On a cloud account, a sweep started with SIGHUP ignored (`nohup`) was stopped by SIGHUP.
+- A sweep that failed unexpectedly after its run was written left the run's `events.jsonl` with no
+  closing line; it now ends with `interrupted` carrying the error, as a failure Prove names does.
+- In the terminal app, a stop during a sweep's last conversation left with exit 130 beside a
+  complete run; the app now shows the run as done. A sweep the app stopped counts every stored row
+  in its `interrupted` line, as the command line's does.
+- A cloud sweep whose spend reached `stop_cost` before its job had started is reported as the
+  spend stop it is. The launcher could be interrupted before it was ready to report, and the
+  sweep then said the cluster had refused the run. The cluster was stopped either way.
 
 ## 0.7.1 — 2026-12-11
 

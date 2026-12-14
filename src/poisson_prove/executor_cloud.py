@@ -56,7 +56,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from poisson_prove import _cloud_instances, _cost, _look, _prices_cloud, _session, _where_checks
+from poisson_prove import (
+    _cloud_instances,
+    _cost,
+    _look,
+    _prices_cloud,
+    _reason,
+    _session,
+    _stop,
+    _where_checks,
+)
 from poisson_prove._cloud_record import Record
 from poisson_prove._resolve import split_import_path
 from poisson_prove.executor import (
@@ -140,6 +149,9 @@ class CloudCostGuard(CloudBackendError):
 
 class CloudSpendStop(CloudBackendError):
     """The stop fired mid-run; the run is partial and resumable."""
+
+    #: What the sweep's document says stopped it: a limit the sweep file set, not an error.
+    stopped_by = "stop_cost"
 
 
 class CloudStartError(CloudBackendError):
@@ -785,7 +797,9 @@ def _rehearse(p: Plan, import_path: str, bundle: _Bundle, options: CloudOptions)
 def _rehearsal_run(
     request: Mapping[str, Any], *, argv: list[str], env: Mapping[str, str], cwd: str, view: str
 ) -> Result:
-    done = subprocess.run(
+    # In a session of its own, as every other process the plan starts: a stop of the sweep
+    # ends the rehearsal together with whatever the rollout started.
+    done = _session.run(
         argv, input=pickle.dumps(dict(request)), capture_output=True, env=env, cwd=cwd, timeout=600
     )
     if done.returncode != 0 or not done.stdout:
@@ -824,33 +838,39 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
     refusal is raised last and carries the block as its ``plan`` attribute, so the command line
     can keep the plan on screen when it refuses."""
     spec = p.spec
-    resolved = resolve(options)
+    # Each refusal says what it is about: the sweep file's machine or region (``spec``), what
+    # this machine can bundle (``setup``), the rollout itself (``target``), the money (``cost``).
+    with _reason.about("spec"):
+        resolved = resolve(options)
     name = _prices_cloud.NAMES.get(options.provider, options.provider)
-    bundle = _build_bundle(options.packages)
-    carried = set(bundle.packages)
-    uncovered = sorted(_local_imports(import_path) - carried)
-    if uncovered:
-        raise CloudBackendError(
-            f"the bundle does not carry {', '.join(uncovered)}, which the target needs; add them "
-            "to [cloud] packages"
-        )
-    installs = _local_installs()
-    if installs:
-        raise CloudBackendError(
-            "this venv holds non-editable local installs a worker would lack: "
-            f"{', '.join(installs)}; install them editable and add them to [cloud] packages, "
-            "or install them from an index"
-        )
-    here, there = _rehearse(p, import_path, bundle, options)
-    if here != there:
-        raise CloudBackendError(
-            f"job 0 differs between this machine and the worker's view:\n  here:   {here!r}\n"
-            f"  worker: {there!r}"
-        )
+    with _reason.about("setup"):
+        bundle = _build_bundle(options.packages)
+        carried = set(bundle.packages)
+        uncovered = sorted(_local_imports(import_path) - carried)
+        if uncovered:
+            raise CloudBackendError(
+                f"the bundle does not carry {', '.join(uncovered)}, which the target needs; add "
+                "them to [cloud] packages"
+            )
+        installs = _local_installs()
+        if installs:
+            raise CloudBackendError(
+                "this venv holds non-editable local installs a worker would lack: "
+                f"{', '.join(installs)}; install them editable and add them to [cloud] packages, "
+                "or install them from an index"
+            )
+    with _reason.about("target"):
+        here, there = _rehearse(p, import_path, bundle, options)
+        if here != there:
+            raise CloudBackendError(
+                f"job 0 differs between this machine and the worker's view:\n  here:   {here!r}\n"
+                f"  worker: {there!r}"
+            )
     ledger = _Ledger(options.ledger)
     estimate = estimate_cloud_cost(p, options)
     agent = _cost.agent_of(spec, len(p.pairs), options.max_rollouts)
-    total = ledger.total()
+    with _reason.about("cost"):
+        total = ledger.total()
     n = options.nodes
     chaos = spec.chaos
     chaos_line = (
@@ -898,7 +918,7 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
         _check_cap(ledger, estimate, options, agent=agent)
     except CloudCostGuard as exc:
         exc.plan = text  # type: ignore[attr-defined]
-        raise
+        raise _reason.tagged(exc, "cost") from None
     return text
 
 
@@ -1505,7 +1525,11 @@ class _Presses:
     Until the stop begins, the first of them is an interrupt, and from that press on the stop is
     under way: no later press can interrupt the way to it. While the cluster stops, one press
     says once that Prove is stopping it, and the next leaves at once (the nodes then stop
-    themselves, and the next cloud sweep finishes the stop)."""
+    themselves, and the next cloud sweep finishes the stop).
+
+    A signal the process was started ignoring stays ignored (a sweep under ``nohup`` is not
+    stopped by a closed terminal), and each signal taken is recorded, so the command line can
+    name the first."""
 
     _SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
@@ -1519,7 +1543,8 @@ class _Presses:
     def __enter__(self) -> _Presses:
         if threading.current_thread() is threading.main_thread():
             for sig in self._SIGNALS:
-                self.previous[sig] = signal.signal(sig, self._pressed)
+                if signal.getsignal(sig) is not signal.SIG_IGN:
+                    self.previous[sig] = signal.signal(sig, self._pressed)
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -1530,6 +1555,7 @@ class _Presses:
         self.stopping = True
 
     def _pressed(self, signum: int, frame: Any) -> None:
+        _stop.note(signum)
         if not self.stopping:
             self.stopping = True
             raise KeyboardInterrupt
@@ -2150,9 +2176,24 @@ def run_cloud(
                 # The face's cancel reached the runner between two batches: the same ending.
                 ended = "cancelled"
         # Always, whatever happened above.
-        stopped_at = _stop_all(
-            software, record, ledger, options, p.run_id, start, life, ended, on_cluster
-        )
+        try:
+            stopped_at = _stop_all(
+                software, record, ledger, options, p.run_id, start, life, ended, on_cluster
+            )
+        except _LeftDuringStop:
+            if summary is None or not summary.complete:
+                raise
+            # The run had finished before anyone asked it to stop: leaving the cluster's stop
+            # early does not make it a stopped run. The nodes stop themselves.
+            stopped_at = None
+            _tell(
+                on_cluster,
+                {
+                    "phase": "note",
+                    "sentence": "left before the cluster's stop was confirmed; the nodes will "
+                    f"stop themselves within {_bound_minutes(options.idle_minutes):g} min",
+                },
+            )
     if life.booted_at is not None and stopped_at is not None:
         _tell(
             on_cluster,

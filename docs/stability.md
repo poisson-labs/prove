@@ -73,9 +73,10 @@ before it; `<event>` stands for each key of `by_event`; a "cell" is each item of
 and `saved` under `--save`. Every other key named here is under each method's name, and
 `method_chosen` is in the first method's alone.
 
-A command interrupted under `--json` (Ctrl-C) prints its schema with the verdict `stopped` and no
-key but `schema`, `verdict`, `sentence` and `next`, and exits 130. "Always" does not reach that
-document.
+A command interrupted under `--json` before it wrote anything prints its schema with the verdict
+`stopped` and no key but `schema`, `verdict`, `sentence`, `next` and, for `sweep`, `stopped_by`
+and, when a signal caused it, `signal`, and exits 130. A sweep interrupted after its run was
+written prints the keys of a stopped sweep. "Always" does not reach the first of those documents.
 
 ### `poisson-prove.diff/1`
 
@@ -161,9 +162,11 @@ Printed by `poisson-prove sweep --json`, with and without `--dry-run`. One schem
 `verdict`: `plan` for a plan, `done` for a sweep that ran to its end, `stopped` for one that
 stopped after work started and for a `sweep --try` whose question was answered no (exit 0, before
 anything ran), `ok` for `sweep --try`, `refused` for a sweep the power gate refuses
-(from 0.6.0; stdout was empty before, and the exit code is 1 as it always was), `failed` for a
-`sweep --try` whose call was made and did not end in an Episode the sweep could store (from 0.6.0;
-stdout was empty before, and the exit code is 1 as it always was).
+(from 0.6.0; stdout was empty before, and the exit code is 1 as it always was) and, from 0.7.2,
+for any `sweep --dry-run` that is refused, `failed` for a `sweep --try` whose call was made and
+did not end in an Episode the sweep could store (from 0.6.0; stdout was empty before, and the
+exit code is 1 as it always was) and, from 0.7.2, for a sweep that failed on an error after work
+started (exit 3).
 
 | Key | Type | Present |
 |---|---|---|
@@ -171,28 +174,29 @@ stdout was empty before, and the exit code is 1 as it always was).
 | `verdict` | one of `plan`, `done`, `stopped`, `ok`, `refused`, `failed` | always |
 | `sentence` | string | always |
 | `next` | list of strings | always, last |
-| `run_id`, `run_name` | string | when `verdict` is `plan` or `done`, and in a sweep stopped after work started |
-| `plan` | object | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started |
+| `run_id`, `run_name` | string | when `verdict` is `plan` or `done`, and in a sweep stopped or failed after its run was written |
+| `plan` | object | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made |
 | `plan.rollouts`, `.cells`, `.replicates` | whole number | always |
 | `plan.backend` | one of `local`, `modal`, `cloud` | always |
 | `plan.target` | string: the target as `module:function` | always |
 | `plan.cost` | string: words, never to be parsed | always |
 | `plan.lines` | list of strings: words, never to be parsed | always |
-| `cost` | object | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.5.0 |
+| `cost` | object | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made; from 0.5.0 |
 | `cost.compute_usd`, `.agent_usd_per_rollout`, `.agent_usd`, `.total_usd`, `.cap_usd` | number or null | always |
 | `cost.agent_basis` | string or null | always |
-| `design_mde` | object: the gate's reading of the design, as defined below | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started |
+| `design_mde` | object: the gate's reading of the design, as defined below | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made |
 | `design_mde.mde` | number or null: a fraction; null when no lone condition can be flagged, and when no change the worst base rate leaves room for reaches the power there | always |
 | `design_mde.base_rate`, `.level`, `.q`, `.power` | number | always |
 | `design_mde.direction` | one of `rise`, `fall` | always |
 | `design_mde.test` | one of `fisher`, `mcnemar` | always |
 | `design_mde.family`, `.conditions`, `.events` | whole number | always |
 | `design_mde.flaggable` | true or false | always |
-| `design_paired` | object: the keys of `design_mde`, for the paired reading | only in a sweep that is neither paired nor a resume, and then when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.5.0 |
-| `status` | one of `partial`, `complete` | when `verdict` is `done`, and in a sweep stopped after work started |
-| `rows`, `with_outcome`, `no_outcome`, `timed_out` | whole number | when `verdict` is `done`, and in a sweep stopped after work started |
-| `wall_time_s` | number | when `verdict` is `done`, and in a sweep stopped after work started |
-| `stopped_by` | string or null | when `verdict` is `done`, and in a sweep stopped after work started |
+| `design_paired` | object: the keys of `design_mde`, for the paired reading | only in a sweep that is neither paired nor a resume, and then when `verdict` is `plan` or `done`, in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made; from 0.5.0 |
+| `status` | one of `partial`, `complete` | when `verdict` is `done`, and in a sweep stopped or failed after its run was written |
+| `rows`, `with_outcome`, `no_outcome`, `timed_out` | whole number | when `verdict` is `done`, and in a sweep stopped or failed after its run was written |
+| `wall_time_s` | number | when `verdict` is `done`, and in a sweep stopped or failed after its run was written |
+| `stopped_by` | one of `max_rollouts`, `first_batch_errored`, `stop_cost`, `error`, `interrupt`, or null; the list may gain a word within `/1` | when `verdict` is `done`, and in a sweep stopped or failed after work started; `stop_cost`, `error` and `interrupt` from 0.7.2 |
+| `signal` | one of `SIGINT`, `SIGTERM`, `SIGHUP`: the first stop signal that came | only when `stopped_by` is `interrupt` and a signal caused it; from 0.7.2 |
 | `try` | object | when `verdict` is `ok` |
 | `try.condition` | object | always |
 | `try.seed` | whole number | always |
@@ -203,7 +207,7 @@ stdout was empty before, and the exit code is 1 as it always was).
 | `try.model_calls` | whole number or null | always |
 | `try.tokens` | object or null | always |
 | `try.in_spec` | true or false: whether the condition called is one of the spec's conditions | always; from 0.6.0 |
-| `call` | object: how a trial's call that was made ended, when it did not end in an Episode the sweep could store | when `verdict` is `failed`; from 0.6.0 |
+| `call` | object: how a trial's call that was made ended, when it did not end in an Episode the sweep could store | when `verdict` is `failed` with `--try`; from 0.6.0 |
 | `call.condition` | object: the condition the call was made with | always |
 | `call.seed` | whole number: the seed the call was made with | always |
 | `call.in_spec` | true or false | always |
@@ -212,22 +216,31 @@ stdout was empty before, and the exit code is 1 as it always was).
 | `call.outcome` | string or null: for `undeclared_outcome`, the outcome the rollout returned | always |
 | `call.seconds` | number | always |
 | `call.printed` | whole number | always |
-| `run_salt` | string: the salt the run's seeds are derived from | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.6.0 |
-| `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan`, `done` or `refused`, and in a sweep stopped after work started; from 0.6.0 |
-| `reason` | the string `underpowered`: which refusal this is | when `verdict` is `refused`; from 0.6.0 |
-| `reading` | one of `fisher`, `mcnemar`: the reading that failed, the paired one when both do | when `verdict` is `refused`; from 0.6.0 |
-| `mde` | number or null: the change the failed reading would flag at its worst base rate; null when no lone condition can be flagged, and when no change that base rate leaves room for reaches the power there | when `verdict` is `refused`; from 0.6.0 |
-| `accepted` | number: the change the sweep accepts (`--max-mde`, 0.2 when not given) | when `verdict` is `refused`; from 0.6.0 |
-| `replicates` | whole number: the replicates the refused sweep asked for | when `verdict` is `refused`; from 0.6.0 |
-| `replicates_needed` | whole number or null: the fewest replicates at which the design passes; when `earlier_run` is given, the size of a new baseline | when `verdict` is `refused`; from 0.6.0 |
-| `offered` | number or null: the smallest `--max-mde` that admits the design as it stands, rounded up to three places, the number the `next:` command carries; null when no lone condition can be flagged | when `verdict` is `refused`; from 0.6.0 |
-| `most_conditions` | whole number or null: when no lone condition can be flagged, how many conditions could each be flagged alone at these replicates | when `verdict` is `refused`; from 0.6.0 |
-| `earlier_run`, `earlier_run_name` | string or null: under `--pair-with`, when the earlier run is the short side, its id and its name | when `verdict` is `refused`; from 0.6.0 |
-| `earlier_replicates` | whole number or null: the replicates that run recorded | when `verdict` is `refused`; from 0.6.0 |
-| `outcomes` | object: how the kept conversations ended, as in `poisson-prove.runs/1` | when `verdict` is `done`, and in a sweep stopped after work started; from 0.6.0 |
+| `run_salt` | string: the salt the run's seeds are derived from | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made; from 0.6.0 |
+| `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made; from 0.6.0 |
+| `reason` | one of `underpowered`, `store`, `spec`, `option`, `run`, `target`, `setup`, `cost`: which refusal this is; the list may gain a word within `/1` | when `verdict` is `refused`; `underpowered` from 0.6.0, the others from 0.7.2 |
+| `reading` | one of `fisher`, `mcnemar`: the reading that failed, the paired one when both do | only when `reason` is `underpowered`; from 0.6.0 |
+| `mde` | number or null: the change the failed reading would flag at its worst base rate; null when no lone condition can be flagged, and when no change that base rate leaves room for reaches the power there | only when `reason` is `underpowered`; from 0.6.0 |
+| `accepted` | number: the change the sweep accepts (`--max-mde`, 0.2 when not given) | only when `reason` is `underpowered`; from 0.6.0 |
+| `replicates` | whole number: the replicates the refused sweep asked for | only when `reason` is `underpowered`; from 0.6.0 |
+| `replicates_needed` | whole number or null: the fewest replicates at which the design passes; when `earlier_run` is given, the size of a new baseline | only when `reason` is `underpowered`; from 0.6.0 |
+| `offered` | number or null: the smallest `--max-mde` that admits the design as it stands, rounded up to three places, the number the `next:` command carries; null when no lone condition can be flagged | only when `reason` is `underpowered`; from 0.6.0 |
+| `most_conditions` | whole number or null: when no lone condition can be flagged, how many conditions could each be flagged alone at these replicates | only when `reason` is `underpowered`; from 0.6.0 |
+| `earlier_run`, `earlier_run_name` | string or null: under `--pair-with`, when the earlier run is the short side, its id and its name | only when `reason` is `underpowered`; from 0.6.0 |
+| `earlier_replicates` | whole number or null: the replicates that run recorded | only when `reason` is `underpowered`; from 0.6.0 |
+| `outcomes` | object: how the kept conversations ended, as in `poisson-prove.runs/1` | when `verdict` is `done`, and in a sweep stopped or failed after its run was written; from 0.6.0 |
 | `outcomes.by_name` | object: each outcome's name to its count, declared ones first | always |
 | `outcomes.successes`, `.failures` | whole number or null: null when the run declares none of that kind | always |
 | `baseline` | object: as `runs --json --baseline` gives it for the run | only for a complete run that declares a failure or a success and holds an outcome, when `verdict` is `done`; from 0.6.0 |
+
+`reason` says what a refusal is about, which is where its fix is; the exact cause is in
+`sentence`. `underpowered`: the design, which the power gate refuses. `store`: the store cannot
+be opened or read. `spec`: the sweep file. `option`: an option on the command line. `run`: the run
+named by `--resume` or `--pair-with`. `target`: the rollout cannot be resolved, imported or
+called. `setup`: this machine or the account, such as an extra that is not installed or a missing
+sign-in. `cost`: the estimate is over the cap, or a cap has nothing to hold. A reader that meets a
+word it does not know treats the document as a refusal and shows its `sentence`. A refused
+document names no run: it carries none of `run_id`, `run_name`, `stopped_by`, `status` or `rows`.
 
 ### `poisson-prove.runs/1`
 
@@ -273,6 +286,99 @@ Printed by `poisson-prove runs --json`.
 
 `baseline` is given only when `runs --json --baseline` asks for it, as it is computed from every listed run's rows. Each item of its cells gives a condition's `config_hash`, `config`, `n` (the conversations with an outcome), `n_events` and `rate`, and `mde_rise` and `mde_fall` with their notes: the smallest change a paired comparison of this size would catch in this scenario; a smaller real change could go unflagged. A null figure's note says why: `no room`, `none detectable` or `cannot be flagged`. It says nothing of how far a scenario's rate varies from one run to the next.
 
+### `poisson-prove.viewpair/7`
+
+Printed by `poisson-prove serve RUN RUN --json`. Within `/7` the keys named below keep: none is
+renamed or removed, and none changes its meaning or its type. Every other key of this document
+may change in any release, and so may the dashboard page's own structure. A key that is null or
+an empty list in one comparison is still there. Listed from 0.7.2.
+
+`[]` is each item of a list and `<side>` is `a` and `b`. A name written `.name` stands beside the
+key before it.
+
+| Key | Type |
+|---|---|
+| `schema` | the string `poisson-prove.viewpair/7` |
+| `headline` | string |
+| `heatmap_svg` | string |
+| `fence` | string |
+| `summary` | object |
+| `summary.partial` | object or null: null when both runs are complete |
+| `summary.partial.line` | string |
+| `summary.complement` | object or null: null when the compared events are not each other's complement |
+| `summary.complement.line` | string or null: null when the comparison has no sentence of its own for the complement |
+| `summary.pairing` | object |
+| `summary.pairing.line` | string or null: null when there is nothing to say of how the runs were paired |
+| `summary.pointer` | string |
+| `summary.events` | list |
+| `summary.events[].event` | string |
+| `summary.events[].line` | string |
+| `summary.events[].worse` | list |
+| `summary.events[].worse[].line` | string |
+| `summary.events[].worse[].where` | string |
+| `summary.events[].worse[].config_hash` | string |
+| `summary.events[].worse[].confidence` | string or null: the label of how sure, null below the level the labels start at |
+| `summary.events[].limit` | object |
+| `summary.events[].limit.label` | string or null |
+| `summary.events[].limit.line` | string |
+| `summary.events[].limit.mde` | string or null: null when every compared condition moved, and when the unchanged condition has no finite figure |
+| `summary.events[].limit.where` | string or null: null when every compared condition moved |
+| `panels` | list |
+| `panels[].event` | string |
+| `panels[].caption` | string |
+| `panels[].honesty` | string |
+| `panels[].worst_header` | list of strings |
+| `panels[].worst_rows` | list of lists of strings |
+| `panels[].n_present` | whole number |
+| `panels[].n_worse` | whole number or null: null for an event with no declared kind |
+| `panels[].n_safer` | whole number or null: null for an event with no declared kind |
+| `panels[].n_higher` | whole number |
+| `panels[].n_lower` | whole number |
+| `panels[].cells` | list |
+| `panels[].cells[].coords` | string |
+| `panels[].cells[].verdict` | one of `worse`, `safer`, `higher`, `lower`, `unchanged` |
+| `panels[].cells[].config_hash` | string |
+| `panels[].cells[].n_a`, `.n_b` | whole number |
+| `panels[].cells[].events_a`, `.events_b` | whole number |
+| `panels[].cells[].rate_a`, `.rate_b` | number |
+| `panels[].cells[].delta` | number |
+| `panels[].cells[].text` | object |
+| `panels[].cells[].text.rate_a`, `.text.rate_b`, `.text.delta` | string |
+| `diff` | object |
+| `diff.n_tests` | whole number |
+| `diff.method` | string |
+| `diff.q` | number |
+| `diff.seed_identity_match` | true or false |
+| `pair` | object |
+| `pair.<side>` | object |
+| `pair.<side>.backend` | string |
+| `pair.<side>.environment` | object |
+| `pair.<side>.run_id` | string |
+| `pair.<side>.tally` | object |
+| `pair.<side>.tally.rows`, `.no_outcome` | whole number |
+| `pair.<side>.environment.sweep` | object |
+| `pair.<side>.environment.sweep.configs` | list of objects |
+| `pair.<side>.environment.sweep.replicates` | whole number |
+| `tree` | object |
+| `tree.bound` | object |
+| `tree.bound.bound`, `.q`, `.delta_star` | number |
+| `tree.bound.depth`, `.depth_configured` | whole number |
+| `tree.bound.text` | object |
+| `tree.bound.text.bound`, `.text.q`, `.text.delta_star` | string |
+| `tree.root` | object |
+| `tree.root.headline` | string |
+| `intervals` | object |
+| `intervals.lines` | list of strings |
+| `view` | object |
+| `view.sign_convention` | string |
+| `view.x_axis` | string |
+| `view.y_axis` | string or null: null when the comparison has one free axis |
+
+What is promised of a key that holds a sentence (`headline`, `fence`, every `line`, `caption`,
+`honesty`, `summary.pointer`, `tree.root.headline`, and the items of `intervals.lines`,
+`worst_header` and `worst_rows`) is that the key is there with its type, and what it is about.
+Its wording is not, as for `sentence` everywhere on this page.
+
 ### Four names, and what they mean
 
 `seed_identity_match` is true exactly when the two runs' manifests carry the same salt, at least one row of one run matched a row of the other at the same condition and replicate, inside the conditions both runs have, and every matched pair stores the same seed. It is false otherwise, never an error. It does not say that every conversation of one run has a twin in the other: conditions only one run has are counted in `dropped_a` and `dropped_b`, conditions that could not be compared in `n_not_comparable` and `coverage`, and a replicate one side lacks is simply not matched. A tool that needs "every conversation has its twin" reads those beside it.
@@ -306,17 +412,19 @@ These four commands end in no other code, and each code keeps its meaning within
 
 | Command | `0` | `1` | `2` | `3` | `4` | `130` |
 |---|---|---|---|---|---|---|
-| `sweep` | the run is complete; with `--dry-run`, the plan was printed; with `--try`, the one call returned an Episode the sweep could store, or the answer at its question was no | refused before anything ran, with nothing written; with `--try`, also a call that was made and did not end in such an Episode, which under `--json` prints the `failed` document | the command line is wrong | stopped or failed after work started | never | interrupted |
+| `sweep` | the run is complete; with `--dry-run`, the plan was printed; with `--try`, the one call returned an Episode the sweep could store, or the answer at its question was no | refused before anything ran, with nothing written; with `--try`, also a call that was made and did not end in such an Episode, which under `--json` prints the `failed` document | the command line is wrong | stopped or failed after work started | never | interrupted: Ctrl-C, or on macOS and Linux a `kill` (SIGTERM) or a closed terminal (SIGHUP) |
 | `diff` | the comparison was printed, whatever it says | refused, with nothing compared | the command line is wrong | an unexpected failure | never | interrupted |
 | `check` | the gate passed | refused, with nothing compared | the command line is wrong | an unexpected failure | the gate failed | interrupted |
 | `runs` | the list was printed | refused: there is no store, or the store was written by a Prove this version is unable to open | the command line is wrong | an unexpected failure | never | interrupted |
 
-Under `--json`, two endings of exit 1 print one document on stdout, both from 0.6.0: a sweep the
-power gate refuses prints `refused` (`sweep --json`, `sweep --dry-run --json`, and `sweep --try
+Under `--json`, three endings of exit 1 print one document on stdout. Two are from 0.6.0: a sweep
+the power gate refuses prints `refused` (`sweep --json`, `sweep --dry-run --json`, and `sweep --try
 --json` without `--config` or `--seed`: a named case is one call, and the gate does not read it),
 and a `sweep --try` whose call was made and did not end in an Episode the sweep could store
-prints `failed`. Every other exit 1, of `sweep`, `diff`, `check` or `runs`, and every exit 2 leave
-stdout empty under `--json`; the reason is on stderr.
+prints `failed`. The third is from 0.7.2: a `sweep --dry-run` that is refused, for any reason,
+prints `refused` with its `reason`. Every other exit 1 of `sweep` outside a dry run, and of
+`diff`, `check` or `runs`, and every exit 2 leave stdout empty under `--json`; the reason is on
+stderr.
 
 In this release that `failed` ending is the one exit 1 that can follow a call of the rollout:
 the one call of `sweep --try` was made, and a target that charges per call has charged for it.
@@ -325,18 +433,42 @@ process, before the rollout was called. So a script must not retry `sweep --try`
 blindly. Under `--json` it can tell the cases apart first: `failed` with `call.during` `call`
 means the rollout was called, and with `call.during` `import` that it was not; `failed` with
 `call.ended` `exited` (its `during` null) does not say which. `refused`, or nothing on stdout,
-means the rollout was not called.
+means the rollout was not called. `failed` with exit 3 is a sweep that failed after work started:
+it has `stopped_by` `error` and no `call`.
 
 Not calling the rollout is not the same as spending nothing. A sweep on this machine, without
 `--dry-run` or `--try` (which import the target with the network blocked), imports the target's
 module before the power gate, `--max-cost` and its question, so code the module runs
 when it is imported has run, and may have paid for a call, before any of them refuses.
 
-A sweep's exit 3 covers several cases. A sweep that stopped after work started in one of its own
-ways (`--max-rollouts` reached, every rollout errored, the first batch had no outcome) prints
-`stopped`, told apart by its `stopped_by` and its words. A sweep that fails on an error after
-work started (on a cloud account, also the spend reaching `stop_cost`), and an unexpected failure
-of any of the four commands, leave stdout empty under `--json`; the reason is on stderr.
+A sweep's exit 3 and its exit 130 after work started print one document under `--json`. Its
+verdict is `stopped` for a stop and `failed` for an error, and `stopped_by` says which case it
+is. The words below may gain one within `/1`; a reader that meets a word it does not know reads
+the exit code.
+
+| `stopped_by` | Verdict | Exit | What happened | `status` |
+|---|---|---|---|---|
+| null | `done` | 0 | nothing stopped it | `complete` |
+| null | `stopped` | 3 | every rollout errored: the sweep ran everything and kept no outcome; `with_outcome` is 0 | `complete` |
+| `max_rollouts` | `stopped` | 3 | `--max-rollouts` was reached | `partial` |
+| `first_batch_errored` | `stopped` | 3 | on Modal or a cloud account, the first batch had no outcome in any rollout | `partial` |
+| `stop_cost` | `stopped` | 3 | on a cloud account, the spend reached the sweep file's `stop_cost`; the cluster was stopped | `partial` |
+| `error` | `failed` | 3 | the sweep failed after work started: an error Prove names on stderr, a target that ended the process, or an unexpected failure. `run_id` is there when the run was written | `partial`, or absent with no run |
+| `interrupt` | `stopped` | 130 | a person or a program stopped it: Ctrl-C, SIGTERM or SIGHUP, with `signal` naming which | `partial` |
+
+For an error the one `error:` line is on stderr as before, and what the error says to run first
+is in the document's `next`, ahead of the command that resumes the run. An unexpected failure of
+`diff`, `check` or `runs` leaves stdout empty under `--json`; the reason is on stderr.
+
+On macOS and Linux a sweep that is sent SIGINT, SIGTERM or SIGHUP writes every conversation that
+had finished, appends an `interrupted` line to the run's `events.jsonl`, and exits 130;
+`sweep --resume` continues it. The conversation in flight is not kept, also when its rollout
+caught the interrupt and returned. A sweep that had no conversation left to run when the signal
+came ends as it would have: `done`, exit 0. A signal the sweep was started ignoring (SIGHUP under
+`nohup`) is left ignored. A process that is sent SIGKILL writes nothing more: on this machine up
+to 63 finished conversations are then lost. Under `--episode-timeout` each conversation runs in a
+session of its own, which Prove ends with everything the conversation started; a terminal's
+Ctrl-C reaches Prove and not the conversation. On Windows only Ctrl-C is taken this way.
 
 ## The version line
 
@@ -369,6 +501,14 @@ These options keep their names and meanings within `/1`.
 | `diff` | `--conversations` (with `--json`), from 0.6.0 |
 | `sweep` | `--config` and `--seed` (with `--try`), from 0.6.0 |
 | `check` | `--fail-on` |
+| `sweep` | `--backend` and `--resume`, listed from 0.7.2 |
+| `serve` | `RUN` (the two runs), `--json`, `--store`, `--event` (repeatable), `--x`, `--method`, listed from 0.7.2 |
+
+`--backend` takes `local`, `modal` or `cloud`. No other value is promised.
+
+`--resume [RUN]` continues a partial run where it stopped; alone, the latest partial run. A
+resumed run keeps its name, its note and its salt, and runs no fewer replicates than the run has;
+`--replicates` with a larger number grows the run.
 
 `--pair-with RUN` is the way to give a sweep an earlier run's seeds: the new run takes that run's
 salt, so its conversations match the earlier run's condition by condition and replicate by
@@ -385,6 +525,14 @@ types only ever gain optional additions. [Python API](python.md#reading-a-run) g
   `outcome`, `t`, `horizon`, `confidence`, `meta`, `error`, `wall_time`, `backend_meta`,
   `case_id`.
 - `Store.manifest`: the run's `RunManifest`, with its fields as `docs/python.md` lists them.
+  `declared` is the run's declaration or `None`. A declaration has `outcomes`, `failures`,
+  `successes`, `steps` and `gates`, each a tuple of strings: the outcomes the target can end in,
+  which of them are failures and which successes, the steps it expects to take and the gates it
+  expects to pass. These five names keep. Inside `environment`, `capture` is there for a run
+  swept with `[capture]`: `capture["active"]` is true or false, whether traces were recorded, and
+  `capture["reason"]` is a string or `None`, why not; its wording is not promised. A reader reads
+  a run's manifest through `Store.manifest`. The file `<store>/<run>/manifest.json` is Prove's
+  own; its keys as a file are not promised.
 - `poisson_prove.trace.OUTCOME_BY`, and a span's `outcome` and `outcome_by`: who judged a span's
   outcome, beside the outcome it judged.
 - `poisson_prove.plain.CONFIDENCE_THRESHOLDS`: the bounds and labels of "how sure".
@@ -408,7 +556,7 @@ The values inside `CONFIDENCE_THRESHOLDS` and the value of `DEFAULT_Q` change on
 From 0.7.1 these names keep under the same rule: within `/1` a name only gains, and none is
 renamed or removed or changes its meaning. A name marked "warned" has a weaker promise: it stays
 where it is, and a move or rename is warned of, with a deprecation warning, one release before it
-lands. `sampler` and `executor` are otherwise private modules.
+lands. `sampler`, `executor` and `diff` are otherwise private modules.
 
 | Name | Promise |
 |---|---|
@@ -439,6 +587,8 @@ lands. `sampler` and `executor` are otherwise private modules.
 | `poisson_prove.trace.from_otel` | kept |
 | `poisson_prove.trace.KINDS` | kept |
 | `poisson_prove.executor.plan` | warned: stays where it is; a move or rename is warned of one release before it lands |
+| `poisson_prove.Episode` | kept |
+| `poisson_prove.diff.UnpairedAnalysis` | kept as a warning category: a reader that calls `poisson_prove.diff.multi_diff` itself may filter on it (`warnings.simplefilter("error", UnpairedAnalysis)`). The command line and `poisson_prove.core` show it as a note whatever filter is set. The wording of its message is not promised |
 
 ### Calls
 
@@ -455,6 +605,7 @@ A bare name is given by place, a name with `=` by keyword.
 | `poisson_prove.stats.KMCurve.at(t)` | one number | a float |
 | `poisson_prove.store.Store.create_run(manifest, produced_by=)` | a `RunManifest` and what made the run | the run opened, `partial` |
 | `poisson_prove.chaos.position(name, attempt=)` | a step's name and its 1-based attempt | a block every call inside is keyed on |
+| `poisson_prove.Episode(outcome, t, horizon, confidence=, meta=)` | an outcome's name, the time it ended at, the horizon, and optionally a confidence and a mapping | an `Episode`; raises `EpisodeValidationError` for one that cannot be |
 | `poisson_prove.trace.from_otel(payload)` | an OpenTelemetry trace parsed from JSON: an OTLP/JSON mapping, or a list of span mappings. JSON text (`str` or `bytes`) is refused with `TypeError` | a `Trace` |
 
 ### Stored spans
@@ -576,6 +727,8 @@ field in a later release is also kept in `attrs`, so no reader loses an attribut
 | `poisson_prove.run_id` | stays, whatever its size |
 | `poisson_prove.episode` | stays, whatever its size |
 
+`http.method` and `http.url` are not read as signs of an `http` step.
+
 ### Files and tables another tool reads
 
 The page bundle a report links, `style.css` and `ui.js`, ships as package resources in
@@ -662,7 +815,9 @@ What is not promised, and why:
 - The wording of `sentence`, `headline`, `trade_line`, `plan.cost` and `plan.lines`, and of every
   `note:` and `error:` line.
 - The command text inside `next`.
-- `serve --json` and the dashboard page's own structure.
+- The keys of `serve --json` that the `poisson-prove.viewpair/7` table does not name, and the
+  dashboard page's own structure.
+- The keys of a run's `manifest.json` as a file: a manifest is read through `Store.manifest`.
 - `inspect/1`, `report/1`, `where/1` and `init/1`, which keep the artifact format's rule (a key is
   added, never removed or renamed, within a version) and have no named table here, but for
   `inspect/1`'s `reproduce` and the keys of its `episodes` items, which [One

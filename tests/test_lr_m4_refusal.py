@@ -777,8 +777,11 @@ def _m1() -> ModuleType:
 
 
 #: Section 6.1 step 3's types, in the page's own words (the M1 contract tests' reading (b)).
+#: Amended 2026-12-14: every refused dry run prints the document, so ``reason`` is one of eight
+#: words saying which kind of refusal it is. Before, the one word ``underpowered``.
+REASONS = ("underpowered", "store", "spec", "option", "run", "target", "setup", "cost")
 TYPES = {
-    "reason": ("word", ("underpowered",), False),
+    "reason": ("word", REASONS, False),
     "reading": ("word", ("fisher", "mcnemar"), False),
     "mde": ("number", (), True),
     "accepted": ("number", (), False),
@@ -801,8 +804,14 @@ def test_g10_the_page_lists_refused_among_sweep_1s_words() -> None:
 
 
 def test_g10_the_page_names_the_eleven_keys_with_their_types_there_when_verdict_is_refused() -> None:
-    """G10: each of the eleven keys has a row with section 6.1's type, there when ``verdict`` is
-    ``refused`` and for no other word, and says it is from 0.6.0."""
+    """G10: each of the eleven keys has a row with section 6.1's type and says it is from 0.6.0.
+    ``reason`` is there when ``verdict`` is ``refused`` and for no other word; the ten keys of the
+    gate's reading are there only when ``reason`` is ``underpowered``.
+
+    Amended 2026-12-14: a dry run refused for any reason now prints a ``refused`` document, and
+    only the power gate's carries the gate's reading, so the page says the ten keys are there
+    "only when ``reason`` is ``underpowered``". Before, all eleven were asserted there "when
+    ``verdict`` is ``refused``"."""
     m1 = _m1()
     rows = m1.page_rows(SCHEMA)
     table = m1.key_table(SCHEMA)
@@ -810,18 +819,31 @@ def test_g10_the_page_names_the_eleven_keys_with_their_types_there_when_verdict_
         assert (key,) in rows, key
         read, when = rows[(key,)]
         assert (read.name, set(read.words), read.null) == (kind, set(words), null), (key, read)
-        assert when.name == "verdict" and set(when.verdicts) == {"refused"}, (key, when)
         (line,) = [line for line in table[1:] if f"`{key}`" in line[0]]
+        if key == "reason":
+            assert when.name == "verdict" and set(when.verdicts) == {"refused"}, (key, when)
+        else:
+            assert when.name == "only" and "`reason` is `underpowered`" in line[2], (key, line)
         assert "from 0.6.0" in line[2], (key, line)
 
 
 def test_g10_the_carried_keys_are_there_when_verdict_is_refused_and_the_run_is_not() -> None:
     """G10 with G5: the page says ``plan``, ``cost``, ``design_mde``, ``run_salt`` and
-    ``target_file`` are there when ``verdict`` is ``refused``; ``run_id`` and ``run_name`` are not."""
+    ``target_file`` are there in a sweep refused after its plan was built, which the power gate's
+    refusal always is; ``run_id`` and ``run_name`` are not there when ``verdict`` is ``refused``.
+
+    Amended 2026-12-14: a dry run refused before its plan was built (a sweep file that cannot be
+    read, say) now prints a ``refused`` document with none of these keys, so the page no longer
+    says they are there whenever ``verdict`` is ``refused``. Before, each was asserted required
+    for ``refused``."""
     m1 = _m1()
     rows = m1.page_rows(SCHEMA)
+    table = m1.key_table(SCHEMA)
     for key in CARRIED:
-        assert rows[(key,)][1].required("refused"), key
+        when = rows[(key,)][1]
+        assert when.name == "verdict" and {"plan", "done"} <= set(when.verdicts), (key, when)
+        (line,) = [line for line in table[1:] if f"`{key}`" in line[0]]
+        assert "refused after its plan was built" in line[2] and "`reason` is `underpowered`" in line[2], (key, line)
     for key in ("run_id", "run_name"):
         assert not rows[(key,)][1].required("refused"), key
     assert rows[("design_paired",)][1].name == "only"
@@ -856,11 +878,23 @@ def test_edge_max_mde_1_admits_one_conversation_and_prints_a_plan_not_a_refusal(
 ], ids=["missing-target", "unknown-cost-key"])
 def test_edge_a_refusal_for_another_reason_wins_and_prints_no_document(spec: str, code: int, said: str, folder: Folder) -> None:
     """A design the gate would refuse that is first refused for another reason (no target, an
-    unknown ``[cost]`` key): that refusal, as before, and stdout empty."""
+    unknown ``[cost]`` key): that refusal, as before, and never the gate's document.
+
+    Amended 2026-12-14: a refused dry run now prints a ``refused`` document whatever the reason,
+    so the unknown ``[cost]`` key (exit 1) prints one with ``reason`` ``spec``, its sentence the
+    ``error:`` line, and none of the gate's keys. Before, stdout was asserted empty for both
+    cases. The missing target is a wrong command line (exit 2) and still prints nothing."""
     path = folder.root / "first.toml"
     path.write_text(spec, encoding="utf-8")
     r = folder.sweep(path.name, "--dry-run", "--json")
-    assert (r.code, r.out) == (code, ""), r.text
+    assert r.code == code, r.text
+    if code == 2:
+        assert r.out == "", r.text
+    else:
+        document = strict(r.out)
+        assert (document["verdict"], document["reason"]) == ("refused", "spec"), document
+        assert document["sentence"] == error_line(r) and document["next"] == next_lines(r), (document, r.err)
+        assert not [key for key in ELEVEN[1:] if key in document], sorted(document)
     assert said in error_line(r)
     assert "underpowered" not in r.err
     fixed = folder.sweep(path.name, "--dry-run", "--json", "--target", MOCK) if code == 2 else None
@@ -1039,12 +1073,18 @@ def _child(folder: Folder, tmp_path: Path, prelude: str, *words: str, **env: str
 
 @pytest.mark.parametrize("mode", MODES)
 def test_edge_ctrl_c_before_the_gates_answer_exits_130_with_nothing_written(mode: str, folder: Folder, tmp_path: Path) -> None:
-    """Ctrl-C before the gate answers: exit 130, the interrupted document (verdict ``stopped`` and
-    the envelope alone), no refusal and no store."""
+    """Ctrl-C before the gate answers: exit 130, the interrupted document (verdict ``stopped``,
+    the envelope and ``stopped_by``), no refusal and no store.
+
+    Amended 2026-12-14: a sweep interrupted before anything was written now says what stopped it:
+    ``stopped_by`` is ``interrupt``, and ``signal`` names the signal when one caused it. Here the
+    interrupt is raised inside the process in both modes and no signal is sent, so there is no
+    ``signal`` key. Before, the document was asserted to hold the envelope's four keys alone."""
     r = _child(folder, tmp_path, INTERRUPT_IN_THE_GATE, "fisher.toml", mode, "--json")
     assert r.code == 130, r.text
     document = strict(r.out)
-    assert document["verdict"] == "stopped" and set(document) == set(ENVELOPE), document
+    assert document["verdict"] == "stopped" and set(document) == {*ENVELOPE, "stopped_by"}, document
+    assert document["stopped_by"] == "interrupt", document
     assert "error:" not in r.err
     assert not (tmp_path / "runs").exists()
 

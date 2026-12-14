@@ -248,11 +248,13 @@ def main() -> int:
     BUNDLE, BUNDLE_SHA256 = request["bundle"], request["bundle_sha256"]
     fired = threading.Event()
     why: list[str] = []
-    threading.Thread(
-        target=_watch, args=(watch_fd, request["deadline"], fired, why), daemon=True
-    ).start()
     call = request["call"]
     try:
+        # Started inside the ``try``: a deadline that has already passed interrupts at once, and
+        # that interrupt is reported below as the stop it is.
+        threading.Thread(
+            target=_watch, args=(watch_fd, request["deadline"], fired, why), daemon=True
+        ).start()
         while True:
             try:
                 results = burla.remote_parallel_map(

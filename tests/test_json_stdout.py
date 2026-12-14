@@ -416,7 +416,8 @@ ENDINGS: dict[str, Ending] = {
     # Amended 2026-12-05 (LR-37): the gate's refusal prints its document under --json.
     "the power gate": Ending(_target(_NOISY), ("--yes",), 1, True),
     "the import raises ImportError": Ending(_target(f'{_NOISY}; raise ImportError("no")'), ("--yes", "--max-mde", "1"), 1, False),
-    "the import raises anything else": Ending(_target(f'{_NOISY}; raise KeyError("no")'), ("--yes", "--max-mde", "1"), 3, False),
+    # Amended 2026-12-14: a sweep that fails with exit 3 prints its document under --json.
+    "the import raises anything else": Ending(_target(f'{_NOISY}; raise KeyError("no")'), ("--yes", "--max-mde", "1"), 3, True),
     "the name is not in the module": Ending(_target(_NOISY), ("--yes", "--max-mde", "1", "--target", "noisy:nothing"), 1, False),
 }
 
@@ -433,6 +434,10 @@ def test_every_ending_keeps_its_exit_code_and_stdout_says_only_the_document(endi
         if code == 1:
             # Amended 2026-12-05 (LR-37): a refusal's document keeps its error: line on stderr.
             assert document["verdict"] == "refused", document["verdict"]
+            assert len(_error_lines(_err(done))) == 1, _report(done)
+        if ending == "the import raises anything else":
+            # Amended 2026-12-14: the failure's document says so, and keeps its error: line on stderr.
+            assert (document["verdict"], document["stopped_by"]) == ("failed", "error"), document
             assert len(_error_lines(_err(done))) == 1, _report(done)
     else:
         assert done.stdout == b"", _report(done)
@@ -549,14 +554,17 @@ def test_sys_exit_from_the_target_does_not_end_with_success_and_no_document(at_i
 @pytest.mark.parametrize("code", [7, 0])
 def test_sys_exit_in_a_rollout_ends_the_sweep_with_exit_3_with_json_or_without(json_flag: bool, code: int, tmp_path: Path) -> None:
     """A rollout that calls ``sys.exit`` ends the sweep with exit 3 and one ``error: `` line, with
-    ``--json`` or without, never with the target's own code; under ``--json`` stdout is empty."""
+    ``--json`` or without, never with the target's own code; under ``--json`` stdout is the
+    document of a failed sweep."""
     _folder(tmp_path, _target(in_rollout=f"sys.exit({code})"))
     argv = SWEEP if json_flag else tuple(word for word in SWEEP if word != "--json")
     done = _prove(tmp_path, *argv)
     assert done.returncode == 3, _report(done)
     assert len(_error_lines(_err(done))) == 1, _report(done)
     if json_flag:
-        assert done.stdout == b"", _report(done)
+        # Amended 2026-12-14: a sweep that fails with exit 3 prints its document under --json
+        # (stdout was empty before).
+        assert _document(done.stdout)["verdict"] == "failed", _report(done)
 
 
 # ---------- a target that closes or replaces its stdout ----------
