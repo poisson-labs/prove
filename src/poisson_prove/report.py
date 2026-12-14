@@ -1011,21 +1011,24 @@ def _diff_honesty(
     compared: int | None = None,
     not_compared: int = 0,
 ) -> Callable[[Sequence[Cell], int], str]:
-    """The honesty block of a panel. ``max_mde_unchanged`` and its cell are the comparison's, over
-    its ``conditions``. A panel that shows fewer, a ``--fix`` slice, states the limit of the
-    unchanged conditions it shows, read by ``unchanged_limit`` over their hashes, and counts the
-    conditions it shows: the line is about them."""
+    """The honesty block of a panel. ``max_mde``, ``max_mde_unchanged`` and its cell are the
+    comparison's, over its ``conditions``. A panel that shows fewer, a ``--fix`` slice, states the
+    limits of the conditions it shows and counts them, since both lines are about them: the limit
+    of its unchanged conditions, read by ``unchanged_limit`` over their hashes, and the largest
+    limit among all of them, NaN when none has one."""
 
     def honesty(present: Sequence[Cell], n_worse: int) -> str:
-        unchanged, cell, count = max_mde_unchanged, max_mde_unchanged_cell, compared
+        overall, count = max_mde, compared
+        unchanged, cell = max_mde_unchanged, max_mde_unchanged_cell
         if len(present) < conditions:
             unchanged, cell = unchanged_limit({str(c.config_hash) for c in present})
+            overall = max((c.mde for c in present if not math.isnan(c.mde)), default=math.nan)
             count = None if compared is None else len(present)
         return _honesty(
             present,
             spec,
             n_worse=n_worse,
-            max_mde=max_mde,
+            max_mde=overall,
             max_mde_unchanged=unchanged,
             max_mde_unchanged_cell=cell,
             compared=count,

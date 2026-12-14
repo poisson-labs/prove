@@ -136,7 +136,10 @@ def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
         return {"label": None, "mde": None, "where": None, "line": line}
     cell = next(c for c in panel["cells"] if c["coords"] == block["where"])
     where, n_a, n_b, mde = block["where"], cell["n_a"], cell["n_b"], block["text"]
-    seen = f"could only have seen a rise of {mde}pp or more"
+    # The number is the larger of the condition's two limits, or its one limit when the other way
+    # has no room: the rise's unless it is the fall's alone.
+    fall = cell.get("mde_fall") == block["value"] and cell.get("mde_rise") != block["value"]
+    seen = f"could only have seen a {'fall' if fall else 'rise'} of {mde}pp or more"
     if cell.get("mde") is None and cell.get("mde_rise") is None and cell.get("mde_note"):
         # A limit on a fall and none on a rise: the number is the fall's, or the room of the rise
         # the condition could not catch when that is larger.
