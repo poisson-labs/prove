@@ -15,8 +15,9 @@ was wrong in one of three ways:
 
 The stores below are two runs with nothing different between them, four conditions over ``grp``
 and ``cell``, each written as ``(runs, ended in fail)``. At 40 of 200 a condition has a limit both
-ways (a rise of 0.153, a fall of 0.1185); at 1 of 100 a rise has a limit (0.1174) and no fall
-could be caught; at 1 of 3 no change could be flagged at all; at 10 of 30 the limit is 0.4452.
+ways (a rise of 0.153, a fall of 0.1185), and at 60 of 300 a smaller one; at 1 of 100 a rise has a
+limit (0.1174) and no fall could be caught; at 1 of 3 no change could be flagged at all; at 10 of
+30 the limit is 0.4452.
 """
 
 from __future__ import annotations
@@ -34,9 +35,9 @@ from poisson_prove.store import Declaration, EpisodeRecord, RunManifest, Store
 
 Cells = dict[tuple[str, str], tuple[int, int]]
 
-BOTH_WAYS, ONE_WAY, NO_LIMIT, WIDE = (200, 40), (100, 1), (3, 1), (30, 10)
+BOTH_WAYS, SHARPER, ONE_WAY, NO_LIMIT, WIDE = (200, 40), (300, 60), (100, 1), (3, 1), (30, 10)
 #: A condition with no limit outside the slice ``grp = g1``, whose conditions each have one.
-OUTSIDE_NONE: Cells = {("g1", "c1"): BOTH_WAYS, ("g1", "c2"): BOTH_WAYS, ("g2", "c1"): NO_LIMIT, ("g2", "c2"): BOTH_WAYS}
+OUTSIDE_NONE: Cells = {("g1", "c1"): BOTH_WAYS, ("g1", "c2"): SHARPER, ("g2", "c1"): NO_LIMIT, ("g2", "c2"): BOTH_WAYS}
 #: The same, with a condition in the slice that has a limit for a rise and none for a fall.
 OUTSIDE_NONE_ONE_WAY: Cells = {("g1", "c1"): BOTH_WAYS, ("g1", "c2"): ONE_WAY, ("g2", "c1"): NO_LIMIT, ("g2", "c2"): BOTH_WAYS}
 #: Every condition has a limit and the largest is outside the slice.
@@ -96,6 +97,13 @@ class Pair:
         return (out / "report.md").read_text(encoding="utf-8")
 
 
+def _first_line(text: str) -> str:
+    """The first line of the honesty block in ``report.md``: the limit of the unchanged conditions."""
+    found = [line for line in text.splitlines() if line.startswith(("Worst-powered unchanged", "Least sensitive unchanged", "All "))]
+    assert len(found) == 1, found
+    return found[0]
+
+
 def _could_hide(cell: dict[str, Any]) -> float | None:
     """The largest change a condition that did not move could have hidden, under Fisher's test:
     its limit; with a limit one way only, the larger of it and the room of the other way; None
@@ -123,22 +131,22 @@ def test_a_slice_whose_conditions_did_not_move_never_says_they_all_moved(outside
 
 def test_the_slice_states_its_own_largest_limit(outside_none: Pair) -> None:
     panel, entry = outside_none.serve("g1")
-    limits = [_could_hide(cell) for cell in panel["cells"]]
-    assert limits == [pytest.approx(0.153), pytest.approx(0.153)]
+    limits = {cell["coords"]: _could_hide(cell) for cell in panel["cells"]}
+    assert limits["cell=c1"] == pytest.approx(0.153) and limits["cell=c2"] < limits["cell=c1"]
     assert panel["mde_unchanged"] == {"value": pytest.approx(0.153), "text": "15", "where": "cell=c1"}
     assert entry["limit"] == {
         "label": None, "mde": "15", "where": "cell=c1",
         "line": "The least sensitive condition among those this run did not call a change (cell=c1, n = 200/200) could only have seen a rise of 15pp or more.",
     }
     assert panel["honesty"].splitlines()[0] == (
-        'Worst-powered unchanged cell (cell=c1, n=200/200) can only detect a 15pp rise. "0 higher" is an honest claim only above that.'
+        'Worst-powered unchanged cell (cell=c1, n=200/200) can only detect a 15pp rise. "0 worse" is an honest claim only above that.'
     )
 
 
 def test_report_fix_states_the_slices_own_largest_limit(outside_none: Pair) -> None:
-    text = outside_none.report("g1")
-    assert MOVED not in text
-    assert "Worst-powered unchanged cell (cell=c1, n=200/200) can only detect a 0.153 rise." in text
+    assert _first_line(outside_none.report("g1")) == (
+        'Worst-powered unchanged cell (cell=c1, n=200/200) can only detect a 0.153 rise. "0 worse" is an honest claim only above that.'
+    )
 
 
 def test_a_condition_with_a_limit_one_way_is_not_said_to_have_none(tmp_path: Path) -> None:
@@ -147,7 +155,7 @@ def test_a_condition_with_a_limit_one_way_is_not_said_to_have_none(tmp_path: Pat
     panel, entry = pair.serve("g1")
     one_way = next(cell for cell in panel["cells"] if cell["coords"] == "cell=c2")
     assert one_way["mde"] is None and one_way["mde_rise"] == pytest.approx(0.1174) and one_way["mde_fall"] is None
-    for line in (entry["limit"]["line"], panel["honesty"], pair.report("g1")):
+    for line in (entry["limit"]["line"], panel["honesty"], _first_line(pair.report("g1"))):
         assert "has no limit" not in line, line
     # At 1 of 100 the most the condition could have hidden is its rise's limit: the fall it cannot
     # catch has 0.01 of room. The slice's largest is the other condition's 0.153.
@@ -166,7 +174,7 @@ def test_a_limit_outside_the_slice_is_not_given_to_a_condition_of_the_slice(tmp_
     assert entry["limit"]["mde"] == "15" and entry["limit"]["label"] is None
     assert "45pp" not in entry["limit"]["line"], entry["limit"]["line"]
     assert "45pp" not in panel["honesty"].splitlines()[0], panel["honesty"]
-    assert "0.445" not in pair.report("g1").split("Worst-powered cell overall")[0]
+    assert "0.445" not in _first_line(pair.report("g1"))
 
 
 def test_a_one_way_condition_that_is_the_slices_least_sensitive_is_named_with_its_own_limit(tmp_path: Path) -> None:
