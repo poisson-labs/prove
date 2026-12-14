@@ -1,4 +1,4 @@
-"""``sweep --resume`` runs the replicates its run was started with.
+"""``sweep --resume`` runs no fewer replicates than its run was asked for.
 
 A run started with ``--replicates N`` records ``N`` in its manifest
 (``environment["sweep"]["replicates"]``). A resume used to plan with the sweep file's number
@@ -6,15 +6,19 @@ instead, so a run started with ``--replicates 10`` over a file that says 4, stop
 with a plain ``sweep --resume``, was marked complete with 10 rows for one condition and 4 for the
 other.
 
-- RR1 A resume given no ``--replicates`` runs the number the run recorded.
-- RR2 A resume given the number the run recorded runs it, as before.
-- RR3 A resume given another number is refused before the target is imported or called: exit 1,
-  one ``error:`` line naming both numbers, a ``next:`` line that is the same command without
+- RR1 A resume given no ``--replicates`` runs the number the run recorded when the file gives
+  fewer.
+- RR2 A resume given that number, or more, runs it; a file that gives more grows the run, as
+  before.
+- RR3 A resume given fewer is refused before the target is imported or called: exit 1, one
+  ``error:`` line naming both numbers, a ``next:`` line that is the same command without
   ``--replicates``, nothing on stdout and nothing written. A dry run is refused the same way.
 - RR4 A run that recorded no replicates resumes with the file's number, as before.
-- RR5 ``poisson_prove.executor.plan`` plans a resume with the recorded number and refuses a spec
-  that gives another one, as it refuses a spec that differs from the run in its target.
-- RR6 The sweep page says a resume keeps the run's replicates.
+- RR5 ``poisson_prove.executor.plan`` refuses a resume whose spec gives fewer replicates than the
+  run's, as it refuses a spec that differs from the run in its target, and grows it with more.
+- RR6 A run an earlier resume grew resumes at the size it was grown to: the run's number is the
+  largest of the one it was started with and those its resumes recorded.
+- RR7 The sweep page says a resume keeps the run's replicates.
 """
 
 from __future__ import annotations
@@ -180,7 +184,7 @@ def test_rr1_a_plain_resume_dry_run_plans_the_recorded_replicates(
     assert doc["plan"]["rollouts"] == 8
 
 
-# ---------- RR2 the same number given ----------
+# ---------- RR2 the same number, or more ----------
 
 
 def test_rr2_a_resume_given_the_recorded_replicates_runs_them(
@@ -194,12 +198,31 @@ def test_rr2_a_resume_given_the_recorded_replicates_runs_them(
     assert per_condition(store, run_id) == {"search": list(range(10)), "refund": list(range(10))}
 
 
-# ---------- RR3 another number given ----------
+def test_rr2_a_resume_given_more_replicates_grows_the_run(
+    spec: Path, tmp_path: Path, calls: Path
+) -> None:
+    store = tmp_path / "store"
+    run_id = stopped_at_twelve(store, spec)
+    r = sweep(store, spec, "--resume", run_id, "--replicates", "12", "--yes")
+    assert r.code == 0, r
+    assert per_condition(store, run_id) == {"search": list(range(12)), "refund": list(range(12))}
 
 
-@pytest.mark.parametrize("given", ["12", "4"], ids=["more", "the-files"])
+def test_rr2_a_file_that_gives_more_grows_the_run(spec: Path, tmp_path: Path, calls: Path) -> None:
+    store = tmp_path / "store"
+    run_id = stopped_at_twelve(store, spec)
+    spec.write_text(SPEC.replace("replicates = 4", "replicates = 12"), encoding="utf-8")
+    r = cli("--store", store, "sweep", spec, "--resume", "--yes")
+    assert r.code == 0, r
+    assert per_condition(store, run_id) == {"search": list(range(12)), "refund": list(range(12))}
+
+
+# ---------- RR3 fewer given ----------
+
+
+@pytest.mark.parametrize("given", ["9", "4"], ids=["fewer", "the-files"])
 @pytest.mark.parametrize("dry_run", [False, True], ids=["sweep", "dry-run"])
-def test_rr3_a_resume_given_other_replicates_is_refused_before_anything_runs(
+def test_rr3_a_resume_given_fewer_replicates_is_refused_before_anything_runs(
     spec: Path, tmp_path: Path, calls: Path, given: str, dry_run: bool
 ) -> None:
     store = tmp_path / "store"
@@ -220,7 +243,7 @@ def test_rr3_a_resume_given_other_replicates_is_refused_before_anything_runs(
 def test_rr3_the_next_line_resumes_the_run(spec: Path, tmp_path: Path, calls: Path) -> None:
     store = tmp_path / "store"
     run_id = stopped_at_twelve(store, spec)
-    r = sweep(store, spec, "--resume", run_id, "--replicates=12", "--yes")
+    r = sweep(store, spec, "--resume", run_id, "--replicates=8", "--yes")
     _, nexts = assert_refusal(r)
     words = nexts[0].split()
     assert words[0] == "poisson-prove" and not any(w.startswith("--replicates") for w in words)
@@ -263,6 +286,8 @@ def test_rr5_executor_plan_resumes_with_the_recorded_replicates(
     p = plan(dataclasses.replace(from_file, replicates=10), Store(store), resume=run_id)
     assert p.resumed and p.already_stored == 12 and len(p.pairs) == 8
     assert sorted(pair.replicate_index for pair in p.pairs) == [2, 3, 4, 5, 6, 7, 8, 9]
+    grown = plan(dataclasses.replace(from_file, replicates=12), Store(store), resume=run_id)
+    assert grown.resumed and len(grown.pairs) == 12
 
 
 def test_rr5_executor_plan_resumes_a_run_that_recorded_none_with_the_specs(
@@ -278,10 +303,33 @@ def test_rr5_executor_plan_resumes_a_run_that_recorded_none_with_the_specs(
     assert p.resumed and len(p.pairs) == 2
 
 
-# ---------- RR6 the page ----------
+# ---------- RR6 a run an earlier resume grew ----------
 
 
-def test_rr6_the_sweep_page_says_a_resume_keeps_its_replicates() -> None:
+def test_rr6_a_grown_run_resumes_at_the_size_it_was_grown_to(
+    spec: Path, tmp_path: Path, calls: Path
+) -> None:
+    store = tmp_path / "store"
+    run_id = stopped_at_twelve(store, spec)
+    r = sweep(store, spec, "--resume", run_id, "--replicates", "12", "--max-rollouts", "2", "--yes")
+    assert r.code == 3, r  # grown and stopped again: still partial
+    manifest = manifest_of(store, run_id)
+    assert manifest["status"] == "partial"
+    assert manifest["environment"]["sweep"]["replicates"] == 10
+    assert [e["replicates_after"] for e in manifest["environment"]["resumes"]] == [12]
+    error, _ = assert_refusal(
+        sweep(store, spec, "--resume", run_id, "--replicates", "10", "--dry-run")
+    )
+    assert " 10" in error and " 12 " in error, error
+    r = cli("--store", store, "sweep", spec, "--resume", "--yes")
+    assert r.code == 0, r
+    assert per_condition(store, run_id) == {"search": list(range(12)), "refund": list(range(12))}
+
+
+# ---------- RR7 the page ----------
+
+
+def test_rr7_the_sweep_page_says_a_resume_keeps_its_replicates() -> None:
     page = (ROOT / "docs" / "commands" / "sweep.md").read_text(encoding="utf-8")
     flat = " ".join(page.split())
     assert (
