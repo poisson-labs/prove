@@ -195,6 +195,33 @@ def _all_keys(spec: SweepSpec) -> list[tuple[str, int]]:
     return [(h, k) for h in spec.cells() for k in range(spec.replicates)]
 
 
+def _recorded_replicates(manifest: RunManifest) -> int | None:
+    """The most replicates a run was asked for: the number it was started with
+    (``environment["sweep"]["replicates"]``) or, when a resume grew it, the largest that resume
+    recorded (``environment["resumes"][*]["replicates_after"]``). None for a run that recorded
+    none of them."""
+    found: list[int] = []
+    sweep = manifest.environment.get("sweep")
+    if isinstance(sweep, Mapping) and sweep.get("replicates") is not None:
+        found.append(int(sweep["replicates"]))
+    for entry in manifest.environment.get("resumes") or ():
+        if isinstance(entry, Mapping) and entry.get("replicates_after") is not None:
+            found.append(int(entry["replicates_after"]))
+    return max(found) if found else None
+
+
+def _resume_replicates(store: Store, manifest: RunManifest) -> int | None:
+    """The fewest replicates a resume of this run may run: the most the run was asked for, or,
+    where rows of a higher replicate are stored (a resume that grew the run and was stopped
+    before it recorded so), the highest stored replicate plus one. None for a run that recorded
+    no replicates."""
+    recorded = _recorded_replicates(manifest)
+    if recorded is None:
+        return None
+    stored, _ = store._keys_on_disk(manifest.run_id)  # noqa: SLF001
+    return max([recorded, *(k + 1 for _, k in stored)])
+
+
 def _manifest_or_raise(store: Store, run_id: str, error: type[ExecutorError]) -> RunManifest:
     try:
         return store.manifest(run_id)
@@ -216,7 +243,8 @@ def plan(
     """Build the ordered list of (config, replicate, seed) pairs for a run.
 
     pair_with=<run_id>: inherit that run's salt; t_unit must match.
-    resume=<run_id>: reuse that run's id + salt; pairs = store.missing(...).
+    resume=<run_id>: reuse that run's id + salt; pairs = store.missing(...). The spec may give
+    more replicates than the run was asked for (the resume grows it) but not fewer.
     run_salt, pair_with, resume are mutually exclusive; none -> new salt.
     import_path, when given, is recorded at manifest.environment["import_path"] by
     run_local, matching the Modal backend; the executor still receives the callable.
@@ -255,6 +283,12 @@ def plan(
             raise NotResumable(
                 f"run {resume!r} {_recorded_declaration(manifest.declared)}, "
                 f"spec {_declares_declaration(_spec_declared(spec))}"
+            )
+        recorded_replicates = _resume_replicates(store, manifest)
+        if recorded_replicates is not None and spec.replicates < recorded_replicates:
+            raise NotResumable(
+                f"run {resume!r} has {recorded_replicates} replicates, spec gives "
+                f"{spec.replicates}; a resume runs no fewer"
             )
         run_id = resume
         salt = manifest.run_salt

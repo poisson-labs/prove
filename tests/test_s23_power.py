@@ -730,8 +730,9 @@ def test_w9_a_resume_inherits_the_accepted_value_without_the_flag(tmp_path: Path
 
 
 def test_w9_a_resume_is_refused_when_the_recorded_value_no_longer_covers_the_design(tmp_path: Path) -> None:
-    """A resumed run's spec may differ: ``plan`` checks target_id, t_unit and axis_types, never
-    ``replicates``. So the recorded value is compared against the *current* design."""
+    """A resumed run's spec may differ: ``plan`` checks target_id, t_unit and axis_types, and a
+    resume runs no fewer replicates than the run's, but the spec may add conditions. So the
+    recorded value is compared against the *current* design."""
     root = tmp_path / "runs"
     started = write_spec(tmp_path / "a.toml", underpowered_toml(replicates=64))
     # PF4.30: the accepted change and whether it still covers the design are the
@@ -744,8 +745,12 @@ def test_w9_a_resume_is_refused_when_the_recorded_value_no_longer_covers_the_des
     assert first.code == 3, first.text
     run_id = run_id_of(root)
 
-    grown = write_spec(tmp_path / "b.toml", underpowered_toml(replicates=8))
-    assert not ref_admits(SweepSpec.load(grown).replicates, FOUR, accepted)
+    more_tasks = underpowered_toml(replicates=64).replace(
+        'values = ["search", "checkout"]', 'values = ["search", "checkout", "refund", "cancel"]'
+    )
+    grown = write_spec(tmp_path / "b.toml", more_tasks)
+    assert len(SweepSpec.load(grown).configs) == 2 * FOUR
+    assert not ref_admits(SweepSpec.load(grown).replicates, 2 * FOUR, accepted)
     resumed = run_cli(sweep_argv(root, grown, MOCK_ROLLOUT, "--resume", run_id))
     # A refusal exits 1.
     assert resumed.code == 1, resumed.text
