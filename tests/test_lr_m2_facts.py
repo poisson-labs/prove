@@ -792,8 +792,11 @@ M2_ROWS: dict[str, list[tuple[str, str, str]]] = {
     ],
     m1.SWEEP: [
         # Amended 2026-12-05 (M4B-1, G10): a refusal of the power gate carries both keys too.
-        ("`run_salt`", "string", "when `verdict` is `plan`, `done` or `refused`" + STOPPED),
-        ("`target_file`", "string or null", "when `verdict` is `plan`, `done` or `refused`" + STOPPED),
+        # Amended 2026-12-14: a dry run refused before its plan was built prints a ``refused``
+        # document without them, so the page's cell names ``plan`` and ``done`` and says in words
+        # which refused sweeps carry them. Before, ``refused`` was one of the verdicts.
+        ("`run_salt`", "string", "when `verdict` is `plan` or `done`" + STOPPED),
+        ("`target_file`", "string or null", "when `verdict` is `plan` or `done`" + STOPPED),
         ("`outcomes`", "object", "when `verdict` is `done`" + STOPPED),
         ("`outcomes.by_name`", "object", "always"),
         ("`outcomes.successes`, `.failures`", "whole number or null", "always"),
@@ -816,7 +819,11 @@ def test_the_promise_names_each_key_m2_adds_with_its_type_when_it_is_present_and
 
     Amended 2026-12-05 (M4B-1, G10): ``sweep/1``'s ``run_salt`` and ``target_file`` are there
     when ``verdict`` is ``plan``, ``done`` or ``refused``, since the power gate's refusal document
-    carries them as a plan does."""
+    carries them as a plan does.
+
+    Amended 2026-12-14: only a sweep refused after its plan was built carries the two keys, so
+    their rows hold ``plan`` and ``done``; the page's words for the refused case are held by the
+    refusal's own tests."""
     on_page, wanted = m1.page_rows(schema), m2_rows(schema)
     missing = [m1.shown(path) for path in wanted if path not in on_page]
     assert not missing, missing
