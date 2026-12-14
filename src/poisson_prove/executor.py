@@ -20,7 +20,6 @@ import os
 import platform
 import signal
 import sys
-import threading
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
@@ -30,7 +29,7 @@ from multiprocessing.connection import Connection
 from types import FrameType
 from typing import Any
 
-from poisson_prove import __version__, _cost, _look, stats
+from poisson_prove import __version__, _cost, _look, _reason, _stop, stats
 from poisson_prove import capture as capture_module
 from poisson_prove._limits import Design, design
 from poisson_prove.capture import CaptureSpec, CaptureStatus, Recorder, capture, install
@@ -577,7 +576,9 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
     """
     accepted = DEFAULT_MAX_MDE if max_mde is None else float(max_mde)
     if not 0.0 < accepted <= 1.0:
-        raise ExecutorError(f"--max-mde must be above 0 and at most 1, got {accepted!r}")
+        raise _reason.tagged(
+            ExecutorError(f"--max-mde must be above 0 and at most 1, got {accepted!r}"), "option"
+        )
     both = _sized_for_a_pair(p)
     found = _design(p.spec, threshold=accepted, paired_replicates=p.paired_replicates)
     paired = _paired_reading(p.spec, threshold=accepted) if both else None
@@ -903,73 +904,87 @@ def _arm_drain(drain: Connection) -> None:
     signal.signal(signal.SIGTERM, handler)
 
 
-class _HeldInterrupt:
-    """A Ctrl-C that arrives while a child process starts, kept until the caller can act on it.
+def _start_held(proc: Any) -> None:
+    """Start ``proc`` with every stop signal held, and deliver one that came once the child
+    exists. Called inside the ``try`` whose ``finally`` ends the child.
 
     Python runs its after-fork callbacks inside ``os.fork()`` and never raises what they raise:
     an interrupt taken in logging's callback is printed and dropped, and one taken in the
     warning 3.12 and later give about a fork with threads is dropped without a word. The sweep
-    then runs on as if no one had pressed anything. One taken just after the fork, before the
+    then runs on as if no one had asked it to stop. One taken just after the fork, before the
     caller's ``try``, leaves the child running with nothing to end it. So while the child starts
-    the interrupt is only noted, and ``release`` puts the handler back and delivers it from
-    inside the caller's ``try``, whose ``finally`` ends the child.
-
-    Only the main thread takes signals, and only a handler Python can call is set aside: a
-    process that ignores SIGINT (one started from a background shell) keeps ignoring it.
+    a signal is only noted, and it is delivered here, as itself, from inside the caller's ``try``.
     """
-
-    def __init__(self) -> None:
-        self.previous: Any = None
-        self.noted = False
-        if threading.current_thread() is not threading.main_thread():
-            return
-        previous = signal.getsignal(signal.SIGINT)
-        if callable(previous):
-            self.previous = previous
-            signal.signal(signal.SIGINT, self._note)
-
-    def _note(self, signum: int, frame: FrameType | None) -> None:
-        self.noted = True
-
-    def release(self) -> None:
-        """Put the handler back; an interrupt that came meanwhile is delivered here."""
-        previous, self.previous = self.previous, None
-        if previous is None:
-            return
-        signal.signal(signal.SIGINT, previous)
-        if self.noted:
-            self.noted = False
-            previous(signal.SIGINT, None)
-
-    def release_in_child(self) -> None:
-        """The child was forked with the parent's noting handler in place; it gets its own back.
-        An interrupt it noted is the parent's too, and the parent ends the child for it."""
-        previous, self.previous = self.previous, None
-        if previous is not None:
-            signal.signal(signal.SIGINT, previous)
-
-
-#: The interrupt being held while a child starts; a forked child finds its parent's here.
-_held: _HeldInterrupt | None = None
-
-
-def _start_held(proc: Any) -> None:
-    """Start ``proc`` with any Ctrl-C held, and deliver it once the child exists. Called inside
-    the ``try`` whose ``finally`` ends the child."""
-    global _held
-    held = _held = _HeldInterrupt()
+    held = _stop.Held()
     try:
         proc.start()
     finally:
-        _held = None
         held.release()
 
 
-def _started_in_child() -> None:
-    global _held
-    held, _held = _held, None
-    if held is not None:
-        held.release_in_child()
+def _signal_child(proc: Any, *, kill: bool, group: bool) -> None:
+    """Ask the child to end (SIGTERM), or with ``kill`` end it (SIGKILL); with ``group``, every
+    process of the session it leads as well. A child that has not made its session yet has no
+    group, and where there are no process groups there is none to signal: the child alone is."""
+    if group and hasattr(os, "killpg"):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL if kill else signal.SIGTERM)
+            return
+        except (ProcessLookupError, PermissionError):
+            pass
+    if kill:
+        proc.kill()
+    else:
+        proc.terminate()
+
+
+def _end_child(proc: Any, *, group: bool, after_term: Callable[[], None] | None = None) -> None:
+    """End a rollout's or a capture check's process and reap it: SIGTERM, ``_JOIN_GRACE_S`` to
+    go, then SIGKILL. With ``group`` the signals go to everything in the child's own session,
+    so what the child started ends with it, also when the child itself went at once.
+    ``after_term`` runs between the SIGTERM and the wait (the drain of a child that sends its
+    trace from its SIGTERM handler)."""
+    if proc.pid is None:
+        return  # the start itself failed: there is no child to end
+    if proc.is_alive():
+        _signal_child(proc, kill=False, group=group)
+        if after_term is not None:
+            after_term()
+        proc.join(_JOIN_GRACE_S)
+        if proc.is_alive():
+            _signal_child(proc, kill=True, group=group)
+            proc.join()
+    else:
+        proc.join(_JOIN_GRACE_S)
+    if group and hasattr(os, "killpg"):
+        # What the child started and SIGTERM did not end. The group's id is not given to
+        # another process while one of its members is alive.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+
+
+def _await_report(proc: Any, conn: Connection, deadline: float) -> tuple[str, Any]:
+    """Wait for what the child sends on ``conn``: ``("reported", value)``; ``("died", code)``
+    for a child that ended without sending (killed, ``os._exit``, a crash in native code);
+    ``("late", None)`` once ``deadline`` has passed with the child still running."""
+    while True:
+        remaining = deadline - time.perf_counter()
+        try:
+            if conn.poll(min(_POLL_STEP_S, max(remaining, 0.0))):
+                return "reported", conn.recv()
+        except (EOFError, OSError):
+            # The child's end of the pipe closed with nothing sent: it is gone, or going.
+            proc.join(_JOIN_GRACE_S)
+            return "died", proc.exitcode
+        if not proc.is_alive():
+            try:
+                if conn.poll():
+                    return "reported", conn.recv()
+            except (EOFError, OSError):
+                pass
+            return "died", proc.exitcode
+        if remaining <= 0.0:
+            return "late", None
 
 
 def _child_main(
@@ -980,8 +995,12 @@ def _child_main(
     seed: int,
     capture_call: _CaptureCall | None = None,
     chaos_call: _ChaosCall | None = None,
+    own_session: bool = False,
 ) -> None:
-    _started_in_child()
+    # A session of its own, and the stop signals back at their defaults: a signal sent to the
+    # sweep's process group does not reach the rollout, and the sweep ends this process, with
+    # everything the rollout started, by signalling its group.
+    _stop.in_child(own_session=own_session)
     # The drain pipe always arrives; only a child with a capture call arms the handler
     # that writes to it, so a run that did not ask keeps the default SIGTERM disposition.
     if capture_call is not None:
@@ -1001,8 +1020,8 @@ def _child_main(
         conn.close()
 
 
-def _probe_main(conn: Connection, spec: CaptureSpec) -> None:
-    _started_in_child()
+def _probe_main(conn: Connection, spec: CaptureSpec, own_session: bool = False) -> None:
+    _stop.in_child(own_session=own_session)
     try:
         status = install(spec)
     except BaseException:  # noqa: BLE001 - the child must always report
@@ -1015,36 +1034,40 @@ def _probe_main(conn: Connection, spec: CaptureSpec) -> None:
         conn.close()
 
 
-def _capture_probe(spec: CaptureSpec) -> CaptureStatus:
+def _forks(ctx: Any) -> bool:
+    """Whether ``ctx`` starts a child by forking. Only a forked child is given a session of
+    its own; where a child is spawned it stays in the sweep's."""
+    return bool(ctx.get_start_method() == "fork")
+
+
+def _capture_probe(spec: CaptureSpec, *, own_session: bool = False) -> CaptureStatus:
     """What ``install()`` will do in the episode children, measured by doing it in one.
 
     A forking path must not install in the parent, so the host cannot learn the status by
     installing. It learns it by forking one throwaway child that installs exactly as every
     episode child will, from the same inherited state. Reporting the request alone would leave
     the manifest saying ``active=False`` for a run whose rows all carry traces.
+
+    The child is ended as a rollout's is, with SIGKILL when it outlives SIGTERM: one that
+    reported and then stayed, or never reported and ignores SIGTERM, is gone before this returns.
+    ``own_session`` is ``_call_with_timeout``'s.
     """
     ctx = _mp_context()
+    own_session = own_session and _forks(ctx)
     parent_conn, child_conn = ctx.Pipe(duplex=False)
-    proc = ctx.Process(target=_probe_main, args=(child_conn, spec))
+    proc = ctx.Process(target=_probe_main, args=(child_conn, spec, own_session))
     reported: Any = None
     try:
         _start_held(proc)
         child_conn.close()
-        deadline = time.perf_counter() + _PROBE_TIMEOUT_S
-        while reported is None:
-            if parent_conn.poll(_POLL_STEP_S):
-                reported = parent_conn.recv()
-            elif not proc.is_alive() or time.perf_counter() > deadline:
-                break
-    except EOFError:
-        reported = None
+        how, value = _await_report(proc, parent_conn, time.perf_counter() + _PROBE_TIMEOUT_S)
+        if how == "reported":
+            reported = value
     finally:
         parent_conn.close()
         child_conn.close()
+        _end_child(proc, group=own_session)
         if proc.pid is not None:
-            if proc.is_alive():
-                proc.terminate()
-            proc.join(_JOIN_GRACE_S)
             proc.close()
     if isinstance(reported, CaptureStatus):
         return reported
@@ -1080,7 +1103,20 @@ def _call_with_timeout(
     ctx: Any,
     capture_call: _CaptureCall | None = None,
     chaos_call: _ChaosCall | None = None,
+    *,
+    own_session: bool = False,
 ) -> _Outcome:
+    """One rollout in a process of its own, ended if it runs past ``timeout``.
+
+    With ``own_session``, which a sweep on this machine asks for, a forked process leads a
+    session of its own. A signal sent to the sweep's process group (a terminal's Ctrl-C) does
+    not reach it, and when the sweep ends it early, at a timeout or because the sweep itself is
+    interrupted, everything it started goes with it. A worker's batch does not ask: there the
+    process stays in the worker's group, which whatever ends the worker ends whole. A process
+    that ends without reporting (killed, ``os._exit``, a crash in native code) is one errored
+    outcome that gives its exit code; the sweep goes on.
+    """
+    own_session = own_session and _forks(ctx)
     parent_conn, child_conn = ctx.Pipe(duplex=False)
     # The drain: a second pipe, because the outcome pipe may be mid-send when SIGTERM lands and
     # two writers on one pipe interleave. Created beside the outcome pipe on every call, capture
@@ -1091,52 +1127,56 @@ def _call_with_timeout(
     drain_parent, drain_child = ctx.Pipe(duplex=False)
     proc = ctx.Process(
         target=_child_main,
-        args=(child_conn, drain_child, rollout, config, seed, capture_call, chaos_call),
+        args=(
+            child_conn,
+            drain_child,
+            rollout,
+            config,
+            seed,
+            capture_call,
+            chaos_call,
+            own_session,
+        ),
     )
     outcome: _Outcome | None = None
     try:
         _start_held(proc)
         child_conn.close()
         drain_child.close()  # or poll() never sees EOF and the grace is always paid in full
-        deadline = time.perf_counter() + timeout
-        while outcome is None:
-            remaining = deadline - time.perf_counter()
-            if parent_conn.poll(min(_POLL_STEP_S, max(remaining, 0.0))):
-                outcome = parent_conn.recv()
-            elif not proc.is_alive():
-                if parent_conn.poll():
-                    outcome = parent_conn.recv()
-                else:
-                    outcome = (
-                        "error",
-                        f"rollout worker exited with code {proc.exitcode} before returning",
-                    )
-            elif remaining <= 0.0:
-                outcome = (_TIMEOUT_ERROR, None)
+        how, value = _await_report(proc, parent_conn, time.perf_counter() + timeout)
+        if how == "reported":
+            outcome = value
+        elif how == "died":
+            outcome = ("error", f"rollout worker exited with code {value} before returning")
+        else:
+            outcome = (_TIMEOUT_ERROR, None)
     finally:
         parent_conn.close()
         child_conn.close()
         drain_child.close()
-        if proc.pid is None:
-            pass  # the start itself failed: there is no child to end
-        elif proc.is_alive():
-            proc.terminate()
-            timed_out = outcome is not None and outcome[0] == _TIMEOUT_ERROR
-            if capture_call is not None and timed_out:
-                # SIGTERM is in flight: the child's handler snapshots, sends and exits, so the
-                # join right after is immediate. Nothing inside the grace is today's outcome.
-                # Polled only when a handler exists to write: a run without [capture] still
-                # returns within timeout + _JOIN_GRACE_S even for a child that ignores SIGTERM.
-                outcome = (_TIMEOUT_ERROR, _drain(drain_parent))
-            proc.join(_JOIN_GRACE_S)
-            if proc.is_alive():
-                proc.kill()
-                proc.join()
-        else:
-            proc.join(_JOIN_GRACE_S)
+        timed_out = outcome is not None and outcome[0] == _TIMEOUT_ERROR
+        drained: list[dict[str, Any] | None] = []
+
+        def drain() -> None:
+            # SIGTERM is in flight: the child's handler snapshots, sends and exits, so the
+            # join right after is immediate. Nothing inside the grace is today's outcome.
+            # Polled only when a handler exists to write: a run without [capture] still
+            # returns within timeout + _JOIN_GRACE_S even for a child that ignores SIGTERM.
+            drained.append(_drain(drain_parent))
+
+        # A child that reported is done and is ended alone, as before. One that ran past its
+        # time, or that an interrupt found still running, goes with everything it started.
+        _end_child(
+            proc,
+            group=own_session and (outcome is None or timed_out),
+            after_term=drain if capture_call is not None and timed_out else None,
+        )
+        if drained:
+            outcome = (_TIMEOUT_ERROR, drained[0])
         drain_parent.close()
         if proc.pid is not None:
             proc.close()
+    assert outcome is not None
     return outcome
 
 
@@ -1453,6 +1493,23 @@ def _record(
     )
 
 
+def check_local_options(
+    *,
+    batch_size: int | None = None,
+    max_rollouts: int | None = None,
+    episode_timeout: float | None = None,
+) -> None:
+    """Refuse a batch size, a rollout limit or a per-rollout timeout under its least value.
+    ``run_local`` asks when a sweep starts; the plan asks first, so a sweep that would be
+    refused at its start is refused while it is planned. None is "not given"."""
+    if batch_size is not None and batch_size < 1:
+        raise ExecutorError(f"batch_size must be >= 1, got {batch_size}")
+    if max_rollouts is not None and max_rollouts < 1:
+        raise ExecutorError(f"max_rollouts must be >= 1 when given, got {max_rollouts}")
+    if episode_timeout is not None and episode_timeout <= 0:
+        raise ExecutorError(f"episode_timeout must be > 0 when given, got {episode_timeout}")
+
+
 def run_local(
     p: Plan,
     rollout: Rollout,
@@ -1467,12 +1524,9 @@ def run_local(
 
     The rollout receives a fresh shallow copy of the pair's config on every call.
     """
-    if batch_size < 1:
-        raise ExecutorError(f"batch_size must be >= 1, got {batch_size}")
-    if max_rollouts is not None and max_rollouts < 1:
-        raise ExecutorError(f"max_rollouts must be >= 1 when given, got {max_rollouts}")
-    if episode_timeout is not None and episode_timeout <= 0:
-        raise ExecutorError(f"episode_timeout must be > 0 when given, got {episode_timeout}")
+    check_local_options(
+        batch_size=batch_size, max_rollouts=max_rollouts, episode_timeout=episode_timeout
+    )
 
     existing: RunManifest | None
     try:
@@ -1494,7 +1548,11 @@ def run_local(
     capture_spec = p.spec.capture
     capture_status: CaptureStatus | None = None
     if capture_spec is not None:
-        capture_status = _capture_probe(capture_spec) if ctx is not None else install(capture_spec)
+        capture_status = (
+            _capture_probe(capture_spec, own_session=True)
+            if ctx is not None
+            else install(capture_spec)
+        )
 
     # Injection is armed here, before the manifest exists, because its two front refusals --
     # an unknown fault name, and a faulted arm in a process with no client loaded -- are
@@ -1581,12 +1639,33 @@ def _run_local_armed(
     t_run = time.perf_counter()
 
     def flush() -> None:
+        # The rows leave the batch before they are written, so a write that raises, or that an
+        # interrupt follows, is never tried a second time with the same rows.
+        nonlocal batch
         if batch:
-            store.append(p.run_id, list(batch))
-            batch.clear()
+            rows, batch = batch, []
+            store.append(p.run_id, rows)
 
+    def flush_on_the_way_out(*, keep_first_error: bool) -> None:
+        # What finished before the loop was left is written once. A further stop signal waits
+        # for the part to be whole.
+        held = _stop.Held()
+        try:
+            flush()
+        except Exception:
+            if not keep_first_error:
+                raise
+        finally:
+            held.release(deliver=False)
+
+    # From here a stop signal interrupts a rollout's call and nothing else: one that comes
+    # between two rollouts, or while rows are written, is acted on at the next boundary, and
+    # one that comes when no rollout is left to call changes nothing.
+    _stop.settle()
     try:
         for index, pair in enumerate(p.pairs):
+            if _stop.pending():
+                raise KeyboardInterrupt
             config = dict(pair.config)
             call = (
                 None
@@ -1599,13 +1678,29 @@ def _run_local_armed(
             )
             chaos_call = None if chaos_spec is None else _ChaosCall(spec=chaos_spec)
             t0 = time.perf_counter()
-            if ctx is None:
-                outcome = _call_in_process(rollout, config, pair.seed, call, chaos_call)
-            else:
-                assert episode_timeout is not None
-                outcome = _call_with_timeout(
-                    rollout, config, pair.seed, episode_timeout, ctx, call, chaos_call
-                )
+            _stop.arm()
+            try:
+                if ctx is None:
+                    outcome = _call_in_process(rollout, config, pair.seed, call, chaos_call)
+                else:
+                    assert episode_timeout is not None
+                    outcome = _call_with_timeout(
+                        rollout,
+                        config,
+                        pair.seed,
+                        episode_timeout,
+                        ctx,
+                        call,
+                        chaos_call,
+                        own_session=True,
+                    )
+            finally:
+                _stop.disarm()
+            if _stop.pending():
+                # The signal came during this call, and the rollout caught it and returned, or
+                # turned it into an error of its own. The stop may have shaped how the
+                # conversation ended, so it is not stored: a resume runs it again.
+                raise KeyboardInterrupt
             wall_time = time.perf_counter() - t0
             batch.append(
                 _record(
@@ -1631,8 +1726,14 @@ def _run_local_armed(
             if max_rollouts is not None and executed >= max_rollouts and executed < total:
                 stopped_by = "max_rollouts"
                 break
-    finally:
-        flush()
+    except KeyboardInterrupt:
+        flush_on_the_way_out(keep_first_error=False)
+        raise
+    except BaseException:
+        # The error that left the loop is the one reported, whatever the write then does.
+        flush_on_the_way_out(keep_first_error=True)
+        raise
+    flush()
 
     complete = executed == total and stopped_by is None
     if complete:

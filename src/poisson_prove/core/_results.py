@@ -605,19 +605,54 @@ class Unsaved(Exception):
 
 
 class Stopped(Exception):
-    """A sweep failed after its run was written: what was kept, how to go on, and the error."""
+    """A sweep ended on an error after work started: what was kept, how to go on, and the error.
 
-    def __init__(self, sentence: str, next: Sequence[str], error: str) -> None:
+    ``stopped_by`` is ``error`` for a failure and ``stop_cost`` for a cloud sweep whose spend
+    reached the stop its sweep file set, which is a stop and not a failure. ``payload`` is what
+    a face prints under ``--json`` between ``sentence`` and ``next``: the plan's keys, and the
+    run's once it was written."""
+
+    def __init__(
+        self,
+        sentence: str,
+        next: Sequence[str],
+        error: str,
+        *,
+        stopped_by: str = "error",
+        payload: Mapping[str, Any] | None = None,
+    ) -> None:
         super().__init__(error)
         self.sentence = sentence
         self.next = list(next)
         self.error = error
+        self.stopped_by = stopped_by
+        self.payload = dict(payload or {})
+
+    @property
+    def verdict(self) -> str:
+        """``failed`` for an error, ``stopped`` for a stop."""
+        return "failed" if self.stopped_by == "error" else "stopped"
 
 
 class Interrupted(KeyboardInterrupt):
-    """A sweep interrupted after its run was written: what was kept and how to go on."""
+    """A sweep interrupted after its run was written: what was kept and how to go on.
+    ``payload`` is what a face prints under ``--json`` between ``sentence`` and ``next``."""
 
-    def __init__(self, sentence: str, next: Sequence[str]) -> None:
+    def __init__(
+        self, sentence: str, next: Sequence[str], payload: Mapping[str, Any] | None = None
+    ) -> None:
         super().__init__(sentence)
         self.sentence = sentence
         self.next = list(next)
+        self.payload = dict(payload or {})
+
+
+@dataclass(frozen=True)
+class Failure:
+    """What a sweep that failed unexpectedly leaves for the face that reports it, carried on
+    the exception itself as ``sweep_failure``: the sentence of what was kept, how to go on, and
+    the document's keys (the plan's, and the run's once it was written)."""
+
+    sentence: str | None
+    next: tuple[str, ...]
+    payload: Mapping[str, Any]

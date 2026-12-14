@@ -32,7 +32,18 @@ from typing import Any, Protocol, cast
 
 import pandas as pd
 
-from poisson_prove import _cost, _facts, _fresh, _look, _session, _trial, _where_checks, stats
+from poisson_prove import (
+    _cost,
+    _facts,
+    _fresh,
+    _look,
+    _reason,
+    _session,
+    _stop,
+    _trial,
+    _where_checks,
+    stats,
+)
 from poisson_prove import executor_modal as _modal
 from poisson_prove._compat import (
     RETIRED_STORE_VARIABLE,
@@ -54,6 +65,7 @@ from poisson_prove.core._results import (
     Comparison,
     EpisodePage,
     Event,
+    Failure,
     Fold,
     InspectResult,
     Interrupted,
@@ -93,6 +105,7 @@ from poisson_prove.executor import (
     _plan_paired,
     _recorded_design,
     _resume_replicates,
+    check_local_options,
     check_power,
     derive_seed,
     preflight,
@@ -2541,9 +2554,15 @@ def _modal_config(o: Mapping[str, Any], spec_path: Path, target_path: str) -> tu
         image = _modal.ImageSpec(**image_table)
     except (TypeError, ValueError) as exc:
         raise refusal(f"[modal.{image_name}]: {exc}") from exc
+    wrong = _modal.wrong_types(scalars)
+    if wrong:
+        raise refusal(f"[modal]: {wrong}")
     try:
         options = _modal.ModalOptions(**scalars)
-    except (TypeError, ValueError) as exc:
+        # A value out of range is refused here, while the sweep is planned, and not when it
+        # starts: a dry run that passes means the sweep will start.
+        _modal._validate_options(options)  # noqa: SLF001
+    except (TypeError, ValueError, ExecutorError) as exc:
         raise refusal(f"[modal]: {exc}") from exc
     overrides = {
         name: o.get(key)
@@ -2561,6 +2580,11 @@ def _modal_config(o: Mapping[str, Any], spec_path: Path, target_path: str) -> tu
     }
     options = dataclasses.replace(options, **cast("dict[str, Any]", overrides))
     try:
+        # The file's values passed above, so what is out of range now came from the command line.
+        _modal._validate_options(options)  # noqa: SLF001
+    except ExecutorError as exc:
+        raise _reason.tagged(refusal(str(exc)), "option") from exc
+    try:
         target = _modal.ModalTarget(import_path=target_path, image=image)
     except ValueError as exc:
         raise refusal(str(exc)) from exc
@@ -2570,6 +2594,9 @@ def _modal_config(o: Mapping[str, Any], spec_path: Path, target_path: str) -> tu
 def _cloud_config(o: Mapping[str, Any], spec_path: Path) -> CloudOptions:
     try:
         options = CloudOptions.from_sweep_file(spec_path)
+    except (TypeError, ValueError) as exc:
+        raise refusal(f"[cloud] in {spec_path}: {exc}") from exc
+    try:
         overrides = {
             name: o.get(key)
             for name, key in (
@@ -2584,7 +2611,8 @@ def _cloud_config(o: Mapping[str, Any], spec_path: Path) -> CloudOptions:
         }
         return dataclasses.replace(options, **cast("dict[str, Any]", overrides))
     except (TypeError, ValueError) as exc:
-        raise refusal(f"[cloud] in {spec_path}: {exc}") from exc
+        # The file's own values passed above: this one came from the command line.
+        raise _reason.tagged(refusal(f"[cloud] in {spec_path}: {exc}"), "option") from exc
 
 
 def _recorded_replicates_of(store: Store, resume_id: str | None) -> int | None:
@@ -2657,6 +2685,12 @@ def _empty_index(store: OpenedStore) -> Index:
     return Index(store.shown, [], {})
 
 
+def _over_the_cap(message: str, nexts: Sequence[str] = (), **kw: Any) -> Refusal:
+    """A refusal about the money: the estimate is over the cap, or a cap has no estimate to
+    hold. It carries the plan it refuses."""
+    return _reason.tagged(refusal(message, nexts, **kw), "cost")
+
+
 @_operation
 def plan(
     spec: Spec | SweepSpec | None,
@@ -2712,7 +2746,8 @@ def _planned(
     checked = bool(o.get("dry_run")) or trying
     store = _opened(store)
     typed = list(o.get("typed") or [])
-    backend = o.get("backend") or _spec_backend(spec, o)
+    with _reason.about("spec"):
+        backend = o.get("backend") or _spec_backend(spec, o)
     image = o.get("image") or "image"
     elsewhere = trying and backend != "local"
     if elsewhere:
@@ -2738,65 +2773,83 @@ def _planned(
         ]
         if stray or image != "image":
             names = ", ".join("--" + n.replace("_", "-") for n in stray) or "--image"
-            raise refusal(f"{names} only applies to --backend modal")
+            raise _reason.tagged(refusal(f"{names} only applies to --backend modal"), "option")
     if backend == "cloud":
         stray = [name for name in CLOUD_REFUSED_FLAGS if o.get(name) is not None]
         if stray or image != "image":
             names = ", ".join("--" + n.replace("_", "-") for n in stray) or "--image"
-            raise refusal(f"{names} does not apply to --backend cloud")
+            raise _reason.tagged(refusal(f"{names} does not apply to --backend cloud"), "option")
     if backend in ("modal", "cloud"):
-        _require_extra(backend)
-    idx = _index(store) if store.root.is_dir() else _empty_index(store)
+        with _reason.about("setup"):
+            _require_extra(backend)
+    with _reason.about("store"):
+        idx = _index(store) if store.root.is_dir() else _empty_index(store)
     name = o.get("name")
     resume_ref = o.get("resume")
     note = o.get("note")
-    if note is not None:
-        if resume_ref is not None:
-            raise refusal(
-                "--note says what changed for a new run; a resumed run keeps the note it has"
-            )
-        note = str(note).strip()
-        why = note_unfit(note)
-        if why is not None:
-            raise refusal(f"--note cannot be recorded: {why}")
-    if name is not None:
-        if resume_ref is not None:
-            raise refusal("--name names a new run; a resumed run keeps the name it has")
-        typed_name, name = name, str(name).strip()
-        why = unfit(name)
-        if why is not None:
-            shown = _look.one_line(typed_name) or typed_name
-            raise refusal(f'--name "{shown}" cannot name a run: {why}')
-        holders = idx.holders(name)
-        if holders:
-            run_id = sorted(holders)[0]
-            raise refusal(
-                f'--name "{name}": the run "{idx.name_of(run_id)}" ({run_id}) already answers '
-                "to it; give the new run another name",
-                [idx.listing()],
-            )
-    pair_with = o.get("pair_with")
-    if pair_with is not None:
-        pair_with = _run_of(idx, pair_with, _notes)
-    if resume_ref == LATEST_PARTIAL:
-        partial = idx.partial
-        if not partial:
-            raise refusal(f"no partial run to resume in {store.shown}", [_first_sweep(store.root)])
-        resume_id: str | None = partial[0].run_id
-    elif resume_ref is not None:
-        resume_id = _run_of(idx, resume_ref, _notes)
-    else:
-        resume_id = None
+    with _reason.about("option"):
+        if note is not None:
+            if resume_ref is not None:
+                raise refusal(
+                    "--note says what changed for a new run; a resumed run keeps the note it has"
+                )
+            note = str(note).strip()
+            why = note_unfit(note)
+            if why is not None:
+                raise refusal(f"--note cannot be recorded: {why}")
+        if name is not None:
+            if resume_ref is not None:
+                raise refusal("--name names a new run; a resumed run keeps the name it has")
+            typed_name, name = name, str(name).strip()
+            why = unfit(name)
+            if why is not None:
+                shown = _look.one_line(typed_name) or typed_name
+                raise refusal(f'--name "{shown}" cannot name a run: {why}')
+            holders = idx.holders(name)
+            if holders:
+                run_id = sorted(holders)[0]
+                raise refusal(
+                    f'--name "{name}": the run "{idx.name_of(run_id)}" ({run_id}) already '
+                    "answers to it; give the new run another name",
+                    [idx.listing()],
+                )
+        if backend == "local" and not trying:
+            # What the sweep's loop would refuse at its start is refused here, while the sweep
+            # is planned: a dry run that passes means the sweep will start.
+            try:
+                check_local_options(
+                    batch_size=o.get("batch_size"),
+                    max_rollouts=o.get("max_rollouts"),
+                    episode_timeout=o.get("episode_timeout"),
+                )
+            except ExecutorError as exc:
+                raise refusal(str(exc)) from exc
+    with _reason.about("run"):
+        pair_with = o.get("pair_with")
+        if pair_with is not None:
+            pair_with = _run_of(idx, pair_with, _notes)
+        if resume_ref == LATEST_PARTIAL:
+            partial = idx.partial
+            if not partial:
+                raise refusal(
+                    f"no partial run to resume in {store.shown}", [_first_sweep(store.root)]
+                )
+            resume_id: str | None = partial[0].run_id
+        elif resume_ref is not None:
+            resume_id = _run_of(idx, resume_ref, _notes)
+        else:
+            resume_id = None
     if spec is None:
         typed_spec = o.get("spec_typed")
-        if typed_spec is None and not Path(DEFAULT_SPEC).is_file():
-            raise refusal(
-                f"no sweep spec here: no ./{DEFAULT_SPEC} in this folder, and none was given",
-                [f"{COMMAND} init", f"{COMMAND} init --example", f"{COMMAND} init --agent"],
+        with _reason.about("spec"):
+            if typed_spec is None and not Path(DEFAULT_SPEC).is_file():
+                raise refusal(
+                    f"no sweep spec here: no ./{DEFAULT_SPEC} in this folder, and none was given",
+                    [f"{COMMAND} init", f"{COMMAND} init --example", f"{COMMAND} init --agent"],
+                )
+            spec = read_spec.__wrapped__(
+                DEFAULT_SPEC if typed_spec is None else typed_spec, _notes=_notes
             )
-        spec = read_spec.__wrapped__(
-            DEFAULT_SPEC if typed_spec is None else typed_spec, _notes=_notes
-        )
     spec_path = spec.path if isinstance(spec, Spec) else None
     spec = spec.spec if isinstance(spec, Spec) else spec
     shown_spec = spec_path or DEFAULT_SPEC
@@ -2805,7 +2858,8 @@ def _planned(
     typed_target = target
     st = Store(store.root)
     if resume_id is not None and target is None:
-        recorded = st.manifest(resume_id).environment.get("import_path")
+        with _reason.about("run"):
+            recorded = st.manifest(resume_id).environment.get("import_path")
         if isinstance(recorded, str):
             target = recorded
     if target is None:
@@ -2830,10 +2884,13 @@ def _planned(
     if recorded_replicates is not None:
         if replicates is not None and replicates < recorded_replicates:
             assert resume_id is not None
-            raise refusal(
-                f'--replicates {replicates}: the run "{idx.name_of(resume_id)}" has '
-                f"{recorded_replicates} replicates, and a resume runs no fewer",
-                [join([COMMAND, *drop_option(typed, "--replicates")])],
+            raise _reason.tagged(
+                refusal(
+                    f'--replicates {replicates}: the run "{idx.name_of(resume_id)}" has '
+                    f"{recorded_replicates} replicates, and a resume runs no fewer",
+                    [join([COMMAND, *drop_option(typed, "--replicates")])],
+                ),
+                "run",
             )
         if replicates is None:
             replicates = max(recorded_replicates, spec.replicates)
@@ -2849,18 +2906,28 @@ def _planned(
                 usage=True,
             )
         if spec.cost is None:
-            raise refusal(
-                f"--max-cost has nothing to hold on this machine: {_cost.spec_name(spec)} "
-                f"declares no [cost], so {_cost.CALLS} are not priced"
+            raise _reason.tagged(
+                refusal(
+                    f"--max-cost has nothing to hold on this machine: {_cost.spec_name(spec)} "
+                    f"declares no [cost], so {_cost.CALLS} are not priced"
+                ),
+                "option",
             )
     if checked and spec.capture is not None and not _has_module("opentelemetry.sdk"):
-        raise refusal(
-            '[capture] needs the "agent" extra, which is not installed', [EXTRA_HINTS["agent"]]
+        raise _reason.tagged(
+            refusal(
+                '[capture] needs the "agent" extra, which is not installed',
+                [EXTRA_HINTS["agent"]],
+            ),
+            "setup",
         )
     if spec.chaos is not None and spec.chaos.fault not in fault_names():
-        raise refusal(
-            f'[chaos].fault "{spec.chaos.fault}" is not a fault this build implements; the '
-            f"names are {', '.join(fault_names())}"
+        raise _reason.tagged(
+            refusal(
+                f'[chaos].fault "{spec.chaos.fault}" is not a fault this build implements; the '
+                f"names are {', '.join(fault_names())}"
+            ),
+            "spec",
         )
     # Only a local run's instrumentors are this machine's to look for.
     missing = _missing_instrumentors(spec) if backend == "local" else ()
@@ -2873,13 +2940,18 @@ def _planned(
     ready: _where_checks.CloudReady | None = None
     modal: tuple[Any, Any] | None = None
     if backend == "modal":
-        _where_checks.check_modal()
-        modal = _modal_config(o, Path(spec_path or DEFAULT_SPEC), target)
+        with _reason.about("setup"):
+            _where_checks.check_modal()
+        with _reason.about("spec"):
+            modal = _modal_config(o, Path(spec_path or DEFAULT_SPEC), target)
     else:
-        rollout, params = _resolve_target(target, folder=folder, checked=checked, typed=typed)
+        with _reason.about("target"):
+            rollout, params = _resolve_target(target, folder=folder, checked=checked, typed=typed)
     if backend == "cloud":
-        cloud_options = _cloud_config(o, Path(spec_path or DEFAULT_SPEC))
-        ready = _where_checks.check_cloud(cloud_options)
+        with _reason.about("spec"):
+            cloud_options = _cloud_config(o, Path(spec_path or DEFAULT_SPEC))
+        with _reason.about("setup"):
+            ready = _where_checks.check_cloud(cloud_options)
         _notes.extend(ready.notes)
     max_mde = o.get("max_mde")
     try:
@@ -2894,7 +2966,11 @@ def _planned(
             max_mde_accepted=max_mde if max_mde is not None else _recorded_max_mde(st, resume_id),
         )
     except ExecutorError as exc:
-        raise refusal(_with_names(_look.plain_words(str(exc)), idx)) from exc
+        # What the executor's plan refuses is about the run named: one it cannot resume, or
+        # cannot pair with.
+        raise _reason.tagged(
+            refusal(_with_names(_look.plain_words(str(exc)), idx)), _reason.of(exc) or "run"
+        ) from exc
     p = dataclasses.replace(
         p, name=name, note=note, produced_by=_produced_by(spec_path, target, backend)
     )
@@ -2928,7 +3004,11 @@ def _planned(
                     payload={},
                     lines=tuple(_reprinted(line, as_is) for line in kept.splitlines()),
                 )
-            raise refusal(str(exc), getattr(exc, "nexts", ()), plan=shown_plan) from exc
+            # The cloud's plan says itself what each of its refusals is about.
+            raise _reason.tagged(
+                refusal(str(exc), getattr(exc, "nexts", ()), plan=shown_plan),
+                _reason.of(exc) or "setup",
+            ) from exc
     else:
         agent = _cost.agent_of(spec, len(p.pairs), o.get("max_rollouts"))
         compute_usd = 0.0  # this machine adds nothing
@@ -3074,7 +3154,7 @@ def _planned(
         # calls as [cost] declares them. Refused before anything runs, the plan kept on screen;
         # replicates are the gate's, so the other way down is fewer conditions.
         each = dataclasses.replace(agent, rollouts=spec.replicates)
-        raise refusal(
+        raise _over_the_cap(
             f"this sweep's estimate, {agent.phrase(basis=False)}, is over --max-cost "
             f"{_look.fmt_dollars(local_cap)}",
             [
@@ -3090,7 +3170,7 @@ def _planned(
         try:
             _modal._check_cost(p, modal[1], modal[0].image)  # noqa: SLF001
         except ExecutorError as exc:
-            raise refusal(
+            raise _over_the_cap(
                 str(exc),
                 getattr(exc, "nexts", ()),
                 plan=dataclasses.replace(shown, design_line=design_line, paired_line=paired_line),
@@ -3717,7 +3797,7 @@ def start(
     store = _opened(plan.store)
     st = Store(store.root)
     o = plan.options
-    before = _resume_before(st, p) if p.resumed else None
+    before: dict[str, Any] | None = None
     # A resumed run that has no log yet (one 0.0.1 wrote) starts its log at ``resumed``.
     events = _Events(store.root, p.run_id, on_event)
     total = len(p.pairs)
@@ -3772,10 +3852,21 @@ def start(
             )
             events.emit("started", {"run_id": p.run_id})
 
+    def written() -> bool:
+        try:
+            return p.run_id in st.runs()
+        except Exception:  # noqa: BLE001 - a store that cannot be listed holds no run to name
+            return False
+
+    def stop_payload(stopped_by: str) -> dict[str, Any]:
+        return _stop_payload(plan, store, st, p, stopped_by, time.monotonic() - began)
+
     summary: RunSummary
     stopped_by_cancel = False
     cluster: dict[str, Any] = {}
     try:
+        if p.resumed:
+            before = _resume_before(st, p)
         if p.backend == "modal":
             assert plan.modal is not None
             if p.resumed:
@@ -3824,7 +3915,10 @@ def start(
             complete=False,
         )
     except KeyboardInterrupt as exc:
-        if p.run_id in st.runs():
+        # The stop is under way: a further stop signal waits until it has been recorded and
+        # said, and never ends the command before its rows and its line are written.
+        _stop.settle()
+        if written():
             begin()
             sentence, nexts = _kept(
                 st, store, p.run_id, len(p.pairs), _resume_command(o, plan.typed_target)
@@ -3838,10 +3932,13 @@ def start(
                 # not, and the record comes before anything a face would say.
                 kept = st.count(p.run_id)
             events.emit("interrupted", {"kept": kept, "status": "partial"})
-            raise Interrupted(f"interrupted: {sentence}", nexts) from exc
+            raise Interrupted(f"interrupted: {sentence}", nexts, stop_payload("interrupt")) from exc
         raise
     except _REFUSABLE as exc:
-        if p.run_id not in st.runs() and getattr(exc, "spent", False):
+        _stop.settle()
+        # What ended the sweep: an error, or a limit the sweep file set that says so itself.
+        stopped_by = str(getattr(exc, "stopped_by", "error"))
+        if not written() and getattr(exc, "spent", False):
             # Nodes were started and nothing was stored: work started, money spent.
             raise Stopped(
                 "no rollout was stored, and the cluster may not have stopped"
@@ -3849,8 +3946,10 @@ def start(
                 else "the cluster was stopped and no rollout was stored",
                 list(getattr(exc, "nexts", ())),
                 _final(str(exc)),
+                stopped_by=stopped_by,
+                payload={**_plan_keys(plan), "stopped_by": stopped_by},
             ) from exc
-        if p.run_id in st.runs():
+        if written():
             begin()
             sentence, nexts = _kept(
                 st, store, p.run_id, len(p.pairs), _resume_command(o, plan.typed_target)
@@ -3862,7 +3961,32 @@ def start(
             error = _final(f'{exc} (run "{p.run_id}")')
             kept = closing_progress()
             events.emit("interrupted", {"kept": kept, "status": "partial", "error": error})
-            raise Stopped(sentence, nexts, error) from exc
+            raise Stopped(
+                sentence, nexts, error, stopped_by=stopped_by, payload=stop_payload(stopped_by)
+            ) from exc
+        raise
+    except _Unexpected as exc:
+        # Something nobody expected, or a target that ended the process. It is raised as it
+        # came; what a face needs to report it goes with it. A run that was written gets the
+        # closing line a failure Prove names gets, so its log says how it ended.
+        _stop.settle()
+        sentence_kept: str | None = None
+        nexts_kept: list[str] = []
+        payload: dict[str, Any] = {**_plan_keys(plan), "stopped_by": "error"}
+        with contextlib.suppress(Exception):
+            if written():
+                begin()
+                sentence_kept, nexts_kept = _kept(
+                    st, store, p.run_id, len(p.pairs), _resume_command(o, plan.typed_target)
+                )
+                kept = closing_progress()
+                error = _final(f'{type(exc).__name__}: {exc} (run "{p.run_id}")')
+                events.emit("interrupted", {"kept": kept, "status": "partial", "error": error})
+                payload = stop_payload("error")
+        with contextlib.suppress(AttributeError, TypeError):
+            setattr(  # noqa: B010 - the exception's own type has no such field
+                exc, "sweep_failure", Failure(sentence_kept, tuple(nexts_kept), payload)
+            )
         raise
     begin()
     if before is not None:
@@ -3888,9 +4012,9 @@ def start(
     # ``interrupted`` and is resumable; only a complete run ends with ``finished``.
     end = "finished" if summary.complete and not stopped_by_cancel else "interrupted"
     why = {"why": summary.stopped_by} if summary.stopped_by == _modal.FIRST_BATCH_ERRORED else {}
-    events.emit(
-        end, {"status": result.payload.get("status"), "kept": done_now - errored_now, **why}
-    )
+    # A run a face cancelled counts its rows as an interrupted one does: every row in the store.
+    kept_now = done_now if stopped_by_cancel else done_now - errored_now
+    events.emit(end, {"status": result.payload.get("status"), "kept": kept_now, **why})
     from poisson_prove.core._views import refresh_ui
 
     unrefreshed = refresh_ui(store.root)
@@ -3900,6 +4024,55 @@ def start(
             notes=(*result.notes, _dashboard_note(unrefreshed)),
         )
     return result
+
+
+#: What ``start`` lets through as it came, with what a face needs to report it: everything but
+#: an interrupt and the refusals above, a target's ``sys.exit`` included.
+_Unexpected = (Exception, SystemExit)
+#: The plan's keys of a sweep's document, as a plan's own document carries them.
+_PLAN_KEYS = ("plan", "cost", "run_salt", "target_file", "design_mde", "design_paired")
+
+
+def _plan_keys(plan: Plan) -> dict[str, Any]:
+    return {key: plan.payload[key] for key in _PLAN_KEYS if key in plan.payload}
+
+
+def _stop_payload(
+    plan: Plan, store: OpenedStore, st: Store, p: Any, stopped_by: str, wall_time: float
+) -> dict[str, Any]:
+    """The keys of the document of a sweep that stopped or failed after its run was written:
+    the plan's, the run's id and name, and what the store holds now, read after the last write.
+    The keys and their order are those of a sweep that ran to its end, without ``baseline``."""
+    try:
+        name = _index(store).name_of(p.run_id)
+    except Exception:  # noqa: BLE001 - the id names the run where its name cannot be read
+        name = p.run_id
+    payload: dict[str, Any] = {**plan.payload, "run_id": p.run_id, "run_name": name}
+    try:
+        status = st.manifest(p.run_id).status
+        tally = st.tally(p.run_id)
+        rows = st.count(p.run_id)
+        with_outcome, no_outcome, timed_out = tally.with_outcome, tally.no_outcome, tally.timed_out
+    except StoreError:
+        status, rows, with_outcome, no_outcome, timed_out = "partial", 0, 0, 0, 0
+    payload.update(
+        {
+            "status": status,
+            "rows": rows,
+            "with_outcome": with_outcome,
+            "no_outcome": no_outcome,
+            "timed_out": timed_out,
+            "wall_time_s": wall_time,
+            "stopped_by": stopped_by,
+        }
+    )
+    try:
+        facts = _run_facts(st, st.manifest(p.run_id), baseline=False)
+    except Exception:  # noqa: BLE001 - the counts above stand without how the rows ended
+        facts = {}
+    if "outcomes" in facts:
+        payload["outcomes"] = facts["outcomes"]
+    return payload
 
 
 def _with_cluster(result: RunResult, cluster: Mapping[str, Any]) -> RunResult:
