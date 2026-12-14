@@ -108,6 +108,34 @@ All notable changes to Poisson Prove are written here. The format follows
   and the refusal's `mde` are the exact limit of the replicates asked for, and in such a refusal
   that limit is just under the accepted change; the paired test's reading, which showed no such
   gap; every design that passed with all larger ones; and no key is added, renamed or removed.
+  The read of the larger numbers ends at every power under 1: it stops at a number that falls
+  short, or at one whose worst power clears the target by a margin, or by 19 parts in 20 of what
+  the target leaves to 1 where the margin would ask for a power above 1. Every command asks for
+  4 times in 5, where that changes no answer; the private `_limits.design` now refuses a power
+  that is not above 0 and below 1 with `ValueError`.
+- `serve --fix` and `report --fix` state the limits of the slice they show. Under each event the
+  page and the report print the least sensitive condition among those that did not move, and
+  `serve --json` carries it as `summary.events[].limit` and `panels[].mde_unchanged`. With
+  `--fix` they show only the conditions that hold a key at one value, but the line was taken from
+  the whole comparison's `max_mde_unchanged` and the condition that has it. When that condition
+  was outside the slice, 0.7.1 gave its number to a condition of the slice: "could only have seen
+  a rise of 45pp or more" of a condition whose own limit is 12 points. The line is now read over
+  the conditions shown, by `max_mde_unchanged`'s rule: when one of them has no limit in either
+  direction it is named with its reason and the number is null; otherwise the number is the
+  largest change one of them could have hidden, a condition with a limit one way only entering
+  with the larger of that limit and the room of the way it cannot catch. The second line of the
+  block, "Worst-powered cell overall", is read over the conditions shown too, and "All N compared
+  conditions moved significantly" counts them and is said only when every one of them moved.
+  What changes: those lines and the two `--json` blocks, under `--fix`, when the condition they
+  were taken from is outside the slice. What does not: a page or report without `--fix`, every
+  condition's own limits and verdict, the comparison's verdict, and `max_mde_unchanged` in
+  `diff --json`, `check --json` and `comparison.json`; no key is added, renamed or removed.
+- The summary line of `serve` names the way its limit is about. It said the least sensitive
+  unchanged condition "could only have seen a rise of N or more" of every condition with a limit,
+  also where N is the condition's limit for a fall: a condition whose share in the baseline is
+  above one half, or one with no room to rise. It now says "a fall of N or more" there, as the
+  line under the event's table already did. With or without `--fix`; the number, the condition
+  named and the label are unchanged.
 
 ## 0.7.1 — 2026-12-11
 
