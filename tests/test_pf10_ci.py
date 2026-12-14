@@ -596,8 +596,8 @@ def test_pf10_8_each_lane_reports_against_its_hosted_budget() -> None:
     # Report-only budgets for a hosted runner, in seconds: a gate shard has five minutes.
     budgets = {(name, job): arguments[1] for name, job, arguments in lanes()}
     assert budgets == {("ci.yml", "tests"): "300", ("ci.yml", "math"): "300", ("ci.yml", "calibration"): "900", ("ci.yml", "backends"): "600",
-                       ("nightly.yml", "code"): "1800", ("nightly.yml", "linux"): "1800", ("nightly.yml", "floors"): "1800",
-                       ("nightly.yml", "math"): "4200", ("nightly.yml", "slow"): "9000", ("nightly.yml", "home"): "7200",
+                       ("nightly.yml", "code"): "4200", ("nightly.yml", "linux"): "3000", ("nightly.yml", "floors"): "3300",
+                       ("nightly.yml", "math"): "6600", ("nightly.yml", "slow"): "9000", ("nightly.yml", "home"): "7200",
                        ("release.yml", "build"): "600"}
 
 

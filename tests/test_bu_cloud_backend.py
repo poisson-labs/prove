@@ -57,6 +57,7 @@ import json
 import math
 import multiprocessing
 import os
+import py_compile
 import shutil
 import signal
 import subprocess
@@ -1267,7 +1268,10 @@ def test_w1_the_bundle_is_deterministic_and_complete(fake: Fake, tmp_path: Path,
     (copy / "tool.sh").chmod(0o755)
     monkeypatch.syspath_prepend(str(copy.parent))
     importlib.import_module("bu_w1pkg.plain")
-    assert (copy / "__pycache__").is_dir(), "the fixture has no cache folder to leave out"
+    # The cache the bundle must leave out is written here, not left to the import: with
+    # PYTHONDONTWRITEBYTECODE set, or PYTHONPYCACHEPREFIX, the import writes none beside the source.
+    py_compile.compile(str(copy / "plain.py"), cfile=str(copy / "__pycache__" / f"plain.{sys.implementation.cache_tag}.pyc"), doraise=True)
+    assert list((copy / "__pycache__").glob("*.pyc")), "the fixture has no cache folder to leave out"
     monkeypatch.setattr(eb, "_launcher_argv", fake.keeping_argv)
     recorded = []
     for name in ("first", "second"):

@@ -305,10 +305,11 @@ def test_pf7_5_the_code_suite_passes_with_every_requirement_at_its_floor(tmp_pat
     # starve the tests that wait a fixed time for a server to bind.
     # The inner run's whole output goes to a file the failure names, since its warnings summary
     # alone outgrows any tail of it.
+    # Its limit is 90 minutes: on the slowest hosted processor the whole floors job has taken 52.
     output = tmp_path / "floors-suite-output.txt"
     with output.open("w", encoding="utf-8") as sink:
         suite = subprocess.run([str(python), "-m", "pytest", "-q", "-x", "-n", str(min(8, os.cpu_count() or 1)), "-p", "no:cacheprovider", "-m", CODE_SUITE, "tests"],
-                               cwd=ROOT, env=run_env, stdout=sink, stderr=subprocess.STDOUT, text=True, timeout=3600)
+                               cwd=ROOT, env=run_env, stdout=sink, stderr=subprocess.STDOUT, text=True, timeout=5400)
     failed = [line for line in output.read_text(encoding="utf-8").splitlines() if line.startswith(("FAILED", "ERROR"))]
     assert suite.returncode == 0, f"the code suite failed at the floors; its whole output is in {output}\n" + "\n".join(failed)
 

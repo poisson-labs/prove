@@ -136,6 +136,13 @@ All notable changes to Poisson Prove are written here. The format follows
   above one half, or one with no room to rise. It now says "a fall of N or more" there, as the
   line under the event's table already did. With or without `--fix`; the number, the condition
   named and the label are unchanged.
+- A span attribute under the prefix the earlier private builds used is stored as the same key
+  under `poisson_prove.` on every span, not only on one imported from OpenTelemetry. On a span
+  made with `record()`, or in a trace a rollout returns, the log-probabilities key under that
+  prefix stayed in the stored envelope, where `poisson_prove.logprobs` is stored with the
+  observation bodies; it is now stored with them too, and the run and episode stamps under that
+  prefix stay in the envelope whatever their size, as `poisson_prove.run_id` and
+  `poisson_prove.episode` do. The key keeps the name it was given.
 
 ## 0.7.1 — 2026-12-11
 
