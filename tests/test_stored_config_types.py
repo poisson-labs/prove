@@ -155,9 +155,10 @@ def test_inspect_gives_a_swept_whole_number_back_as_the_sweep_passed_it(project:
     assert code == 0
     reproduce = json.loads(text)["reproduce"]
     assert type(reproduce["config"]["turns"]) is int
-    assert '"turns": 3}' in text or '"turns":3}' in text
+    assert '"turns": 3\n' in text
 
     code, text = _run("inspect", "latest", "--event", "int", "--limit", "1")
     assert code == 0
     assert 'rollout({"turns": 3}, seed=' in text
+    assert '--config "{\\"turns\\":3}"' in text
     assert "3.0" not in text

@@ -209,6 +209,30 @@ def config_hash(cfg: Mapping[str, Any]) -> str:
     return hashlib.sha256(_canonical_json(cfg).encode("utf-8")).hexdigest()[:16]
 
 
+def _passed_configs(manifest: RunManifest) -> dict[str, str]:
+    """Each condition the run's sweep recorded in its manifest (``environment["sweep"]
+    ["configs"]``), as JSON with its keys sorted, by its cell key.
+
+    The ``config`` column holds a condition in the form its key is hashed from, every number a
+    float, so a sweep that passed ``3`` stored ``3.0``. The manifest holds the condition as it
+    was passed, and a row is read back from there: the same condition, a whole number an
+    ``int`` again. A row whose key is not here (another writer's, or a manifest with no such
+    list) is read as the column holds it."""
+    sweep = manifest.environment.get("sweep")
+    configs = sweep.get("configs") if isinstance(sweep, Mapping) else None
+    if not isinstance(configs, list):
+        return {}
+    out: dict[str, str] = {}
+    for cfg in configs:
+        if not isinstance(cfg, Mapping):
+            continue
+        try:
+            out[config_hash(cfg)] = json.dumps(cfg, sort_keys=True, separators=(",", ":"))
+        except (InvalidConfig, TypeError, ValueError):
+            continue
+    return out
+
+
 # ---------- JSON encoding of meta / backend_meta ----------
 
 
@@ -1017,7 +1041,15 @@ class Store:
                 )
         for col in _JSON_COLUMNS:
             if col in df.columns:
-                df[col] = pd.Series([json.loads(s) for s in df[col]], index=df.index, dtype=object)
+                texts: Iterable[str] = df[col]
+                if col == "config":
+                    passed = _passed_configs(manifest)
+                    if passed:
+                        texts = [
+                            passed.get(h, s)
+                            for h, s in zip(df["config_hash"], df[col], strict=True)
+                        ]
+                df[col] = pd.Series([json.loads(s) for s in texts], index=df.index, dtype=object)
         if mode == "full":
             self._reassemble(df)
         elif mode == "envelope":
