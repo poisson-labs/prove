@@ -247,6 +247,9 @@ All notable changes to Poisson Prove are written here. The format follows
 - In the terminal app, a stop during a sweep's last conversation left with exit 130 beside a
   complete run; the app now shows the run as done. A sweep the app stopped counts every stored row
   in its `interrupted` line, as the command line's does.
+- A cloud sweep whose spend reached `stop_cost` before its job had started is reported as the
+  spend stop it is. The launcher could be interrupted before it was ready to report, and the
+  sweep then said the cluster had refused the run. The cluster was stopped either way.
 
 ## 0.7.1 — 2026-12-11
 
