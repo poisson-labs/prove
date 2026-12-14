@@ -931,6 +931,19 @@ def _power_at(
 #: fall from any count to any larger one, over the designs measured (1 to 100 tests, accepted
 #: changes of 0.1 to 0.5), was 0.36 / sqrt(N). The margin is twice that.
 _HOLD_MARGIN = 0.75
+#: The margin is above 1 for every N under (_HOLD_MARGIN / (1 - power)) ** 2, and a power is never
+#: above 1: at a target of 0.99 that is 5,625 runs a side, each count an exact table larger than
+#: the last. So the read also ends at a count whose worst power closes this part of what the target
+#: leaves to 1, which every target under 1 reaches. At the gate's 0.8 that is 0.99, which the
+#: margin asks for only under 16 runs a side.
+_HOLD_REACH = 0.95
+
+
+def _hold_target(power: float, n: int) -> float:
+    """The worst power at ``n`` runs a side past which the larger counts are no longer read: the
+    target and the margin, or the target and ``_HOLD_REACH`` of what it leaves to 1 where the
+    margin asks for more. Under 1 for every target under 1."""
+    return min(power + _HOLD_MARGIN / math.sqrt(n), power + _HOLD_REACH * (1.0 - power))
 
 
 @lru_cache(maxsize=1 << 12)
@@ -954,9 +967,11 @@ def _worst(
 def _falls_short_above(n_a: int, n_b: int, level: float, change: float, power: float) -> int | None:
     """Under Fisher's reading, the first count above ``n_b`` whose worst power at ``change`` is
     under ``power``, both arms growing together; None when the larger counts hold. Counts are read
-    one by one until one falls short or one clears the target by ``_HOLD_MARGIN / sqrt(N)``, past
-    which no larger count has been seen to fall back under it. A larger count has a smaller
-    smallest p, so it stays flaggable."""
+    one by one until one falls short or one reaches ``_hold_target``: the target and
+    ``_HOLD_MARGIN / sqrt(N)``, past which no larger count has been seen to fall back under it, or
+    most of the way from the target to 1 where the margin asks for more than a power can be. A
+    larger count has a smaller smallest p, so it stays flaggable. ``power`` is under 1 (``design``
+    refuses any other), so the read ends."""
     step = 0
     while True:
         step += 1
@@ -964,7 +979,7 @@ def _falls_short_above(n_a: int, n_b: int, level: float, change: float, power: f
         worst_power = _worst(more_a, more_b, level, change, "fisher", True)[0]
         if worst_power < power - 1e-12:
             return more_b
-        if worst_power >= power + _HOLD_MARGIN / math.sqrt(min(more_a, more_b)):
+        if worst_power >= _hold_target(power, min(more_a, more_b)):
             return None
 
 
@@ -992,7 +1007,12 @@ def design(
     reading of the count itself is not changed by that: ``worst_power``, the worst base rate and
     ``mde`` are the count's own, so a refused count's ``mde`` can be under the accepted change,
     and ``passes_alone`` and ``refused_above`` say when that is the case. The paired reading
-    showed no count that reaches the power below one that does not, and is read at its own count."""
+    showed no count that reaches the power below one that does not, and is read at its own count.
+
+    ``power`` is above 0 and below 1, or ``ValueError``: no count reaches a power of 1, and the
+    read of the larger counts could not end at one."""
+    if not 0.0 < power < 1.0:
+        raise ValueError(f"power must be above 0 and below 1, got {power!r}")
     family = max(1, conditions * events)
     level = q / family
     p_min = paired_p_min(min(n_a, n_b)) if test == "mcnemar" else fisher_p_min(n_a, n_b)

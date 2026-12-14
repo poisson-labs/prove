@@ -98,7 +98,13 @@ examples:
   since a picture never infers its event, and the refusal lists the axes and events the runs
   carry.
 - `--x AXIS` is required: the axis across the page's heatmap. `--y AXIS` is the axis down it, and
-  `--fix KEY=VALUE` pins every other axis to one value, as for `report`.
+  `--fix KEY=VALUE` pins every other axis to one value, as for `report`. A page with `--fix` shows
+  a slice of the comparison. Under each event, the counts, the least sensitive condition that did
+  not move and the least sensitive condition of all are read over the conditions shown, in the
+  page and in `summary.events[]` and `panels[]` of `--json`: a limit is never taken from a
+  condition the slice leaves out, and "all compared conditions moved" is said only when every
+  condition shown did. The verdict, the lines under it and each condition's own limits are the
+  whole comparison's.
 - `--method`, `--q Q`, `--permutations N`, `--seed N`, `--by KEY`, `--max-group-mde FRACTION`
   and `--depth N` are `diff`'s: the per-condition test, the false discovery rate, and the layered
   report's settings (the group-level limit defaults to 0.200, the constant `--max-mde` of `sweep`

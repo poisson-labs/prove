@@ -102,7 +102,11 @@ examples:
   `latest`.
 - `--x AXIS` is required: the axis across the heatmap. `--y AXIS` is the axis down it. Every other
   axis of the runs must be pinned to one value with `--fix KEY=VALUE` (repeatable), so each cell of
-  the heatmap is one condition; the refusal names the axis left free.
+  the heatmap is one condition; the refusal names the axis left free. A report with `--fix` shows
+  a slice of the comparison: the two lines under each event's table, the least sensitive condition
+  that did not move and the least sensitive condition of all, are read over the conditions shown,
+  never from one the slice leaves out. The verdict, the lines under it and each condition's own
+  limits are the whole comparison's.
 - `--event NAME`, `--method`, `--q Q` and `--methods all` are `diff`'s: the events, the
   per-condition test, the false discovery rate of the flags, and the other two methods' table.
   With no `--event`, the `inferred:` line names the outcomes the report left out, as `diff`'s

@@ -13,7 +13,8 @@ intervals are computed, and how many outcomes would change the word. Then whethe
 stopped early, whether two named outcomes are exact complements of each other, and per outcome how
 many conditions got worse, how many got safer and how many were not flagged; the conditions that
 got worse, before and after; and the least sensitive condition the run did not call a change,
-which is the detection limit "0 worse" rests on. When the runs errored at different rates in a
+which is the detection limit "0 worse" rests on (with `--fix`, the least sensitive of the
+conditions the page shows). When the runs errored at different rates in a
 condition, or a run was resumed after a comparison was read, a line says so. Whether a change
 should ship is not something the page knows. Every sentence is a field of `serve --json`.
 
