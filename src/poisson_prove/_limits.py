@@ -877,6 +877,12 @@ class Design:
     p_min: float
     worst_power: float
     passes: bool
+    #: Whether this count's own reading reaches the power. Under Fisher's reading ``passes`` asks
+    #: more: that every larger count reaches it too.
+    passes_alone: bool = True
+    #: The first larger count whose own reading falls short, for a count that reaches the power
+    #: alone and is refused for it; None otherwise.
+    refused_above: int | None = None
 
     def record(self) -> dict[str, Any]:
         """What the manifest records as ``design_mde``."""
@@ -905,6 +911,49 @@ def _power_at(
     return float(fisher_power(base, n_a, n_b, level, changes, rise)[0])
 
 
+#: How far above the target a count's worst power must be before the larger counts are no longer
+#: read, as a multiple of 1 / sqrt(N). Fisher's power saws as replicates are added, each tooth a
+#: one-step move of the counts the test rejects, so a fall is of the order 1 / sqrt(N); the largest
+#: fall from any count to any larger one, over the designs measured (1 to 100 tests, accepted
+#: changes of 0.1 to 0.5), was 0.36 / sqrt(N). The margin is twice that.
+_HOLD_MARGIN = 0.75
+
+
+@lru_cache(maxsize=1 << 12)
+def _worst(
+    n_a: int, n_b: int, level: float, change: float, test: str, flaggable: bool
+) -> tuple[float, float, bool]:
+    """The lowest power at exactly ``change`` over the base rates with room for it, with the base
+    rate and the direction it is at: ties within 1e-12 go to the lower base rate and a rise before
+    a fall."""
+    worst_power, worst_base, worst_rise = 2.0, 0.0, True
+    for base in _BASE_RATES:
+        for rise in (True, False):
+            if (rise and base > 1.0 - change + 1e-9) or (not rise and base < change - 1e-9):
+                continue
+            at = _power_at(float(base), n_a, n_b, level, change, test, rise) if flaggable else 0.0
+            if at < worst_power - 1e-12:
+                worst_power, worst_base, worst_rise = at, float(base), rise
+    return worst_power, worst_base, worst_rise
+
+
+def _falls_short_above(n_a: int, n_b: int, level: float, change: float, power: float) -> int | None:
+    """Under Fisher's reading, the first count above ``n_b`` whose worst power at ``change`` is
+    under ``power``, both arms growing together; None when the larger counts hold. Counts are read
+    one by one until one falls short or one clears the target by ``_HOLD_MARGIN / sqrt(N)``, past
+    which no larger count has been seen to fall back under it. A larger count has a smaller
+    smallest p, so it stays flaggable."""
+    step = 0
+    while True:
+        step += 1
+        more_a, more_b = n_a + step, n_b + step
+        worst_power = _worst(more_a, more_b, level, change, "fisher", True)[0]
+        if worst_power < power - 1e-12:
+            return more_b
+        if worst_power >= power + _HOLD_MARGIN / math.sqrt(min(more_a, more_b)):
+            return None
+
+
 def design(
     *,
     conditions: int,
@@ -917,24 +966,25 @@ def design(
     test: str,
 ) -> Design:
     """The gate's limit: Fisher's test, or the paired test with independent arms
-    under ``--pair-with``, at ``q / M`` with ``M`` the conditions times the events. A design
-    passes when, at every base rate on a 0.005 grid with room for a change of ``threshold``, the
-    power at exactly that change reaches the target; the worst base rate is the one with the
-    lowest power, ties within 1e-12 going to the lower base rate and a rise before a fall. An
-    accepted change of 1 passes every design."""
+    under ``--pair-with``, at ``q / M`` with ``M`` the conditions times the events. A count
+    reaches the power when, at every base rate on a 0.005 grid with room for a change of
+    ``threshold``, the power at exactly that change reaches the target; the worst base rate is the
+    one with the lowest power, ties within 1e-12 going to the lower base rate and a rise before a
+    fall. An accepted change of 1 passes every design.
+
+    Under Fisher's reading a design passes when its count reaches the power and every larger count
+    does (``_falls_short_above``): an exact test's power is not monotone in the replicates, and a
+    design that passed while one more replicate would be refused is not one to plan on. The
+    reading of the count itself is not changed by that: ``worst_power``, the worst base rate and
+    ``mde`` are the count's own, so a refused count's ``mde`` can be under the accepted change,
+    and ``passes_alone`` and ``refused_above`` say when that is the case. The paired reading
+    showed no count that reaches the power below one that does not, and is read at its own count."""
     family = max(1, conditions * events)
     level = q / family
     p_min = paired_p_min(min(n_a, n_b)) if test == "mcnemar" else fisher_p_min(n_a, n_b)
     flaggable = bool(p_min < level)
     change = min(threshold, 1.0)
-    worst_power, worst_base, worst_rise = 2.0, 0.0, True
-    for base in _BASE_RATES:
-        for rise in (True, False):
-            if (rise and base > 1.0 - change + 1e-9) or (not rise and base < change - 1e-9):
-                continue
-            at = _power_at(float(base), n_a, n_b, level, change, test, rise) if flaggable else 0.0
-            if at < worst_power - 1e-12:
-                worst_power, worst_base, worst_rise = at, float(base), rise
+    worst_power, worst_base, worst_rise = _worst(n_a, n_b, level, change, test, flaggable)
     mde: float | None = None
     if flaggable:
         room = 1.0 - worst_base if worst_rise else worst_base
@@ -946,7 +996,10 @@ def design(
         else:
             found = _fisher_search(worst_base, n_a, n_b, level, grid, worst_rise, power)
         mde = found.value
-    passes = threshold >= 1.0 or (flaggable and worst_power >= power - 1e-12)
+    passes_alone = threshold >= 1.0 or (flaggable and worst_power >= power - 1e-12)
+    refused_above: int | None = None
+    if passes_alone and threshold < 1.0 and test == "fisher":
+        refused_above = _falls_short_above(n_a, n_b, level, change, power)
     return Design(
         mde=mde,
         base_rate=worst_base,
@@ -961,7 +1014,9 @@ def design(
         flaggable=flaggable,
         p_min=p_min,
         worst_power=worst_power,
-        passes=passes,
+        passes=passes_alone and refused_above is None,
+        passes_alone=passes_alone,
+        refused_above=refused_above,
     )
 
 

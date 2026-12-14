@@ -40,9 +40,24 @@ All notable changes to Poisson Prove are written here. The format follows
   change`. Such a comparison says so in a `horizons` line under the verdict, its `cut` line
   counts the rows that reached the horizon as well, and `diff --json`, `check --json` and
   `comparison.json` carry the two new keys `horizon_a` and `horizon_b`, each run's own horizon,
-  present only then. The tree and the attribution of the Python package cut the same way. Every count, share, p-value,
-  limit and the verdict of a comparison across different horizons can differ from 0.7.1's; a
-  comparison of two runs with one horizon is unchanged.
+  present only then. The tree and the attribution of the Python package cut the same way. Every
+  count, share, p-value, limit and the verdict of a comparison across different horizons can
+  differ from 0.7.1's; a comparison of two runs with one horizon is unchanged.
+- The power gate passes a number of replicates only when every larger number passes too. The
+  power of the test for two separate samples is not monotone in the replicates: it saws up and
+  down as they are added. With one condition and one event at the default `--max-mde` 0.200 it
+  reaches 4 times in 5 at 102 replicates (0.8008), not at 103 to 107 (0.7749 at 103), and again
+  from 108. The gate passed 102 and refused 103, so adding a replicate could get a passing design
+  refused, and the replicates a refusal offered were not always the fewest. Under that test a
+  number of replicates is now refused when a larger one falls short: the refusal says which, and
+  `replicates_needed` is the fewest from which every number passes (108 there, from any smaller
+  number). What changes: a sweep at one of those few numbers (102 there; 188 with 18 tests; 199
+  with 27; 238 and 239 with 100; 404 to 408 for one test at `--max-mde 0.1`) is refused where
+  0.7.1 planned it, and a partial run planned at one is refused on `--resume` until it is given
+  the `--max-mde` the refusal offers. What does not: each number's own reading, so `design_mde`
+  and the refusal's `mde` are the exact limit of the replicates asked for, and in such a refusal
+  that limit is just under the accepted change; the paired test's reading, which showed no such
+  gap; every design that passed with all larger ones; and no key is added, renamed or removed.
 
 ## 0.7.1 — 2026-12-11
 
