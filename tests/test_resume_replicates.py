@@ -17,7 +17,9 @@ other.
 - RR5 ``poisson_prove.executor.plan`` refuses a resume whose spec gives fewer replicates than the
   run's, as it refuses a spec that differs from the run in its target, and grows it with more.
 - RR6 A run an earlier resume grew resumes at the size it was grown to: the run's number is the
-  largest of the one it was started with and those its resumes recorded.
+  largest of the one it was started with and those its resumes recorded, and no fewer than the
+  highest replicate stored plus one, for a resume that grew the run and was stopped by Ctrl-C
+  before it recorded so.
 - RR7 The sweep page says a resume keeps the run's replicates.
 """
 
@@ -51,8 +53,13 @@ with open(os.environ["RESUME_REPLICATES_CALLS"], "a", encoding="utf-8") as _f:
 
 
 def rollout(cfg, seed):
-    with open(os.environ["RESUME_REPLICATES_CALLS"], "a", encoding="utf-8") as f:
+    path = os.environ["RESUME_REPLICATES_CALLS"]
+    with open(path, "a", encoding="utf-8") as f:
         f.write("rollout\\n")
+    with open(path, encoding="utf-8") as f:
+        calls = f.read().count("rollout")
+    if str(calls) == os.environ.get("RESUME_REPLICATES_CTRL_C_AT"):
+        raise KeyboardInterrupt
     return _rollout(cfg, seed)
 """
 
@@ -321,6 +328,25 @@ def test_rr6_a_grown_run_resumes_at_the_size_it_was_grown_to(
         sweep(store, spec, "--resume", run_id, "--replicates", "10", "--dry-run")
     )
     assert " 10" in error and " 12 " in error, error
+    r = cli("--store", store, "sweep", spec, "--resume", "--yes")
+    assert r.code == 0, r
+    assert per_condition(store, run_id) == {"search": list(range(12)), "refund": list(range(12))}
+
+
+def test_rr6_a_run_grown_by_a_resume_stopped_by_ctrl_c_resumes_at_the_grown_size(
+    spec: Path, tmp_path: Path, calls: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "store"
+    run_id = stopped_at_twelve(store, spec)
+    calls.unlink()
+    monkeypatch.setenv("RESUME_REPLICATES_CTRL_C_AT", "6")
+    r = sweep(store, spec, "--resume", run_id, "--replicates", "12", "--yes")
+    assert r.code == 130, r
+    monkeypatch.delenv("RESUME_REPLICATES_CTRL_C_AT")
+    manifest = manifest_of(store, run_id)
+    assert manifest["status"] == "partial" and not manifest["environment"].get("resumes")
+    rows = per_condition(store, run_id)
+    assert rows["search"] == list(range(12)) and len(rows["refund"]) < 10, rows
     r = cli("--store", store, "sweep", spec, "--resume", "--yes")
     assert r.code == 0, r
     assert per_condition(store, run_id) == {"search": list(range(12)), "refund": list(range(12))}
