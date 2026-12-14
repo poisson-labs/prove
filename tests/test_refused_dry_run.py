@@ -456,6 +456,7 @@ SITES: tuple[Site, ...] = (
     Site("run-not-a-row", "run", argv=("FILE", "--pair-with", "#x"), tried=False),
     Site("run-no-such-row", "run", argv=("FILE", "--pair-with", "#9"), tried=False),
     Site("run-manifest-damaged", "run", argv=("FILE", "--pair-with", "TORN"), tried=False),
+    Site("run-resume-with-fewer-replicates", "run", argv=_resumed("part", "--replicates", "1"), tried=False),
     Site("run-no-partial-run", "run", argv=("FILE", "--resume"), tried=False,
          before=lambda scene, monkeypatch: shutil.rmtree(scene.store / scene.run_id("part"))),
     Site("run-already-complete", "run", argv=_resumed("whole"), tried=False),
