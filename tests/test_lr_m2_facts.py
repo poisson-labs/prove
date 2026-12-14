@@ -81,11 +81,14 @@ import json
 import os
 import py_compile
 import re
+import resource
 import shutil
-import time
+import subprocess
+import sys
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -94,10 +97,12 @@ import pytest
 import lr_m2_support as m2
 import test_lr_m1_contract as m1
 from conftest import PACKAGED_QUICKSTART, shared
-from poisson_prove import _limits, stats
+from poisson_prove import stats
 from poisson_prove.sampler import SweepSpec
 from poisson_prove.store import Store, config_hash
 from poisson_prove.trace import Declaration
+
+T = TypeVar("T")
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -691,34 +696,74 @@ def _two_hundred_runs(folder: Path) -> str:
     return str(folder)
 
 
+#: The work ``runs --json --baseline`` cannot avoid over a store, as a script of its own: read each
+#: run's rows once, tally it, and compute each distinct ``(n_events, n, level, power)`` once. It
+#: imports what the command imports first, so its start-up is the command's. Prints how many
+#: distinct counts there were.
+_UNAVOIDABLE = """
+import sys
+import poisson_prove.cli
+from pathlib import Path
+from poisson_prove import _limits, stats
+from poisson_prove.store import Store
+store = Store(Path(sys.argv[1]) / "runs")
+counts = set()
+for run_id in store.runs():
+    frame = store.read(run_id, meta=False)
+    store.tally(run_id)
+    for event in ("timeout", "violated"):
+        ended = frame.assign(ended=frame["outcome"] == event).groupby("config_hash")["ended"]
+        counts |= set(zip(ended.sum().astype(int).tolist(), ended.count().tolist(), strict=True))
+level = stats.DEFAULT_Q / 18
+for n_events, n in sorted(counts):
+    _limits.paired_limits.__wrapped__(n_events, n, level, stats.POWER)
+print(len(counts))
+"""
+
+#: The interpreter's start and the imports both of the above begin with, and nothing else.
+_START_UP = "import poisson_prove.cli\nfrom poisson_prove import _limits, stats\nfrom poisson_prove.store import Store\n"
+
+
+def _child_cpu(run: Callable[[], T]) -> tuple[T, float]:
+    """What ``run`` returns, and the CPU seconds (user and system) of the child processes it ran
+    and waited for."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    value = run()
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return value, (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
+
+
+def _script(work: Path, script: str) -> subprocess.CompletedProcess[str]:
+    done = subprocess.run([sys.executable, "-c", script, str(work)], cwd=work, env=m1.child_env(work.parent / "home", work),
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return done
+
+
 def test_b7_runs_json_over_200_runs_takes_no_more_than_twice_the_work_it_cannot_avoid(tmp_path_factory: pytest.TempPathFactory) -> None:
-    """B7, LR-27, reading (i): every one of the 200 entries carries its block, and the command is
-    within twice the time of reading each run's rows once and computing each distinct
-    ``(n_events, n, level, power)`` once, plus three seconds. A build that computes a figure per
-    cell, 3,600 of them, is many times over. Moved by M2A-1 (2026-11-30 19:20): the limit holds
-    ``runs --json --baseline``, and ``runs --json`` without the option carries no block."""
+    """B7, LR-27, reading (i): every one of the 200 entries carries its block, and the command's
+    own work is within twice the work it cannot avoid, reading each run's rows once and computing
+    each distinct ``(n_events, n, level, power)`` once, plus one second. A build that computes a
+    figure per cell, 3,600 of them, is many times over. Moved by M2A-1 (2026-11-30 19:20): the
+    limit holds ``runs --json --baseline``, and ``runs --json`` without the option carries no block.
+
+    Both sides run in a process of their own and are measured in CPU seconds, each less a third
+    process that only starts the interpreter and imports what both import. Wall time on a shared
+    runner counts the time a process waits for a core, which a busy neighbour sets and the
+    command does not; CPU time does not count it."""
     work = Path(shared(tmp_path_factory, "lr-m2-200", _two_hundred_runs))
-    store = Store(work / "runs")
-    began = time.perf_counter()
-    counts: set[tuple[int, int]] = set()
-    for run_id in store.runs():
-        frame = store.read(run_id, meta=False)
-        store.tally(run_id)
-        for event in ("timeout", "violated"):
-            ended = frame.assign(ended=frame["outcome"] == event).groupby("config_hash")["ended"]
-            counts |= set(zip(ended.sum().astype(int).tolist(), ended.count().tolist(), strict=True))
-    level = stats.DEFAULT_Q / 18
-    for n_events, n in sorted(counts):
-        _limits.paired_limits.__wrapped__(n_events, n, level, stats.POWER)
-    unavoidable = time.perf_counter() - began
-    began = time.perf_counter()
-    ran = m1.prove(work, "runs", "--json", "--baseline", "--store", "runs")
-    took = time.perf_counter() - began
+    ran, took = _child_cpu(lambda: m1.prove(work, "runs", "--json", "--baseline", "--store", "runs"))
+    counted, unavoidable = _child_cpu(lambda: _script(work, _UNAVOIDABLE))
+    _, start_up = _child_cpu(lambda: _script(work, _START_UP))
     assert ran.code == 0, ran.err
     entries = ran.doc["runs"]
     assert len(entries) == 200 and all(entry["baseline"]["family"] == 18 for entry in entries)
-    assert len(counts) > 60, len(counts)
-    assert took <= 2 * unavoidable + 3.0, f"runs --json --baseline took {took:.1f} s; the work it cannot avoid took {unavoidable:.1f} s here"
+    assert int(counted.stdout) > 60, counted.stdout
+    own, needed = took - start_up, unavoidable - start_up
+    assert own <= 2 * needed + 1.0, (
+        f"runs --json --baseline used {took:.1f} CPU s, the work it cannot avoid {unavoidable:.1f} CPU s, "
+        f"starting the interpreter and importing {start_up:.1f} CPU s: {own:.1f} against {needed:.1f}"
+    )
     plain = m1.prove(work, "runs", "--json", "--store", "runs")
     assert plain.code == 0, plain.err
     assert len(plain.doc["runs"]) == 200 and not [entry["run_name"] for entry in plain.doc["runs"] if "baseline" in entry]
