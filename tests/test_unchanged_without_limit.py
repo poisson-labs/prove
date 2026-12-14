@@ -8,6 +8,12 @@ null, ``max_mde_unchanged_cell`` names the first such condition, and ``n_unchang
 counts them, which also tells that null apart from the null of a comparison where every condition
 moved.
 
+"No limit" is no limit in either direction. A condition can have a limit one way and none the
+other: at 1 failure in 100 a rise has a limit, and no fall could be caught, since the rate can
+only fall by 0.01. Its one ``mde`` is null, but it could not have hidden a change of any size: the
+most it could have hidden is the larger of its limit and the room of the direction it cannot
+catch. It enters ``max_mde_unchanged`` with that number and is not counted as without a limit.
+
 The worked case: two conditions, neither moved. ``large`` has 200 runs a side with 40 failures in
 each; ``small`` has 3 runs a side with 1 failure in each, too few for any change in it to be
 flagged.
@@ -123,3 +129,71 @@ def test_a_result_read_by_its_counts_alone_says_too_small_to_tell() -> None:
 
     multi = replace(_compare(QUIET, QUIET), word=None)
     assert multi.comparison_verdict() == "too small to tell"
+
+
+# ---------- a limit one way and none the other ----------
+
+RARE = (100, 1)
+
+
+def test_a_condition_with_a_limit_one_way_has_a_null_mde_and_a_rise_limit() -> None:
+    cells = {"large": (200, 40), "rare": RARE}
+    records = {r["config"]["cell"]: r for r in _compare(cells, cells).by_event["failed"].records()}
+    rare = records["rare"]
+    assert rare["verdict"] == "unchanged" and rare["mde"] is None and rare["mde_note"] == "none detectable"
+    assert rare["mde_rise"] is not None and rare["mde_fall"] is None and rare["mde_fall_note"] == "none detectable"
+
+
+def test_a_condition_with_a_limit_one_way_enters_with_it_and_is_not_counted() -> None:
+    cells = {"huge": (1000, 200), "rare": RARE}
+    multi = _compare(cells, cells)
+    records = {r["config"]["cell"]: r for r in multi.by_event["failed"].records()}
+    panel = multi.to_json()["by_event"]["failed"]
+    # The fall it cannot catch has a room of 0.01, under its rise limit.
+    hidden = max(records["rare"]["mde_rise"], 0.01)
+    assert hidden == records["rare"]["mde_rise"] > records["huge"]["mde"]
+    assert panel["max_mde_unchanged"] == hidden
+    assert panel["max_mde_unchanged_cell"] == config_hash({"cell": "rare"})
+    assert panel["n_unchanged_without_limit"] == 0
+
+
+def test_a_larger_two_way_limit_still_wins_over_a_one_way_condition() -> None:
+    cells = {"large": (200, 40), "rare": RARE}
+    multi = _compare(cells, cells)
+    records = {r["config"]["cell"]: r for r in multi.by_event["failed"].records()}
+    panel = multi.to_json()["by_event"]["failed"]
+    assert records["large"]["mde"] > records["rare"]["mde_rise"]
+    assert panel["max_mde_unchanged"] == records["large"]["mde"]
+    assert panel["max_mde_unchanged_cell"] == config_hash({"cell": "large"})
+    assert panel["n_unchanged_without_limit"] == 0
+
+
+def test_only_a_condition_with_no_limit_either_way_is_counted_and_named() -> None:
+    cells = {"rare": RARE, "large": (200, 40), "small": (3, 1)}
+    panel = _compare(cells, cells).to_json()["by_event"]["failed"]
+    assert panel["n_unchanged"] == 3
+    assert panel["max_mde_unchanged"] is None
+    assert panel["max_mde_unchanged_cell"] == config_hash({"cell": "small"})
+    assert panel["n_unchanged_without_limit"] == 1
+
+
+def test_the_count_read_from_the_cells_alone_is_the_same() -> None:
+    """A result built without the count reads it from its cells: the unchanged conditions with no
+    limit in either direction."""
+    from dataclasses import replace
+
+    cells = {"rare": RARE, "large": (200, 40), "small": (3, 1)}
+    ev = _compare(cells, cells).by_event["failed"]
+    assert replace(ev, n_unchanged_without_limit=None).n_unchanged_without_limit == 1
+
+
+def test_the_reports_line_gives_the_number_and_its_direction_for_a_one_way_condition() -> None:
+    from poisson_prove.report import ReportSpec, build_multi_report
+
+    cells = {"huge": (1000, 200), "rare": RARE}
+    multi = _compare(cells, cells)
+    report = build_multi_report(multi, ReportSpec(title="t", x_axis="cell"), manifests=(_manifest("a"), _manifest("b")))
+    first = report.panels["failed"].honesty.splitlines()[0]
+    points = round(100 * multi.by_event["failed"].max_mde_unchanged)
+    assert first.startswith("Worst-powered unchanged cell (cell=rare, n=100/100) can only detect a "), first
+    assert f"can only detect a {points}pp rise." in first, first
