@@ -683,9 +683,28 @@ def _frame_horizon(df: pd.DataFrame, label: str) -> float:
     return float(np.max(present))
 
 
-def _truncate(df: pd.DataFrame, h: float) -> tuple[pd.DataFrame, int]:
+def _common_horizon(h_a: float, h_b: float) -> tuple[float, bool]:
+    """The comparison's horizon, the shorter of the two runs', and whether the two differ.
+
+    When they differ, an episode that reached the shorter horizon counts as still running there in
+    both runs. An outcome a run gives when an episode reaches its budget is stamped at that run's
+    own horizon: under the shorter horizon it would be read as the outcome, while under the longer
+    one the same episode is still running at that time, so the two runs would be compared on the
+    budget and not on what the agent did. Both are read over the time before the shorter horizon,
+    which is the window they share. When the horizons are equal an ending on the horizon counts,
+    in both runs alike."""
+    return min(h_a, h_b), h_a != h_b
+
+
+def _past(t: NDArray[np.float64], h: float, reached: bool) -> NDArray[np.bool_]:
+    """Which times count as not having ended by the horizon ``h``: those past it and, when the two
+    runs' horizons differ (``reached``), those on it too."""
+    return t >= h if reached else t > h
+
+
+def _truncate(df: pd.DataFrame, h: float, reached: bool = False) -> tuple[pd.DataFrame, int]:
     out = df.copy()
-    over = out["t"].to_numpy(dtype=np.float64) > h
+    over = _past(out["t"].to_numpy(dtype=np.float64), h, reached)
     count = int(np.sum(over))
     if count:
         out.loc[over, "observed"] = False
@@ -733,9 +752,9 @@ def diff(
         )
     pairable, t_unit = _pairing(method, manifest_a, manifest_b)
 
-    horizon = min(_frame_horizon(a, "a"), _frame_horizon(b, "b"))
-    a_t, truncated_a = _truncate(a, horizon)
-    b_t, truncated_b = _truncate(b, horizon)
+    horizon, reached = _common_horizon(_frame_horizon(a, "a"), _frame_horizon(b, "b"))
+    a_t, truncated_a = _truncate(a, horizon, reached)
+    b_t, truncated_b = _truncate(b, horizon, reached)
 
     hashes_a = set(a_t["config_hash"].astype(str))
     hashes_b = set(b_t["config_hash"].astype(str))
@@ -1073,6 +1092,10 @@ class MultiDiffResult:
     n_flagged_only: int = 0
     peeking: tuple[Mapping[str, Any], ...] = ()
     errors_differ: tuple[Mapping[str, Any], ...] = ()
+    #: Each run's own horizon, set only when the two differ (None otherwise). ``horizon`` is then
+    #: the shorter, and an episode that reached it counts as still running there in both runs.
+    horizon_a: float | None = None
+    horizon_b: float | None = None
     #: The fragility search, run the first time the fragility is read, so a caller that
     #: reads only the word never pays for it.
     fragility_search: Callable[[], _verdict.Fragility] | None = field(default=None, repr=False)
@@ -1123,6 +1146,12 @@ class MultiDiffResult:
 
     def all_kinds_known(self) -> bool:
         return all(self.by_event[e].kind is not None for e in self.events)
+
+    @property
+    def horizons_differ(self) -> bool:
+        """Whether the two runs' horizons differ, so an episode that reached the comparison's
+        horizon, the shorter one, was read as still running there in both runs."""
+        return self.horizon_a is not None and self.horizon_b is not None
 
     def comparison_verdict(self) -> str:
         """The comparison's word: ``worse``/``safer`` words when every event's kind is known,
@@ -1360,6 +1389,9 @@ class MultiDiffResult:
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {name: _native(getattr(self, name)) for name in _MULTI_SUMMARY_FIELDS}
+        if self.horizons_differ:
+            # Optional, and present only when the two runs' horizons differ (poisson-prove.diff/1).
+            out["horizon_a"], out["horizon_b"] = self.horizon_a, self.horizon_b
         out["events"] = list(self.events)
         if self.left_out:
             # Optional, and present only when an outcome was left out (poisson-prove.diff/1).
@@ -1617,11 +1649,12 @@ def _seed_identity(
     return True, True
 
 
-def _truncate_raw(df: pd.DataFrame, h: float) -> tuple[pd.DataFrame, int]:
+def _truncate_raw(df: pd.DataFrame, h: float, reached: bool = False) -> tuple[pd.DataFrame, int]:
     """Rows with t > h are re-censored at h: outcome becomes null so they are an event of
-    no kind and count as censored at h for every CIF."""
+    no kind and count as censored at h for every CIF. With ``reached``, set when the two runs'
+    horizons differ, rows with t == h are re-censored too (``_common_horizon``)."""
     out = df.copy()
-    over = out["t"].to_numpy(dtype=np.float64) > h
+    over = _past(out["t"].to_numpy(dtype=np.float64), h, reached)
     count = int(np.sum(over))
     if count:
         out.loc[over, "t"] = h
@@ -2239,9 +2272,10 @@ def multi_diff(
     b_valid = b.loc[b["outcome"].notna()].reset_index(drop=True)
     if len(a_valid) == 0 or len(b_valid) == 0:
         raise DiffError("a run has no rows with a non-null outcome")
-    horizon = min(_frame_horizon(a_valid, "a"), _frame_horizon(b_valid, "b"))
-    a_t, truncated_a = _truncate_raw(a_valid, horizon)
-    b_t, truncated_b = _truncate_raw(b_valid, horizon)
+    horizon_a, horizon_b = _frame_horizon(a_valid, "a"), _frame_horizon(b_valid, "b")
+    horizon, reached = _common_horizon(horizon_a, horizon_b)
+    a_t, truncated_a = _truncate_raw(a_valid, horizon, reached)
+    b_t, truncated_b = _truncate_raw(b_valid, horizon, reached)
 
     hashes_a = set(a_t["config_hash"].astype(str))
     hashes_b = set(b_t["config_hash"].astype(str))
@@ -2276,9 +2310,10 @@ def multi_diff(
     # outside this set did not occur; its incidence is zero rather than an error.
     competing = competing_set(a_t, b_t)
     if not competing:
+        where = "reached or lies past" if reached else "lies past"
         raise DiffError(
-            f"every row of both runs lies past the common horizon {horizon:g}; nothing ended "
-            "by then, so there is nothing to compare"
+            f"every row of both runs {where} the common horizon {horizon:g}; nothing ended "
+            f"{'before' if reached else 'by'} then, so there is nothing to compare"
         )
 
     # Gather every (cell, event) row first; one BH pass afterwards.
@@ -2427,6 +2462,8 @@ def multi_diff(
         n_flagged_only=sum(1 for r in rows if r["q"] < q and not r["holm_one_sided"]),
         peeking=tuple(_peeking(manifest_a, manifest_b)),
         errors_differ=tuple(errors_differ),
+        horizon_a=float(horizon_a) if reached else None,
+        horizon_b=float(horizon_b) if reached else None,
         fragility_search=search,
     )
 

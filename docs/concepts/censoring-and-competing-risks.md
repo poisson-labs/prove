@@ -15,6 +15,16 @@ A comparison reads both runs up to a common horizon, the shorter of the two runs
 two rates count the same window of time. An event that happened after the common horizon is not
 counted in it.
 
+When the two runs' horizons differ, an episode that reached the shorter horizon counts as still
+running there, in both runs. A `timeout` is the outcome an episode gets for reaching its own run's
+horizon: under a budget of 20 calls it is stamped at call 20, and under a budget of 30 the same
+episode is still running at call 20. Counted as an outcome, it would make the same agent look safer
+with the larger budget, by the budget alone. So the two runs are compared on what ended before the
+shorter horizon, a `horizons` line under the verdict says so, and the document carries both
+horizons (`horizon_a`, `horizon_b`). The price is that an episode which really ended on the last
+step of the shorter budget is not counted in either run. An outcome your rollout gives for
+reaching a budget should be stamped at the horizon, `t` equal to `horizon`, for this to hold.
+
 ## Outcomes compete
 
 Every outcome present in the two runs is a competing ending: an episode that ended in `violated`

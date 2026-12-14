@@ -174,7 +174,9 @@ names them:
   cannot move that way (a rate of 0 cannot fall).
 
 Under the table, only when there is any: the conditions one run lacks or that had no outcome in
-one, the episodes that ended with no outcome, and the episodes cut at the comparison's horizon.
+one, the episodes that ended with no outcome, and the episodes cut at the comparison's horizon
+(those that ran past it, and those that reached it when the two runs' horizons differ: see
+[censoring](../concepts/censoring-and-competing-risks.md)).
 Then the line naming `--full`. Each number is in the comparison's JSON, where a tool reads it.
 
 ## Examples

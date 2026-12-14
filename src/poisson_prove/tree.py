@@ -354,7 +354,7 @@ def _valid(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _rebuild(
-    a: pd.DataFrame, b: pd.DataFrame, horizon: float
+    a: pd.DataFrame, b: pd.DataFrame, horizon: float, reached: bool = False
 ) -> tuple[list[str], dict[str, pd.DataFrame], dict[str, pd.DataFrame], dict[Any, int]]:
     """The common-cell view ``multi_diff`` built, rebuilt in ``multi_diff``'s own order.
 
@@ -363,14 +363,15 @@ def _rebuild(
     order it takes it, because the rebuild's whole purpose is to agree with it. A "simpler"
     rebuild that skips truncation counts a re-censored row as an event and lands a different
     ``events_a`` on any pair whose two arms ran to different horizons; no store measured so far
-    can express that, which is exactly why the same call does it here.
+    can express that, which is exactly why the same call does it here. ``reached`` is the diff's
+    own reading of such a pair: an episode on the horizon is re-censored too.
 
     The codebook is built from the truncated frames, so a re-censored outcome does not earn a
     code it can no longer carry, and it is sorted, so the mapping is a function of the data and
     not of row order.
     """
-    a_t, _ = _truncate_raw(_valid(a), horizon)
-    b_t, _ = _truncate_raw(_valid(b), horizon)
+    a_t, _ = _truncate_raw(_valid(a), horizon, reached)
+    b_t, _ = _truncate_raw(_valid(b), horizon, reached)
     seen = set(a_t["outcome"].dropna().unique()) | set(b_t["outcome"].dropna().unique())
     codebook = {outcome: index for index, outcome in enumerate(sorted(seen, key=str))}
     for frame in (a_t, b_t):
@@ -849,7 +850,9 @@ def _prepared(
             "hypothesis for the root to test"
         )
     scheme = SCHEME_BY_METHOD[multi.method]
-    common, groups_a, groups_b, codebook = _rebuild(a, b, multi.horizon)
+    common, groups_a, groups_b, codebook = _rebuild(
+        a, b, multi.horizon, getattr(multi, "horizons_differ", False)
+    )
     if not common:
         raise TreeError(
             f"the rebuild found no common cell but the diff tested {multi.n_tests}; "

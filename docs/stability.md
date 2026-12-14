@@ -40,6 +40,18 @@ number, or null where it was a number; and `fragility` and `fragility_flips` can
 of the same two runs reads the same conditions, with or without `--fail-on`, so its `passed`, its
 `verdict` and its exit code can differ too: it can pass, and exit 0, where 0.6.0's failed with 4.
 
+From 0.7.2 two values can differ from 0.7.1's, with no key renamed, removed or changed in type.
+An event's `max_mde_unchanged` is null in one more case: when a condition that did not move has
+no detection limit at all, since no number is then the largest limit of the unchanged conditions.
+It was the largest limit among the unchanged conditions that had one. `max_mde_unchanged_cell`
+names the first such condition, and the new `n_unchanged_without_limit` counts them, so a reader
+tells that null from the null of an event whose every condition moved. And a comparison of two
+runs whose horizons differ reads an episode that reached the shorter horizon as still running
+there, in both runs, where 0.7.1 counted an ending on the shorter horizon: every count, share,
+p-value, limit, `truncated` and the verdict of such a comparison can differ, and it carries the
+two new keys `horizon_a` and `horizon_b`. A comparison of two runs with one horizon is unchanged.
+A check of the same two runs follows the comparison in both cases.
+
 ## The named keys
 
 How to read the tables. A type is JSON's. "Number or null" means null where Prove has no value,
@@ -76,6 +88,7 @@ Printed by `poisson-prove diff --json`.
 | `seed_identity_match` | true or false, as defined below | always |
 | `unpaired_analysis` | true or false, as defined below | always |
 | `n_tests` | whole number | always |
+| `horizon_a`, `horizon_b` | number: the baseline's and the candidate's own horizon, in the runs' `t_unit`. The comparison's `horizon` is the smaller, and an episode that reached it counts as still running there in both runs | only when the two runs' horizons differ; from 0.7.2 |
 | `events` | list of strings: the events compared, in the order compared | always |
 | `left_out` | list of strings: the outcomes the comparison left out | only when an outcome was left out; from 0.5.0 |
 | `by_event` | object: one key per name in `events`, in that order | always |

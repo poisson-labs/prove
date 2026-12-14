@@ -1010,9 +1010,18 @@ def _hashes(frame: pd.DataFrame) -> set[str]:
     return set(frame["config_hash"].astype(str))
 
 
-def _outcomes(run: _Run, horizon: float) -> dict[str, dict[int, str | None]]:
+def _reached(*runs: _Run) -> bool:
+    """Whether the runs' horizons differ. A conversation that reached the shortest of them then
+    counts as still running there in every run, as a comparison of two runs reads it
+    (``diff._common_horizon``): an outcome a run gives at its own horizon is not one the others
+    could have given by then."""
+    return len({run.horizon for run in runs}) > 1
+
+
+def _outcomes(run: _Run, horizon: float, reached: bool = False) -> dict[str, dict[int, str | None]]:
     """For each condition, how each replicate that ended in an outcome ended by the horizon:
-    its outcome, or None when it ended later."""
+    its outcome, or None when it ended later, or on the horizon when the runs' horizons differ
+    (``reached``)."""
     out: dict[str, dict[int, str | None]] = {}
     columns = (
         run.ended["config_hash"].astype(str),
@@ -1020,8 +1029,9 @@ def _outcomes(run: _Run, horizon: float) -> dict[str, dict[int, str | None]]:
         run.ended["outcome"],
         run.ended["t"].to_numpy(dtype=np.float64),
     )
-    for config_hash, replicate, outcome, t in zip(*columns, strict=True):
-        out.setdefault(config_hash, {})[int(replicate)] = None if t > horizon else str(outcome)
+    late = _diff._past(columns[3], horizon, reached)
+    for config_hash, replicate, outcome, later in zip(*columns[:3], late, strict=True):
+        out.setdefault(config_hash, {})[int(replicate)] = None if later else str(outcome)
     return out
 
 
@@ -1071,8 +1081,9 @@ def _comparable(before: _Run, later: _Run, kinds: Mapping[str, str]) -> float:
         if len(run.ended) == 0:
             raise _Refusal("arm_empty", run.arm)
     horizon = min(before.horizon, later.horizon)
+    reached = _reached(before, later)
     by_then = [
-        bool((run.ended["t"].to_numpy(dtype=np.float64) <= horizon).any())
+        bool((~_diff._past(run.ended["t"].to_numpy(dtype=np.float64), horizon, reached)).any())
         for run in (before, later)
     ]
     if not any(by_then):
@@ -1185,7 +1196,9 @@ def _read_gate(store: Store, read: Mapping[str, Any], all_before: str, all_after
     horizon = _comparable(before, after, kinds)
     conditions = _conditions(before, read)
     _require(conditions, after)
-    rows = list(_rows(conditions, events, _outcomes(before, horizon), _outcomes(after, horizon)))
+    reached = _reached(before, after)
+    cut = [_outcomes(run, horizon, reached) for run in (before, after)]
+    rows = list(_rows(conditions, events, cut[0], cut[1]))
     return _Gate(before, after, conditions, rows)
 
 
@@ -1494,7 +1507,8 @@ def _own_rows(
     horizon = _comparable(found.before, own, kinds)
     _require(reached, own)
     shortest = min(horizon, found.after.horizon)
-    in_all = [_outcomes(run, shortest) for run in (found.before, found.after, own)]
+    arms = (found.before, found.after, own)
+    in_all = [_outcomes(run, shortest, _reached(*arms)) for run in arms]
     naming = {
         condition.config_hash: {
             replicate: outcome
@@ -1503,7 +1517,9 @@ def _own_rows(
         }
         for condition in reached
     }
-    before, later = _outcomes(found.before, horizon), _outcomes(own, horizon)
+    differ = _reached(found.before, own)
+    before = _outcomes(found.before, horizon, differ)
+    later = _outcomes(own, horizon, differ)
     return list(_rows(reached, events, before, later, naming))
 
 

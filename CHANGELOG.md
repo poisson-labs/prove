@@ -30,6 +30,19 @@ All notable changes to Poisson Prove are written here. The format follows
   from the null of an event whose every condition moved. An event whose unchanged conditions all
   have a limit is unchanged, and so are the verdict, the flags and `max_mde`. A reader that took
   null to mean "every condition moved" should read the count first.
+- A comparison of two runs whose horizons differ no longer turns a budget outcome into a change.
+  An outcome a run gives when an episode reaches its budget, a timeout say, is stamped at the
+  run's own horizon. Both runs were read up to and including the shorter horizon, so the run with
+  the shorter budget kept those outcomes while the other run's same episodes were still running
+  at that time: one agent run twice on the same seeds, with a budget of 20 steps and then 30,
+  read `safer` on `timeout`. When the horizons differ, an episode that reached the shorter one
+  now counts as still running there in both runs; the same two runs read `no significant
+  change`. Such a comparison says so in a `horizons` line under the verdict, its `cut` line
+  counts the rows that reached the horizon as well, and `diff --json`, `check --json` and
+  `comparison.json` carry the two new keys `horizon_a` and `horizon_b`, each run's own horizon,
+  present only then. The tree and the attribution of the Python package cut the same way. Every count, share, p-value,
+  limit and the verdict of a comparison across different horizons can differ from 0.7.1's; a
+  comparison of two runs with one horizon is unchanged.
 
 ## 0.7.1 — 2026-12-11
 

@@ -287,9 +287,10 @@ is `next`, the commands to run next. A check carries `passed` and `fail_on` as w
 | `seed_identity_match`, `unpaired_analysis` | whether the runs share their seeds, and whether an unpaired test was run on paired runs |
 | `q` | the false discovery rate the flags are controlled at |
 | `t_unit`, `horizon` | the time unit, and the horizon the comparison was read at |
+| `horizon_a`, `horizon_b` | each run's own horizon, only when the two differ: `horizon` is then the smaller, and an episode that reached it counts as still running there in both runs (from 0.7.2) |
 | `n_tests` | the size of the family: every (condition, event) tested |
 | `n_not_comparable`, `dropped_a`, `dropped_b` | conditions that could not be compared, and those only one run had |
-| `truncated` | rows cut at the horizon |
+| `truncated` | rows cut at the horizon: those past it, and those on it when the two runs' horizons differ |
 | `note_a`, `note_b` | each run's note, what `sweep --note` recorded for it (the format's 1.2); each is absent for a run with no note |
 | `inferred`, `non_event`, `events` | whether the events were defaulted (to the failures and successes the runs declare, else to every outcome but the most frequent), that most frequent outcome when it was used (null otherwise), and the events compared |
 | `by_event` | per event, its counts and its conditions (below) |
