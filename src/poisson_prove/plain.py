@@ -111,7 +111,9 @@ def _worse(panel: Mapping[str, Any], top_n: int) -> list[dict[str, Any]]:
 def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
     """The detection limit the event's conditions that did not move rest on. A condition with no
     limit counts above every threshold and is named with its reason; with no unchanged
-    condition the line counts what was compared and what was not."""
+    condition the line counts what was compared and what was not. "All moved" is said only of a
+    panel that counts no unchanged condition: one that counts some and carries no limit for them
+    gets a line that says that."""
     block = panel["mde_unchanged"]
     threshold = panel.get("threshold", TOO_SMALL_TO_TELL)
     if block["value"] is None:
@@ -123,6 +125,12 @@ def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
                 f"{cell['mde_note']}."
             )
             return {"label": _TOO_SMALL_LABEL, "mde": None, "where": cell["coords"], "line": line}
+        if panel["n_unchanged"]:
+            line = (
+                f"{panel['n_unchanged']} of {panel['n_present']} compared conditions were not "
+                "flagged, and this view holds no limit for them."
+            )
+            return {"label": None, "mde": None, "where": None, "line": line}
         tail = f"; {not_compared} were not compared." if not_compared else "."
         line = f"All {panel['n_present']} compared conditions moved significantly{tail}"
         return {"label": None, "mde": None, "where": None, "line": line}

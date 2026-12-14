@@ -20,7 +20,7 @@ from __future__ import annotations
 import html as _html
 import json
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 from xml.sax.saxutils import escape as _xml_escape
@@ -29,7 +29,14 @@ import pandas as pd
 
 from poisson_prove import __version__, _facts, _look
 from poisson_prove._compat import RETIRED_NAME
-from poisson_prove.diff import _CENSORED, _PAIRED_METHODS, DiffResult, EventDiff, MultiDiffResult
+from poisson_prove.diff import (
+    _CENSORED,
+    _PAIRED_METHODS,
+    DiffResult,
+    EventDiff,
+    MultiDiffResult,
+    _unchanged_mde,
+)
 from poisson_prove.stats import WILSON_LEVEL
 from poisson_prove.store import RunManifest
 from poisson_prove.survival import CIFCurve, KMCurve
@@ -999,18 +1006,29 @@ def _diff_honesty(
     max_mde: float,
     max_mde_unchanged: float,
     max_mde_unchanged_cell: str | None,
+    conditions: int,
+    unchanged_limit: Callable[[Collection[str]], tuple[float, str | None]],
     compared: int | None = None,
     not_compared: int = 0,
 ) -> Callable[[Sequence[Cell], int], str]:
+    """The honesty block of a panel. ``max_mde_unchanged`` and its cell are the comparison's, over
+    its ``conditions``. A panel that shows fewer, a ``--fix`` slice, states the limit of the
+    unchanged conditions it shows, read by ``unchanged_limit`` over their hashes, and counts the
+    conditions it shows: the line is about them."""
+
     def honesty(present: Sequence[Cell], n_worse: int) -> str:
+        unchanged, cell, count = max_mde_unchanged, max_mde_unchanged_cell, compared
+        if len(present) < conditions:
+            unchanged, cell = unchanged_limit({str(c.config_hash) for c in present})
+            count = None if compared is None else len(present)
         return _honesty(
             present,
             spec,
             n_worse=n_worse,
             max_mde=max_mde,
-            max_mde_unchanged=max_mde_unchanged,
-            max_mde_unchanged_cell=max_mde_unchanged_cell,
-            compared=compared,
+            max_mde_unchanged=unchanged,
+            max_mde_unchanged_cell=cell,
+            compared=count,
             not_compared=not_compared,
         )
 
@@ -1198,6 +1216,10 @@ def build_report(
             max_mde=diff.max_mde,
             max_mde_unchanged=diff.max_mde_unchanged,
             max_mde_unchanged_cell=diff.max_mde_unchanged_cell,
+            conditions=len(diff.cells),
+            unchanged_limit=lambda shown: _unchanged_mde(
+                diff.cells[diff.cells["config_hash"].astype(str).isin(shown)]
+            ),
         ),
         provenance=provenance,
         methods=(diff, *spec.comparison.values()),
@@ -1390,6 +1412,8 @@ def build_multi_report(
                 max_mde=ev.max_mde,
                 max_mde_unchanged=ev.max_mde_unchanged,
                 max_mde_unchanged_cell=ev.max_mde_unchanged_cell,
+                conditions=len(ev.cells),
+                unchanged_limit=ev.unchanged_limit,
                 compared=len(ev.cells),
                 not_compared=multi.n_not_comparable,
             ),

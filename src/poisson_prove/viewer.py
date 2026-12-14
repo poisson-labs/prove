@@ -396,17 +396,23 @@ def _cell(
     return out
 
 
-def _mde_unchanged(
-    spec: ReportSpec, present: Sequence[Cell], value: float, cell_hash: str | None
-) -> dict[str, Any]:
-    """The event's detection limit as a field: the comparison's ``max_mde_unchanged``, the
-    report's rendering of it, and the coordinate of the cell attaining it by the same three-step
-    search ``_honesty`` does. All three ``None`` when no cell is unchanged, which is when the
-    honesty line says so; when no unchanged cell has a limit, ``where`` is the one the honesty
-    line names."""
+def _mde_unchanged(spec: ReportSpec, present: Sequence[Cell], ev: EventDiff) -> dict[str, Any]:
+    """The event's detection limit as a field, over the cells the panel shows: the largest change
+    an unchanged one of them could have hidden, the report's rendering of it, and the coordinate
+    of the cell attaining it by the same three-step search ``_honesty`` does. All three ``None``
+    when no cell shown is unchanged, which is when the honesty line says so; when an unchanged
+    cell has no limit in either direction, ``value`` is ``None`` and ``where`` is the one the
+    honesty line names.
+
+    A panel that shows every condition carries the comparison's ``max_mde_unchanged`` and its
+    cell. A ``--fix`` slice shows fewer, and the comparison's least sensitive condition may not be
+    among them: the slice's own is read by the same rule (``EventDiff.unchanged_limit``)."""
     unchanged = [c for c in present if c.verdict == "unchanged"]
     if not unchanged:
         return {"value": None, "text": None, "where": None}
+    value, cell_hash = ev.max_mde_unchanged, ev.max_mde_unchanged_cell
+    if len(present) < len(ev.cells):
+        value, cell_hash = ev.unchanged_limit({str(c.config_hash) for c in present})
     if math.isnan(value):
         without = [c for c in unchanged if c.mde_note is not None and math.isnan(c.mde)]
         first = next((c for c in without if c.config_hash == cell_hash), None)
@@ -449,9 +455,7 @@ def _panel(
         "event": event,
         "caption": panel.headline,
         "honesty": panel.shown_honesty(),
-        "mde_unchanged": _mde_unchanged(
-            spec, present, ev.max_mde_unchanged, ev.max_mde_unchanged_cell
-        ),
+        "mde_unchanged": _mde_unchanged(spec, present, ev),
         "kind": ev.kind,
         "flag_rule": "benjamini-hochberg",
         "n_safer": None if ev.kind is None else int(panel.n_safer),
