@@ -484,10 +484,28 @@ def test_v1_without_the_option_the_document_is_0_5_0s_but_for_runs_run_names_and
     # with those taken out the document is 0.5.0's, as before.
     was = m1.apart_from_the_verdicts_rule(old, m1.VERDICT_RULE_0_5_0)
     now = m1.apart_from_the_verdicts_rule(without_the_one_sided_keys(rest), m1.VERDICT_RULE)
+    # From 0.7.2 each event gains ``n_unchanged_without_limit``, and ``max_mde_unchanged`` reads an
+    # unchanged condition with a limit one way only too: ``m1.apart_from_the_unchanged_limit``
+    # holds both, and with them taken out the document is 0.5.0's, as before.
+    now = without_the_unchanged_count(now)
+    was, now = m1.apart_from_the_unchanged_limit(was, now, document)
     found = m1.differences(was, now)
     assert not found, found[:10]
     if m1.same_install():
         assert m1.as_printed(now) == m1.as_printed(was)
+
+
+def without_the_unchanged_count(document: Any) -> Any:
+    """``document`` without each event's ``n_unchanged_without_limit``, wherever a ``by_event`` sits."""
+    if not isinstance(document, dict):
+        return document
+    out = {}
+    for key, value in document.items():
+        if key == "by_event":
+            out[key] = {name: {k: v for k, v in event.items() if k != "n_unchanged_without_limit"} for name, event in value.items()}
+        else:
+            out[key] = without_the_unchanged_count(value)
+    return out
 
 
 @pytest.mark.parametrize(("a", "b"), [("base", "other"), ("base", "partial"), ("narrow", "base")])
