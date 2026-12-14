@@ -327,3 +327,28 @@ def test_four_processes_appending_to_one_run_lose_no_row(tmp_path: Path) -> None
     assert _reps(tmp_path) == sorted(w * 1000 + i for w in range(writers) for i in range(each))
     assert len(_parts(tmp_path)) == writers * each
     assert sorted(p.name for p in (tmp_path / RUN / "episodes").iterdir()) == _parts(tmp_path)
+
+
+def test_an_old_temporary_file_of_a_dead_writer_is_removed_and_a_live_one_is_kept(
+    tmp_path: Path,
+) -> None:
+    """What a killed writer left is removed by a later append once it is over an hour old; a
+    file of a process still running, or a recent one, is some writer's own and stays."""
+    Store(tmp_path).create_run(_manifest())
+    episodes = tmp_path / RUN / "episodes"
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait(60)
+    old = 1_000_000_000
+    dead_old = episodes / f"append-{gone.pid}-0a0b0c0d.parquet.tmp"
+    dead_new = episodes / f"append-{gone.pid}-1a1b1c1d.parquet.tmp"
+    live_old = episodes / f"append-{os.getpid()}-2a2b2c2d.parquet.tmp"
+    other = episodes / "part-00099.parquet.tmp"
+    for path in (dead_old, dead_new, live_old, other):
+        path.write_bytes(b"PAR1 half a part")
+    for path in (dead_old, live_old, other):
+        os.utime(path, (old, old))
+    assert Store(tmp_path).append(RUN, [_rec(0)]) == 1
+    assert sorted(p.name for p in episodes.iterdir()) == sorted(
+        [dead_new.name, live_old.name, other.name, "part-00000.parquet"]
+    )
+    assert _reps(tmp_path) == [0]
