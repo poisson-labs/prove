@@ -6,7 +6,7 @@ same thing in the same words. The words that name each method (``Benjamini``, ``
 discovery rate``, ``Holm``, ``family-wise``, ``cause-specific hazard``, ``Miettinen-Nurminen``,
 ``Tango``, ``simultaneous``, ``Bonferroni``, ``false coverage``, ``Benjamini-Yekutieli``) are in
 these lines. Levels and powers are read from ``poisson_prove.stats`` when a line is written, never
-typed in.
+typed in. When the two runs' horizons differ, a ``horizons`` line says so and how they were read.
 """
 
 from __future__ import annotations
@@ -150,12 +150,19 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
     """The facts under the verdict, ``(label, text)`` in order. ``names`` maps a run's id to the
     name it goes by, for the peeking caveat."""
     m, q = multi.n_tests, f"{multi.q:g}"
+    # Holm's step-down runs over a rise and a fall of every row, so its family is twice the rows;
+    # Benjamini-Hochberg's is the rows' two-sided tests.
+    each = (
+        "the one row's rise and its fall"
+        if m == 1
+        else f"a rise and a fall for each of the {m} rows"
+    )
     out = [
         (
             "verdict rule",
-            f"the verdict counts changes at the family-wise level (Holm, q {q} over {m} tests); "
-            f"a condition's flag is Benjamini-Hochberg's, at the false discovery rate q {q} over "
-            f"{m} tests",
+            f"the verdict counts changes at the family-wise level (Holm, q {q} over {2 * m} "
+            f"one-sided tests, {each}); a condition's flag is Benjamini-Hochberg's, at the false "
+            f"discovery rate q {q} over {m} tests",
         )
     ]
     if multi.n_flagged_only:
@@ -228,6 +235,18 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
                 "peeking",
                 f'run "{shown}": {why}; the tests assume the number of runs was fixed before '
                 "any result was seen, so their error rates do not hold for it",
+            )
+        )
+    if getattr(multi, "horizons_differ", False):
+        shorter = _look.fmt_num(multi.horizon)
+        out.append(
+            (
+                "horizons",
+                f"the runs' horizons differ, {_look.fmt_num(multi.horizon_a)} and "
+                f"{_look.fmt_num(multi.horizon_b)} {multi.t_unit}; both are read up to {shorter}, "
+                f"and an episode that reached {shorter} counts as still running there in both: an "
+                "outcome a run gives at its own horizon, a timeout say, is one the other run "
+                "could not have given by then, so it is not compared",
             )
         )
     if multi.errors_differ:

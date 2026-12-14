@@ -665,13 +665,14 @@ def test_i13_seed_identity_match_true_when_salts_and_stored_seeds_match() -> Non
 
 @pytest.mark.math
 def test_i14_horizon_truncation_recensors_and_counts() -> None:
-    # Only the t=4 event in A lies above the shared horizon of 3; the censored rows at
-    # t=3 and t=2 are untouched, so exactly one row is re-censored.
+    # The horizons differ (5 and 3), so a row that reached the shared horizon of 3 is re-censored
+    # with the rows past it: A's event at t=4 and its censored row at t=3, and B's three censored
+    # rows at t=3. Five rows; the events at t=1 stay.
     a = _one_cell([(1.0, True), (4.0, True), (3.0, False), (2.0, False)], horizon=5.0)
     b = _one_cell([(1.0, True), (3.0, False), (3.0, False), (3.0, False)], horizon=3.0)
     result = _paired("fisher_bh", a, b)
     assert result.horizon == 3.0
-    assert result.truncated == 1
+    assert result.truncated == 5
     row = result.cells.iloc[0]
     assert row["events_a"] == 1 and row["n_a"] == 4
     assert row["events_b"] == 1 and row["n_b"] == 4
@@ -689,12 +690,13 @@ def test_i14_truncation_applies_to_both_runs() -> None:
     b = _one_cell([(4.5, True), (2.0, False)], horizon=5.0)
     both = _paired("logrank_bh", a, b)
     assert both.truncated == 0 and both.horizon == 5.0
-    # Shared horizon 2.0: both rows of A (t=2.5 event, t=5.0 censored) are re-censored,
-    # nothing in C is above it. The event in A disappears; the event in C at 1.5 stays.
+    # Shared horizon 2.0, and the horizons differ: both rows of A (t=2.5 event, t=5.0 censored)
+    # are re-censored, and so is C's censored row on the horizon. The event in A disappears; the
+    # event in C at 1.5 stays.
     c = _one_cell([(1.5, True), (2.0, False)], horizon=2.0)
     result = _paired("fisher_bh", a, c)
     assert result.horizon == 2.0
-    assert result.truncated == 2
+    assert result.truncated == 3
     assert result.cells.iloc[0]["events_a"] == 0 and result.cells.iloc[0]["events_b"] == 1
 
 

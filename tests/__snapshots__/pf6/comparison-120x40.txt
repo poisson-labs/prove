@@ -6,8 +6,9 @@ poisson-prove · comparison  mock-agent@v0 2026-10-14 a → b                   
   before          mock-agent@v0 2026-10-14 a (20261014T035339Z-1add, complete)                                          
   after           mock-agent@v0 2026-10-14 b (20261014T035345Z-8381, complete)                                          
   trade           task_id refund · tool_fail_rate 0.55: violated fell, timeout rose                                     
-  verdict rule    the verdict counts changes at the family-wise level (Holm, q 0.05 over 18 tests); a condition's flag  
-                  is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 18 tests                             
+  verdict rule    the verdict counts changes at the family-wise level (Holm, q 0.05 over 36 one-sided tests, a rise and 
+                  a fall for each of the 18 rows); a condition's flag is Benjamini-Hochberg's, at the false discovery   
+                  rate q 0.05 over 18 tests                                                                             
   limits          the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from 
                   where the condition was (the paired test (McNemar), q 0.05 over 18 tests); 3 rows that did not count  
                   have no limit on their fall (none detectable: 3), so a fall of any size cannot be excluded there      
@@ -35,7 +36,6 @@ poisson-prove · comparison  mock-agent@v0 2026-10-14 a → b                   
                                                                                                                         
                                                                                                                         
                                                                                                                         
-                                                                                                                        
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   ↑↓ move   enter open   esc back   t conditions   d could not detect   tab links   y copy   ? help   q quit            
 
@@ -48,6 +48,7 @@ DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
   DDDDD                                                                                                                 
   DDDDD                                                                                                                 
   DDDDDDDDDDDD                                                                                                          
+                                                                                                                        
                                                                                                                         
   DDDDDD                                                                                                                
                                                                                                                         
@@ -71,7 +72,6 @@ VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV
   DDDDDDDDDDDDDDDDDDD                                                                                                   
   DDDDDDDDDDDDDDD                                                                                                       
   DDDDDDDDDDDDDD                                                                                                        
-                                                                                                                        
                                                                                                                         
                                                                                                                         
                                                                                                                         

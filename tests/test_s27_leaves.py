@@ -1702,6 +1702,12 @@ def lattice_worst_unchanged(multi: Any) -> tuple[set[str], int]:
         if row["direction"] != "unchanged":
             continue
         value = reference_mde(int(row["events_a"]), int(row["n_a"]), int(row["n_b"]), level)
+        if value is None:
+            # From 0.7.2: a limit one way only is read at the larger of that limit and the room of
+            # the way the condition cannot catch.
+            rise, fall = reference_fisher_limits(int(row["events_a"]), int(row["n_a"]), int(row["n_b"]), level)
+            base = row["events_a"] / row["n_a"]
+            value = max(rise, base) if rise is not None else None if fall is None else max(fall, 1.0 - base)
         if value is not None:
             limits[f"{X}={row['config'][X]:g}, {Y}={row['config'][Y]:g}"] = value
     worst = max(limits.values())

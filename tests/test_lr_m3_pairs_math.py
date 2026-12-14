@@ -15,7 +15,9 @@ fa81354: ``multi_diff``, ``_truncate_raw``, ``_indicator_frame``, ``_discordant`
 - The common horizon is the smaller of the two runs' own (each the largest horizon among its
   conversations with an outcome), and is the document's top-level ``horizon``.
 - A conversation whose ``t`` is above that horizon stays in its arm and is matched, as one that
-  ended in no event.
+  ended in no event. From 0.7.2, when the two runs' horizons differ, so does one whose ``t`` is
+  on that horizon: it reached the shorter horizon, and counts as still running there. The
+  document then carries ``horizon_a`` and ``horizon_b``.
 - A pair is one replicate index both runs hold, with an outcome on both sides, inside a
   compared condition. ``n10`` counts the pairs in which only ``a`` ended in the event, ``n01``
   those in which only ``b`` did, and ``pairs`` all of them.
@@ -25,7 +27,8 @@ fa81354: ``multi_diff``, ``_truncate_raw``, ``_indicator_frame``, ``_discordant`
 - (a) *From the block alone.* The test's counts are worked out from ``conversations.pairs`` and
   the top-level ``horizon`` and nothing else: an item is matched when both sides are objects
   with an ``outcome`` that is not null; a side ended in the event by the horizon when its
-  ``outcome`` is the event and its ``t`` is not above ``horizon``. So a reader holding only the
+  ``outcome`` is the event and its ``t`` is not above ``horizon`` or, in a document that carries
+  ``horizon_a`` and ``horizon_b``, is below ``horizon``. So a reader holding only the
   document can recompute ``pairs``, ``n01`` and ``n10`` of every cell, which is what "it agrees
   with the test" promises. The cell's ``pairs`` is held to the matched items too.
 
@@ -70,12 +73,17 @@ BLOCK = "conversations"
 
 def recounted(document: dict[str, Any]) -> dict[tuple[str, str], tuple[int, int, int]]:
     """Reading (a): ``(pairs, n01, n10)`` for each event and condition, from the block and the
-    top-level ``horizon`` alone."""
+    top-level ``horizon`` alone, with whether the document says the two runs' horizons differ."""
     horizon = document["horizon"]
+    differ = "horizon_a" in document
+    assert differ == ("horizon_b" in document)
+    assert not differ or (document["horizon_a"] != document["horizon_b"] and horizon == min(document["horizon_a"], document["horizon_b"]))
     out: dict[tuple[str, str], list[int]] = {}
 
     def ended(side: dict[str, Any], event: str) -> bool:
-        return side["outcome"] == event and side["t"] is not None and side["t"] <= horizon
+        if side["outcome"] != event or side["t"] is None:
+            return False
+        return side["t"] < horizon if differ else side["t"] <= horizon
 
     for item in document[BLOCK]["pairs"]:
         a, b = item["a"], item["b"]
@@ -222,15 +230,16 @@ def test_v4_a_pair_worked_by_hand_gives_the_counts_the_rule_gives(tmp_path: Path
     1 only ``b``; 2 only ``b``, since ``a`` ended in it at 9.0, after the horizon; 5 neither,
     since both ended in it and ``b`` at 9.0 does not count: so ``n01`` 2, ``n10`` 2 with
     replicate 5. For ``late``: replicate 3 ended in it at exactly the horizon in ``a`` and after
-    it in ``b``: ``n10`` 1. ``s1`` is in one run only and has no cell."""
+    it in ``b``; the two runs' horizons differ, so reaching the shorter one is not an ending by
+    it, and neither side counts: ``n10`` 0. ``s1`` is in one run only and has no cell."""
     store = Store(tmp_path / "runs")
     m3.write_run(store, 1, "before", HAND_A, horizon=6.0, failures=EVENTS)
     m3.write_run(store, 2, "after", HAND_B, horizon=10.0, failures=EVENTS)
     ran = m1.prove(tmp_path, "diff", "before", "after", "--method", "mcnemar_bh", "--json", "--conversations", "--store", "runs")
     assert ran.code == 0, ran.err[-600:]
     document = ran.doc
-    wanted = {("bad", config_hash(C0)): (5, 2, 2), ("late", config_hash(C0)): (5, 0, 1)}
-    assert document["horizon"] == 6.0
+    wanted = {("bad", config_hash(C0)): (5, 2, 2), ("late", config_hash(C0)): (5, 0, 0)}
+    assert document["horizon"] == 6.0 and (document["horizon_a"], document["horizon_b"]) == (6.0, 10.0)
     assert printed(document) == wanted and recounted(document) == wanted
     assert document[BLOCK]["n_pairs"] == 6 and len(document[BLOCK]["pairs"]) == 9
 

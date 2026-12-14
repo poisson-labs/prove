@@ -49,7 +49,7 @@ own version recorded, so a pre-A8b run's ``max_span_bytes`` reads as itself.
 runs: ``cut-a`` (cap 64, spans cut), ``cut-b`` (cap 4096, nothing over it), ``legacy`` (a capture
 record carrying ``max_span_bytes``, its envelopes rewritten to the shape a version before A8a stored),
 ``bare`` (no capture record, no trace), ``own`` (no capture record, a trace the default cut bounded)
-and ``hz10`` / ``hz5`` (horizons 10 and 5, so 24 episodes are re-censored). The legacy shape is made by
+and ``hz10`` / ``hz5`` (horizons 10 and 5, so 48 episodes are re-censored). The legacy shape is made by
 rewriting the ``trace`` column of a written part -- no alias map, thirteen span keys, no stamp --
 because ``Store.append`` refuses to write that shape and a fixture that was not the shape would prove
 nothing about it; Z6's first test asserts the fixture is what it claims. The expected counts are
@@ -406,18 +406,20 @@ def stored_multi(root: Path, a: str, b: str) -> tuple[MultiDiffResult, RunManife
     return multi, ma, mb
 
 
-HORIZON_CENSORED = len(TASKS) * (REPLICATES - 2)  # every ``ok`` episode of hz10, at t = 10 > 5
+# Every ``ok`` episode of hz10, at t = 10 > 5, and every ``ok`` episode of hz5, at t = 5: the two
+# horizons differ, so an episode that reached the shorter one counts as still running there.
+HORIZON_CENSORED = 2 * len(TASKS) * (REPLICATES - 2)
 
 
 # ---------- Z1: the horizon count, named for what it counts ----------
 
 
 def test_z1_the_horizon_count_is_named_for_what_it_counts_on_every_surface(hz: Surfaces) -> None:
-    assert HORIZON_CENSORED == 24
+    assert HORIZON_CENSORED == 48
     for surface, labels in hz.texts().items():
-        assert labels["episodes censored at horizon"] == "24", surface
+        assert labels["episodes censored at horizon"] == "48", surface
         assert "truncated" not in labels, surface
-    assert hz.diff["episodes_censored_at_horizon"] == 24 and "truncated" not in hz.diff
+    assert hz.diff["episodes_censored_at_horizon"] == 48 and "truncated" not in hz.diff
     assert hz.diff["horizon"] == 5.0
 
 
@@ -426,7 +428,7 @@ def test_z1_the_new_key_takes_the_old_keys_slot_and_the_old_key_is_gone_from_eve
     assert keys.index("episodes_censored_at_horizon") == keys.index("dropped_b") + 1 == keys.index("n_absent") - 1
     multi, ma, mb = stored_multi(corpus, "hz10", "hz5")
     provenance = build_multi_report(multi, ReportSpec(title="z1", x_axis="task"), manifests=(ma, mb)).provenance
-    assert "truncated" not in provenance and provenance["episodes_censored_at_horizon"] == multi.truncated == 24
+    assert "truncated" not in provenance and provenance["episodes_censored_at_horizon"] == multi.truncated == 48
 
 
 # ---------- Z2: the diff layer keeps its name and its meaning ----------
@@ -434,14 +436,14 @@ def test_z1_the_new_key_takes_the_old_keys_slot_and_the_old_key_is_gone_from_eve
 
 def test_z2_the_diff_layer_still_says_truncated_and_means_the_same_count(corpus: Path) -> None:
     multi, _, _ = stored_multi(corpus, "hz10", "hz5")
-    assert multi.truncated == 24 and "truncated" in MultiDiffResult.__dataclass_fields__
+    assert multi.truncated == 48 and "truncated" in MultiDiffResult.__dataclass_fields__
     assert "truncated" in DiffResult.__dataclass_fields__
     code, out, err = run_cli(["--store", str(corpus), "diff", "hz10", "hz5", "--event", "fail", *KNOBS])
     assert code == 0, err
     # The command line prints numbers under rule 10, so the horizon is
     # read by value.
     horizon = re.search(r"\bhorizon=(\S+?),", out)
-    assert "truncated=24" in out and horizon and float(horizon.group(1)) == 5.0, out
+    assert "truncated=48" in out and horizon and float(horizon.group(1)) == 5.0, out
 
 
 # ---------- Z3: the cap is on every surface, verbatim ----------

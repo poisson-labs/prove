@@ -161,6 +161,14 @@ examples:
 - `--max-mde FRACTION` is the largest smallest-detectable-change you accept, 0.200 by default: the
   plan refuses a design whose worst condition could not catch a change that size 4 times in 5,
   in this sweep or, for a sweep paired with nothing, in the sweep paired with it afterwards.
+  From 0.7.2 a number of replicates passes only when every larger number would too: the power of
+  the test for two separate samples saws up and down as replicates are added, so a few numbers
+  reach it just below one that does not (102 for one condition and one event at 0.200, where 103
+  to 107 fall short). Such a number is refused, and the refusal says which larger number falls
+  short and offers the fewest replicates from which every number passes (108 there). A partial
+  run planned at such a number by an earlier version is refused on `--resume` the same way;
+  resume it with the `--max-mde` the refusal offers. See
+  [the power gate](../concepts/what-the-statistics-claim.md).
 - `--dry-run` prints the plan and stops. It checks the spec, imports the rollout in a process of
   its own with the network blocked, and checks it takes `(cfg, seed)`, without calling it.
 - `--try` calls the rollout once, for real, on this machine, on the spec's first condition, and

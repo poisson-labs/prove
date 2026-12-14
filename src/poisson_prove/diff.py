@@ -683,9 +683,28 @@ def _frame_horizon(df: pd.DataFrame, label: str) -> float:
     return float(np.max(present))
 
 
-def _truncate(df: pd.DataFrame, h: float) -> tuple[pd.DataFrame, int]:
+def _common_horizon(h_a: float, h_b: float) -> tuple[float, bool]:
+    """The comparison's horizon, the shorter of the two runs', and whether the two differ.
+
+    When they differ, an episode that reached the shorter horizon counts as still running there in
+    both runs. An outcome a run gives when an episode reaches its budget is stamped at that run's
+    own horizon: under the shorter horizon it would be read as the outcome, while under the longer
+    one the same episode is still running at that time, so the two runs would be compared on the
+    budget and not on what the agent did. Both are read over the time before the shorter horizon,
+    which is the window they share. When the horizons are equal an ending on the horizon counts,
+    in both runs alike."""
+    return min(h_a, h_b), h_a != h_b
+
+
+def _past(t: NDArray[np.float64], h: float, reached: bool) -> NDArray[np.bool_]:
+    """Which times count as not having ended by the horizon ``h``: those past it and, when the two
+    runs' horizons differ (``reached``), those on it too."""
+    return t >= h if reached else t > h
+
+
+def _truncate(df: pd.DataFrame, h: float, reached: bool = False) -> tuple[pd.DataFrame, int]:
     out = df.copy()
-    over = out["t"].to_numpy(dtype=np.float64) > h
+    over = _past(out["t"].to_numpy(dtype=np.float64), h, reached)
     count = int(np.sum(over))
     if count:
         out.loc[over, "observed"] = False
@@ -733,9 +752,9 @@ def diff(
         )
     pairable, t_unit = _pairing(method, manifest_a, manifest_b)
 
-    horizon = min(_frame_horizon(a, "a"), _frame_horizon(b, "b"))
-    a_t, truncated_a = _truncate(a, horizon)
-    b_t, truncated_b = _truncate(b, horizon)
+    horizon, reached = _common_horizon(_frame_horizon(a, "a"), _frame_horizon(b, "b"))
+    a_t, truncated_a = _truncate(a, horizon, reached)
+    b_t, truncated_b = _truncate(b, horizon, reached)
 
     hashes_a = set(a_t["config_hash"].astype(str))
     hashes_b = set(b_t["config_hash"].astype(str))
@@ -897,8 +916,17 @@ class EventDiff:
     ``kind`` is the event's kind when the command line or the runs gave one; ``n_safer``
     and ``n_worse`` are counts then and None otherwise, while ``n_higher`` and ``n_lower`` count
     the flagged rows either way. ``n_holm_higher`` and ``n_holm_lower`` count the rows that count
-    for the verdict; the last three are the design facts when a condition cannot be flagged
-    alone."""
+    for the verdict; ``n_unflaggable``, ``together_needed`` and ``replicates_for_lone_flag`` are
+    the design facts when a condition cannot be flagged alone.
+
+    ``max_mde_unchanged`` is the largest limit over the conditions that did not move, read as
+    "none of them could have hidden a change larger than this". A condition with a limit one way
+    and none the other (its ``mde`` is null) enters with the larger of that limit and the room of
+    the way it cannot catch, the most it could have hidden. A condition with no limit in either
+    direction could have hidden a change of any size, so with one among the unchanged the value
+    is NaN (null in a document), ``max_mde_unchanged_cell`` names the first such condition, and
+    ``n_unchanged_without_limit`` counts them, which tells that null from the null of an event
+    whose every condition moved."""
 
     event: str
     cells: pd.DataFrame
@@ -917,6 +945,9 @@ class EventDiff:
     n_unflaggable: int = 0
     together_needed: int | None = None
     replicates_for_lone_flag: int | None = None
+    #: The conditions that did not move and have no limit in either direction; read from the
+    #: cells when not given.
+    n_unchanged_without_limit: int | None = None
     #: Under the paired test, each condition's matched pairs: ``config_hash`` to the pairs in which
     #: A had the event, those in which B had it, and how many there are. The shares count these.
     _matched: Mapping[str, tuple[int, int, int]] = field(default_factory=dict, repr=False)
@@ -928,6 +959,14 @@ class EventDiff:
             directions = [_direction_of_record(r, self.kind) for r in records]
             object.__setattr__(self, "n_higher", directions.count(_verdict.HIGHER))
             object.__setattr__(self, "n_lower", directions.count(_verdict.LOWER))
+        if self.n_unchanged_without_limit is None:
+            quiet = self.cells[self.cells["verdict"] == "unchanged"] if len(self.cells) else None
+            without = 0
+            if quiet is not None and {"mde_rise", "mde_fall"} <= set(quiet.columns):
+                without = int((quiet["mde_rise"].isna() & quiet["mde_fall"].isna()).sum())
+            elif quiet is not None:
+                without = int(quiet["mde"].isna().sum())
+            object.__setattr__(self, "n_unchanged_without_limit", without)
 
     def words(self) -> tuple[str, str]:
         """The event's two words for a significant change, the one for a rise first:
@@ -1009,6 +1048,7 @@ class EventDiff:
         out["n_unflaggable"] = int(self.n_unflaggable)
         out["together_needed"] = self.together_needed
         out["replicates_for_lone_flag"] = self.replicates_for_lone_flag
+        out["n_unchanged_without_limit"] = int(self.n_unchanged_without_limit or 0)
         out["cells"] = self.records()
         return out
 
@@ -1059,6 +1099,10 @@ class MultiDiffResult:
     n_flagged_only: int = 0
     peeking: tuple[Mapping[str, Any], ...] = ()
     errors_differ: tuple[Mapping[str, Any], ...] = ()
+    #: Each run's own horizon, set only when the two differ (None otherwise). ``horizon`` is then
+    #: the shorter, and an episode that reached it counts as still running there in both runs.
+    horizon_a: float | None = None
+    horizon_b: float | None = None
     #: The fragility search, run the first time the fragility is read, so a caller that
     #: reads only the word never pays for it.
     fragility_search: Callable[[], _verdict.Fragility] | None = field(default=None, repr=False)
@@ -1109,6 +1153,12 @@ class MultiDiffResult:
 
     def all_kinds_known(self) -> bool:
         return all(self.by_event[e].kind is not None for e in self.events)
+
+    @property
+    def horizons_differ(self) -> bool:
+        """Whether the two runs' horizons differ, so an episode that reached the comparison's
+        horizon, the shorter one, was read as still running there in both runs."""
+        return self.horizon_a is not None and self.horizon_b is not None
 
     def comparison_verdict(self) -> str:
         """The comparison's word: ``worse``/``safer`` words when every event's kind is known,
@@ -1346,6 +1396,9 @@ class MultiDiffResult:
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {name: _native(getattr(self, name)) for name in _MULTI_SUMMARY_FIELDS}
+        if self.horizons_differ:
+            # Optional, and present only when the two runs' horizons differ (poisson-prove.diff/1).
+            out["horizon_a"], out["horizon_b"] = self.horizon_a, self.horizon_b
         out["events"] = list(self.events)
         if self.left_out:
             # Optional, and present only when an outcome was left out (poisson-prove.diff/1).
@@ -1603,11 +1656,12 @@ def _seed_identity(
     return True, True
 
 
-def _truncate_raw(df: pd.DataFrame, h: float) -> tuple[pd.DataFrame, int]:
+def _truncate_raw(df: pd.DataFrame, h: float, reached: bool = False) -> tuple[pd.DataFrame, int]:
     """Rows with t > h are re-censored at h: outcome becomes null so they are an event of
-    no kind and count as censored at h for every CIF."""
+    no kind and count as censored at h for every CIF. With ``reached``, set when the two runs'
+    horizons differ, rows with t == h are re-censored too (``_common_horizon``)."""
     out = df.copy()
-    over = out["t"].to_numpy(dtype=np.float64) > h
+    over = _past(out["t"].to_numpy(dtype=np.float64), h, reached)
     count = int(np.sum(over))
     if count:
         out.loc[over, "t"] = h
@@ -1965,6 +2019,8 @@ def _set_limits(
                 "mde_rise_verdict": at_verdict.rise.value,
                 "mde_fall_verdict": at_verdict.fall.value,
                 "competing_shift": None,
+                # Not a column: what ``max_mde_unchanged`` reads for a row that did not move.
+                "_hidden": limits.largest_hidden(),
             }
         )
         out.append(at_verdict)
@@ -1996,9 +2052,15 @@ def _event_diff(
     directions = [r["direction"] for r in rows]
     unchanged = [r for r in rows if r["direction"] == _verdict.UNCHANGED]
     limits = [r["mde"] for r in rows if not math.isnan(r["mde"])]
-    quiet = [r for r in unchanged if not math.isnan(r["mde"])]
-    max_unchanged = max((r["mde"] for r in quiet), default=math.nan)
-    where = next((r["config_hash"] for r in quiet if r["mde"] == max_unchanged), None)
+    # What each unchanged condition could have hidden: its limit; for a condition with a limit one
+    # way only, the larger of that limit and the room of the way it cannot catch. A condition with
+    # no limit either way is above every number: no largest one can be given while there is one.
+    without = [r for r in unchanged if r["_hidden"] is None]
+    if without:
+        max_unchanged, where = math.nan, without[0]["config_hash"]
+    else:
+        max_unchanged = max((r["_hidden"] for r in unchanged), default=math.nan)
+        where = next((r["config_hash"] for r in unchanged if r["_hidden"] == max_unchanged), None)
     unflaggable = [r for r in rows if not r["flaggable"]]
     n_higher, n_lower = directions.count(_verdict.HIGHER), directions.count(_verdict.LOWER)
     judged = {
@@ -2031,6 +2093,7 @@ def _event_diff(
         n_holm_higher=sum(1 for r in rows if r["holm_one_sided_direction"] == _verdict.HIGHER),
         n_holm_lower=sum(1 for r in rows if r["holm_one_sided_direction"] == _verdict.LOWER),
         n_unflaggable=len(unflaggable),
+        n_unchanged_without_limit=len(without),
         _matched=matched,
         together_needed=(
             _limits.together_needed([r["p_min"] for r in rows], q, family) if unflaggable else None
@@ -2218,9 +2281,10 @@ def multi_diff(
     b_valid = b.loc[b["outcome"].notna()].reset_index(drop=True)
     if len(a_valid) == 0 or len(b_valid) == 0:
         raise DiffError("a run has no rows with a non-null outcome")
-    horizon = min(_frame_horizon(a_valid, "a"), _frame_horizon(b_valid, "b"))
-    a_t, truncated_a = _truncate_raw(a_valid, horizon)
-    b_t, truncated_b = _truncate_raw(b_valid, horizon)
+    horizon_a, horizon_b = _frame_horizon(a_valid, "a"), _frame_horizon(b_valid, "b")
+    horizon, reached = _common_horizon(horizon_a, horizon_b)
+    a_t, truncated_a = _truncate_raw(a_valid, horizon, reached)
+    b_t, truncated_b = _truncate_raw(b_valid, horizon, reached)
 
     hashes_a = set(a_t["config_hash"].astype(str))
     hashes_b = set(b_t["config_hash"].astype(str))
@@ -2255,9 +2319,10 @@ def multi_diff(
     # outside this set did not occur; its incidence is zero rather than an error.
     competing = competing_set(a_t, b_t)
     if not competing:
+        where = "reached or lies past" if reached else "lies past"
         raise DiffError(
-            f"every row of both runs lies past the common horizon {horizon:g}; nothing ended "
-            "by then, so there is nothing to compare"
+            f"every row of both runs {where} the common horizon {horizon:g}; nothing ended "
+            f"{'before' if reached else 'by'} then, so there is nothing to compare"
         )
 
     # Gather every (cell, event) row first; one BH pass afterwards.
@@ -2406,6 +2471,8 @@ def multi_diff(
         n_flagged_only=sum(1 for r in rows if r["q"] < q and not r["holm_one_sided"]),
         peeking=tuple(_peeking(manifest_a, manifest_b)),
         errors_differ=tuple(errors_differ),
+        horizon_a=float(horizon_a) if reached else None,
+        horizon_b=float(horizon_b) if reached else None,
         fragility_search=search,
     )
 
