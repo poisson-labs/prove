@@ -15,6 +15,11 @@ All notable changes to Poisson Prove are written here. The format follows
   fall for each of the 18 rows". Only the line changed, on every face that prints it (`diff`,
   `check`, `report.md`, the page and the terminal app); no verdict, count or key did. The line's
   second half, the flags' false discovery rate over the rows, was right and is as it was.
+- The README's opening no longer reads a detection limit as a bound on the change. It said Prove
+  tells you whether failures "did not move by more than it could have detected"; a limit is the
+  smallest change Prove would have counted 4 times in 5 had that condition alone changed, and a
+  condition that did not count can still have moved by more. The opening now says that, in the
+  words `docs/concepts/what-the-statistics-claim.md` uses.
 
 ## 0.7.1 — 2026-12-11
 
