@@ -553,7 +553,7 @@ def _build_parser(io: _IO) -> _Parser:
         type=int,
         metavar="N",
         help="replicates per condition for this run, recorded in its manifest (default: the "
-        "spec's replicates)",
+        "spec's replicates; on --resume, never fewer than the run's)",
     )
     sweep.add_argument(
         "--backend",

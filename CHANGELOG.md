@@ -143,6 +143,21 @@ All notable changes to Poisson Prove are written here. The format follows
   observation bodies; it is now stored with them too, and the run and episode stamps under that
   prefix stay in the envelope whatever their size, as `poisson_prove.run_id` and
   `poisson_prove.episode` do. The key keeps the name it was given.
+- `sweep --resume` runs no fewer replicates than the run was asked for. It planned with the number
+  the spec gives, so a run started with more `--replicates` than its spec gives, stopped, and
+  resumed without `--replicates` was marked complete with uneven conditions: started with
+  `--replicates 10` over a spec that says 4 and stopped after 12 rollouts, a plain `sweep --resume`
+  ran 2 more and left 10 rows in one condition and 4 in the other. A resume now runs at least the
+  number the run recorded: the one it was started with (`environment["sweep"]["replicates"]`) or,
+  for a run an earlier resume grew, the largest that resume recorded (`environment["resumes"]`), and
+  never fewer than the replicates already stored, which also covers a resume that grew the run and
+  was stopped by Ctrl-C before it recorded so. A spec or a `--replicates` that gives more still
+  grows the run, as before; a `--replicates` that gives fewer is refused, exit 1, before the target
+  is imported, and the refusal's `next:` line is the same command without it. A run whose manifest
+  records no replicates resumes with the spec's, as before. The `next:` line a stopped sweep prints
+  already carried the run's `--replicates`, so a resume typed from it was right.
+  `poisson_prove.executor.plan` with `resume=` refuses a spec that gives fewer replicates than the
+  run's, as it refuses one with another target.
 
 ## 0.7.1 — 2026-12-11
 

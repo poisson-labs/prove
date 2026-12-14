@@ -92,6 +92,7 @@ from poisson_prove.executor import (
     _plan_design,
     _plan_paired,
     _recorded_design,
+    _resume_replicates,
     check_power,
     derive_seed,
     preflight,
@@ -2586,6 +2587,15 @@ def _cloud_config(o: Mapping[str, Any], spec_path: Path) -> CloudOptions:
         raise refusal(f"[cloud] in {spec_path}: {exc}") from exc
 
 
+def _recorded_replicates_of(store: Store, resume_id: str | None) -> int | None:
+    if resume_id is None:
+        return None
+    try:
+        return _resume_replicates(store, store.manifest(resume_id))
+    except StoreError:
+        return None
+
+
 def _recorded_max_mde(store: Store, resume_id: str | None) -> float | None:
     if resume_id is None:
         return None
@@ -2808,13 +2818,26 @@ def _planned(
             )
         target = spec.target
     replicates = o.get("replicates")
-    if replicates is not None:
-        if replicates < 1:
+    if replicates is not None and replicates < 1:
+        raise refusal(
+            f"--replicates must be 1 or more, got {replicates}",
+            [f"{COMMAND} sweep --help"],
+            usage=True,
+        )
+    # A resume runs no fewer replicates than its run was asked for: fewer would leave the
+    # conditions it had already reached with more rows than the rest. More grows the run.
+    recorded_replicates = _recorded_replicates_of(st, resume_id)
+    if recorded_replicates is not None:
+        if replicates is not None and replicates < recorded_replicates:
+            assert resume_id is not None
             raise refusal(
-                f"--replicates must be 1 or more, got {replicates}",
-                [f"{COMMAND} sweep --help"],
-                usage=True,
+                f'--replicates {replicates}: the run "{idx.name_of(resume_id)}" has '
+                f"{recorded_replicates} replicates, and a resume runs no fewer",
+                [join([COMMAND, *drop_option(typed, "--replicates")])],
             )
+        if replicates is None:
+            replicates = max(recorded_replicates, spec.replicates)
+    if replicates is not None:
         spec = dataclasses.replace(spec, replicates=replicates)
     local_cap: float | None = None
     if backend == "local" and not trying and o.get("max_cost") is not None:
