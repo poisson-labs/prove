@@ -373,17 +373,23 @@ NAMED: dict[str, list[tuple[str, str, str]]] = {
         ("`verdict`", "one of `plan`, `done`, `stopped`, `ok`, `refused`, `failed`", "always"),
         ("`sentence`", "string", "always"),
         ("`next`", "list of strings", "always"),
-        ("`run_id`, `run_name`", "string", "when `verdict` is `plan` or `done`"),
-        ("`plan`", "object", "when `verdict` is `plan`, `done` or `refused`"),
+        # Amended 2026-12-14: a sweep that stops or fails after work started prints one document, and
+        # every refused dry run prints `refused` with its `reason`. So the run's keys are there once
+        # the run was written, the plan's keys once the plan was made and not in every refusal, and
+        # the gate's own keys only in the refusal that is the gate's. The rows this moves: `run_id`,
+        # `plan`, `cost`, `design_mde`, `stopped_by`, `reason` and the gate's nine; the rows it adds:
+        # `signal`, `outcomes`, `call`, `run_salt` and `target_file`.
+        ("`run_id`, `run_name`", "string", "when `verdict` is `plan` or `done`, and in a sweep stopped or failed after its run was written"),
+        ("`plan`", "object", "when `verdict` is `plan`, `done` or a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made"),
         ("`plan.rollouts`, `.cells`, `.replicates`", "whole number", "always"),
         ("`plan.backend`", "one of `local`, `modal`, `cloud`", "always"),
         ("`plan.target`", "string", "always"),
         ("`plan.cost`", "string", "always"),
         ("`plan.lines`", "list of strings", "always"),
-        ("`cost`", "object", "when `verdict` is `plan`, `done` or `refused`"),
+        ("`cost`", "object", "when `verdict` is `plan`, `done` or a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made"),
         ("`cost.compute_usd`, `.agent_usd_per_rollout`, `.agent_usd`, `.total_usd`, `.cap_usd`", "number or null", "always"),
         ("`cost.agent_basis`", "string or null", "always"),
-        ("`design_mde`", "object", "when `verdict` is `plan`, `done` or `refused`"),
+        ("`design_mde`", "object", "when `verdict` is `plan`, `done` or a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made"),
         ("`design_mde.mde`", "number or null", "always"),
         ("`design_mde.base_rate`, `.level`, `.q`, `.power`", "number", "always"),
         ("`design_mde.direction`", "one of `rise`, `fall`", "always"),
@@ -394,18 +400,23 @@ NAMED: dict[str, list[tuple[str, str, str]]] = {
         ("`status`", "one of `partial`, `complete`", "when `verdict` is `done`"),
         ("`rows`, `with_outcome`, `no_outcome`, `timed_out`", "whole number", "when `verdict` is `done`"),
         ("`wall_time_s`", "number", "when `verdict` is `done`"),
-        ("`stopped_by`", "string or null", "when `verdict` is `done`"),
+        ("`stopped_by`", "one of `max_rollouts`, `first_batch_errored`, `stop_cost`, `error`, `interrupt`, or null; the list may gain a word within `/1`", "when `verdict` is `done`, and in a sweep stopped or failed after work started"),
+        ("`signal`", "one of `SIGINT`, `SIGTERM`, `SIGHUP`", "only when `stopped_by` is `interrupt` and a signal caused it"),
+        ("`outcomes`", "object", "when `verdict` is `done`, and in a sweep stopped or failed after its run was written"),
         ("`try`", "object", "when `verdict` is `ok`"),
-        ("`reason`", "the string `underpowered`", "when `verdict` is `refused`"),
-        ("`reading`", "one of `fisher`, `mcnemar`", "when `verdict` is `refused`"),
-        ("`mde`", "number or null", "when `verdict` is `refused`"),
-        ("`accepted`", "number", "when `verdict` is `refused`"),
-        ("`replicates`", "whole number", "when `verdict` is `refused`"),
-        ("`replicates_needed`", "whole number or null", "when `verdict` is `refused`"),
-        ("`offered`", "number or null", "when `verdict` is `refused`"),
-        ("`most_conditions`", "whole number or null", "when `verdict` is `refused`"),
-        ("`earlier_run`, `earlier_run_name`", "string or null", "when `verdict` is `refused`"),
-        ("`earlier_replicates`", "whole number or null", "when `verdict` is `refused`"),
+        ("`call`", "object", "when `verdict` is `failed` with `--try`"),
+        ("`run_salt`", "string", "when `verdict` is `plan`, `done` or a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made"),
+        ("`target_file`", "string or null", "when `verdict` is `plan`, `done` or a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made"),
+        ("`reason`", "one of `underpowered`, `store`, `spec`, `option`, `run`, `target`, `setup`, `cost`: which refusal this is; the list may gain a word within `/1`", "when `verdict` is `refused`"),
+        ("`reading`", "one of `fisher`, `mcnemar`", "only when `reason` is `underpowered`"),
+        ("`mde`", "number or null", "only when `reason` is `underpowered`"),
+        ("`accepted`", "number", "only when `reason` is `underpowered`"),
+        ("`replicates`", "whole number", "only when `reason` is `underpowered`"),
+        ("`replicates_needed`", "whole number or null", "only when `reason` is `underpowered`"),
+        ("`offered`", "number or null", "only when `reason` is `underpowered`"),
+        ("`most_conditions`", "whole number or null", "only when `reason` is `underpowered`"),
+        ("`earlier_run`, `earlier_run_name`", "string or null", "only when `reason` is `underpowered`"),
+        ("`earlier_replicates`", "whole number or null", "only when `reason` is `underpowered`"),
     ],
     RUNS: [
         ("`schema`", "the string `poisson-prove.runs/1`", "always"),
@@ -464,13 +475,18 @@ ALL_CODES = (0, 1, 2, 3, 4, 130)
 _EVERY = ("--json", "--store", "--plain")
 #: Section 2.7: the options a reader passes, as each command's help names them.
 OPTIONS: dict[str, tuple[str, ...]] = {
+    # Amended 2026-12-14: the page lists where a sweep runs and how a stopped one is continued,
+    # `--backend` and `--resume`.
     "sweep": (
         *_EVERY, "SPEC.toml", "--target", "--replicates", "--dry-run", "--yes", "--name", "--note", "--pair-with",
-        "--salt", "--max-mde", "--max-cost", "--max-rollouts", "--try",
+        "--salt", "--max-mde", "--max-cost", "--max-rollouts", "--try", "--backend", "--resume",
     ),
     "diff": (*_EVERY, "RUN", "--event", "--method", "--q"),
     "check": (*_EVERY, "RUN", "--event", "--method", "--q", "--fail-on"),
     "runs": _EVERY,
+    # Amended 2026-12-14: the page lists the options a reader of `serve --json` passes, in a row
+    # of `serve`'s own.
+    "serve": ("RUN", "--json", "--store", "--event", "--x", "--method"),
 }
 
 #: Section 2.9, S9: the keys of ``design_mde`` and of ``design_paired``.
@@ -602,6 +618,25 @@ def as_printed(document: Mapping[str, Any]) -> bytes:
 def interrupted(document: Mapping[str, Any]) -> bool:
     """Reading (d)."""
     return document.get("verdict") == "stopped" and set(document) == set(ENVELOPE)
+
+
+#: The keys a sweep stopped after its run was written carries beside the four.
+STOPPED_SWEEP = (
+    "run_id", "run_name", "plan", "cost", "run_salt", "target_file", "design_mde", "status", "rows", "with_outcome",
+    "no_outcome", "timed_out", "wall_time_s", "stopped_by", "outcomes",
+)
+
+
+def interrupted_sweep(document: Mapping[str, Any]) -> bool:
+    """A sweep interrupted after its run was written, by a rollout that raised ``KeyboardInterrupt``
+    itself: the keys of a stopped sweep, ``stopped_by`` ``interrupt``, the run partial, and no
+    ``signal``, since none was sent."""
+    return (
+        document.get("verdict") == "stopped"
+        and set(ENVELOPE) | set(STOPPED_SWEEP) <= set(document)
+        and (document["stopped_by"], document["status"]) == ("interrupt", "partial")
+        and not {"signal", "call"} & set(document)
+    )
 
 
 def holders(document: Any, path: Path_) -> Iterator[Any]:
@@ -963,7 +998,15 @@ def test_s5_each_command_ends_in_each_of_its_codes(command: str, code: int, work
     if code == 130:
         document = ran.doc
         assert document["schema"] == SCHEMAS[command] and document["verdict"] in WORDS["interrupted"], document
-        assert interrupted(document) and isinstance(document["sentence"], str) and isinstance(document["next"], list), document
+        # Amended 2026-12-14: a sweep interrupted after its run was written prints the keys of a
+        # stopped sweep, each with the type the page gives it; `diff`, `check` and `runs` keep the
+        # four keys.
+        if command == "sweep":
+            assert interrupted_sweep(document), document
+            assert not problems(document, page_rows(SWEEP)), problems(document, page_rows(SWEEP))
+        else:
+            assert interrupted(document), document
+        assert isinstance(document["sentence"], str) and isinstance(document["next"], list), document
     if code in (1, 2, 3) and command != "sweep":
         assert ran.out == b"", ran.out[:300]
     again = work_copy(work.parent / "plain")
