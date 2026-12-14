@@ -32,7 +32,7 @@ from typing import Any, Protocol, cast
 
 import pandas as pd
 
-from poisson_prove import _cost, _facts, _look, _session, _trial, _where_checks, stats
+from poisson_prove import _cost, _facts, _fresh, _look, _session, _trial, _where_checks, stats
 from poisson_prove import executor_modal as _modal
 from poisson_prove._compat import (
     RETIRED_STORE_VARIABLE,
@@ -2433,10 +2433,15 @@ def _resolve_target(
                 ],
             )
         return None, params
+    # A process that has swept before holds the modules that sweep imported: the ones loaded
+    # from the spec's folder are imported again when one of them has changed on disk.
+    _fresh.forget_edited(folder)
     try:
         fn = _resolve_import(target)
     except (ValueError, ImportError, AttributeError, RuntimeError) as exc:
         raise refusal(f'cannot resolve --target "{target}": {exc}') from exc
+    finally:
+        _fresh.remember(folder)
     return fn, _params_of(fn)
 
 

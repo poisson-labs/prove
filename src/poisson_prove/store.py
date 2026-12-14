@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
 import os
+import re
+import secrets
 import stat
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime
@@ -20,7 +24,7 @@ import pyarrow.parquet as pq
 
 from poisson_prove import __version__
 from poisson_prove._compat import retired_manifest_version
-from poisson_prove._names import note_unfit
+from poisson_prove._names import stored_note
 from poisson_prove.episode import Episode
 from poisson_prove.trace import Declaration, Span, Trace, TraceValidationError, assemble, split
 
@@ -59,6 +63,19 @@ _SCHEMA_VERSION = 1
 _TRACE_KEY = "trace"
 _PART_PREFIX = "part-"
 _PART_SUFFIX = ".parquet"
+#: A part while it is written: ``append-<pid>-<random>.parquet.tmp``, one file for each append,
+#: in the run's ``episodes`` folder. Never read as a part.
+_TMP_PREFIX = "append-"
+_TMP_SUFFIX = ".tmp"
+_TMP_NAME = re.compile(
+    rf"^{re.escape(_TMP_PREFIX)}(\d+)-[0-9a-f]+{re.escape(_PART_SUFFIX + _TMP_SUFFIX)}$"
+)
+#: How old a dead writer's temporary file is before another writer removes it, in seconds.
+_DEAD_WRITE_AGE_S = 3600.0
+#: Where the folder has no hard links: the file one writer at a time holds while it places a
+#: part, and how long another waits for it before its append is refused, in seconds.
+_LOCK_NAME = "append.lock"
+_LOCK_WAIT_S = 10.0
 #: What makes a part "the same part" to a Store that has read it: its inode, its size and its
 #: modification time in nanoseconds. Not its change time, which moves when nothing in it has.
 _PartId = tuple[int, int, int]
@@ -66,6 +83,17 @@ _PartId = tuple[int, int, int]
 
 def _part_id(st: os.stat_result) -> _PartId:
     return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def _dead(pid: int) -> bool:
+    """Whether no process with this id is running on this machine."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 # The two error marks ``tally`` partitions no-outcome rows on, written here because
@@ -181,6 +209,30 @@ def config_hash(cfg: Mapping[str, Any]) -> str:
     return hashlib.sha256(_canonical_json(cfg).encode("utf-8")).hexdigest()[:16]
 
 
+def _passed_configs(manifest: RunManifest) -> dict[str, str]:
+    """Each condition the run's sweep recorded in its manifest (``environment["sweep"]
+    ["configs"]``), as JSON with its keys sorted, by its cell key.
+
+    The ``config`` column holds a condition in the form its key is hashed from, every number a
+    float, so a sweep that passed ``3`` stored ``3.0``. The manifest holds the condition as it
+    was passed, and a row is read back from there: the same condition, a whole number an
+    ``int`` again. A row whose key is not here (another writer's, or a manifest with no such
+    list) is read as the column holds it."""
+    sweep = manifest.environment.get("sweep")
+    configs = sweep.get("configs") if isinstance(sweep, Mapping) else None
+    if not isinstance(configs, list):
+        return {}
+    out: dict[str, str] = {}
+    for cfg in configs:
+        if not isinstance(cfg, Mapping):
+            continue
+        try:
+            out[config_hash(cfg)] = json.dumps(cfg, sort_keys=True, separators=(",", ":"))
+        except (InvalidConfig, TypeError, ValueError):
+            continue
+    return out
+
+
 # ---------- JSON encoding of meta / backend_meta ----------
 
 
@@ -292,11 +344,8 @@ def _stored_note(value: Any) -> str | None:
     """A manifest's ``note`` as a reader takes it: trimmed, and a note only when ``sweep --note``
     would have recorded it, by the one rule both go by (``note_unfit``). Another writer's
     number, list or map, a blank string, a note over the limit or on two lines, or one holding
-    a control character is not a note and is shown nowhere."""
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    return text if note_unfit(text) is None else None
+    a control or format character is not a note and is shown nowhere."""
+    return stored_note(value)
 
 
 @dataclass(frozen=True)
@@ -560,6 +609,8 @@ class Store:
         # it: run_id -> (each part read, by name, as (inode, size, mtime_ns); the keys they hold).
         # In memory only; nothing of it is written to the store.
         self._known: dict[str, tuple[dict[str, _PartId], set[tuple[str, int]]]] = {}
+        # The runs whose dead writers' temporary files this Store has looked for.
+        self._cleared: set[str] = set()
 
     # -- paths --
 
@@ -726,28 +777,113 @@ class Store:
                 }
             )
 
+        # The part is written whole to a temporary file of this writer's own, then given its
+        # name. The name is one past the highest part this writer has read, and it is taken
+        # with a hard link, which fails when the name exists: another writer placed a part
+        # since this one read the run, so the run is read again (its new keys checked against
+        # this batch) and the next name tried. A part's name is therefore taken once, no part
+        # is ever replaced, and a name is only taken by a writer that has checked its batch
+        # against every part before it. A reader sees a part whole or not at all: a writer
+        # stopped at any point leaves either no part or a whole one, and at most a temporary
+        # file, which is not a part.
+        self._clear_dead_writes(run_id)
+        episodes = self._episodes_dir(run_id)
+        table = pa.Table.from_pylist(rows, schema=_SCHEMA)
+        tmp: Path | None = None
+        taken: Path | None = None
+        try:
+            while True:
+                final = episodes / self._next_part(run_id, seen)
+                if final == taken:
+                    # The name exists and the run's parts do not include it.
+                    raise StoreError(f"cannot append to run {run_id!r}: {final} is not a part")
+                if tmp is None:
+                    token = f"{os.getpid()}-{secrets.token_hex(4)}"
+                    tmp = episodes / f"{_TMP_PREFIX}{token}{_PART_SUFFIX}{_TMP_SUFFIX}"
+                    pq.write_table(table, tmp)
+                try:
+                    os.link(tmp, final)
+                except FileExistsError:
+                    taken = final
+                    continue
+                except OSError:
+                    # A folder with no hard links (exFAT, some network shares).
+                    final = self._place_under_lock(run_id, tmp, seen)
+                break
+            # Only now, with the part in place, are its keys remembered: a refused batch or a
+            # write that failed leaves none behind.
+            known = self._known.get(run_id)
+            if known is not None:
+                known[0][final.name] = _part_id(final.stat())
+                known[1].update(seen)
+        finally:
+            if tmp is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(tmp)
+        return len(rows)
+
+    def _next_part(self, run_id: str, batch: set[tuple[str, int]]) -> str:
+        """The name of the run's next part, one past its highest now, after checking ``batch``
+        against every key the run holds now; ``DuplicateEpisode`` when one is there."""
         existing, last_part = self._keys_on_disk(run_id)
-        clash = existing & seen
+        clash = existing & batch
         if clash:
             raise DuplicateEpisode(
                 f"(config_hash, replicate_index) already in store: {sorted(clash)[:5]}"
             )
-
         next_index = 0
         if last_part is not None:
             next_index = int(last_part[len(_PART_PREFIX) : -len(_PART_SUFFIX)]) + 1
-        final = self._episodes_dir(run_id) / f"{_PART_PREFIX}{next_index:05d}{_PART_SUFFIX}"
-        tmp = final.with_name(final.name + ".tmp")
-        table = pa.Table.from_pylist(rows, schema=_SCHEMA)
-        pq.write_table(table, tmp)
-        os.replace(tmp, final)
-        # Only now, with the part in place, are its keys remembered: a refused batch or a write
-        # that failed leaves none behind.
-        known = self._known.get(run_id)
-        if known is not None:
-            known[0][final.name] = _part_id(final.stat())
-            known[1].update(seen)
-        return len(rows)
+        return f"{_PART_PREFIX}{next_index:05d}{_PART_SUFFIX}"
+
+    def _place_under_lock(self, run_id: str, tmp: Path, batch: set[tuple[str, int]]) -> Path:
+        """Give the written part its name where the folder has no hard links. A rename would
+        replace a part another writer placed, so one writer at a time reads the run and
+        renames, holding a lock file it creates exclusively and removes when done. A lock that
+        stays held is not broken: the append is refused and names the file."""
+        episodes = self._episodes_dir(run_id)
+        lock = episodes / _LOCK_NAME
+        waited_from = time.monotonic()
+        while True:
+            try:
+                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+                break
+            except FileExistsError:
+                if time.monotonic() - waited_from >= _LOCK_WAIT_S:
+                    raise StoreError(
+                        f"cannot append to run {run_id!r}: another writer holds {lock}. "
+                        "If nothing is writing to this run, delete that file"
+                    ) from None
+                time.sleep(0.01)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as held:
+                held.write(f"{os.getpid()}\n")
+            final = episodes / self._next_part(run_id, batch)
+            os.replace(tmp, final)
+            return final
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(lock)
+
+    def _clear_dead_writes(self, run_id: str) -> None:
+        """Remove the temporary files that writers killed part-way left in the run, once for
+        each run this Store appends to: a file over an hour old whose writer's process is no
+        longer running on this machine. No such file is a part, and a live writer's is its
+        own."""
+        if run_id in self._cleared:
+            return
+        self._cleared.add(run_id)
+        try:
+            with os.scandir(self._episodes_dir(run_id)) as entries:
+                for entry in entries:
+                    found = _TMP_NAME.match(entry.name)
+                    if found is None or not _dead(int(found.group(1))):
+                        continue
+                    with contextlib.suppress(OSError):
+                        if time.time() - entry.stat().st_mtime > _DEAD_WRITE_AGE_S:
+                            os.unlink(entry.path)
+        except OSError:
+            return
 
     # -- read --
 
@@ -902,7 +1038,15 @@ class Store:
                 )
         for col in _JSON_COLUMNS:
             if col in df.columns:
-                df[col] = pd.Series([json.loads(s) for s in df[col]], index=df.index, dtype=object)
+                texts: Iterable[str] = df[col]
+                if col == "config":
+                    passed = _passed_configs(manifest)
+                    if passed:
+                        texts = [
+                            passed.get(h, s)
+                            for h, s in zip(df["config_hash"], df[col], strict=True)
+                        ]
+                df[col] = pd.Series([json.loads(s) for s in texts], index=df.index, dtype=object)
         if mode == "full":
             self._reassemble(df)
         elif mode == "envelope":

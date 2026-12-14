@@ -45,6 +45,16 @@ the format is left off this page. The examples are from the quickstart's two run
 
 `.poisson/` is the one folder every tool shares; every reader of runs ignores it.
 
+A run's rows are the files `episodes/part-NNNNN.parquet`, each written whole and never changed
+or replaced. A writer adds a part by writing `episodes/append-<pid>-<random>.parquet.tmp` and
+giving that file the next part's name with a hard link, which fails when the name is taken, so
+two writers at the same moment each get a name of their own. A part is therefore in place whole
+or not at all, whenever its writer is stopped. A reader takes only `part-*.parquet` for parts:
+a `.tmp` file is a part still being written or one a killed writer left (a later append removes
+one over an hour old whose process is gone). On a folder with no hard links (exFAT, some network
+shares) a writer holds `episodes/append.lock` while it names its part, and an append that finds
+the lock held for ten seconds is refused and names the file.
+
 A store written before this format (Prove 0.0.1, under its old name) has no `.poisson/`. It is
 read as it is, and the first write by this version adds `.poisson/store.json` and touches nothing
 else.
@@ -104,10 +114,11 @@ The run's manifest, as `sweep` writes it: `run_id`, `target_id`, `t_unit`, `run_
 `axis_types`, `backend`, `environment`, `retain_traces_for`, `status` (`partial` or `complete`),
 `created_at`, `poisson_prove_version`, `schema_version`, `declared` and, when the sweep was given
 `--name`, `name`. A sweep given `--note` also writes `note` (the format's 1.2): what changed for the
-run, one line of 1 to 200 characters with no control character. The key is absent for a run with
-no note. A reader trims a stored `note` and takes it by the rule `sweep` records by: one that is
-not a string, is blank, is over 200 characters, is on more than one line or holds a control
-character reads as none, and is shown nowhere. A manifest
+run, one line of 1 to 200 characters with no control character and no format character. The key
+is absent for a run with no note. A reader trims a stored `note` and takes it by the rule `sweep`
+records by: one that is not a string, is blank, is over 200 characters, is on more than one line
+or holds a control or format character reads as none, and is shown nowhere. A saved result's
+`note_a`, `note_b` and `note` are read back by the same rule. A manifest
 written by 0.0.1 recorded its version under the old name's key and reads as it is.
 
 The manifest's `environment` keeps the run's provenance (the platform, the Python build, the

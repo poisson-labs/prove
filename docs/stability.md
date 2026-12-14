@@ -600,7 +600,8 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
   keys below. These keys keep within `/1`, though `inspect/1` is otherwise not one of the four
   documents. `inspect` prints the two Python lines, and the command as its `next:` line.
 - The same four values are in a `poisson-prove.runs/1` entry's `target` and a `Store.read` row's
-  `config` and `seed`.
+  `config` and `seed`. From 0.7.2 the `config` is the condition as the sweep passed it, a whole
+  number an `int`; 0.6.0 to 0.7.1 gave every number as a float.
 - A condition's cell key is `poisson_prove.store.config_hash(config)`, the value a stored row
   carries as `config_hash`. A named case prints no `config_hash`; a caller that needs it for a
   case in no run calls the function.
@@ -632,10 +633,13 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
 
 What is not promised, and why:
 
-- A number in a stored config comes back as a float. A sweep that passed `3` stores it, and gives
-  it back from `Store.read`, `reproduce` and the Python line, as `3.0`, so the call made from a
-  stored config passes `3.0` where the sweep passed `3`. A rollout that tells an `int` from a
-  `float` sees the difference.
+- A number in a row another tool appended comes back as a float. From 0.7.2 a condition a
+  sweep passed is given back as it was passed, from `Store.read`, `reproduce` and the Python
+  line: a `3` is `3` again and a `3.0` is `3.0`, in every run a sweep has stored since 0.1.0,
+  read from the conditions the run's manifest holds (`environment["sweep"]["configs"]`). The
+  `config` column itself holds every number as a float, the form the cell key is hashed from,
+  and a row whose condition the manifest does not list is given back as the column holds it,
+  `3` as `3.0`. A reader of the Parquet parts themselves sees the column.
 - No trial and neither of the two lines applies the spec's `[chaos]`: a conversation a sweep
   stored under injected faults is not called again by its config and seed alone.
 - The working directory is not part of the call. A sweep, a trial and the two lines each run in
