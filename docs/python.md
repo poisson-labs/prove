@@ -14,7 +14,8 @@ leaves it (`poisson-prove init --example`, then its two sweeps).
 
 What a rollout needs.
 
-- `Episode`: one episode's ending, its time and its horizon, with optional `meta`.
+- `Episode`: one episode's ending, its time and its horizon, with optional `meta`; `confidence`
+  is optional.
 - `EpisodeValidationError`: an `Episode` that cannot be one.
 - `Rollout`: the shape of a rollout, a function `(cfg, seed) -> Episode`.
 - `record`: record a traced step inside a rollout.
@@ -228,8 +229,15 @@ A tool reads stored conversations with four calls. They are part of what
   `t_unit`, `run_salt`, `axis_types`, `backend`, `environment`, `retain_traces_for`, `status`,
   `created_at`, `poisson_prove_version`, `schema_version`, `declared`, `name` and `note`. Inside
   `environment`, `import_path` is the target the sweep ran, as `module:function`, and
-  `sweep.replicates` (`environment["sweep"]["replicates"]`) its replicates. Two runs of a pair
-  share one `run_salt`.
+  `sweep.replicates` (`environment["sweep"]["replicates"]`) its replicates. `declared` is the
+  run's declaration or `None`. A declaration has `outcomes`, `failures`, `successes`, `steps` and
+  `gates`, each a tuple of strings: the outcomes the target can end in, which of them are
+  failures and which successes, the steps it expects to take and the gates it expects to pass.
+  These five names keep. Inside `environment`, `capture` is there for a run swept with
+  `[capture]`: `capture["active"]` is true or false, whether traces were recorded, and
+  `capture["reason"]` is a string or `None`, why not; its wording is not promised. A reader reads
+  a run's manifest through `Store.manifest`. The file `<store>/<run>/manifest.json` is Prove's
+  own; its keys as a file are not promised. Two runs of a pair share one `run_salt`.
 - `Store.read(run_id, *, meta=True, keys=None, trace=None)`: the run's rows as a pandas
   DataFrame, one row per conversation, sorted by `config_hash` and then `replicate_index`, with
   the fourteen columns below. `meta=False` leaves out `meta` and `backend_meta`. `keys`, a set of
@@ -368,7 +376,7 @@ print(next((label for bound, label in CONFIDENCE_THRESHOLDS if q < bound), None)
 
 ## Private modules
 
-These are private and may change in any release, but for the names [What stays the same](stability.md#the-python-names) promises in them (`plan` in `executor`, `SweepSpec` in `sampler`): `executor`, `executor_modal`, `executor_cloud`,
+These are private and may change in any release, but for the names [What stays the same](stability.md#the-python-names) promises in them (`plan` in `executor`, `SweepSpec` in `sampler`, `UnpairedAnalysis` in `diff`): `executor`, `executor_modal`, `executor_cloud`,
 `sampler`, `diff`, `tree`, `report`, `viewer`, `paired`, `capture`, `chaos_catalog`,
 `survival` (its functions are public through `stats`), `cli`, `_compat`, `_resolve`,
 `_cloud_submit`, `_cloud_head`, `_cloud_record`, `_prices_cloud`, `_where`, `_where_checks`, and

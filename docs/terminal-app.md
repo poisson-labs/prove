@@ -150,8 +150,13 @@ such as one about what an earlier sweep left, stays on the message line.
 - A third leaves at once. The nodes then stop themselves within that time, and
   `poisson-prove where` or the next cloud sweep finishes the stop.
 
-A `kill` of the app or a closed terminal (SIGTERM, SIGHUP) during a cloud sweep is handled as
-`Ctrl-C` is. During a sweep on this machine or on Modal they end the app as they always have.
+A `kill` of the app (SIGTERM) or a closed terminal (SIGHUP) during a sweep is `Ctrl-C`: on a
+cloud account as above, and on this machine and on Modal the sweep stops when the conversation in
+flight ends, and what finished is kept. The app cannot interrupt a conversation, so one that
+outlasts the sender's SIGKILL loses the rows not yet written, up to 63. A program that stops
+sweeps runs `poisson-prove sweep`, which stops at once. A stop that arrives during the sweep's
+last conversation finds nothing left to stop: the run is complete and the app shows it as done.
+An app started with SIGHUP ignored (`nohup`) is not stopped by a closed terminal.
 
 ## The keys
 

@@ -112,7 +112,8 @@ examples:
 - `--theme`, `--top-n N`, `--forest` and `--title TEXT` are `report`'s: the colours, how many of
   the worst conditions are listed, single-axis panels as a forest plot, and the page's title.
 - `--json` prints the page's structure as one JSON document, `poisson-prove.viewpair/7`, instead
-  of serving it.
+  of serving it. The keys of it that keep within `/7` are listed in
+  [What stays the same](../stability.md#poisson-proveviewpair7).
 - `--store PATH` is the store folder; `--plain` prints plain text on a terminal too; `--debug`
   adds the traceback of an unexpected failure.
 
