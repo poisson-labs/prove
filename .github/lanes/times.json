@@ -6,7 +6,8 @@
   "AMD EPYC 9V74 80-Core Processor": 0.72,
   "INTEL(R) XEON(R) PLATINUM 8573C": 0.79,
   "Intel(R) Xeon(R) 6973P-C": 0.58,
-  "Intel(R) Xeon(R) 6975P-C": 0.6
+  "Intel(R) Xeon(R) 6975P-C": 0.6,
+  "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz": 0.92
  },
  "seconds": {
   "tests/test_a10_declared.py": 12.9,

@@ -58,7 +58,8 @@ options:
                         import path of the rollout function; wins over the
                         spec's target (default: the spec's target)
   --replicates N        replicates per condition for this run, recorded in its
-                        manifest (default: the spec's replicates)
+                        manifest (default: the spec's replicates; on --resume,
+                        never fewer than the run's)
   --backend {local,modal,cloud}
                         where the rollouts run: local (this machine), modal,
                         or cloud (your own cloud account; Prove starts the
@@ -139,8 +140,10 @@ examples:
   both tables is refused unless `--backend` is given. See [Backends](../backends.md).
 - `--salt HEX` sets the run salt every seed is derived from; two runs with one salt share their
   seeds. `--pair-with RUN` takes another run's salt, which is how you pair a run with an earlier
-  one: `--pair-with latest`. `--resume [RUN]` continues a partial run where it stopped; alone, the
-  latest partial run. Only one of the three may be given.
+  one: `--pair-with latest`. `--resume [RUN]` continues a partial run where it stopped, with its
+  salt and its replicates; alone, the latest partial run. A resume runs no fewer replicates than the
+  run was asked for, whatever the spec gives: a spec or a `--replicates` that gives more grows the
+  run, and a `--replicates` that gives fewer is refused. Only one of the three may be given.
 - `--name TEXT` names the run. Without it the run is named by its target, the date and a letter,
   such as `mock-agent 2026-10-26 a`; every verb accepts the name in place of the run's id.
 - `--note TEXT` records what changed for this run, such as `--note "retry each tool call once"`,

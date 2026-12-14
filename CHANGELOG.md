@@ -136,6 +136,28 @@ All notable changes to Poisson Prove are written here. The format follows
   above one half, or one with no room to rise. It now says "a fall of N or more" there, as the
   line under the event's table already did. With or without `--fix`; the number, the condition
   named and the label are unchanged.
+- A span attribute under the prefix the earlier private builds used is stored as the same key
+  under `poisson_prove.` on every span, not only on one imported from OpenTelemetry. On a span
+  made with `record()`, or in a trace a rollout returns, the log-probabilities key under that
+  prefix stayed in the stored envelope, where `poisson_prove.logprobs` is stored with the
+  observation bodies; it is now stored with them too, and the run and episode stamps under that
+  prefix stay in the envelope whatever their size, as `poisson_prove.run_id` and
+  `poisson_prove.episode` do. The key keeps the name it was given.
+- `sweep --resume` runs no fewer replicates than the run was asked for. It planned with the number
+  the spec gives, so a run started with more `--replicates` than its spec gives, stopped, and
+  resumed without `--replicates` was marked complete with uneven conditions: started with
+  `--replicates 10` over a spec that says 4 and stopped after 12 rollouts, a plain `sweep --resume`
+  ran 2 more and left 10 rows in one condition and 4 in the other. A resume now runs at least the
+  number the run recorded: the one it was started with (`environment["sweep"]["replicates"]`) or,
+  for a run an earlier resume grew, the largest that resume recorded (`environment["resumes"]`), and
+  never fewer than the replicates already stored, which also covers a resume that grew the run and
+  was stopped by Ctrl-C before it recorded so. A spec or a `--replicates` that gives more still
+  grows the run, as before; a `--replicates` that gives fewer is refused, exit 1, before the target
+  is imported, and the refusal's `next:` line is the same command without it. A run whose manifest
+  records no replicates resumes with the spec's, as before. The `next:` line a stopped sweep prints
+  already carried the run's `--replicates`, so a resume typed from it was right.
+  `poisson_prove.executor.plan` with `resume=` refuses a spec that gives fewer replicates than the
+  run's, as it refuses one with another target.
 
 ## 0.7.1 — 2026-12-11
 
