@@ -16,8 +16,11 @@
 #
 # Each lane runs pytest through .github/lanes/lane.py, which adds the lane's row (tests, wall time
 # against its budget, the runner's load) to the job summary. The budgets are a hosted runner's
-# (4 vCPUs on Linux, 3 on macOS) and are reported, not enforced: code, linux and floors 30
-# minutes, math 70, slow 150, each home part 120. Tests marked backend need a real account and never run in CI.
+# (4 vCPUs on Linux, 3 on macOS) and are reported, not enforced: code 70 minutes, linux 50, floors
+# 55, math 110, slow 150, each home part 120. Each is the slowest of five scheduled nightlies on
+# main, rounded up to five minutes; the slowest processor seen, an AMD EPYC 7763, set most of them.
+# Every job's limit (timeout-minutes) sits above its budget, so a slow night is reported, not cut
+# off. Tests marked backend need a real account and never run in CI.
 # Every job runs on a GitHub-hosted runner and reads no secret; only `report` may write, and only
 # issues. Every action is pinned to a full commit SHA.
 
@@ -69,12 +72,12 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "WORKERS=$(python -c 'import os; print(os.cpu_count())')" >> "$GITHUB_ENV"
       - name: Code suite
-        run: .venv/bin/python .github/lanes/lane.py code 1800 --over 10 -q -p no:cacheprovider -n "$WORKERS" -m "$CODE_SUITE" tests
+        run: .venv/bin/python .github/lanes/lane.py code 4200 --over 10 -q -p no:cacheprovider -n "$WORKERS" -m "$CODE_SUITE" tests
 
   math:
     name: math (${{ matrix.python }})
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +97,7 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           echo "WORKERS=$(python -c 'import os; print(os.cpu_count())')" >> "$GITHUB_ENV"
       - name: Math suite
-        run: .venv/bin/python .github/lanes/lane.py math 4200 --over 10 -q -p no:cacheprovider -n "$WORKERS" -m "math or calibration" tests
+        run: .venv/bin/python .github/lanes/lane.py math 6600 --over 10 -q -p no:cacheprovider -n "$WORKERS" -m "math or calibration" tests
       - name: Keep the lane's test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -190,7 +193,7 @@ jobs:
           uv pip install --quiet --python .venv/bin/python -e ".[all,dev]"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Floors (the code suite at one worker per core, up to 8, every requirement at its floor)
-        run: .venv/bin/python .github/lanes/lane.py floors 1800 -q -p no:cacheprovider -m "slow and not backend" --basetemp "$RUNNER_TEMP/floors" "$FLOORS_TEST"
+        run: .venv/bin/python .github/lanes/lane.py floors 3300 -q -p no:cacheprovider -m "slow and not backend" --basetemp "$RUNNER_TEMP/floors" "$FLOORS_TEST"
       - name: Keep the inner run's whole output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -219,7 +222,7 @@ jobs:
             pip install --quiet --root-user-action=ignore "uv==$UV_VERSION"
             useradd --create-home tester
             cp -a /src /work && chown -R tester /work
-            su tester -c "cd /work && export PATH=/work/.venv/bin:\$PATH && uv venv --quiet .venv && uv pip install --quiet --python .venv/bin/python -e \".[all,dev]\" && .venv/bin/python .github/lanes/lane.py linux 1800 -q -p no:cacheprovider -n \"\$(nproc)\" -m \"\$CODE_SUITE\" tests"' 2>&1 | tee linux.log
+            su tester -c "cd /work && export PATH=/work/.venv/bin:\$PATH && uv venv --quiet .venv && uv pip install --quiet --python .venv/bin/python -e \".[all,dev]\" && .venv/bin/python .github/lanes/lane.py linux 3000 -q -p no:cacheprovider -n \"\$(nproc)\" -m \"\$CODE_SUITE\" tests"' 2>&1 | tee linux.log
           status=${PIPESTATUS[0]}
           grep -E '^\|( lane | linux |---)' linux.log >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
