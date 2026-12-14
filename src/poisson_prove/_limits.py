@@ -91,6 +91,20 @@ class Limits:
             return None, fall.note
         return None, rise.note
 
+    def largest_hidden(self) -> float | None:
+        """The largest change the row could have hidden: over the directions with room, a
+        direction's limit when it has one and its whole room when it has none, since a change the
+        row cannot catch that way is at most the room. None when no direction has a limit: the row
+        has no limit at all, and nothing bounds what it could have hidden but the scale itself."""
+        if self.rise.value is None and self.fall.value is None:
+            return None
+        hidden = [
+            room if limit.value is None else limit.value
+            for limit, room in ((self.rise, self.room_rise), (self.fall, self.room_fall))
+            if limit.note != NO_ROOM
+        ]
+        return max(hidden)
+
     def could_tell(self, threshold: float) -> tuple[bool, float | None]:
         """Whether the row could tell a change of ``threshold``: with ``T' = min(threshold, the
         larger room)``, every direction whose room is at least ``T'`` must have a limit at or below

@@ -409,7 +409,8 @@ def _mde_unchanged(
         return {"value": None, "text": None, "where": None}
     if math.isnan(value):
         without = [c for c in unchanged if c.mde_note is not None and math.isnan(c.mde)]
-        where = _coord_text(spec, without[0]) if without else None
+        first = next((c for c in without if c.config_hash == cell_hash), None)
+        where = _coord_text(spec, first or without[0]) if without else None
         return {"value": None, "text": None, "where": where}
     named = [c for c in unchanged if c.config_hash == cell_hash]
     if not named:

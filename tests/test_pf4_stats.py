@@ -708,7 +708,14 @@ def test_pf4_27_at_a_baseline_of_one_the_rise_has_no_room_and_the_fall_is_the_li
     assert top["mde"] == top["mde_fall"] and top["mde_note"] is None
     ev = result.by_event["fell"]
     numbers = [r["mde"] for r in ev.cells.to_dict(orient="records") if not _none(r["mde"])]
-    assert ev.max_mde == max(numbers) and ev.max_mde_unchanged == max(numbers)
+    assert ev.max_mde == max(numbers) == top["mde"]
+    # From 0.7.2: ``low`` did not move and has a limit one way only (no fall from 4 of 40 would be
+    # caught, so its ``mde`` is null). It is read at the larger of its rise limit and the room it
+    # cannot catch, 0.1, and that is the largest over the unchanged conditions.
+    low = _cell(result, "fell", "low")
+    assert low["verdict"] == "unchanged" and _none(low["mde"]) and low["mde_fall_note"] == "none detectable"
+    assert ev.max_mde_unchanged == max(low["mde_rise"], 0.1) == low["mde_rise"] > top["mde"]
+    assert ev.max_mde_unchanged_cell == low["config_hash"] and ev.n_unchanged_without_limit == 0
 
 
 @settings(max_examples=30)

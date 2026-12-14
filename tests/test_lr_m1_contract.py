@@ -717,6 +717,40 @@ def apart_from_the_verdicts_rule(document: Any, rule: str) -> Any:
     return {key: apart_from_the_verdicts_rule(value, rule) for key, value in document.items() if key not in held}
 
 
+def apart_from_the_unchanged_limit(old: Any, cut: Any, printed: Any) -> tuple[Any, Any]:
+    """From 0.7.2 an event's ``max_mde_unchanged`` reads every condition that did not move; 0.5.0
+    read only those whose ``mde`` is a number. Wherever a ``by_event`` sits, for each event of
+    ``printed`` with an unchanged condition whose ``mde`` is null: the new value must be null
+    exactly when one of them has no limit in either direction (and ``n_unchanged_without_limit``
+    counts those), else a number at or above 0.5.0's, on an unchanged condition; the two keys are
+    then taken out of both documents. Every other event is held whole."""
+    if not isinstance(printed, dict):
+        return old, cut
+    old, cut = dict(old), dict(cut)
+    for key, value in printed.items():
+        if key != "by_event":
+            if isinstance(value, dict) and key in old and key in cut:
+                old[key], cut[key] = apart_from_the_unchanged_limit(old[key], cut[key], value)
+            continue
+        old[key], cut[key] = dict(old[key]), dict(cut[key])
+        for name, event in value.items():
+            unchanged = [c for c in event["cells"] if c["verdict"] == "unchanged"]
+            neither = [c["config_hash"] for c in unchanged if c["mde_rise"] is None and c["mde_fall"] is None]
+            assert event["n_unchanged_without_limit"] == len(neither) and type(event["n_unchanged_without_limit"]) is int, name
+            if all(c["mde"] is not None for c in unchanged):
+                continue
+            was, now = old[key][name]["max_mde_unchanged"], event["max_mde_unchanged"]
+            if neither:
+                assert now is None and event["max_mde_unchanged_cell"] == neither[0], name
+            else:
+                assert isinstance(now, float) and (was is None or now >= was), (name, was, now)
+                assert event["max_mde_unchanged_cell"] in {c["config_hash"] for c in unchanged}, name
+            held = ("max_mde_unchanged", "max_mde_unchanged_cell")
+            for document in (old, cut):
+                document[key][name] = {k: v for k, v in document[key][name].items() if k not in held}
+    return old, cut
+
+
 def same_install() -> bool:
     """Whether the bytes can be held to 0.5.0's: the machine's kind and the numeric libraries
     are the ones the corpus was printed with (reading (f))."""
@@ -1108,6 +1142,8 @@ def test_s11_this_builds_document_cut_to_0_5_0s_keys_is_0_5_0s_document(name: st
     # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-5): the rule's name and the two keys that
     # count flips under it are held by ``apart_from_the_verdicts_rule``, the rest as before.
     was, now = apart_from_the_verdicts_rule(strict(old), VERDICT_RULE_0_5_0), apart_from_the_verdicts_rule(cut, VERDICT_RULE)
+    # From 0.7.2 the limit of the unchanged conditions reads those with a limit one way only too.
+    was, now = apart_from_the_unchanged_limit(was, now, ran.doc)
     found = differences(was, now)
     assert not found, found[:20]
     if same_install():

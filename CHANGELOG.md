@@ -20,16 +20,21 @@ All notable changes to Poisson Prove are written here. The format follows
   smallest change Prove would have counted 4 times in 5 had that condition alone changed, and a
   condition that did not count can still have moved by more. The opening now says that, in the
   words `docs/concepts/what-the-statistics-claim.md` uses.
-- An event's `max_mde_unchanged` is null when a condition that did not move has no detection
-  limit. It was the largest limit among the unchanged conditions that had one, so an event with
-  one large condition and one too small to flag at all gave the large one's limit as "the largest
-  change the unchanged conditions could have hidden", though the small one could have hidden any.
-  With such a condition the value is now null, `max_mde_unchanged_cell` names the first of them,
+- An event's `max_mde_unchanged` reads every condition that did not move. It was the largest
+  limit among the unchanged conditions whose `mde` is a number, so two kinds of condition were
+  left out of a number read as "the largest change the unchanged conditions could have hidden".
+  A condition with no limit in either direction (too small to flag at all, say) could have hidden
+  any change: with one, the value is now null, `max_mde_unchanged_cell` names the first of them,
   and the new key `n_unchanged_without_limit` (in `by_event.<event>` of `diff --json`,
-  `check --json` and `comparison.json`, always present) counts them: above 0 it tells this null
-  from the null of an event whose every condition moved. An event whose unchanged conditions all
-  have a limit is unchanged, and so are the verdict, the flags and `max_mde`. A reader that took
-  null to mean "every condition moved" should read the count first.
+  `check --json` and `comparison.json`, always present) counts them, which tells this null from
+  the null of an event whose every condition moved. A condition with a limit one way only (at 1
+  failure in 100 a rise has a limit and no fall could be caught; its `mde` is null) now enters
+  with the larger of that limit and the room of the way it cannot catch, the most it could have
+  hidden: on the quickstart pair `timeout` reads 0.183 where 0.7.1 gave 0.123. When the condition
+  with the largest number has a limit on a fall only, the report's and the page's line say it
+  could see no rise and name no count of rises. An event whose unchanged conditions all have an
+  `mde` is unchanged, and so are the verdict, the flags and `max_mde`. A reader that took null to
+  mean "every condition moved" should read the count first.
 - A comparison of two runs whose horizons differ no longer turns a budget outcome into a change.
   An outcome a run gives when an episode reaches its budget, a timeout say, is stamped at the
   run's own horizon. Both runs were read up to and including the shorter horizon, so the run with
@@ -42,7 +47,9 @@ All notable changes to Poisson Prove are written here. The format follows
   `comparison.json` carry the two new keys `horizon_a` and `horizon_b`, each run's own horizon,
   present only then. The tree and the attribution of the Python package cut the same way. Every
   count, share, p-value, limit and the verdict of a comparison across different horizons can
-  differ from 0.7.1's; a comparison of two runs with one horizon is unchanged.
+  differ from 0.7.1's, and a reader that recounts `n01` and `n10` from `conversations.pairs`
+  counts an ending on `horizon` only in a document without `horizon_a`. A comparison of two runs
+  with one horizon is unchanged.
 - The power gate passes a number of replicates only when every larger number passes too. The
   power of the test for two separate samples is not monotone in the replicates: it saws up and
   down as they are added. With one condition and one event at the default `--max-mde` 0.200 it

@@ -1223,6 +1223,10 @@ def test_pr53_a_report_without_paired_writes_the_library_rendering_and_the_latti
             reference[row.config_hash] = (rise, "rise")
         elif fall is not None and row.events_a == row.n_a:
             reference[row.config_hash] = (fall, "fall")
+        elif rise is not None and rise >= row.events_a / row.n_a:
+            # From 0.7.2: a limit one way only is read too, at the larger of that limit and the
+            # room of the way the condition cannot catch (here the limit).
+            reference[row.config_hash] = (rise, "rise")
     top = max(v for v, _ in reference.values())
     assert abs(fell.max_mde_unchanged - top) <= 1e-4 + 1e-12, (fell.max_mde_unchanged, top)
     worst = cells.set_index("config_hash").loc[fell.max_mde_unchanged_cell]

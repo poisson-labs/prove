@@ -1944,7 +1944,15 @@ def test_ls11_the_panels_mde_unchanged_is_the_honesty_number_character_for_chara
             # PF4 (PF4.5, PF4.17): labelled above the runs' recorded threshold, not at 0.50.
             labelled = block["value"] > threshold
             fields = dict(where=block["where"], n_a=cell["n_a"], n_b=cell["n_b"], mde=block["text"])
-            assert entry["limit"] == {"label": "too small to tell" if labelled else None, "mde": block["text"], "where": block["where"], "line": (LIMIT_LINE_LABELLED if labelled else LIMIT_LINE).format(**fields)}, (p.name, entry["limit"])
+            line = (LIMIT_LINE_LABELLED if labelled else LIMIT_LINE).format(**fields)
+            if cell["mde"] is None and cell["mde_rise"] is None:
+                # From 0.7.2: a condition with a limit on a fall only can hold the number; the
+                # line says which way it could see, and that it could see no rise.
+                assert cell["mde_fall"] == block["value"], (p.name, cell)
+                rise = f"could only have seen a rise of {block['text']}pp or more"
+                assert rise in line
+                line = line.replace(rise, f"could only have seen a fall of {block['text']}pp or more, and no rise: {cell['mde_note']}")
+            assert entry["limit"] == {"label": "too small to tell" if labelled else None, "mde": block["text"], "where": block["where"], "line": line}, (p.name, entry["limit"])
             seen.add("labelled" if labelled else "bare")
     # PF4.27: the fixtures reach the no-limit case too.
     assert seen == {"nan", "labelled", "bare", "none"}, seen

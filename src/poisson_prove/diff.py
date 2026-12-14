@@ -920,9 +920,11 @@ class EventDiff:
     the design facts when a condition cannot be flagged alone.
 
     ``max_mde_unchanged`` is the largest limit over the conditions that did not move, read as
-    "none of them could have hidden a change larger than this". A condition that did not move and
-    has no limit could have hidden a change of any size, so with one among them the value is NaN
-    (null in a document), ``max_mde_unchanged_cell`` names the first such condition, and
+    "none of them could have hidden a change larger than this". A condition with a limit one way
+    and none the other (its ``mde`` is null) enters with the larger of that limit and the room of
+    the way it cannot catch, the most it could have hidden. A condition with no limit in either
+    direction could have hidden a change of any size, so with one among the unchanged the value
+    is NaN (null in a document), ``max_mde_unchanged_cell`` names the first such condition, and
     ``n_unchanged_without_limit`` counts them, which tells that null from the null of an event
     whose every condition moved."""
 
@@ -943,7 +945,8 @@ class EventDiff:
     n_unflaggable: int = 0
     together_needed: int | None = None
     replicates_for_lone_flag: int | None = None
-    #: The conditions that did not move and have no limit; read from the cells when not given.
+    #: The conditions that did not move and have no limit in either direction; read from the
+    #: cells when not given.
     n_unchanged_without_limit: int | None = None
     #: Under the paired test, each condition's matched pairs: ``config_hash`` to the pairs in which
     #: A had the event, those in which B had it, and how many there are. The shares count these.
@@ -958,7 +961,11 @@ class EventDiff:
             object.__setattr__(self, "n_lower", directions.count(_verdict.LOWER))
         if self.n_unchanged_without_limit is None:
             quiet = self.cells[self.cells["verdict"] == "unchanged"] if len(self.cells) else None
-            without = 0 if quiet is None else int(quiet["mde"].isna().sum())
+            without = 0
+            if quiet is not None and {"mde_rise", "mde_fall"} <= set(quiet.columns):
+                without = int((quiet["mde_rise"].isna() & quiet["mde_fall"].isna()).sum())
+            elif quiet is not None:
+                without = int(quiet["mde"].isna().sum())
             object.__setattr__(self, "n_unchanged_without_limit", without)
 
     def words(self) -> tuple[str, str]:
@@ -2012,6 +2019,8 @@ def _set_limits(
                 "mde_rise_verdict": at_verdict.rise.value,
                 "mde_fall_verdict": at_verdict.fall.value,
                 "competing_shift": None,
+                # Not a column: what ``max_mde_unchanged`` reads for a row that did not move.
+                "_hidden": limits.largest_hidden(),
             }
         )
         out.append(at_verdict)
@@ -2043,15 +2052,15 @@ def _event_diff(
     directions = [r["direction"] for r in rows]
     unchanged = [r for r in rows if r["direction"] == _verdict.UNCHANGED]
     limits = [r["mde"] for r in rows if not math.isnan(r["mde"])]
-    quiet = [r for r in unchanged if not math.isnan(r["mde"])]
-    # An unchanged condition with no limit is above every number: no largest limit can be given
-    # for the unchanged conditions while one of them has none.
-    without = [r for r in unchanged if math.isnan(r["mde"])]
+    # What each unchanged condition could have hidden: its limit; for a condition with a limit one
+    # way only, the larger of that limit and the room of the way it cannot catch. A condition with
+    # no limit either way is above every number: no largest one can be given while there is one.
+    without = [r for r in unchanged if r["_hidden"] is None]
     if without:
         max_unchanged, where = math.nan, without[0]["config_hash"]
     else:
-        max_unchanged = max((r["mde"] for r in quiet), default=math.nan)
-        where = next((r["config_hash"] for r in quiet if r["mde"] == max_unchanged), None)
+        max_unchanged = max((r["_hidden"] for r in unchanged), default=math.nan)
+        where = next((r["config_hash"] for r in unchanged if r["_hidden"] == max_unchanged), None)
     unflaggable = [r for r in rows if not r["flaggable"]]
     n_higher, n_lower = directions.count(_verdict.HIGHER), directions.count(_verdict.LOWER)
     judged = {

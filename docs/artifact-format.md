@@ -323,8 +323,8 @@ saves what `diff --save` saves.
 | `n_higher`, `n_lower` | the direction counts |
 | `n_worse`, `n_safer`, `n_unchanged` | the judged counts; `n_worse` and `n_safer` are null when the kind is not known |
 | `n_holm_higher`, `n_holm_lower`, `n_holm_worse`, `n_holm_safer` | the counts that decided the word: the conditions that count for the verdict, by the direction each counts in |
-| `max_mde`, `max_mde_unchanged`, `max_mde_unchanged_cell` | the limits: the largest over every condition, the largest over the conditions that did not move, and the condition that has it. When a condition that did not move has no limit, `max_mde_unchanged` is null and the cell is the first such condition (from 0.7.2) |
-| `n_unchanged_without_limit` | the conditions that did not move and have no limit (from 0.7.2) |
+| `max_mde`, `max_mde_unchanged`, `max_mde_unchanged_cell` | the limits: the largest over every condition, the largest over the conditions that did not move, and the condition that has it. From 0.7.2 a condition that did not move and has a limit one way only enters `max_mde_unchanged` with the larger of that limit and the room of the way it cannot catch; when one has no limit in either direction, `max_mde_unchanged` is null and the cell is the first such condition |
+| `n_unchanged_without_limit` | the conditions that did not move and have no limit in either direction (from 0.7.2) |
 | `cause_specific` | true under log-rank |
 | `n_unflaggable`, `together_needed`, `replicates_for_lone_flag` | what the design could not flag |
 | `cells` | one per condition (below) |

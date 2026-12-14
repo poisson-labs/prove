@@ -42,14 +42,19 @@ of the same two runs reads the same conditions, with or without `--fail-on`, so 
 
 From 0.7.2 two values can differ from 0.7.1's, with no key renamed, removed or changed in type.
 An event's `max_mde_unchanged` is null in one more case: when a condition that did not move has
-no detection limit at all, since no number is then the largest limit of the unchanged conditions.
-It was the largest limit among the unchanged conditions that had one. `max_mde_unchanged_cell`
-names the first such condition, and the new `n_unchanged_without_limit` counts them, so a reader
-tells that null from the null of an event whose every condition moved. And a comparison of two
+no detection limit in either direction, since no number is then the largest limit of the
+unchanged conditions. `max_mde_unchanged_cell` names the first such condition, and the new
+`n_unchanged_without_limit` counts them, so a reader tells that null from the null of an event
+whose every condition moved. And a condition that did not move and has a limit one way only (a
+rate of 0.01 has a limit on a rise and none on a fall, and its `mde` is null) now enters the
+number, with the larger of that limit and the room of the way it cannot catch: 0.7.1 left such a
+condition out, so the number can be larger than 0.7.1's. And a comparison of two
 runs whose horizons differ reads an episode that reached the shorter horizon as still running
 there, in both runs, where 0.7.1 counted an ending on the shorter horizon: every count, share,
 p-value, limit, `truncated` and the verdict of such a comparison can differ, and it carries the
-two new keys `horizon_a` and `horizon_b`. A comparison of two runs with one horizon is unchanged.
+two new keys `horizon_a` and `horizon_b`. A reader that recounts a cell's `n01` and `n10` from
+`conversations.pairs` counts an ending on `horizon` only in a document without `horizon_a`. A
+comparison of two runs with one horizon is unchanged.
 A check of the same two runs follows the comparison in both cases.
 
 ## The named keys
@@ -96,8 +101,8 @@ Printed by `poisson-prove diff --json`.
 | `by_event.<event>.n_safer`, `.n_worse` | whole number, or null when `kind` is null | always |
 | `by_event.<event>.n_unchanged`, `.n_higher`, `.n_lower` | whole number | always |
 | `by_event.<event>.max_mde` | number or null | always |
-| `by_event.<event>.max_mde_unchanged` | number or null: the largest detection limit over the conditions that did not move; null when every condition moved, and, from 0.7.2, when a condition that did not move has no limit | always |
-| `by_event.<event>.n_unchanged_without_limit` | whole number: the conditions that did not move and have no detection limit; above 0 exactly when `max_mde_unchanged` is null for that reason | always; from 0.7.2 |
+| `by_event.<event>.max_mde_unchanged` | number or null: the largest detection limit over the conditions that did not move, a condition with a limit one way only counted (from 0.7.2) at the larger of that limit and the room of the way it cannot catch; null when every condition moved, and, from 0.7.2, when a condition that did not move has no limit in either direction | always |
+| `by_event.<event>.n_unchanged_without_limit` | whole number: the conditions that did not move and have no detection limit in either direction; above 0 exactly when `max_mde_unchanged` is null for that reason | always; from 0.7.2 |
 | `by_event.<event>.cells` | list: one item per condition both runs have, in the order of `config_hash` | always |
 | cell `config` | object: each axis name to its value | always |
 | cell `config_hash` | string: 16 hex characters | always |

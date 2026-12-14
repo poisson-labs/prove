@@ -128,18 +128,32 @@ def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
         return {"label": None, "mde": None, "where": None, "line": line}
     cell = next(c for c in panel["cells"] if c["coords"] == block["where"])
     where, n_a, n_b, mde = block["where"], cell["n_a"], cell["n_b"], block["text"]
+    seen = f"could only have seen a rise of {mde}pp or more"
+    if cell.get("mde") is None and cell.get("mde_rise") is None and cell.get("mde_note"):
+        # A limit on a fall and none on a rise: the number is the fall's, or the room of the rise
+        # the condition could not catch when that is larger.
+        if cell.get("mde_fall") == block["value"]:
+            seen = (
+                f"could only have seen a fall of {mde}pp or more, and no rise: {cell['mde_note']}"
+            )
+        else:
+            seen = f"could have hidden a rise of up to {mde}pp: {cell['mde_note']}"
+    elif (
+        cell.get("mde") is None and cell.get("mde_note") and cell.get("mde_rise") != block["value"]
+    ):
+        seen = f"could have hidden a fall of up to {mde}pp: {cell['mde_note']}"
     if block["value"] > threshold:
         label: str | None = _TOO_SMALL_LABEL
         line = (
             f"Too small to tell: the least sensitive condition among those this run did not call "
-            f"a change ({where}, n = {n_a}/{n_b}) could only have seen a rise of {mde}pp or more. "
+            f"a change ({where}, n = {n_a}/{n_b}) {seen}. "
             "Below that, this run cannot tell a change from none."
         )
     else:
         label = None
         line = (
             f"The least sensitive condition among those this run did not call a change ({where}, "
-            f"n = {n_a}/{n_b}) could only have seen a rise of {mde}pp or more."
+            f"n = {n_a}/{n_b}) {seen}."
         )
     return {"label": label, "mde": mde, "where": where, "line": line}
 

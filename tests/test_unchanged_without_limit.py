@@ -197,3 +197,22 @@ def test_the_reports_line_gives_the_number_and_its_direction_for_a_one_way_condi
     points = round(100 * multi.by_event["failed"].max_mde_unchanged)
     assert first.startswith("Worst-powered unchanged cell (cell=rare, n=100/100) can only detect a "), first
     assert f"can only detect a {points}pp rise." in first, first
+
+
+def test_the_reports_line_makes_no_claim_about_rises_for_a_condition_that_could_catch_none() -> None:
+    """At 99 failures in 100 a fall has a limit and no rise could be caught. The line is about what
+    a count of rises rests on, so it says what the condition could see and that it could see no
+    rise, and names no count."""
+    from poisson_prove.report import ReportSpec, build_multi_report
+
+    cells = {"huge": (1000, 200), "nearly_all": (100, 99)}
+    multi = _compare(cells, cells)
+    ev = multi.by_event["failed"]
+    assert ev.max_mde_unchanged_cell == config_hash({"cell": "nearly_all"}) and ev.n_unchanged_without_limit == 0
+    report = build_multi_report(multi, ReportSpec(title="t", x_axis="cell"), manifests=(_manifest("a"), _manifest("b")))
+    first = report.panels["failed"].honesty.splitlines()[0]
+    points = round(100 * ev.max_mde_unchanged)
+    assert first == (
+        f"Least sensitive unchanged condition (cell=nearly_all, n=100/100) can only detect a {points}pp fall "
+        "and could see no rise: none detectable."
+    ), first

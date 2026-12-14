@@ -665,9 +665,20 @@ def test_a2_diff_result_reports_max_mde_unchanged_on_golden(golden: DiffResult, 
 def test_a2_event_diff_reports_max_mde_unchanged_on_golden(multi_tripped: MultiDiffResult) -> None:
     ev = multi_tripped.by_event[EVENT]
     top, attaining = _expected_unchanged(ev.cells)
-    assert ev.max_mde_unchanged == top
-    assert ev.max_mde_unchanged_cell in attaining
-    assert ev.max_mde_unchanged <= ev.max_mde
+    # From 0.7.2 an unchanged condition with a limit one way only (its ``mde`` is NaN) is read
+    # too, at the larger of that limit and the room of the way it cannot catch. Three of the
+    # lattice's unchanged conditions are such, and one of them has the largest number.
+    unchanged = ev.cells[ev.cells["verdict"] == "unchanged"]
+    one_way = unchanged[unchanged["mde"].isna()]
+    assert len(one_way) == 3 and (one_way["mde_rise"].notna() ^ one_way["mde_fall"].notna()).all()
+    hidden = {}
+    for r in one_way.itertuples():
+        base = r.events_a / r.n_a
+        hidden[r.config_hash] = max(float(r.mde_rise), base) if pd.notna(r.mde_rise) else max(float(r.mde_fall), 1.0 - base)
+    assert max(hidden.values()) > top
+    assert ev.max_mde_unchanged == max(hidden.values())
+    assert hidden[ev.max_mde_unchanged_cell] == ev.max_mde_unchanged
+    assert ev.n_unchanged_without_limit == 0
     assert ev.max_mde == float(ev.cells["mde"].max())
 
 
@@ -1304,10 +1315,11 @@ def test_a18_unit_mismatch_is_checked_before_any_event() -> None:
 
 
 def test_a18_horizon_truncation_applies_once_to_both_runs() -> None:
-    # A (horizon 5): a timeout at t=4 and a violation at t=4 both lie above the shared
-    # horizon 3 and are re-censored; the rest sit at or below 3. B (horizon 3): nothing
-    # above 3. Two events tested, but exactly two rows truncated, and neither re-censored
-    # row counts as an event of any kind.
+    # The horizons differ (5 and 3), so a row that reached the shared horizon 3 is re-censored
+    # with the rows past it, in both runs. A: the timeout and the violation at t=4, and the
+    # timeout and the completion at t=3. B: its timeout, its violation and two completions, all
+    # at t=3. Two events tested, but each row is truncated once, eight in all, and no
+    # re-censored row counts as an event of any kind: only A's violation at t=2 is left.
     a = _raw(
         {"c": [("timeout", 4.0), ("violated", 4.0), ("timeout", 3.0), ("violated", 2.0), ("completed", 3.0), ("completed", 1.0)]},
         horizon=5.0,
@@ -1318,11 +1330,12 @@ def test_a18_horizon_truncation_applies_once_to_both_runs() -> None:
     )
     result = _multi(a, b, ["timeout", "violated"])
     assert result.horizon == 3.0
-    assert result.truncated == 2
+    assert result.truncated == 8
+    assert (result.horizon_a, result.horizon_b) == (5.0, 3.0)
     timeout = result.by_event["timeout"].cells.iloc[0]
     violated = result.by_event["violated"].cells.iloc[0]
-    assert timeout["n_a"] == 6 and timeout["events_a"] == 1 and timeout["events_b"] == 1
-    assert violated["n_a"] == 6 and violated["events_a"] == 1 and violated["events_b"] == 1
+    assert timeout["n_a"] == 6 and timeout["events_a"] == 0 and timeout["events_b"] == 0
+    assert violated["n_a"] == 6 and violated["events_a"] == 1 and violated["events_b"] == 0
 
 
 def test_a18_no_truncation_when_horizons_match(multi_tripped: MultiDiffResult) -> None:

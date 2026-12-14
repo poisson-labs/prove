@@ -1493,6 +1493,13 @@ def ref_worst_unchanged(ev: Any, level: float) -> tuple[float, str]:
             return rise, rise, fall
         if fall is not None and no_rise:
             return fall, rise, fall
+        # From 0.7.2: a limit one way only is read at the larger of that limit and the room of the
+        # way the condition cannot catch.
+        base = row.events_a / row.n_a
+        if rise is not None:
+            return max(rise, base), rise, fall
+        if fall is not None:
+            return max(fall, 1.0 - base), rise, fall
         return None, rise, fall
 
     unchanged = [row for row in ev.cells.itertuples(index=False) if row.direction == "unchanged"]

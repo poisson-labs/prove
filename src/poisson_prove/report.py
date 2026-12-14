@@ -308,6 +308,10 @@ class Cell:
     #: The way the condition's limit goes, ``rise`` or ``fall``; None on a single-event
     #: report.
     mde_way: str | None = None
+    #: Each direction's own limit, None where that direction has none; both None on a
+    #: single-event report.
+    mde_rise: float | None = None
+    mde_fall: float | None = None
 
 
 @dataclass(frozen=True)
@@ -528,24 +532,37 @@ def _diff_cell(coords: tuple[object, ...], r: dict[str, Any]) -> Cell:
         mde=float(r["mde"]),
         mde_note=r.get("mde_note") if isinstance(r.get("mde_note"), str) else None,
         mde_way=_way_of(r),
+        mde_rise=_number(r.get("mde_rise")),
+        mde_fall=_number(r.get("mde_fall")),
     )
+
+
+def _number(value: Any) -> float | None:
+    missing = value is None or (isinstance(value, float) and math.isnan(value))
+    return None if missing else float(value)
 
 
 def _way_of(r: Mapping[str, Any]) -> str | None:
     """Which direction a cell's one limit is: the rise's or the fall's, whichever it
     equals, the rise first; None when the cell has no limit or carries no directions."""
-
-    def number(value: Any) -> float | None:
-        missing = value is None or (isinstance(value, float) and math.isnan(value))
-        return None if missing else float(value)
-
-    mde = number(r.get("mde"))
+    mde = _number(r.get("mde"))
     if mde is None:
         return None
     for way in ("rise", "fall"):
-        if number(r.get(f"mde_{way}")) == mde:
+        if _number(r.get(f"mde_{way}")) == mde:
             return way
     return None
+
+
+def _one_way(cell: Cell, value: float) -> tuple[str, bool]:
+    """For a cell with a limit one way and none the other, named for ``value``: the direction
+    ``value`` is about, and whether it is the room of the direction the cell cannot catch (True)
+    and not the limit of the one it can (False)."""
+    if cell.mde_rise is not None and cell.mde_rise == value:
+        return "rise", False
+    if cell.mde_fall is not None and cell.mde_fall == value:
+        return "fall", False
+    return ("rise" if cell.mde_rise is None else "fall"), True
 
 
 def _mde_key(c: Cell) -> float:
@@ -684,7 +701,8 @@ def _honesty(
     unchanged = [c for c in present if c.verdict == "unchanged"]
     without = [c for c in unchanged if c.mde_note is not None and math.isnan(c.mde)]
     if unchanged and math.isnan(max_mde_unchanged) and without:
-        cell = without[0]
+        # The comparison names the first condition with no limit in either direction.
+        cell = next((c for c in without if c.config_hash == max_mde_unchanged_cell), without[0])
         first = (
             f"Least sensitive unchanged condition ({_coord_text(spec, cell)}, "
             f"n={_fmt(cell.n_a, 'int')}/{_fmt(cell.n_b, 'int')}) has no limit: {cell.mde_note}."
@@ -702,13 +720,35 @@ def _honesty(
         if not named:
             named = [max(unchanged, key=_mde_key)]
         cell = named[0]
+        way, room = cell.mde_way or "rise", False
+        if math.isnan(cell.mde) and (cell.mde_rise is not None or cell.mde_fall is not None):
+            # A limit one way and none the other: the number is that limit or, when it is larger,
+            # the room of the way the cell cannot catch.
+            way, room = _one_way(cell, max_mde_unchanged)
         first = (
             f"Worst-powered unchanged cell ({_coord_text(spec, cell)}, n={_fmt(cell.n_a, 'int')}/"
             f"{_fmt(cell.n_b, 'int')}) can only detect a "
-            f"{_fmt(max_mde_unchanged, 'pp0')}{_pp()} {cell.mde_way or 'rise'}. "
+            f"{_fmt(max_mde_unchanged, 'pp0')}{_pp()} {way}. "
             f'"{n_worse} worse" is an honest claim only above that.'
         )
-        if cell.mde_note is not None and cell.mde_note.startswith("none detectable"):
+        if room or (math.isnan(cell.mde) and way == "fall"):
+            # The claim is about rises, and this cell could catch none: say what it could see and
+            # what it could not, and make no claim.
+            points = f"{_fmt(max_mde_unchanged, 'pp0')}{_pp()}"
+            reach = (
+                f"could have hidden a {way} of up to {points}: {cell.mde_note}"
+                if room
+                else f"can only detect a {points} fall and could see no rise: {cell.mde_note}"
+            )
+            first = (
+                f"Least sensitive unchanged condition ({_coord_text(spec, cell)}, "
+                f"n={_fmt(cell.n_a, 'int')}/{_fmt(cell.n_b, 'int')}) {reach}."
+            )
+        if (
+            not math.isnan(cell.mde)
+            and cell.mde_note is not None
+            and cell.mde_note.startswith("none detectable")
+        ):
             first = (
                 f"Least sensitive unchanged condition ({_coord_text(spec, cell)}, "
                 f"n={_fmt(cell.n_a, 'int')}/{_fmt(cell.n_b, 'int')}) could see no rise: "
