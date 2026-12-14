@@ -830,10 +830,15 @@ def _is_observation(key: str, value: Any) -> bool:
     in step at every limit: a value cut at a lowered sweep limit is a small wrapper, well under
     the routing size, and would otherwise ride back into the envelope. The two routing stamps
     are excluded by name and never by size -- a large stamp is still a stamp.
+
+    A key is read by its current spelling: one under the prefix the earlier builds used is routed
+    as the same key under ``poisson_prove.``, on every span and not only on an imported one. The
+    key itself is not renamed here.
     """
-    if key in OBSERVATION_KEYS:
+    current = _current_span_key(key)
+    if current in OBSERVATION_KEYS:
         return True
-    if key in _ROUTING_STAMPS:
+    if current in _ROUTING_STAMPS:
         return False
     return _is_wrapper(value) or len(_byte_form(value)) > OBSERVATION_ROUTING_BYTES
 
@@ -848,7 +853,7 @@ def _cut_span(span: Span, limit: int) -> Span:
             fields[name] = _wrap(value, limit)
     attrs = dict(span.attrs)
     for key, value in span.attrs.items():
-        if key in _ROUTING_STAMPS or _is_wrapper(value):
+        if _current_span_key(key) in _ROUTING_STAMPS or _is_wrapper(value):
             continue
         if len(_byte_form(value)) > limit:
             attrs[key] = _wrap(value, limit)

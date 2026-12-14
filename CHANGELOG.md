@@ -4,6 +4,18 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.7.2 — Unreleased
+
+### Fixed
+
+- A span attribute under the prefix the earlier private builds used is stored as the same key
+  under `poisson_prove.` on every span, not only on one imported from OpenTelemetry. On a span
+  made with `record()`, or in a trace a rollout returns, the log-probabilities key under that
+  prefix stayed in the stored envelope, where `poisson_prove.logprobs` is stored with the
+  observation bodies; it is now stored with them too, and the run and episode stamps under that
+  prefix stay in the envelope whatever their size, as `poisson_prove.run_id` and
+  `poisson_prove.episode` do. The key keeps the name it was given.
+
 ## 0.7.1 — 2026-12-11
 
 ### Added

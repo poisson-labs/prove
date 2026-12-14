@@ -471,6 +471,9 @@ What stays in `attrs`: every attribute but those below.
   anything else by its JSON. A key ending in `.` stands for every key under it and not for the bare
   key: a bare `gen_ai.prompt` stays unless its size routes it out.
 - The two `stays` rows, the routing stamps, stay whatever their size.
+- On every span, a key under the prefix the earlier private builds used is routed as the same key
+  under `poisson_prove.`: `logprobs` is routed out, and the two routing stamps stay. A span made
+  with `record()` keeps such a key under the name it was given.
 
 So a short attribute such as `poisson.simulated_user`, `tool.name`, `graph.node.id` or
 `agent.name` stays, unless the run's own `max_observation_bytes` cuts it.
