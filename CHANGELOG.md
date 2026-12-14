@@ -4,6 +4,18 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.7.2 — Unreleased
+
+### Fixed
+
+- The `verdict rule` line under a comparison's verdict gives the count Holm's step-down ran over.
+  The verdict has counted a condition over a rise and a fall of every row since 0.7.0, twice as
+  many tests as there are rows, and the line still gave the number of rows: with 18 rows it said
+  "Holm, q 0.05 over 18 tests" and now says "Holm, q 0.05 over 36 one-sided tests, a rise and a
+  fall for each of the 18 rows". Only the line changed, on every face that prints it (`diff`,
+  `check`, `report.md`, the page and the terminal app); no verdict, count or key did. The line's
+  second half, the flags' false discovery rate over the rows, was right and is as it was.
+
 ## 0.7.1 — 2026-12-11
 
 ### Added

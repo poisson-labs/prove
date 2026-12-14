@@ -25,13 +25,13 @@ poisson-prove · condition  task_id checkout · tool_fail_rate 0.3              
   event   timeout, its kind not declared; the smallest possible p is 1.6e-30, so a flag can be raised                   
                                                                                                                         
   compared  mock-agent@v0 2026-10-14 a → b (<comparison-id>)                                                               
-  rule      the verdict counts changes at the family-wise level (Holm, q 0.05 over 18 tests); a condition's flag is     
-            Benjamini-Hochberg's, at the false discovery rate q 0.05 over 18 tests                                      
+  rule      the verdict counts changes at the family-wise level (Holm, q 0.05 over 36 one-sided tests, a rise and a fall
+            for each of the 18 rows); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05    
+            over 18 tests                                                                                               
   8 more lines above the table: m shows them                                                                            
 › episodes  before  26 ended in violated  mock-agent@v0 2026-10-14 a (20261014T035339Z-1add)                            
   episodes  after   1 ended in violated  mock-agent@v0 2026-10-14 b (20261014T035345Z-8381)                             
-  episodes  before  1 ended in timeout  mock-agent@v0 2026-10-14 a (20261014T035339Z-1add)                              
-  episodes  after   0 ended in timeout  mock-agent@v0 2026-10-14 b (20261014T035345Z-8381)                              
+  ↓ 2 more                                                                                                              
                                                                                                                         
   chart  comparisons/<comparison-id>/1ad7c42d72bbb09d/incidence-violated.html                                          
   chart  comparisons/<comparison-id>/1ad7c42d72bbb09d/incidence-timeout.html                                           
@@ -68,11 +68,11 @@ DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
   DDDDDDDD                                                                                                              
   DDDD                                                                                                                  
                                                                                                                         
+                                                                                                                        
   DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD                                                                            
 VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV
                                                                                                                         
-                                                                                                                        
-                                                                                                                        
+  DDDDDDDD                                                                                                              
                                                                                                                         
   DDDDD                                                                                                                 
   DDDDD                                                                                                                 

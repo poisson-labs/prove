@@ -150,12 +150,19 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
     """The facts under the verdict, ``(label, text)`` in order. ``names`` maps a run's id to the
     name it goes by, for the peeking caveat."""
     m, q = multi.n_tests, f"{multi.q:g}"
+    # Holm's step-down runs over a rise and a fall of every row, so its family is twice the rows;
+    # Benjamini-Hochberg's is the rows' two-sided tests.
+    each = (
+        "the one row's rise and its fall"
+        if m == 1
+        else f"a rise and a fall for each of the {m} rows"
+    )
     out = [
         (
             "verdict rule",
-            f"the verdict counts changes at the family-wise level (Holm, q {q} over {m} tests); "
-            f"a condition's flag is Benjamini-Hochberg's, at the false discovery rate q {q} over "
-            f"{m} tests",
+            f"the verdict counts changes at the family-wise level (Holm, q {q} over {2 * m} "
+            f"one-sided tests, {each}); a condition's flag is Benjamini-Hochberg's, at the false "
+            f"discovery rate q {q} over {m} tests",
         )
     ]
     if multi.n_flagged_only:
