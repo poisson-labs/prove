@@ -360,10 +360,12 @@ RESUME = ("--store", "store", "sweep", "prove.toml", "--resume", "--target", "he
 POINTS = {"first-rollout": 1, "mid-batch": 7, "batch-edge": 5, "last-rollout": 12}
 
 
-def stopped_resumed_and_once(tmp_path: Path, at: int, more: tuple[str, ...], started_with: tuple[str, ...] = ()) -> None:
+def stopped_resumed_and_once(
+    tmp_path: Path, at: int, more: tuple[str, ...], started_with: tuple[str, ...] = (), signame: str = "SIGTERM"
+) -> None:
     stopped, once = tmp_path / "stopped", tmp_path / "once"
     folder(stopped, replicates=6)
-    code, child = stop(stopped, [*SWEEP, "--batch-size", "4", *more, *started_with], "SIGTERM", HOLD_AT=str(at))
+    code, child = stop(stopped, [*SWEEP, "--batch-size", "4", *more, *started_with], signame, HOLD_AT=str(at))
     assert code == 130, (code, child.report())
     run_id = the_run(stopped)
     salt = the_store(stopped).manifest(run_id).run_salt
@@ -389,9 +391,10 @@ def test_sr13_a_sweep_stopped_and_resumed_holds_the_rows_of_the_sweep_run_once(
 
 
 def test_sr13_a_resume_runs_the_replicates_the_sweep_was_started_with(tmp_path: Path) -> None:
-    """Started with ``--replicates 9`` over a file that says 6, stopped, and resumed with a plain
-    ``sweep --resume``: the eighteen rows of the sweep run once with ``--replicates 9``."""
-    stopped_resumed_and_once(tmp_path, 7, (), ("--replicates", "9"))
+    """Started with ``--replicates 9`` over a file that says 6, stopped with Ctrl-C, and resumed
+    with a plain ``sweep --resume``: the eighteen rows of the sweep run once with ``--replicates 9``.
+    Ctrl-C, so that this case holds the replicates alone; the cases above hold the other signals."""
+    stopped_resumed_and_once(tmp_path, 7, (), ("--replicates", "9"), "SIGINT")
     (run_id,) = run_ids(tmp_path / "stopped")
     assert the_store(tmp_path / "stopped").count(run_id) == 18
 
