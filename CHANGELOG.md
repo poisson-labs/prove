@@ -73,6 +73,32 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ### Fixed
 
+- `[chaos]` reaches a client built on `httpx2`, which is what openai 3 sends through. The fault
+  hooks covered only `httpx`, so a faulted sweep of an agent on openai 3's own client ran with
+  nothing injected and exited 0 when the process had `httpx` loaded as well, and stopped with an
+  unexpected failure that named only `httpx` when it had not. The hooks now go on `httpx` and on
+  `httpx2`, the sync and the async client of each, whichever the process has loaded, and on one
+  loaded after the sweep started at the next `position()`. A process that has loaded neither when
+  the sweep starts is still stopped (exit 3), and the line in the errors log names both.
+  `docs/fault-injection.md` lists the clients a fault reaches; `"openai<3"` is no longer needed to
+  use `[chaos]`. ([#71](https://github.com/poisson-labs/prove/issues/71))
+- A Modal sweep whose container runs another version of Prove is refused with one `error:` line
+  that names both versions and what to change in the image (exit 3, nothing stored, nothing tried
+  again). This happens when the image installs a `poisson-prove` of its own that the container
+  imports ahead of the copy this machine sends. Before, the container read each batch by its own
+  version's rules: it answered with a traceback that was retried and then stored as an errored
+  conversation for every one in the batch (`capture payload has unknown field(s)` for a
+  `[capture]` table with `max_observation_bytes = "none"`), or ran unnoticed where the two
+  versions happened to agree. A container older than 0.7.2 cannot say its version, and the line
+  says it is older. ([#134](https://github.com/poisson-labs/prove/issues/134))
+- The setup skill (`poisson-prove init --agent`) says three things it left unsaid. Step 5: the
+  check sizes both sweeps of the loop, the first and the one paired with it, and its replicates
+  are never lowered because the first alone would pass. Step 3: each axis multiplies the rollouts
+  of both sweeps, so the skill writes the smallest design that answers what was asked, and the
+  hand-over gives each axis with its factor. The hand-over: the comparison leaves out an outcome
+  declared neither a failure nor a success unless it is named with `--event`. Only the skill's
+  text and `docs/setup-with-your-agent.md` change; a skill already written into a repository
+  keeps its text until `init --agent --force` replaces it. ([#135](https://github.com/poisson-labs/prove/issues/135))
 - Two writers appending to one run at the same moment no longer lose rows. `Store.append` named
   its part one past the highest it had read and renamed a shared temporary file into place, so
   two writers (two processes, or two `Store` objects, such as a sweep and a `--resume` of the
