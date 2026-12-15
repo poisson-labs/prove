@@ -83,6 +83,17 @@ python = "3.11"
 pip = ["openai>=2.20"]
 ```
 
+This machine and the containers must run the same version of Prove. Prove sends this machine's
+copy of itself to the container, so they do unless the image installs a `poisson-prove` of its own
+(in its Dockerfile, or under `pip` in `[modal.image]`) that the container imports first. Each
+batch carries this machine's version, and a container at another version refuses it: the sweep
+ends with one `error:` line that names both versions and says to take `poisson-prove` out of the
+image or pin it to this machine's version (exit 3; no conversation is stored, and nothing is tried
+again). A container older than 0.7.2 does not report its version, and the line says so. Before
+0.7.2 such a container answered each batch with a traceback, stored as an errored conversation
+for every one in the batch, for example `capture payload has unknown field(s)` under a
+`[capture]` table with `max_observation_bytes = "none"`.
+
 A Modal sweep first checks that this machine is signed in to Modal. The check asks Modal's own
 client whether a sign-in is there; it does not read the token and never shows it. A machine that
 is not signed in is refused before anything starts, with the one command that fixes it:
