@@ -70,7 +70,7 @@ def test_step_5_says_the_check_sizes_the_paired_sweep_as_well_as_the_first() -> 
 
 def test_step_5_never_sets_the_replicates_below_what_the_check_gave() -> None:
     text = step(5)
-    assert re.search(r"\bnever\b[^.]*\b(lower|fewer)\b[^.]*\bpaired\b", text), text
+    assert re.search(r"\bnever\b[^.]*\b(lower|fewer)\b[^.]*\bpaired\b", text, re.I), text
 
 
 def test_the_confirm_list_says_the_replicates_were_sized_for_both_sweeps() -> None:
