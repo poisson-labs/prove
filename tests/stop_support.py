@@ -12,9 +12,10 @@ forked child inherits it, and the reading end reaches end-of-file only when the 
 own, and is steered by environment variables, so one file serves every test:
 
 - ``HOLD_AT=n``: call ``n`` writes its pid to ``marker.txt`` and then holds as ``HOLD_HOW`` says:
-  ``sleep`` (ten minutes), ``swallow`` (catches whatever interrupts the sleep and returns an
-  Episode), ``wrap`` (turns it into a ``RuntimeError``), ``release`` (returns once the file
-  ``release`` exists), ``spawn`` (starts ``sleep 600``, writes that pid to ``spawned.txt``, sleeps).
+  ``sleep`` (ten minutes, in short steps), ``swallow`` (catches whatever interrupts the sleep and
+  returns an Episode), ``wrap`` (turns it into a ``RuntimeError``), ``release`` (returns once the
+  file ``release`` exists), ``spawn`` (starts ``sleep 600``, writes that pid to ``spawned.txt``,
+  sleeps).
 - ``SIGNAL_AT=n:SIGNAME``: call ``n`` sends the signal to its own process, then sleeps
   ``SIGNAL_THEN`` seconds (default 2) and returns its Episode.
 - ``ERR_AT=3,5``: those calls raise ``ValueError``. ``EXIT_AT=n:code``: ``sys.exit``.
@@ -117,6 +118,15 @@ if os.environ.get("TAKE"):
     _TAKE = _Take()
 
 
+def _sleep(seconds=600.0):
+    """Sleep in short steps. A signal that Python has taken but whose handler has not yet run
+    when a sleep begins is acted on only when that sleep returns: at the next step, a twentieth
+    of a second later, where one long sleep would run to its end."""
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        time.sleep(0.05)
+
+
 def _hold(cfg, seed):
     how = os.environ.get("HOLD_HOW", "sleep")
     if os.environ.get("RECORD"):
@@ -139,16 +149,16 @@ def _hold(cfg, seed):
         return episode(cfg, seed)
     if how == "swallow":
         try:
-            time.sleep(600)
+            _sleep()
         except BaseException:
             pass
         return episode(cfg, seed)
     if how == "wrap":
         try:
-            time.sleep(600)
+            _sleep()
         except BaseException as exc:
             raise RuntimeError("the rollout turned its interrupt into this") from exc
-    time.sleep(600)
+    _sleep()
     return episode(cfg, seed)
 
 {at_import}

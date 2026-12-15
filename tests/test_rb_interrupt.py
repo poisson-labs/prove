@@ -76,7 +76,9 @@ def rollout(cfg, seed):
         {hold}
     return Episode(outcome="survived", t=1.0, horizon=1.0)
 """
-HOLD = "time.sleep(600)"
+#: Ten minutes in short steps: a signal Python took in the instant before one long sleep began
+#: would not be acted on until that sleep returned.
+HOLD = "for _ in range(12_000): time.sleep(0.05)"
 FLOOD = 'sys.stdout.write("x" * 4_000_000); sys.stdout.flush()'
 
 #: A fake of Modal's client, a package on the child's path: ``map`` runs Prove's container function
