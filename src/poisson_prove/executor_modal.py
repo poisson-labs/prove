@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import poisson_prove
 from poisson_prove import _cost, _look, _stop
 from poisson_prove._resolve import resolve, split_import_path
 from poisson_prove.capture import CaptureSpec, CaptureStatus, install
@@ -1077,8 +1078,49 @@ def _outer_timeout(options: ModalOptions) -> int:
     return int(min(max(seconds, 1.0), _MAX_OUTER_TIMEOUT_S))
 
 
-_MapItem = tuple[int, list[Job], str, float | None, dict[str, Any] | None, dict[str, Any] | None]
+_MapItem = tuple[
+    int, list[Job], str, float | None, dict[str, Any] | None, dict[str, Any] | None, str
+]
+"""One batch as it crosses to the container. The last value is this machine's version; a
+machine from before the version check sends the six before it and no more."""
 _MapOutput = tuple[int, list[Result] | None, str | None]
+
+#: The first version whose container compares versions. An older one reads a batch as six
+#: values and fails on the seventh.
+_VERSION_CHECK_SINCE = "0.7.2"
+#: How a container's answer starts when it refused the batch over its version. The sentence
+#: after it is whole, so a machine from before the check prints it as the batch's failure.
+_MISMATCH_MARK = "version mismatch: "
+_UNPACK_OF_SIX = "too many values to unpack (expected 6"
+
+
+class _VersionMismatch(ModalBackendError):
+    """This machine and the container run different versions: the sweep is refused, and no
+    batch is retried or stored."""
+
+
+def _mismatch_sentence(host: str, container: str | None) -> str:
+    """The refusal, the same words whichever side found it. ``container`` is None for a
+    container too old to say its version."""
+    theirs = (
+        f"runs {container}"
+        if container is not None
+        else f"runs an older one, from before {_VERSION_CHECK_SINCE}"
+    )
+    return (
+        f"this machine runs Poisson Prove {host} and the Modal container {theirs}: a sweep "
+        "needs the same version on both, because the container reads each batch as this "
+        "machine wrote it. The container imported a poisson-prove its image installed, ahead "
+        "of the copy this machine sends. Take poisson-prove out of the image (its Dockerfile, "
+        f"or pip under [modal.image]) or pin it there as poisson-prove=={host}, then run the "
+        "sweep again"
+    )
+
+
+def _from_before_the_check(exc: BaseException) -> bool:
+    """Whether a batch failed the way a container from before the version check fails on a
+    batch of seven values: unpacking it as six, before anything else runs."""
+    return isinstance(exc, ValueError) and _UNPACK_OF_SIX in str(exc)
 
 
 def _cap_blas_threads() -> None:
@@ -1100,7 +1142,7 @@ def _cap_blas_threads() -> None:
     threadpool_limits(limits=1, user_api="blas")
 
 
-def _container_batch(item: _MapItem) -> _MapOutput:
+def _container_batch(item: Sequence[Any]) -> _MapOutput:
     """The Modal function body. The batch index travels inside the item and comes back inside
     the output, because ``order_outputs=False`` loses position. A failure of the batch as a
     whole (a resolve error, for one) comes back as ``(k, None, traceback)`` so it keeps its
@@ -1109,11 +1151,20 @@ def _container_batch(item: _MapItem) -> _MapOutput:
     rides beside it for the same reason: the hooks belong to the container, and nothing else
     crosses the boundary.
 
+    The machine's version rides last, and a container at another version answers with the
+    refusal instead of running the batch: read by another version's rules, the batch would fail
+    on a field it does not know, or run with a table half read. A machine from before the check
+    sends no version and is answered as before.
+
     A run's workers share machines, and OpenBLAS (numpy and SciPy on Linux, and on macOS below
     numpy 2.0) starts a thread on every core in each process that names no thread count, so each
     worker caps its BLAS at one thread first, unless its environment names a count. The cap is
     the process's, so the forked child of a timed episode inherits it."""
-    k, jobs, import_path, episode_timeout, capture, chaos = item
+    k, jobs, import_path, episode_timeout, capture, chaos = item[:6]
+    host = item[6] if len(item) > 6 else None
+    own = poisson_prove.__version__
+    if host is not None and host != own:
+        return k, None, _MISMATCH_MARK + _mismatch_sentence(str(host), own)
     try:
         _cap_blas_threads()
         results = worker_batch(jobs, import_path, episode_timeout, capture=capture, chaos=chaos)
@@ -1129,6 +1180,9 @@ class _ModalMapper:
     output, so once the map is drained the indices that never came back are the failed
     batches; the stray exceptions are paired with them in arrival order (only their repr
     matters, and only once retries are exhausted).
+
+    A container at another version is not a failed batch: it raises ``_VersionMismatch`` out of
+    the map, which ends the sweep with nothing retried and nothing stored for it.
     """
 
     def __init__(
@@ -1156,6 +1210,7 @@ class _ModalMapper:
                 self.episode_timeout,
                 self.capture,
                 self.chaos,
+                poisson_prove.__version__,
             )
             for k, jobs in enumerate(batches)
         ]
@@ -1165,12 +1220,18 @@ class _ModalMapper:
         try:
             for payload in outputs:
                 if isinstance(payload, BaseException):
+                    if _from_before_the_check(payload):
+                        raise _VersionMismatch(
+                            _mismatch_sentence(poisson_prove.__version__, None)
+                        ) from payload
                     stray.append(payload)
                     continue
                 k, results, failure = payload
                 if k in seen:
                     continue
                 seen.add(k)
+                if results is None and str(failure).startswith(_MISMATCH_MARK):
+                    raise _VersionMismatch(str(failure)[len(_MISMATCH_MARK) :])
                 if results is None:
                     yield k, ModalBackendError(f"worker failed: {failure}")
                 else:

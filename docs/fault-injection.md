@@ -6,10 +6,19 @@ injects one such fault into the responses your agent's client receives, at a rat
 only where you say. Run the same spec with and without it, paired, and `diff` says per condition
 how much worse the fault made things.
 
-It needs no package of its own: Prove hooks the `httpx` client your agent's model client is built
-on (the OpenAI client is, up to openai 2), and the agent's code is not changed. openai 3 sends
-through `httpx2` instead, which Prove does not hook yet, so a fault does not reach an openai 3
-client: install `"openai<3"` beside the `agent` extra to use `[chaos]`
+It needs no package of its own, and the agent's code is not changed: Prove hooks the HTTP client
+library your agent's model client is built on. A fault reaches a Chat Completions request (a path
+with `/chat/completions`) sent through either of two libraries:
+
+| Library | Clients built on it | Reached |
+|---|---|---|
+| `httpx` | the OpenAI client up to openai 2; any client you hand an `httpx.Client` or `httpx.AsyncClient` | sync and async |
+| `httpx2` | the OpenAI client from openai 3 on, by default | sync and async |
+
+Whichever of the two your agent's process has loaded is hooked, and both when it has loaded both.
+A client built on anything else (`requests`, `aiohttp`, a transport of a provider's own) is not
+reached, and neither is a request to another path. Before 0.7.2 only `httpx` was hooked, so a
+fault did not reach an openai 3 client
 ([#71](https://github.com/poisson-labs/prove/issues/71)).
 
 ## Where a fault can land: `position()`
@@ -41,9 +50,11 @@ same places.
 
 A fault that cannot apply stops the sweep, never a quiet no-op. An unknown name is refused when
 the sweep is planned, `--dry-run` included (exit 1), and the refusal lists the names below. A
-faulted run whose process has no `httpx` client loaded passes `--dry-run` but stops the sweep
-before any episode runs, as an unexpected failure (exit 3) whose details are in
-`~/.cache/poisson-prove/errors.log`; nothing is stored.
+faulted run whose process has loaded neither `httpx` nor `httpx2` when the sweep starts passes
+`--dry-run` but stops the sweep before any episode runs, as an unexpected failure (exit 3) whose
+details are in `~/.cache/poisson-prove/errors.log`, where the line names both libraries; nothing
+is stored. Import your model client where the target's module is imported, so one of the two is
+loaded by then. A library loaded later, inside the rollout, is hooked at the next `position()`.
 A target path missing from a response, a mutation that changes nothing, or a streamed response at
 an eligible position fails the episode. The table is not part of the sweep's identity, so a faulted run
 paired with a clean one shares its seeds.
@@ -82,12 +93,12 @@ mutation itself. [NOTICE](../NOTICE) carries the attribution and its licence.
 ## An example
 
 A stand-in agent asks a stand-in model which tool to call. The model answers in process, through
-`httpx`'s own mock transport, so this runs with no key and no network. `"openai<3"` brings
-`httpx`, which openai 3 no longer does:
+`httpx`'s own mock transport, so this runs with no key and no network. The stand-in is built on
+`httpx`, which openai 3 no longer brings, so it is installed by name:
 
 <!-- docs-check: run -->
 ~~~bash
-pip install "poisson-prove[agent]" "openai<3"
+pip install "poisson-prove[agent]" httpx
 ~~~
 
 <!-- docs-check: file tool_agent.py -->

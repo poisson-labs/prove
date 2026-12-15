@@ -1,8 +1,10 @@
 """The injection seam: one declared fault, keyed on (logical step, attempt).
 
 The seam sits on the transport, below the target's own code. ``install()`` wraps
-``httpx.Client.send`` and ``httpx.AsyncClient.send``; ``injecting(spec, seed)`` scopes one
-episode; ``position(name, attempt)`` is the target's own declaration of where it is.
+``Client.send`` and ``AsyncClient.send`` of each client library the process has loaded, ``httpx``
+and ``httpx2`` (openai up to 2 sends through the first, openai 3 through the second);
+``injecting(spec, seed)`` scopes one episode; ``position(name, attempt)`` is the target's own
+declaration of where it is, and hooks a client library loaded since the seam was armed.
 Everything the applier does is Prove's -- the vocabulary it addresses is
 ``poisson_prove.chaos_catalog``'s, which carries the attribution.
 
@@ -25,9 +27,10 @@ injectable position are refused inside the episode. An injection that silently d
 produces a null result that reads as a measurement.
 
 **Core, and what that costs.** This module ships in core, so it may not import a network
-client and may not read the clock outside ``trace.py``. It reaches the client through
-``sys.modules["httpx"]`` -- the one the target already loaded, which is resolved before
-``install()`` on both execution paths -- and the clock through ``trace._span_clock()``.
+client and may not read the clock outside ``trace.py``. It reaches each client library through
+``sys.modules`` -- the one the target already loaded, which is resolved before ``install()`` on
+both execution paths, or loads before its first ``position()`` -- and the clock through
+``trace._span_clock()``.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ import hashlib
 import json
 import random
 import sys
+import threading
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -66,6 +70,9 @@ _FAULT_POSITION_KEY = "poisson_prove.fault.position"
 _NONE = "none"
 _CHAT_PATH = "/chat/completions"
 _HOOK_NAMES = ("sync", "async")
+#: The client libraries the seam hooks, by module name: ``httpx``, and ``httpx2``, which shares
+#: its client interface and is what openai 3 sends through.
+_CLIENT_MODULES = ("httpx", "httpx2")
 _API_ERROR_TEMPLATE = "[API ERROR] HTTP {code}: AgentFault injected server error."
 _DROP_CONTENT = "[TIMEOUT] Connection dropped. The server did not respond."
 _DEFAULT_TRUNCATE_RATIO = 0.5
@@ -147,8 +154,10 @@ _POSITION: contextvars.ContextVar[tuple[str, int] | None] = contextvars.ContextV
 )
 
 _STATUS: ChaosStatus | None = None
-_ORIGINALS: tuple[Any, Any] | None = None
+#: Each hooked library's own ``(Client.send, AsyncClient.send)``, by module name.
+_ORIGINALS: dict[str, tuple[Any, Any]] = {}
 _HOOKS: tuple[str, ...] = ()
+_HOOK_LOCK = threading.Lock()
 
 
 # ---------- the vocabulary ----------
@@ -191,9 +200,15 @@ def position(name: str, attempt: int = 1) -> Iterator[None]:
     Context-local, so two ``asyncio`` tasks each running their own step never see each
     other's value, and the previous position is restored on the way out -- including when
     the block raises. ``attempt`` is 1-based.
+
+    Under a faulted arm it also hooks a client library the process loaded after the seam was
+    armed: a target that imports its model client inside the rollout has it loaded by the time
+    it declares a position, so the call inside is reached like any other.
     """
     if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 1:
         raise ChaosError(f"position() attempt is 1-based and must be an int >= 1, got {attempt!r}")
+    if _ORIGINALS:
+        _hook_loaded()
     token = _POSITION.set((str(name), attempt))
     try:
         yield
@@ -506,8 +521,10 @@ def _finish(
     return out
 
 
-def _install_hooks(httpx_module: Any) -> None:
-    global _ORIGINALS, _HOOKS
+def _install_hooks(name: str, httpx_module: Any) -> None:
+    """Wrap one client library's two ``send`` methods; ``httpx_module`` is ``httpx`` or a module
+    with its client interface, and an injected response is built from that same module."""
+    global _HOOKS
     original_sync = httpx_module.Client.send
     original_async = httpx_module.AsyncClient.send
 
@@ -533,8 +550,34 @@ def _install_hooks(httpx_module: Any) -> None:
 
     httpx_module.Client.send = sync_send
     httpx_module.AsyncClient.send = async_send
-    _ORIGINALS = (original_sync, original_async)
+    _ORIGINALS[name] = (original_sync, original_async)
     _HOOKS = _HOOK_NAMES
+
+
+def _unhooked() -> list[tuple[str, Any]]:
+    """The client libraries this process has loaded and the seam has not hooked. A module still
+    being imported has no client classes yet and is left for the next look."""
+    found = []
+    for name in _CLIENT_MODULES:
+        module = sys.modules.get(name)
+        if (
+            module is not None
+            and name not in _ORIGINALS
+            and hasattr(module, "Client")
+            and hasattr(module, "AsyncClient")
+        ):
+            found.append((name, module))
+    return found
+
+
+def _hook_loaded() -> None:
+    """Hook every loaded client library not hooked yet. Each is wrapped once however many
+    threads arrive together: a wrapper around a wrapper would inject twice."""
+    if not _unhooked():
+        return
+    with _HOOK_LOCK:
+        for name, module in _unhooked():
+            _install_hooks(name, module)
 
 
 def installed() -> bool:
@@ -543,19 +586,22 @@ def installed() -> bool:
 
 
 def _uninstall() -> None:
-    """Restore both ``send`` methods to the exact objects ``install()`` captured, and forget the
-    arm, so the next ``install`` arms the seam for its own spec.
+    """Restore each hooked library's ``send`` methods to the exact objects the seam captured,
+    and forget the arm, so the next ``install`` arms the seam for its own spec.
 
     A local sweep calls it when it ends, on every way out, when it was the one that armed the
     seam: a second sweep run from the same Python process, with another fault or none, would
     otherwise run as the first one's arm, and every later client in the process would stay
     routed through a wrapper nobody asked for.
     """
-    global _STATUS, _ORIGINALS, _HOOKS
-    httpx_module = sys.modules.get("httpx")
-    if _ORIGINALS is not None and httpx_module is not None:
-        httpx_module.Client.send, httpx_module.AsyncClient.send = _ORIGINALS
-    _STATUS, _ORIGINALS, _HOOKS = None, None, ()
+    global _STATUS, _HOOKS
+    with _HOOK_LOCK:
+        for name, originals in _ORIGINALS.items():
+            httpx_module = sys.modules.get(name)
+            if httpx_module is not None:
+                httpx_module.Client.send, httpx_module.AsyncClient.send = originals
+        _ORIGINALS.clear()
+    _STATUS, _HOOKS = None, ()
 
 
 def install(spec: ChaosSpec) -> ChaosStatus:
@@ -576,14 +622,15 @@ def install(spec: ChaosSpec) -> ChaosStatus:
             "[chaos].steps rather than a strategy name"
         )
     if spec.fault != _NONE:
-        httpx_module = sys.modules.get("httpx")
-        if httpx_module is None:
+        _hook_loaded()
+        if not _ORIGINALS:
             raise ChaosError(
-                "a faulted arm needs the client its target already loaded, and httpx is not "
-                "in sys.modules: this process makes no LLM call the seam can reach, so the "
-                "arm would run as a second control arm"
+                "a faulted arm needs the client library its target already loaded, and neither "
+                "httpx nor httpx2 is in sys.modules (openai 3 sends through httpx2, openai 2 "
+                "and earlier through httpx): this process makes no LLM call the seam can "
+                "reach, so the arm would run as a second control arm. Import the model client "
+                "where the target's module is imported, not inside the rollout"
             )
-        _install_hooks(httpx_module)
     _STATUS = ChaosStatus(
         requested=True,
         fault=spec.fault,

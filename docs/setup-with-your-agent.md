@@ -88,15 +88,20 @@ Seven steps, in order. The skill says each in full; here is what each is for.
    no other axis, and never one over the model, the provider or a setting that changes what a
    call is billed at (the temperature, the reasoning effort, a token limit) unless you asked for
    it: every value of an axis multiplies the rollouts, and those are the axes that also change
-   what each one costs. For an agent that calls no model it also writes a `[cost]` table with
+   what each one costs. It writes the smallest design that answers what you asked: the fewest
+   axes, each with only the values you named, since an axis of two values doubles the rollouts of
+   both sweeps. Where your words can be read as a smaller design or a larger one it writes the
+   smaller and says so. For an agent that calls no model it also writes a `[cost]` table with
    `usd_per_rollout = 0`; it never writes another figure, since what a rollout costs is yours to
    declare ([the sweep spec](sweep-spec.md#cost)).
 4. **Declare the outcomes.** A `[declare]` table: every outcome the wrapper can return, and which
    are failures and which successes.
 5. **Run the check.** `poisson-prove sweep --dry-run`. If the design is too small, it writes the
    replicates the check names into `prove.toml` and runs it again; for anything else, it fixes what
-   the `error:` line says. Three fixes at most. The replicates the check names are sized for the
-   paired sweep that follows the first one.
+   the `error:` line says. Three fixes at most. The check sizes both sweeps of the loop from the
+   one spec, the first sweep and the one paired with it after your change (the plan's line
+   `and in a sweep paired with this one`), and the replicates it names are enough for both; the
+   skill tells your agent never to write fewer because the first sweep alone would pass.
 6. **Call it once.** The check imports your wrapper and never calls it, so a wrapper that fails
    on every call still passes. So your agent asks you: "Next I call your agent once, on one real
    case, at your agent's own cost (its model calls for one case). May I?" Only on a yes it runs
@@ -111,21 +116,25 @@ Seven steps, in order. The skill says each in full; here is what each is for.
    - a first line, `ready: the check passed and one real call returned "<outcome>"`, or
      `not ready: <what failed, quoted>`;
    - each file it wrote and why;
-   - each axis, with its values and one line on why those values;
+   - each axis, with its values, one line on why those values and the factor it multiplies the
+     rollouts by; then the cells, the replicates and the rollouts of one sweep, as the check
+     printed them;
    - axes I did not add: up to three things your code shows could vary and it left out, each with
      the values it would take, the factor it would multiply the rollouts by, and how to add it
      (ask again naming it, or add its `[axes.NAME]` table and run `poisson-prove sweep --dry-run`);
      "none" when your code shows nothing else;
    - the last output of the check and of the call, as printed;
    - what you must confirm: the axes, the outcomes and their kinds, how endings map to outcomes,
-     and the replicates and what they will cost. The cost item has a fixed shape: the plan's
+     and the replicates, sized for both sweeps, and what they will cost. The cost item has a fixed shape: the plan's
      headline as printed; the rollouts of one sweep and of the loop, which is two sweeps; the
      model calls one rollout makes, as your code shows them, or "none: this agent calls no
      model"; the trial's `model calls` and `tokens` lines, when it printed them; the sentence
      "Prove's plan does not price your agent's own calls unless `prove.toml` declares `[cost]`";
      and how to declare it. Your coding agent gives no dollar figure of its own;
    - the whole loop, each command in its own block, for you to run, and after it which outcomes
-     the comparison reads and which it leaves out.
+     the comparison reads and which it leaves out: an outcome declared neither a failure nor a
+     success is left out unless you name it with `--event`, and the hand-over gives that command
+     for each one.
 
 Its rules: it never runs a sweep itself, only the check with `--dry-run` and the one call with
 `--try`; it passes `--yes` to that one call alone, and only after you said yes to it, so nothing
