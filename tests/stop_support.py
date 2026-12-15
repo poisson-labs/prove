@@ -23,6 +23,11 @@ own, and is steered by environment variables, so one file serves every test:
 - ``SPAN=1``: the holding call first opens and ends one span, ``before-the-hold``.
 - ``RECORD=1``: the holding call first writes the handlers it sees for the three signals to
   ``handlers.txt`` and installs a SIGINT handler of its own that appends to ``received.txt``.
+- ``TAKE=SIGNAME``: the holding call sends the signal to its own process once its marker is
+  written, from inside one instruction that is not a call. Python runs a handler only at certain
+  points between instructions (after a call returns, at a loop's jump back), so the handler has
+  not run when the hold begins: where a signal sent from outside lands when it arrives in the
+  instant before a rollout blocks.
 
 **The hooks** (``at_import``) run when the target is imported by the sweeping process. They wrap
 public seams only: ``Store.append``, ``Store.mark_complete``, ``Store.tally``, ``json.dumps`` and
@@ -97,6 +102,21 @@ def _record():
         pass  # not the main thread: nothing to install
 
 
+_TAKE = None
+if os.environ.get("TAKE"):
+    import ctypes, functools
+
+    class _Take:
+        """``-_TAKE`` sends this process the signal ``TAKE`` names from inside the one
+        instruction, so no handler has run when the next statement starts."""
+
+        __neg__ = staticmethod(
+            functools.partial(getattr(ctypes.CDLL(None), "raise"), int(getattr(signal, os.environ["TAKE"])))
+        )
+
+    _TAKE = _Take()
+
+
 def _hold(cfg, seed):
     how = os.environ.get("HOLD_HOW", "sleep")
     if os.environ.get("RECORD"):
@@ -110,6 +130,9 @@ def _hold(cfg, seed):
         child = subprocess.Popen(["sleep", "600"])
         _note("spawned.txt", str(child.pid))
     _note("marker.txt", str(os.getpid()))
+    take = _TAKE
+    if take is not None:
+        -take
     if how == "release":
         while not os.path.exists(_path("release")):
             time.sleep(0.02)
