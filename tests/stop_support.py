@@ -12,9 +12,10 @@ forked child inherits it, and the reading end reaches end-of-file only when the 
 own, and is steered by environment variables, so one file serves every test:
 
 - ``HOLD_AT=n``: call ``n`` writes its pid to ``marker.txt`` and then holds as ``HOLD_HOW`` says:
-  ``sleep`` (ten minutes), ``swallow`` (catches whatever interrupts the sleep and returns an
-  Episode), ``wrap`` (turns it into a ``RuntimeError``), ``release`` (returns once the file
-  ``release`` exists), ``spawn`` (starts ``sleep 600``, writes that pid to ``spawned.txt``, sleeps).
+  ``sleep`` (ten minutes, in short steps), ``swallow`` (catches whatever interrupts the sleep and
+  returns an Episode), ``wrap`` (turns it into a ``RuntimeError``), ``release`` (returns once the
+  file ``release`` exists), ``spawn`` (starts ``sleep 600``, writes that pid to ``spawned.txt``,
+  sleeps).
 - ``SIGNAL_AT=n:SIGNAME``: call ``n`` sends the signal to its own process, then sleeps
   ``SIGNAL_THEN`` seconds (default 2) and returns its Episode.
 - ``ERR_AT=3,5``: those calls raise ``ValueError``. ``EXIT_AT=n:code``: ``sys.exit``.
@@ -23,6 +24,11 @@ own, and is steered by environment variables, so one file serves every test:
 - ``SPAN=1``: the holding call first opens and ends one span, ``before-the-hold``.
 - ``RECORD=1``: the holding call first writes the handlers it sees for the three signals to
   ``handlers.txt`` and installs a SIGINT handler of its own that appends to ``received.txt``.
+- ``TAKE=SIGNAME``: the holding call sends the signal to its own process once its marker is
+  written, from inside one instruction that is not a call. Python runs a handler only at certain
+  points between instructions (after a call returns, at a loop's jump back), so the handler has
+  not run when the hold begins: where a signal sent from outside lands when it arrives in the
+  instant before a rollout blocks.
 
 **The hooks** (``at_import``) run when the target is imported by the sweeping process. They wrap
 public seams only: ``Store.append``, ``Store.mark_complete``, ``Store.tally``, ``json.dumps`` and
@@ -97,6 +103,30 @@ def _record():
         pass  # not the main thread: nothing to install
 
 
+_TAKE = None
+if os.environ.get("TAKE"):
+    import ctypes, functools
+
+    class _Take:
+        """``-_TAKE`` sends this process the signal ``TAKE`` names from inside the one
+        instruction, so no handler has run when the next statement starts."""
+
+        __neg__ = staticmethod(
+            functools.partial(getattr(ctypes.CDLL(None), "raise"), int(getattr(signal, os.environ["TAKE"])))
+        )
+
+    _TAKE = _Take()
+
+
+def _sleep(seconds=600.0):
+    """Sleep in short steps. A signal that Python has taken but whose handler has not yet run
+    when a sleep begins is acted on only when that sleep returns: at the next step, a twentieth
+    of a second later, where one long sleep would run to its end."""
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        time.sleep(0.05)
+
+
 def _hold(cfg, seed):
     how = os.environ.get("HOLD_HOW", "sleep")
     if os.environ.get("RECORD"):
@@ -110,22 +140,25 @@ def _hold(cfg, seed):
         child = subprocess.Popen(["sleep", "600"])
         _note("spawned.txt", str(child.pid))
     _note("marker.txt", str(os.getpid()))
+    take = _TAKE
+    if take is not None:
+        -take
     if how == "release":
         while not os.path.exists(_path("release")):
             time.sleep(0.02)
         return episode(cfg, seed)
     if how == "swallow":
         try:
-            time.sleep(600)
+            _sleep()
         except BaseException:
             pass
         return episode(cfg, seed)
     if how == "wrap":
         try:
-            time.sleep(600)
+            _sleep()
         except BaseException as exc:
             raise RuntimeError("the rollout turned its interrupt into this") from exc
-    time.sleep(600)
+    _sleep()
     return episode(cfg, seed)
 
 {at_import}

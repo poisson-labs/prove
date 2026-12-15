@@ -37,6 +37,10 @@ All notable changes to Poisson Prove are written here. The format follows
   new table names.
 - `docs/stability.md` states what each exit 3 of `sweep` means, by `stopped_by`, and what a stop
   signal keeps and a SIGKILL loses.
+- `docs/stability.md` says what one stop signal cannot do: a signal that arrives in the instant
+  before a rollout enters a blocking call is acted on when that call returns, or at once if a
+  second signal follows. Python runs a signal's handler only between instructions, so this holds
+  for any Python program; the stop tests now hold it by force and no longer hang on it.
 
 ### Changed
 

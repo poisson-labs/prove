@@ -170,6 +170,28 @@ def test_sr3_a_sweep_stopped_after_k_rollouts_holds_exactly_k_rows(tmp_path: Pat
     assert child.document()["rows"] == k, child.report()
 
 
+@pytest.mark.parametrize("how", ["sleep", "swallow", "wrap", "spawn"])
+@pytest.mark.parametrize("signame", list(SIGNALS))
+def test_a_signal_taken_in_the_instant_before_the_rollout_blocks_still_stops_the_sweep(
+    tmp_path: Path, signame: str, how: str
+) -> None:
+    """Python runs a signal's handler only at certain points between instructions. A signal that
+    arrives after the last of them and before a blocking call begins is not acted on until that
+    call returns, so a target that marks itself and then holds in one long call can be signalled
+    and never stop. The fourth rollout takes the signal at exactly that point, then holds as every
+    holding target here does: the sweep stops as for a signal that came a moment later."""
+    folder(tmp_path)
+    child = Child(tmp_path, [*SWEEP, "--json"], HOLD_AT="4", HOLD_HOW=how, TAKE=signame)
+    try:
+        code = child.finish()
+    finally:
+        reap(tmp_path)
+    assert code == 130, (code, child.report())
+    assert_stopped_with(tmp_path, 3)
+    document = child.document()
+    assert (document["rows"], document["signal"]) == (3, signame), child.report()
+
+
 # ---------- SR.4, SR.5, SR.52, SR.53: a rollout in a process of its own ----------
 
 

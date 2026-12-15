@@ -466,9 +466,11 @@ had finished, appends an `interrupted` line to the run's `events.jsonl`, and exi
 caught the interrupt and returned. A sweep that had no conversation left to run when the signal
 came ends as it would have: `done`, exit 0. A signal the sweep was started ignoring (SIGHUP under
 `nohup`) is left ignored. A process that is sent SIGKILL writes nothing more: on this machine up
-to 63 finished conversations are then lost. Under `--episode-timeout` each conversation runs in a
-session of its own, which Prove ends with everything the conversation started; a terminal's
-Ctrl-C reaches Prove and not the conversation. On Windows only Ctrl-C is taken this way.
+to 63 finished conversations are then lost. A signal that arrives in the instant before a rollout
+enters a blocking call is acted on when that call returns, or at once if a second signal follows.
+Under `--episode-timeout` each conversation runs in a session of its own, which Prove ends with
+everything the conversation started; a terminal's Ctrl-C reaches Prove and not the conversation.
+On Windows only Ctrl-C is taken this way.
 
 ## The version line
 
