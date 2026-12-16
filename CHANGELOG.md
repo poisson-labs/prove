@@ -4,7 +4,7 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.7.2 — Unreleased
+## 0.7.2 — 2026-12-15
 
 ### Added
 
@@ -55,9 +55,9 @@ All notable changes to Poisson Prove are written here. The format follows
   0.7.1 printed was the power gate's, so no document that was printed changes.
 - The conversation in flight when a sweep is stopped is never stored, also when its rollout caught
   the interrupt and returned or turned it into an error of its own; `--resume` runs it again.
-- Under `--episode-timeout` each conversation runs in a session of its own, and Prove ends it
-  together with every process it started, at a timeout and at a stop. A terminal's Ctrl-C reaches
-  Prove and no longer the rollout itself.
+- Under `--episode-timeout` on this machine each conversation runs in a session of its own, and
+  Prove ends it together with every process it started, at a timeout and at a stop. A terminal's
+  Ctrl-C reaches Prove and no longer the rollout itself.
 - A sweep interrupted under `--json` before it wrote anything prints `stopped_by`, and `signal`
   when a signal caused it, beside the four keys it printed.
 - A `[modal]` value of the wrong type or out of range, and `--batch-size`, `--max-rollouts` or

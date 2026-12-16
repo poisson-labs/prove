@@ -235,12 +235,14 @@ started (exit 3).
 
 `reason` says what a refusal is about, which is where its fix is; the exact cause is in
 `sentence`. `underpowered`: the design, which the power gate refuses. `store`: the store cannot
-be opened or read. `spec`: the sweep file. `option`: an option on the command line. `run`: the run
-named by `--resume` or `--pair-with`. `target`: the rollout cannot be resolved, imported or
-called. `setup`: this machine or the account, such as an extra that is not installed or a missing
-sign-in. `cost`: the estimate is over the cap, or a cap has nothing to hold. A reader that meets a
-word it does not know treats the document as a refusal and shows its `sentence`. A refused
-document names no run: it carries none of `run_id`, `run_name`, `stopped_by`, `status` or `rows`.
+be opened or read. `spec`: the sweep file. `option`: an option on the command line, `--max-cost`
+on this machine with no `[cost]` in the sweep file included. `run`: the run named by `--resume` or
+`--pair-with`. `target`: the rollout cannot be resolved, imported or called. `setup`: this machine
+or the account, such as an extra that is not installed or a missing sign-in. `cost`: the estimate
+is over the cap, a cap was given and no estimate is possible, or the record of what a cloud account
+has spent cannot be read. A reader that meets a word it does not know treats the document as a
+refusal and shows its `sentence`. A refused document names no run: it carries none of `run_id`,
+`run_name`, `stopped_by`, `status` or `rows`.
 
 ### `poisson-prove.runs/1`
 
@@ -468,8 +470,9 @@ came ends as it would have: `done`, exit 0. A signal the sweep was started ignor
 `nohup`) is left ignored. A process that is sent SIGKILL writes nothing more: on this machine up
 to 63 finished conversations are then lost. A signal that arrives in the instant before a rollout
 enters a blocking call is acted on when that call returns, or at once if a second signal follows.
-Under `--episode-timeout` each conversation runs in a session of its own, which Prove ends with
-everything the conversation started; a terminal's Ctrl-C reaches Prove and not the conversation.
+Under `--episode-timeout` on this machine each conversation runs in a session of its own, which
+Prove ends with everything the conversation started; a terminal's Ctrl-C reaches Prove and not the
+conversation.
 On Windows only Ctrl-C is taken this way.
 
 ## The version line
