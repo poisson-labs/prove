@@ -66,7 +66,15 @@ pip install "poisson-prove[modal]"
 
 The `[modal]` table of the spec says how it runs, and a `[modal.image]` table what the containers
 hold: the Python, the packages your agent needs (`pip`), system packages (`apt`), or a
-`dockerfile`. Your rollout is imported inside the container, not on this machine. Keys your agent
+`dockerfile`. Your rollout's module is imported inside the container, not on this machine. What
+is checked here is only that its package is found: for `--target pkg.agent:rollout` the plan
+imports `pkg/__init__.py` on this machine to find `pkg.agent`. If that raises, the sweep is
+refused as a local target's import is (exit 1, reason `target`, in the same words, with the
+traceback in the errors log), and a `sys.exit` there is refused by `--dry-run` and ends the sweep
+with exit 3, as at a local target's import. An `ImportError` there is taken as the package not
+being installed here and is left to the container. A top-level module (`--target agent:rollout`)
+is only looked for here, never imported, so an error at its import shows only in the container,
+as errored rollouts. Keys your agent
 needs reach it as Modal secrets, named in `secrets`: Prove mounts them by name and never reads
 their values. Every key of both tables is on [The sweep spec](sweep-spec.md#modal).
 
@@ -249,13 +257,21 @@ interrupt is Ctrl-C, and on a cloud sweep SIGTERM and SIGHUP too (a `kill`, a cl
 each stops the cluster, keeps what ran, and exits 130. A second Ctrl-C while the cluster is
 stopping does not leave; Prove says so once. A third leaves at once, and what is left is found
 later, as below. A signal that comes while a batch that came back is being written waits until it
-is stored, and one that comes after the last batch changes nothing: the sweep is done. This is the
-command line's. A sweep started from Python keeps the caller's own signal handlers: a Ctrl-C there
-interrupts wherever it lands, the cluster's stop included, and a SIGTERM the caller does not handle
-ends the process, after which the nodes stop themselves, as below.
+is stored, and one that comes after the last batch changes nothing: the sweep is done. A sweep
+started from Python does the same for each of the three signals whose handler is still Python's
+own (`SIG_DFL`, or for SIGINT the default that raises `KeyboardInterrupt`), so a caller who
+installed none has the cluster stopped first, as on the command line; it then raises the
+interrupt. A handler the caller installed stays in place for the whole sweep and Prove never
+replaces it: a Ctrl-C that such a handler turns into `KeyboardInterrupt` interrupts wherever it
+lands, the cluster's stop included, and a signal it answers some other way does not stop the
+sweep. A signal the process was started ignoring stays ignored.
 
 Prove never changes or stops a coordinator or nodes it did not start. When it finds either
-running for your account, the sweep is refused before anything starts.
+running for your account, the sweep is refused before anything starts. A `sweep --resume` is
+the exception for now ([#142](https://github.com/poisson-labs/prove/issues/142)): refused this way at its start, on a cloud account or on Modal, it
+exits 3 with verdict `failed` and `stopped_by` `error`, and adds `resumed`, `progress` and
+`interrupted` lines to the run's `events.jsonl`. No stored row is lost, and the next resume
+works.
 
 While the nodes run, this machine is kept from idle sleep. A closed lid still puts it to sleep.
 

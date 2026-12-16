@@ -709,9 +709,12 @@ a plain trial's always is.
 `--episode-timeout`, `--yes`, `--json` and `--store`, and with `--config` and `--seed`, which
 name the one case to call ([A named case](#a-named-case---config-and---seed) below). With `--dry-run`, `--resume` or
 `--pair-with` it is a wrong command line (exit 2): the first contradicts it, and the other two
-name a stored run for a call that stores nothing. The options that shape a stored run or a remote
-sweep (`--name`, `--note`, `--max-rollouts`, `--batch-size` and the remote backends' own) are
-read as a sweep reads them and change nothing about the one call. `--max-cost` holds a sweep's
+name a stored run for a call that stores nothing. `--name` and `--note` are checked as a sweep
+checks them and change nothing about the one call; the remote backends' own options are not read.
+`--max-rollouts`, `--batch-size` and `--episode-timeout` are not checked there as a sweep checks
+them: `--batch-size 0` and `--max-rollouts 0`, which a sweep refuses, are taken, and an
+`--episode-timeout` of 0 or less is the call's limit as given, so the call ends as a `timeout`
+where a sweep is refused (exit 1). `--max-cost` holds a sweep's
 estimate, so the one call is made whatever the cap is, with or without `[cost]` in the spec, and
 a `note:` line says so. No trial applies the spec's `[chaos]` fault. A plain trial calls the
 rollout with no `[capture]` recording; a named case records it as the sweep does. A spec with a
@@ -853,7 +856,8 @@ the store you typed. A failed call's `next:` is the same call again: `--config` 
 | `--max-rollouts` | read by the `at a sweep's size` line; on a design the check refuses, also by the refusal's priced lines | read by the `at a sweep's size` line |
 | `--name`, `--note` | checked as a sweep checks them, and not used | the same |
 | `--batch-size` | taken, and not used | the same |
-| `--target`, `--episode-timeout`, `--yes`, `--json`, `--store`, `--plain`, `--debug` | as for a sweep | the same |
+| `--episode-timeout` | the call's time limit; not checked as a sweep checks it, so 0 or less ends the call as a `timeout` | the same |
+| `--target`, `--yes`, `--json`, `--store`, `--plain`, `--debug` | as for a sweep | the same |
 | `--backend` and the remote options | on a spec set to Modal or a cloud account, the call is on this machine with a `note:`, and the remote options are not read; on this machine, a remote option is refused as it is for a local sweep (exit 1) | the same |
 | `--config`, `--seed` without `--try` | wrong command line (exit 2) | |
 
@@ -903,15 +907,22 @@ A target that calls `sys.exit` never ends the command with its own code. What it
 where it runs:
 
 - In the sweep's own process it ends the sweep with exit 3 and one `error: ` line that names the
-  errors log, with `--json` or without: at import, on this machine and on a cloud account, and in a
-  rollout on this machine without `--episode-timeout`.
+  errors log, with `--json` or without: at import, on this machine and on a cloud account; on Modal
+  in the package the target sits in, which the plan imports here to find the target (for
+  `pkg.agent:rollout`, `pkg/__init__.py`); and in a rollout on this machine without
+  `--episode-timeout`.
 - In a rollout's own process it is an errored row and the sweep goes on: on this machine with
   `--episode-timeout`, and on Modal and on a cloud account. Where those run without an episode
   timeout, which is a cloud account's default, it ends its whole batch, which is tried again and
-  then stored as errored rows.
-- Under `--dry-run` and `--try` an import that calls it is refused, exit 1. On a cloud account so is
-  a sweep whose first conversation calls it, because the plan runs that one on this machine. With
-  `--try`, a call that calls it was made and failed, exit 1.
+  then stored as errored rows. On Modal a target that is a top-level module (`agent:rollout`) is
+  imported only in the container, so a call at its import ends its batch the same way.
+- Under `--dry-run` and `--try` an import that calls it is refused, exit 1: the target's on this
+  machine and on a cloud account, and on Modal the package's above. A top-level Modal target is not
+  imported here, so its dry run passes. On a cloud account a sweep whose first conversation calls
+  it is refused too, because the plan runs that one on this machine and compares it with a node's;
+  with an episode timeout (`--episode-timeout`, or `episode_timeout` in `[cloud]`) that
+  conversation runs in a process of its own on both sides, the call is an errored episode in each,
+  and the plan does not refuse it. With `--try`, a call that calls it was made and failed, exit 1.
 
 Without `--json` nothing moves in a sweep: the target's text stays on stdout, around Prove's own
 lines. (`--try` is the exception: there the rollout's text goes to stderr either way.)
@@ -939,7 +950,8 @@ do. A local sweep is not stopped this way.
   With `--try`, the one call returned an Episode the sweep could store, or the answer at the
   question was no and nothing was called.
 - `1`: refused before anything ran, and nothing was written: the spec or the rollout is wrong, the
-  target's import raised an error, an option is out of range (but for the two under `2`), the
+  target's import raised an error (on Modal, the import of the package the target sits in: the
+  target's own module is imported only in the container), an option is out of range (but for the two under `2`), the
   design is underpowered, the backend's extra is missing, the estimate is above `--max-cost`
   (or, on this machine, `--max-cost` was given and the spec declares no `[cost]`), or the
   question cannot be asked (piped, without `--yes`). Declining the question also writes
@@ -963,7 +975,10 @@ do. A local sweep is not stopped this way.
   errored (the run is stored complete; `inspect` shows the errors), on Modal or a cloud account
   the first batch had no outcome in any rollout (the run is partial), or on a cloud account the
   spend reached `stop_cost`, the cluster failed to start after a node was started, or Prove could
-  not confirm the nodes stopped. Also a target that called `sys.exit` in the sweep's own process
+  not confirm the nodes stopped. For now also a `sweep --resume` on Modal or a cloud account that
+  is refused at its start, such as by another sweep running on the account: it is not refused
+  with exit 1 as a new sweep is, and it adds `resumed`, `progress` and `interrupted` lines to the
+  run's `events.jsonl` ([#142](https://github.com/poisson-labs/prove/issues/142)). Also a target that called `sys.exit` in the sweep's own process
   (see [What the target prints](#what-the-target-prints-with---json)), with `--json` or without,
   and any unexpected failure.
   With `--json` each of these prints one document: its verdict is `stopped` for a stop and

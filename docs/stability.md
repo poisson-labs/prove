@@ -166,7 +166,8 @@ anything ran), `ok` for `sweep --try`, `refused` for a sweep the power gate refu
 for any `sweep --dry-run` that is refused, `failed` for a `sweep --try` whose call was made and
 did not end in an Episode the sweep could store (from 0.6.0; stdout was empty before, and the
 exit code is 1 as it always was) and, from 0.7.2, for a sweep that failed on an error after work
-started (exit 3).
+started (exit 3), and for now also for a `sweep --resume` on Modal or a cloud account that is
+refused at its start ([#142](https://github.com/poisson-labs/prove/issues/142); see `error` below).
 
 | Key | Type | Present |
 |---|---|---|
@@ -248,8 +249,9 @@ Four kinds of document follow a plan without its keys (`plan`, `cost`, `run_salt
 `design_mde` and `design_paired`): a dry run on a cloud account refused for `cost`; a `sweep --try`
 whose question was answered no; a `sweep --try` whose call was made, its `ok` and its `failed` with
 `call`; and a sweep interrupted before anything was written. A `sweep --try` of a named case
-(`--config` or `--seed`) has no design, so when it fails on an unexpected error (exit 3) its
-document has the others and neither `design_mde` nor `design_paired`.
+(`--config` or `--seed`) is one call, and the power gate does not read its design, but its plan
+still carries one: when it fails on an unexpected error (exit 3) its document has all six, with
+`design_mde` and `design_paired` the reading of the spec's own design.
 
 An option out of range is refused in one of two ways. `--replicates` below 1, and on this machine a
 `--max-cost` below 0, are a wrong command line: exit 2, with stdout empty. `--max-mde`,
@@ -428,7 +430,7 @@ These four commands end in no other code, and each code keeps its meaning within
 
 | Command | `0` | `1` | `2` | `3` | `4` | `130` |
 |---|---|---|---|---|---|---|
-| `sweep` | the run is complete; with `--dry-run`, the plan was printed; with `--try`, the one call returned an Episode the sweep could store, or the answer at its question was no | refused before anything ran, with nothing written; with `--try`, also a call that was made and did not end in such an Episode, which under `--json` prints the `failed` document | the command line is wrong | stopped or failed after work started | never | interrupted: Ctrl-C, or on macOS and Linux a `kill` (SIGTERM) or a closed terminal (SIGHUP) |
+| `sweep` | the run is complete; with `--dry-run`, the plan was printed; with `--try`, the one call returned an Episode the sweep could store, or the answer at its question was no | refused before anything ran, with nothing written (but for now a `sweep --resume` on Modal or a cloud account refused at its start exits 3: see `error` below); with `--try`, also a call that was made and did not end in such an Episode, which under `--json` prints the `failed` document | the command line is wrong | stopped or failed after work started | never | interrupted: Ctrl-C, or on macOS and Linux a `kill` (SIGTERM) or a closed terminal (SIGHUP) |
 | `diff` | the comparison was printed, whatever it says | refused, with nothing compared | the command line is wrong | an unexpected failure | never | interrupted |
 | `check` | the gate passed | refused, with nothing compared | the command line is wrong | an unexpected failure | the gate failed | interrupted |
 | `runs` | the list was printed | refused: there is no store, or the store was written by a Prove this version is unable to open | the command line is wrong | an unexpected failure | never | interrupted |
@@ -470,7 +472,7 @@ the exit code.
 | `max_rollouts` | `stopped` | 3 | `--max-rollouts` was reached | `partial` |
 | `first_batch_errored` | `stopped` | 3 | on Modal or a cloud account, the first batch had no outcome in any rollout | `partial` |
 | `stop_cost` | `stopped` | 3 | on a cloud account, the spend reached the sweep file's `stop_cost`; the cluster was stopped | `partial` |
-| `error` | `failed` | 3 | the sweep failed after work started: an error Prove names on stderr, a target that ended the process, or an unexpected failure. `run_id` is there when the run was written | `partial`, or absent with no run |
+| `error` | `failed` | 3 | the sweep failed after work started: an error Prove names on stderr, a target that ended the process, or an unexpected failure. `run_id` is there when the run was written. For now also a `sweep --resume` on Modal or a cloud account that is refused at its start, such as by another sweep running on the account: it adds `resumed`, `progress` and `interrupted` lines to the run's `events.jsonl` ([#142](https://github.com/poisson-labs/prove/issues/142)) | `partial`, or absent with no run |
 | `interrupt` | `stopped` | 130 | a person or a program stopped it: Ctrl-C, SIGTERM or SIGHUP, with `signal` naming which | `partial` |
 
 For an error the one `error:` line is on stderr as before, and what the error says to run first
