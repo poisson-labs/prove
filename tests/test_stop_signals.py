@@ -1205,6 +1205,135 @@ def test_sr59_a_python_callers_own_handler_stays_and_a_signal_left_at_pythons_de
     assert ended_clean(w) == []
 
 
+def _signal_while_a_batch_is_awaited(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The cloud job's message pipe wrapped: its first wait for a batch records SIGTERM's handler
+    and, if it is no longer Python's default, sends this process SIGTERM (under the default it
+    would end the test run)."""
+    from poisson_prove import executor_cloud
+
+    real, seen = executor_cloud._Pipe.poll, []
+
+    def poll(self: Any, timeout: float) -> list[Any]:
+        if not seen:
+            seen.append(signal.getsignal(signal.SIGTERM))
+            if seen[0] not in (signal.SIG_DFL, signal.SIG_IGN, None):
+                os.kill(os.getpid(), signal.SIGTERM)
+        return real(self, timeout)
+
+    monkeypatch.setattr(executor_cloud._Pipe, "poll", poll)
+    return seen
+
+
+def test_sr59_a_python_caller_handling_an_interrupt_when_it_starts_a_cloud_sweep_has_the_cluster_stopped(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller with Python's default handlers starts the sweep inside ``except
+    KeyboardInterrupt:`` (a resume after its own Ctrl-C). That interrupt is the caller's, not the
+    sweep's: SIGTERM while a batch is awaited interrupts the sweep, and Prove stops the cluster
+    before it raises."""
+    from poisson_prove import core
+
+    quick_cloud(w)
+    seen = _signal_while_a_batch_is_awaited(monkeypatch)
+    was = _handlers()
+    _set_handlers(PYTHON_DEFAULTS)
+    interrupted: KeyboardInterrupt | None = None
+    result: Any = None
+    try:
+        planned = core.plan(
+            core.read_spec(w.spec), store=core.open_store(w.store),
+            overrides={"target": "bu_targets.cloud:quick", "backend": "cloud", "max_mde": 1},
+        )
+        try:
+            raise KeyboardInterrupt
+        except KeyboardInterrupt:
+            try:
+                result = core.start(planned)
+            except KeyboardInterrupt as exc:
+                interrupted = exc
+        after = _handlers()
+    finally:
+        _set_handlers(was)
+    assert seen and seen[0] is not signal.SIG_DFL, f"Python's default handler stood during the run: {seen}"
+    assert interrupted is not None, f"the sweep ran on after SIGTERM: {result}"
+    assert "the cluster was stopped" in str(interrupted), interrupted
+    assert after == {name: PYTHON_DEFAULTS[name] for name in SIGNALS}, after
+    assert stops(w) == 1 and ended_clean(w) == [], w.timeline()
+
+
+def test_sr59_a_signal_while_prove_takes_the_handlers_leaves_none_of_them_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SIGINT arrives once Prove's first handler is installed and before the rest are: the
+    interrupt is raised to the caller with every handler as it was and nothing counting."""
+    from poisson_prove import _stop, executor_cloud
+
+    real = signal.signal
+
+    def install(sig: int, handler: Any) -> Any:
+        previous = real(sig, handler)
+        if isinstance(getattr(handler, "__self__", None), executor_cloud._Presses):
+            monkeypatch.setattr(signal, "signal", real)
+            signal.raise_signal(signal.SIGINT)
+        return previous
+
+    was = _handlers()
+    _set_handlers(PYTHON_DEFAULTS)
+    entered = False
+    try:
+        monkeypatch.setattr(signal, "signal", install)
+        try:
+            with executor_cloud._Presses(None, 5):
+                entered = True
+        except KeyboardInterrupt:
+            pass
+        after, counting = _handlers(), _stop._state.active
+    finally:
+        monkeypatch.setattr(signal, "signal", real)
+        _set_handlers(was)
+        _stop._state.active = False
+    assert not entered, "the signal did not reach the handler being installed"
+    assert after == {name: PYTHON_DEFAULTS[name] for name in SIGNALS}, after
+    assert counting is False
+
+
+def test_sr59_a_handler_the_caller_installs_during_a_cloud_sweep_stays_after_it(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller with Python's default handlers installs its own SIGTERM handler while the sweep
+    runs (from its first progress event): it is still in place when the sweep returns."""
+    from poisson_prove import core
+
+    quick_cloud(w)
+
+    def own(signum: int, frame: Any) -> None:
+        pass
+
+    installed: list[Any] = []
+
+    def on_event(event: Any) -> None:
+        if event.kind == "progress" and not installed:
+            installed.append(signal.getsignal(signal.SIGTERM))
+            signal.signal(signal.SIGTERM, own)
+
+    was = _handlers()
+    _set_handlers(PYTHON_DEFAULTS)
+    try:
+        planned = core.plan(
+            core.read_spec(w.spec), store=core.open_store(w.store),
+            overrides={"target": "bu_targets.cloud:quick", "backend": "cloud", "max_mde": 1},
+        )
+        result = core.start(planned, on_event=on_event)
+        after = _handlers()
+    finally:
+        _set_handlers(was)
+    assert result.verdict == "done", result
+    assert installed and installed[0] is not signal.SIG_DFL, f"installed outside the sweep: {installed}"
+    assert after["SIGTERM"] is own, after
+    assert after["SIGINT"] is signal.default_int_handler and after["SIGHUP"] is signal.SIG_DFL, after
+    assert ended_clean(w) == []
+
+
 def test_sr59_a_python_callers_interrupt_while_the_cluster_stops_leaves_a_finished_run_done(
     w: CloudWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:

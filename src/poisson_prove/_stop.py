@@ -5,9 +5,10 @@ terminal).
 as long as the ``sweep`` verb runs, on the main thread only, and only over a default: a process
 started with SIGHUP ignored (``nohup``) or SIGINT ignored (a background shell) keeps ignoring it,
 and a handler some other code installed is left alone. The Python API installs nothing, with one
-exception: a cloud sweep takes a signal whose handler is still Python's default, so that a caller
-who installed none has the cluster stopped (``executor_cloud``, with ``counting()``). A caller of
-``poisson_prove.core`` keeps every handler it installed.
+exception: a cloud sweep started on the main thread takes a signal whose handler is still Python's
+default, so that a caller who installed none has the cluster stopped (``executor_cloud``, with
+``counting()``). A caller of ``poisson_prove.core`` keeps every handler it installed, but for the
+moment a child process starts (``Held`` below).
 
 A stop signal is an interrupt: the handler raises ``KeyboardInterrupt``, so SIGTERM and SIGHUP
 take every path Ctrl-C takes. Three things make that safe around rows that are being kept:
@@ -65,15 +66,30 @@ class _State:
 _state = _State()
 
 
-def _interrupt_in_flight() -> bool:
+def in_flight() -> tuple[BaseException, ...]:
+    """The exceptions this thread is handling now, with those each was raised while handling: for
+    a sweep to set aside, as they are its caller's, not its own (``interrupts(outer=...)``)."""
+    found: list[BaseException] = []
+    stack: list[BaseException | None] = [sys.exc_info()[1]]
+    while stack:
+        exc = stack.pop()
+        if exc is None or any(exc is old for old in found):
+            continue
+        found.append(exc)
+        stack += [exc.__cause__, exc.__context__]
+    return tuple(found)
+
+
+def _interrupt_in_flight(outer: tuple[BaseException, ...] = ()) -> bool:
     """Whether this thread is handling a ``KeyboardInterrupt`` now: in an ``except`` block for
     it, or in a ``finally`` or ``__exit__`` it is unwinding through, or for an exception raised
-    while one was."""
+    while one was. ``outer``'s exceptions, and those they were raised while handling, are left
+    out: an interrupt the caller was handling when the sweep began is not the sweep's."""
     seen: set[int] = set()
     stack: list[BaseException | None] = [sys.exc_info()[1]]
     while stack:
         exc = stack.pop()
-        if exc is None or id(exc) in seen:
+        if exc is None or id(exc) in seen or any(exc is old for old in outer):
             continue
         seen.add(id(exc))
         if isinstance(exc, KeyboardInterrupt):
@@ -82,12 +98,13 @@ def _interrupt_in_flight() -> bool:
     return False
 
 
-def interrupts() -> bool:
+def interrupts(outer: tuple[BaseException, ...] = ()) -> bool:
     """Whether a stop signal taken now interrupts the sweep. It does not while rows are written,
     nor once the sweep has settled (outside ``arm()`` and ``disarm()``), nor while an earlier
-    interrupt is being answered: there it is only noted."""
+    interrupt is being answered: there it is only noted. ``outer`` is what the caller was
+    handling when the sweep began (``in_flight()``), which does not count as an interrupt."""
     state = _state
-    return not (state.settled and not state.armed) and not _interrupt_in_flight()
+    return not (state.settled and not state.armed) and not _interrupt_in_flight(outer)
 
 
 def _handler(signum: int, frame: FrameType | None) -> None:
