@@ -179,7 +179,9 @@ examples:
   resume it with the `--max-mde` the refusal offers. See
   [the power gate](../concepts/what-the-statistics-claim.md).
 - `--dry-run` prints the plan and stops. It checks the spec, imports the rollout in a process of
-  its own with the network blocked, and checks it takes `(cfg, seed)`, without calling it.
+  its own with the network blocked, and checks it takes `(cfg, seed)`, without calling it. On
+  Modal the rollout's module is imported only in the container; the package it sits in is
+  imported here the same way, by the sweep as by its dry run.
 - `--try` calls the rollout once, for real, on this machine, on the spec's first condition, and
   says how the call ended. It stores nothing. See [The trial call](#the-trial-call---try).
 - `--config JSON` and `--seed N`, with `--try`, name the one case to call: the condition, as a
@@ -710,7 +712,9 @@ a plain trial's always is.
 name the one case to call ([A named case](#a-named-case---config-and---seed) below). With `--dry-run`, `--resume` or
 `--pair-with` it is a wrong command line (exit 2): the first contradicts it, and the other two
 name a stored run for a call that stores nothing. `--name` and `--note` are checked as a sweep
-checks them and change nothing about the one call; the remote backends' own options are not read.
+checks them and change nothing about the one call. On a spec or `--backend` set to Modal or a
+cloud account, the remote backends' own options are not read; on this machine they are refused
+as for a local sweep, exit 1 (the table below).
 `--max-rollouts`, `--batch-size` and `--episode-timeout` are not checked there as a sweep checks
 them: `--batch-size 0` and `--max-rollouts 0`, which a sweep refuses, are taken, and an
 `--episode-timeout` of 0 or less is the call's limit as given, so the call ends as a `timeout`
@@ -907,17 +911,17 @@ A target that calls `sys.exit` never ends the command with its own code. What it
 where it runs:
 
 - In the sweep's own process it ends the sweep with exit 3 and one `error: ` line that names the
-  errors log, with `--json` or without: at import, on this machine and on a cloud account; on Modal
-  in the package the target sits in, which the plan imports here to find the target (for
-  `pkg.agent:rollout`, `pkg/__init__.py`); and in a rollout on this machine without
-  `--episode-timeout`.
+  errors log, with `--json` or without: at import, on this machine and on a cloud account, and in
+  a rollout on this machine without `--episode-timeout`.
 - In a rollout's own process it is an errored row and the sweep goes on: on this machine with
   `--episode-timeout`, and on Modal and on a cloud account. Where those run without an episode
   timeout, which is a cloud account's default, it ends its whole batch, which is tried again and
   then stored as errored rows. On Modal a target that is a top-level module (`agent:rollout`) is
   imported only in the container, so a call at its import ends its batch the same way.
 - Under `--dry-run` and `--try` an import that calls it is refused, exit 1: the target's on this
-  machine and on a cloud account, and on Modal the package's above. A top-level Modal target is not
+  machine and on a cloud account. On Modal the package the target sits in is imported here to
+  find the target (for `pkg.agent:rollout`, `pkg/__init__.py`), in a process of its own for a
+  sweep as for its dry run, so a call there refuses both, exit 1. A top-level Modal target is not
   imported here, so its dry run passes. On a cloud account a sweep whose first conversation calls
   it is refused too, because the plan runs that one on this machine and compares it with a node's;
   with an episode timeout (`--episode-timeout`, or `episode_timeout` in `[cloud]`) that
@@ -928,8 +932,10 @@ Without `--json` nothing moves in a sweep: the target's text stays on stdout, ar
 lines. (`--try` is the exception: there the rollout's text goes to stderr either way.)
 `--dry-run` shows nothing of what the import writes, with `--json` or without, because the check
 is not a run. On Modal and on a cloud account, what a rollout writes stays with the worker, in
-Modal's logs or the cluster's; what the target's import or the Modal client writes in the sweep's
-own process goes to stderr as above.
+Modal's logs or the cluster's. On a cloud account what the target's import writes in the sweep's
+own process, and on Modal what the Modal client writes there, goes to stderr as above; on Modal
+the package the target sits in is imported in a process of its own, and nothing it writes is
+shown.
 
 ## When the first batch has no outcome
 

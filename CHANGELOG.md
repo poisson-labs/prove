@@ -12,17 +12,26 @@ All notable changes to Poisson Prove are written here. The format follows
   1, nothing written, reason `target` in a dry run's document, in the words a local target's
   import gets, with the traceback in the errors log, with `--dry-run` and without. Finding the
   target on this machine (for `--target pkg.agent:rollout`, finding `pkg.agent`) imports the
-  package, and an error there ended the sweep and its dry run as an unexpected failure, exit 3. A
-  `sys.exit` there is refused by `--dry-run` and ends the sweep with exit 3, as at a local
-  target's import. An `ImportError` there is still taken as the package not being installed here
-  and left to the container.
-- A cloud sweep started from Python whose caller installed no signal handler has the cluster
-  stopped first again on Ctrl-C, SIGTERM or SIGHUP, as on the command line and as before 0.7.2: the
-  rows that had come back are kept, the run is left partial, and the interrupt is raised once the
-  cluster has stopped. Prove takes a signal whose handler is still Python's default as well as
-  where the command line's handlers are on, and leaves every handler the caller installed in
-  place, during the sweep and after it. In 0.7.2 such a SIGTERM ended the process at once and the
-  nodes stopped themselves.
+  package. That import now runs in a process of its own, for a sweep as for its dry run, as
+  `--dry-run` imports a local target: with the network blocked, a 30-second limit, and nothing it
+  prints shown, so an import that tries to connect, runs past the limit, or ends its process
+  (`sys.exit`, `os._exit`) is refused the same way. Before, the sweep's own process imported it:
+  most errors ended the sweep and its dry run as an unexpected failure, exit 3, a `ValueError`
+  was taken as the package not being found and the sweep went on, and what it printed was shown.
+  An `ImportError` there is still taken as the package not being installed here and left to the
+  container.
+- A cloud sweep started from Python on the main thread whose caller installed no signal handler
+  has the cluster stopped first again on Ctrl-C, SIGTERM or SIGHUP, as on the command line and as
+  before 0.7.2: the rows that had come back are kept, the run is left partial, and the interrupt
+  is raised once the cluster has stopped. That holds too for a sweep started while the caller is
+  handling a `KeyboardInterrupt`. Prove takes a signal whose handler is still Python's default as
+  well as where the command line's handlers are on, and leaves the handlers the caller installed
+  in place, during the sweep and after it, one it installs while the sweep runs included. While
+  one of the cluster software's processes starts, the three handlers are held for that moment, as
+  in 0.7.2: one signal then is delivered once it has started, and a second in the same moment is
+  only noted by Prove. In 0.7.2 such a SIGTERM ended the process at once and the nodes stopped
+  themselves. Python sets handlers on the main thread only, so a sweep started on another thread
+  takes none and is as in 0.7.2; `cancel=` stops it from any thread.
 - docs/commands/sweep.md: what `sys.exit` does on Modal, where a top-level target is imported only
   in the container and the package of a target in one is imported here, and on a cloud account
   with an episode timeout, where the plan's run of the first conversation records it as an errored
@@ -42,8 +51,9 @@ All notable changes to Poisson Prove are written here. The format follows
   top-level Modal target is imported only in the container, so its import errors show there as
   errored rollouts, and its dry run passes.
 - It said the Python API's cloud sweep installs no signal handler, so a caller without one got
-  Python's own. From 0.7.3 a signal still at Python's default is Prove's during a cloud sweep, as
-  above; a caller's own handlers stay, as 0.7.2 made true.
+  Python's own. From 0.7.3 a signal still at Python's default is Prove's during a cloud sweep
+  started on the main thread, as above; a caller's own handlers stay, as 0.7.2 made true, but for
+  the moment a cluster software process starts.
 - It said that on exit 3 stderr's `error:` line ends with the run's id for an error Prove names.
   It does so once the run was written; a cloud sweep that fails on a named error before then,
   such as a cluster that failed to start after a node was started, names no run there.
@@ -54,9 +64,6 @@ All notable changes to Poisson Prove are written here. The format follows
 - It said `--max-rollouts`, `--batch-size` and `--episode-timeout` under their least value are
   refused when the sweep is planned, and not under `--try`. docs/commands/sweep.md still said
   `--try` read them as a sweep does; it now says they are not checked there.
-- It said a sweep refused with exit 1 has nothing written. A `sweep --resume` on Modal or a cloud
-  account that is refused at its start writes to the run's log and exits 3, as above; no stored
-  row is lost, and the next resume works.
 
 ## 0.7.2 — 2026-12-15
 
