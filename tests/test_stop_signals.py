@@ -973,6 +973,145 @@ def test_sr8_a_third_signal_leaves_at_once_with_the_cluster_still_stopping(held:
     the_partial_run(held)
 
 
+# ---------- SR.58: a signal while a cloud sweep writes a batch, and after its last ----------
+
+
+def signal_at_append(monkeypatch: pytest.MonkeyPatch, at: int, when: str, times: int = 1) -> list[int]:
+    """``Store.append`` wrapped: its call number ``at`` (from 1) sends this process SIGTERM
+    ``times`` times, ``before`` or ``after`` the rows are written. Returns the sizes written."""
+    from poisson_prove.store import Store
+
+    real, sizes = Store.append, []
+
+    def append(self: Any, run_id: str, records: Any) -> int:
+        records = list(records)
+        sizes.append(len(records))
+        hit = len(sizes) == at
+        if hit and when == "before":
+            for _ in range(times):
+                os.kill(os.getpid(), signal.SIGTERM)
+        written = real(self, run_id, records)
+        if hit and when == "after":
+            for _ in range(times):
+                os.kill(os.getpid(), signal.SIGTERM)
+        return written
+
+    monkeypatch.setattr(Store, "append", append)
+    return sizes
+
+
+def quick_cloud(w: CloudWorld) -> None:
+    """Four rollouts in batches of two, each an outcome at once."""
+    w.write_spec(table=cloud_table(batch_size=2), cells=("fast", "also"), replicates=2)
+
+
+@pytest.mark.parametrize("times", [1, 2])
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_sr58_a_signal_while_a_cloud_sweep_writes_a_batch_keeps_that_batch(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch, when: str, times: int
+) -> None:
+    quick_cloud(w)
+    sizes = signal_at_append(monkeypatch, 1, when, times)
+    r = w.sweep("--json")
+    assert r.code == 130, r
+    assert sizes == [2], sizes
+    doc = document(r.out)
+    assert (doc["stopped_by"], doc["signal"], doc["rows"]) == ("interrupt", "SIGTERM", 2), doc
+    the_partial_run(w)
+    assert stops(w) == 1 and ended_clean(w) == [], r.err
+
+
+@pytest.mark.parametrize("when", ["before", "after", "marked"])
+def test_sr58_a_signal_after_a_cloud_sweeps_last_batch_arrived_ends_it_done(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    from poisson_prove.store import Store
+
+    quick_cloud(w)
+    if when == "marked":
+        real = Store.mark_complete
+
+        def mark(self: Any, run_id: str) -> None:
+            real(self, run_id)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        monkeypatch.setattr(Store, "mark_complete", mark)
+    else:
+        signal_at_append(monkeypatch, 2, when)
+    r = w.sweep("--json")
+    assert r.code == 0, r
+    doc = document(r.out)
+    assert (doc["verdict"], doc["status"], doc["rows"]) == ("done", "complete", 4), doc
+    (run_id,) = run_folders(w)
+    assert w.manifest(run_id)["status"] == "complete" and w.events(run_id)[-1]["kind"] == "finished"
+    assert stops(w) == 1 and ended_clean(w) == [], r.err
+
+
+# ---------- SR.59: a Python caller of a cloud sweep keeps its own handlers ----------
+
+
+def test_sr59_a_python_callers_own_handler_stays_during_a_cloud_sweep_and_takes_the_signal(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from poisson_prove import core
+
+    quick_cloud(w)
+    taken: list[int] = []
+
+    def own(signum: int, frame: Any) -> None:
+        taken.append(signum)
+
+    was = signal.signal(signal.SIGTERM, own)
+    try:
+        before = {name: signal.getsignal(sig) for name, sig in SIGNALS.items()}
+        signal_at_append(monkeypatch, 1, "after")
+        during: list[dict[str, Any]] = []
+        planned = core.plan(
+            core.read_spec(w.spec), store=core.open_store(w.store),
+            overrides={"target": "bu_targets.cloud:quick", "backend": "cloud", "max_mde": 1},
+        )
+        try:
+            result = core.start(
+                planned,
+                on_event=lambda event: during.append({name: signal.getsignal(sig) for name, sig in SIGNALS.items()}),
+            )
+        except KeyboardInterrupt:
+            pytest.fail("the signal interrupted the sweep: Prove's handler took it, not the caller's")
+        after = {name: signal.getsignal(sig) for name, sig in SIGNALS.items()}
+    finally:
+        signal.signal(signal.SIGTERM, was)
+    assert during and all(seen == before for seen in during), (before, during)
+    assert after == before and taken == [signal.SIGTERM], (after, taken)
+    assert result.verdict == "done", result
+    assert ended_clean(w) == []
+
+
+def test_sr59_a_python_callers_interrupt_while_the_cluster_stops_leaves_a_finished_run_done(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the command line's handlers Python's own Ctrl-C is raised wherever it lands, the
+    cluster's stop included. The run had finished: it is done, and a note says the stop was left."""
+    from poisson_prove import core, executor_cloud
+
+    quick_cloud(w)
+
+    def interrupted_stop(*args: Any, **kwargs: Any) -> Any:
+        raise KeyboardInterrupt
+
+    planned = core.plan(
+        core.read_spec(w.spec), store=core.open_store(w.store),
+        overrides={"target": "bu_targets.cloud:quick", "backend": "cloud", "max_mde": 1},
+    )
+    monkeypatch.setattr(executor_cloud, "_stop_all", interrupted_stop)
+    said: list[Any] = []
+    try:
+        result = core.start(planned, on_event=said.append)
+    except KeyboardInterrupt:
+        pytest.fail("a finished run ended as an interrupted one")
+    assert result.verdict == "done", result
+    assert any("left before the cluster's stop was confirmed" in str(event) for event in said), said
+
+
 # ---------- SR.56: an ignored signal, and the signal's name ----------
 
 

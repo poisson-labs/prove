@@ -4,7 +4,7 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.7.2 — Unreleased
+## 0.7.2 — 2026-12-15
 
 ### Added
 
@@ -15,13 +15,15 @@ All notable changes to Poisson Prove are written here. The format follows
   the sweep was started ignoring, such as SIGHUP under `nohup`, is left ignored. The handlers are
   the command line's, for the whole of `sweep`, a `--dry-run` and a `--try` included; a caller of
   the Python API keeps its own. This holds on macOS and Linux.
-- Under `--json`, every `sweep` that exits 3 prints one `poisson-prove.sweep/1` document, and a
-  sweep interrupted after its run was written prints the same keys: the run's id and name, the rows
-  kept, and `stopped_by`, which now also says `stop_cost`, `error` or `interrupt`. The verdict is
-  `stopped` for a stop and `failed` for an error after work started. Stdout was empty before for a
-  sweep that failed on an error; the exit codes are unchanged, and so is stderr: the one `error:`
-  line, which still ends with the run's id. What the error says to run first is in the document's
-  `next`, ahead of the resume.
+- Under `--json`, every `sweep` that exits 3 prints one `poisson-prove.sweep/1` document with
+  `stopped_by`, which now also says `stop_cost`, `error` or `interrupt`. Once the run was written,
+  the document has the run's id and name and the rows kept, and so has the document of a sweep
+  interrupted then; a sweep that failed before that names no run. The verdict is `stopped` for a
+  stop and `failed` for an error after work started. Stdout was empty before for a sweep that
+  failed on an error and for a cloud sweep that reached `stop_cost`. The exit codes are unchanged,
+  and so is stderr: the one `error:` line, which ends with the run's id for an error Prove names
+  and names the errors log for an unexpected failure. What the error says to run first is in the
+  document's `next`, ahead of the resume.
 - `signal` in a stopped sweep's document names the signal: `SIGINT`, `SIGTERM` or `SIGHUP`, the
   first that came.
 - `sweep --dry-run --json` that is refused prints a document, verdict `refused`, with `reason`
@@ -41,11 +43,17 @@ All notable changes to Poisson Prove are written here. The format follows
   before a rollout enters a blocking call is acted on when that call returns, or at once if a
   second signal follows. Python runs a signal's handler only between instructions, so this holds
   for any Python program; the stop tests now hold it by force and no longer hang on it.
+- `NOTICE` lists what Prove depends on, not only what it includes: each package every install
+  brings and each one the `modal`, `cloud` and `agent` extras add, with its project, its licence
+  quoted from the project's own licence file and that file's address, the versions Prove asks for
+  and the version the licence was read from. It says where a licence could not be confirmed.
 
 ### Changed
 
-- A sweep that fails on an error after work started prints `failed` on the terminal where it
-  printed `stopped`; a sweep stopped at a limit or by a person still prints `stopped`.
+- A sweep that fails after work started on an error Prove names prints `failed` on the terminal
+  where it printed `stopped`; a sweep stopped at a limit or by a person still prints `stopped`. An
+  unexpected failure, a target that calls `sys.exit` among them, still prints only its `error:`
+  line there.
 - In `poisson-prove.sweep/1`, `call` is there when the verdict is `failed` with `--try`. A sweep
   that failed after work started also prints `failed`, with `stopped_by` `error` and no `call`.
 - In a `refused` document the keys of the power gate's reading (`reading`, `mde`, `accepted`,
@@ -55,15 +63,22 @@ All notable changes to Poisson Prove are written here. The format follows
   0.7.1 printed was the power gate's, so no document that was printed changes.
 - The conversation in flight when a sweep is stopped is never stored, also when its rollout caught
   the interrupt and returned or turned it into an error of its own; `--resume` runs it again.
-- Under `--episode-timeout` each conversation runs in a session of its own, and Prove ends it
-  together with every process it started, at a timeout and at a stop. A terminal's Ctrl-C reaches
-  Prove and no longer the rollout itself.
+- Under `--episode-timeout` on this machine each conversation runs in a session of its own, and
+  Prove ends it together with every process it started, at a timeout and at a stop. A terminal's
+  Ctrl-C reaches Prove and no longer the rollout itself.
 - A sweep interrupted under `--json` before it wrote anything prints `stopped_by`, and `signal`
   when a signal caused it, beside the four keys it printed.
-- A `[modal]` value of the wrong type or out of range, and `--batch-size`, `--max-rollouts` or
-  `--episode-timeout` under its least value, are refused when the sweep is planned, so `sweep
-  --dry-run` refuses them with exit 1 and the sweep itself refuses them before its question.
-  Before, a dry run passed or failed with exit 3 and the sweep refused them at its start.
+- A value of the `[modal]` table itself of the wrong type or under its least value, and
+  `--batch-size`, `--max-rollouts` or `--episode-timeout` under its least value, are refused when
+  the sweep is planned, so `sweep --dry-run` refuses them with exit 1 and the sweep itself refuses
+  them before its question. Before, a dry run passed or failed with exit 3 and the sweep refused
+  them at its start. Not checked there: the types in `[modal.image]`, a number that is not finite
+  (`nan`, `inf`), and those three options under `--try`.
+- The Python API's cloud sweep installs no signal handler. `poisson_prove.core.start` on a cloud
+  account put handlers of its own on SIGINT, SIGTERM and SIGHUP while it ran; they are now the
+  command line's alone, so a caller's own handlers stay. A caller with none gets Python's: a Ctrl-C
+  interrupts wherever it lands, and a SIGTERM ends the process and leaves the nodes to stop
+  themselves.
 - `docs/stability.md`: a run's manifest is read through `Store.manifest`; the keys of
   `manifest.json` as a file are not promised. `http.method` and `http.url` are not read as signs of
   an `http` step. A reader's filter on `UnpairedAnalysis` applies to a direct call of
@@ -86,15 +101,16 @@ All notable changes to Poisson Prove are written here. The format follows
   the sweep starts is still stopped (exit 3), and the line in the errors log names both.
   `docs/fault-injection.md` lists the clients a fault reaches; `"openai<3"` is no longer needed to
   use `[chaos]`. ([#71](https://github.com/poisson-labs/prove/issues/71))
-- A Modal sweep whose container runs another version of Prove is refused with one `error:` line
-  that names both versions and what to change in the image (exit 3, nothing stored, nothing tried
-  again). This happens when the image installs a `poisson-prove` of its own that the container
-  imports ahead of the copy this machine sends. Before, the container read each batch by its own
-  version's rules: it answered with a traceback that was retried and then stored as an errored
-  conversation for every one in the batch (`capture payload has unknown field(s)` for a
-  `[capture]` table with `max_observation_bytes = "none"`), or ran unnoticed where the two
-  versions happened to agree. A container older than 0.7.2 cannot say its version, and the line
-  says it is older. ([#134](https://github.com/poisson-labs/prove/issues/134))
+- A Modal sweep whose container runs another version of Prove is refused with one `error:` line that
+  names both versions and what to change in the image (exit 3, no conversation stored, nothing tried
+  again; the run is there, partial, with none). This happens when the image installs a
+  `poisson-prove` of its own that the container imports ahead of the copy this machine sends.
+  Before, the container read each batch by its own version's rules: it answered with a traceback
+  that was retried and then stored as an errored conversation for every one in the batch (`capture
+  payload has unknown field(s)` for a `[capture]` table with `max_observation_bytes = "none"`), or
+  ran unnoticed where the two versions happened to agree. A container older than 0.7.2 cannot say
+  its version, and the line says it is older.
+  ([#134](https://github.com/poisson-labs/prove/issues/134))
 - The setup skill (`poisson-prove init --agent`) says three things it left unsaid. Step 5: the
   check sizes both sweeps of the loop, the first and the one paired with it, and its replicates
   are never lowered because the first alone would pass. Step 3: each axis multiplies the rollouts
@@ -137,7 +153,9 @@ All notable changes to Poisson Prove are written here. The format follows
   against their files; when one changed since the last sweep, every module from that folder is
   imported again, and what those modules held in memory starts over. With no change nothing is
   imported again. Installed packages, Prove's own modules and `__main__` are never imported
-  again. A typed command is a process of its own and was not affected.
+  again. Not covered: a folder with no `__init__.py`, whose modules stay as first loaded when they
+  are imported as `from folder import module`. A typed command is a process of its own and was not
+  affected.
 - Two ways a note got past the note rule are closed. A note may no longer hold an invisible
   format character (Unicode category Cf), such as U+202E, which shows `gnp.exe` as `exe.png` on
   a terminal, the other characters that reverse or isolate the direction of text, the direction
@@ -160,19 +178,19 @@ All notable changes to Poisson Prove are written here. The format follows
   words `docs/concepts/what-the-statistics-claim.md` uses.
 - An event's `max_mde_unchanged` reads every condition that did not move. It was the largest
   limit among the unchanged conditions whose `mde` is a number, so two kinds of condition were
-  left out of a number read as "the largest change the unchanged conditions could have hidden".
-  A condition with no limit in either direction (too small to flag at all, say) could have hidden
+  left out of a number read as "the largest change the unchanged conditions could have hidden". A
+  condition with no limit in either direction (too small to flag at all, say) could have hidden
   any change: with one, the value is now null, `max_mde_unchanged_cell` names the first of them,
-  and the new key `n_unchanged_without_limit` (in `by_event.<event>` of `diff --json`,
-  `check --json` and `comparison.json`, always present) counts them, which tells this null from
-  the null of an event whose every condition moved. A condition with a limit one way only (at 1
-  failure in 100 a rise has a limit and no fall could be caught; its `mde` is null) now enters
-  with the larger of that limit and the room of the way it cannot catch, the most it could have
-  hidden: on the quickstart pair `timeout` reads 0.183 where 0.7.1 gave 0.123. When the condition
-  with the largest number has a limit on a fall only, the report's and the page's line say it
-  could see no rise and name no count of rises. An event whose unchanged conditions all have an
-  `mde` is unchanged, and so are the verdict, the flags and `max_mde`. A reader that took null to
-  mean "every condition moved" should read the count first.
+  and the new key `n_unchanged_without_limit` (in `by_event.<event>` of `diff --json`, `check
+  --json` and `comparison.json`, always present) counts them, which tells this null from the null
+  of an event whose every condition moved. A condition with a limit one way only (at 1 failure in
+  100 a rise has a limit and no fall could be caught; its `mde` is null) now enters with the
+  larger of that limit and the room of the way it cannot catch, the most it could have hidden: in
+  one stored quickstart pair of 100 replicates `timeout` reads 0.183 where 0.7.1 gave 0.123. When
+  the condition with the largest number has a limit on a fall only, the report's and the page's
+  line say it could see no rise and name no count of rises. An event whose unchanged conditions
+  all have an `mde` is unchanged, and so are the verdict, the flags and `max_mde`. A reader that
+  took null to mean "every condition moved" should read the count first.
 - A comparison of two runs whose horizons differ no longer turns a budget outcome into a change.
   An outcome a run gives when an episode reaches its budget, a timeout say, is stamped at the
   run's own horizon. Both runs were read up to and including the shorter horizon, so the run with
@@ -244,15 +262,28 @@ All notable changes to Poisson Prove are written here. The format follows
   `--replicates 10` over a spec that says 4 and stopped after 12 rollouts, a plain `sweep --resume`
   ran 2 more and left 10 rows in one condition and 4 in the other. A resume now runs at least the
   number the run recorded: the one it was started with (`environment["sweep"]["replicates"]`) or,
-  for a run an earlier resume grew, the largest that resume recorded (`environment["resumes"]`), and
-  never fewer than the replicates already stored, which also covers a resume that grew the run and
-  was stopped by Ctrl-C before it recorded so. A spec or a `--replicates` that gives more still
+  for a run an earlier resume grew, the number that resume was asked for. A resume that grows a run
+  now records that number before it runs anything (`environment["replicates_asked"]`), so a stop, an
+  error or a refusal during it does not lose the number; for a run an earlier version grew, it is
+  the largest a resume recorded at its end (`environment["resumes"]`) and never fewer than the
+  replicates already stored. A spec or a `--replicates` that gives more still
   grows the run, as before; a `--replicates` that gives fewer is refused, exit 1, before the target
   is imported, and the refusal's `next:` line is the same command without it. A run whose manifest
   records no replicates resumes with the spec's, as before. The `next:` line a stopped sweep prints
   already carried the run's `--replicates`, so a resume typed from it was right.
   `poisson_prove.executor.plan` with `resume=` refuses a spec that gives fewer replicates than the
   run's, as it refuses one with another target.
+- The line a stopped or failed `sweep --resume` ends with counts what is kept against the whole
+  run. It counted against the rollouts that resume had left, so it could say `13 of 12 rollouts
+  kept`.
+- A sweep whose target raises an error when it is imported is refused, whatever the error: exit 1,
+  nothing written, in the words `sweep --dry-run` uses, with the traceback in the errors log. A
+  `SyntaxError`, a `KeyError` or a `NameError` there ended the sweep as an unexpected failure, exit
+  3, where the dry run refused it. A target that calls `sys.exit` at import still ends the sweep
+  with exit 3.
+- On a cloud account, a stop signal that came while a batch was being written lost that batch, and
+  one that came after the last batch had finished ended a finished sweep as interrupted, exit 130.
+  The batch is now stored before the stop, and the finished sweep ends `done`, exit 0.
 - A Ctrl-C taken just after a batch was written could end the sweep with a duplicate-row error and
   exit 3; it now ends as an interrupt. A write that failed is no longer tried a second time, so the
   error reported is the first one.

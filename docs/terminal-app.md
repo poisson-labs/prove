@@ -64,7 +64,8 @@ task_id --y tool_fail_rate
   as it is on disk: when a module loaded from the spec's folder has changed since the last
   sweep, every module from that folder is imported again, so what those modules held in memory
   starts over. With no change they are kept as they are. Installed packages are never imported
-  again.
+  again. A folder with no `__init__.py` is not covered: a module imported from one, as in
+  `from agent import tools`, stays as it was first loaded until the app is started again.
 - **compare**: pick two runs, `space` for before then after, or `l` for previous and latest, and
   `enter` compares them; the comparison is saved, as `diff --save` saves it.
 - **comparison**: the verdict block `diff` prints, each run's note under that run, then each

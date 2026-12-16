@@ -177,6 +177,11 @@ this machine). It is written when the run is opened, and a resume keeps it. A re
 ignores the key, and a run made before has none. The `[cost]` table stays out of
 `environment.sweep`, so a spec that gains or changes it still resumes the run.
 
+A resume from 0.7.2 that asks for more replicates than the run records writes the number as
+`environment.replicates_asked`, a whole number, before it runs anything; the number the run was
+started with stays in `environment.sweep.replicates`. A run no resume grew has no such key, and a
+reader that does not know it ignores it.
+
 Two optional keys follow, which a reader that does not know them ignores.
 
 #### `produced_by`

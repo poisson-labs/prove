@@ -97,8 +97,8 @@ ENDINGS: dict[str, Ending] = {
     "a rollout calls sys.exit(7)": Ending(3, "failed", "error", "run", env={"EXIT_AT": "3:7"}),
     "a rollout calls sys.exit(0)": Ending(3, "failed", "error", "run", env={"EXIT_AT": "3:0"}),
     # A failure with no run written.
-    "the import raises something unexpected": Ending(
-        3, "failed", "error", "", at_import='raise KeyError("no")'),
+    # An import that raises an error is refused, exit 1 (``test_refused_dry_run.py``, SR.64).
+    "the import calls sys.exit(0)": Ending(3, "failed", "error", "", at_import="sys.exit(0)"),
     "the run cannot be created": Ending(3, "failed", "error", "plan", at_import=HOOK_CREATE),
     "a dry run breaks": Ending(3, "failed", "error", "", ("--dry-run",), {"BREAK": "plan"}, hooks=HOOKS_BREAK),
     "a trial call breaks": Ending(3, "failed", "error", "plan", ("--try",), {"BREAK": "try"}, hooks=HOOKS_BREAK),

@@ -416,8 +416,10 @@ ENDINGS: dict[str, Ending] = {
     # Amended 2026-12-05 (LR-37): the gate's refusal prints its document under --json.
     "the power gate": Ending(_target(_NOISY), ("--yes",), 1, True),
     "the import raises ImportError": Ending(_target(f'{_NOISY}; raise ImportError("no")'), ("--yes", "--max-mde", "1"), 1, False),
+    # Amended 2026-12-16: an import that raises any error is refused, as the dry run refuses it.
+    "the import raises anything else": Ending(_target(f'{_NOISY}; raise KeyError("no")'), ("--yes", "--max-mde", "1"), 1, False),
     # Amended 2026-12-14: a sweep that fails with exit 3 prints its document under --json.
-    "the import raises anything else": Ending(_target(f'{_NOISY}; raise KeyError("no")'), ("--yes", "--max-mde", "1"), 3, True),
+    "the import ends the process": Ending(_target(f'{_NOISY}; raise SystemExit(0)'), ("--yes", "--max-mde", "1"), 3, True),
     "the name is not in the module": Ending(_target(_NOISY), ("--yes", "--max-mde", "1", "--target", "noisy:nothing"), 1, False),
 }
 
@@ -435,7 +437,7 @@ def test_every_ending_keeps_its_exit_code_and_stdout_says_only_the_document(endi
             # Amended 2026-12-05 (LR-37): a refusal's document keeps its error: line on stderr.
             assert document["verdict"] == "refused", document["verdict"]
             assert len(_error_lines(_err(done))) == 1, _report(done)
-        if ending == "the import raises anything else":
+        if ending == "the import ends the process":
             # Amended 2026-12-14: the failure's document says so, and keeps its error: line on stderr.
             assert (document["verdict"], document["stopped_by"]) == ("failed", "error"), document
             assert len(_error_lines(_err(done))) == 1, _report(done)

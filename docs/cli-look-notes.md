@@ -17,14 +17,14 @@ a rule in Prove's own commands, one dated line each.
 - 2026-12-08: rule 9. Only two endings of exit 1 print a document under `--json`: the power
   gate's refusal (`refused`) and the `sweep --try` ending above (`failed`). Every other exit 1 of
   `sweep`, `diff`, `check` and `runs` leaves stdout empty, with the reason on stderr; each gains
-  its document in that same breaking release.
+  its document in that same breaking release. (0.7.1 and before for `sweep`: see 2026-12-16.)
 - 2026-12-11: rule 9 and the exit codes. Every exit 1 of `init`, `report`, `paired`, `serve`,
   `inspect`, `ui` and `where` under `--json` leaves stdout empty too, with the reason on stderr:
   none of them prints a refusal document yet. And under `--json` an exit 3 (a sweep that failed after
   work started, an unexpected failure of any verb, and `where` when a cloud stop could not be
   confirmed) leaves stdout empty, where `cli-look.md` has exit 3 print the verb's document
   ([stability](stability.md#the-exit-codes)). Each gains its document in the breaking release
-  above.
+  above. (0.7.1 and before for `sweep`: see 2026-12-16.)
 - 2026-12-11: rule 9 and the question. `sweep --try` with stdin not a terminal and no `--yes`
   prints its plan (the `try` and `cost` lines, without `--json`) and exits 2, where a paid sweep
   prints its plan and exits 1. Declining `Call it? [y/N]` prints `stopped` and exits 0, where
@@ -38,3 +38,7 @@ a rule in Prove's own commands, one dated line each.
   the command was given: `sweep <file> --backend burla` suggests `poisson-prove where cloud`, and
   `sweep <file> --try` with an option `--try` does not take (such as `--dry-run`) suggests
   `poisson-prove sweep --try`.
+- 2026-12-16: rule 9 and the exit codes, from 0.7.2. Under `--json` a refused `sweep --dry-run`
+  prints its document on stdout whatever the reason, and a `sweep` that exits 3 prints its document.
+  Still without one: every other exit 1 of `sweep` but the two of 2026-12-08, every exit 1 of the
+  other verbs, and their exit 3.

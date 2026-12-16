@@ -697,6 +697,13 @@ class Store:
         environment["resumes"] = [*(environment.get("resumes") or ()), dict(entry)]
         self._write_manifest(replace(manifest, environment=environment))
 
+    def _record_replicates_asked(self, run_id: str, replicates: int) -> None:
+        """The replicates a resume grows the run to, as ``environment["replicates_asked"]``:
+        written before the resume runs anything, so the number stands however the resume ends."""
+        manifest = self.manifest(run_id)
+        environment = {**manifest.environment, "replicates_asked": int(replicates)}
+        self._write_manifest(replace(manifest, environment=environment))
+
     def mark_complete(self, run_id: str) -> None:
         """The run has every row it was asked for: ``complete``, and no ``stopped_by`` (a later
         segment that finished the run is not a run that stopped early)."""

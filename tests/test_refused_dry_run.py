@@ -19,6 +19,7 @@ document and stderr say the same thing.
 | stderr is the same with and without ``--json`` | ``test_sr39_*`` |
 | a refused dry run writes nothing to the store | ``test_sr40_*`` |
 | a wrong ``[modal]`` value or batch option is refused when the sweep is planned | ``test_sr61_*`` |
+| a target whose import raises is refused by the sweep as by the dry run | ``test_sr64_*`` |
 
 The refusals are reached three ways. On this machine the command line runs in this process, in a
 folder copied for each test from one built once: a sweep file, and a store holding one complete
@@ -419,7 +420,6 @@ SITES: tuple[Site, ...] = (
     Site("spec-modal-no-such-image-table", "spec", file=modal_file(), argv=("FILE", "--backend", "modal", "--image", "big"), modal="in", tried=False),
     Site("spec-modal-image-invalid", "spec", file=modal_file(image='python = ""\n'), modal="in", tried=False),
     Site("spec-modal-secrets-invalid", "spec", file=modal_file("secrets = [1]\n"), modal="in", tried=False),
-    Site("spec-modal-target-not-a-path", "spec", file=modal_file(), argv=("FILE", "--target", "no-colon"), modal="in"),
     Site("spec-modal-value-of-the-wrong-type", "spec", file=modal_file('est_seconds_per_episode = "fast"\n'), modal="in", started=False, tried=False, added=True),
     Site("spec-modal-concurrency-zero", "spec", file=modal_file().replace("concurrency = 1", "concurrency = 0"), modal="in", started=False, tried=False, added=True),
     Site("spec-modal-batch-size-zero", "spec", file=modal_file().replace("batch_size = 8", "batch_size = 0"), modal="in", started=False, tried=False, added=True),
@@ -475,6 +475,10 @@ SITES: tuple[Site, ...] = (
     Site("target-import-connects", "target", file=OWN,
          before=_target("import socket\ntry:\n    socket.create_connection(('192.0.2.1', 9), timeout=0.2)\nexcept OSError:\n    pass\n" + ROLLOUT), started=False),
     Site("target-import-raises", "target", file=OWN, before=_target("raise RuntimeError('at import')\n"), started=False),
+    Site("target-import-raises-a-key-error", "target", file=OWN, before=_target("import os\nos.environ['PROVE_TEST_NOT_SET']\n")),
+    Site("target-import-is-not-python", "target", file=OWN, before=_target("def rollout(cfg, seed)\n    return None\n")),
+    Site("target-import-raises-outside-exception", "target", file=OWN, before=_target("class Odd(BaseException):\n    pass\nraise Odd('at import')\n")),
+    Site("target-modal-not-a-path", "target", file=modal_file(), argv=("FILE", "--target", "no-colon"), modal="in"),
     Site("target-no-such-callable", "target", file=OWN, before=_target("def other(cfg, seed):\n    return None\n"), started=False),
     Site("target-not-a-rollout", "target", file=OWN, before=_target("def rollout(cfg):\n    return None\n"), started=False),
     # this machine and the account
@@ -799,6 +803,45 @@ def test_sr37_the_same_refusal_of_a_cloud_sweep_that_is_not_a_dry_run_leaves_std
     r = w.sweep("--json", target=site.target)
     assert (r.code, r.out) == (1, ""), r
     assert not w.ledger() and not w.routes(), (w.ledger(), w.routes())
+
+
+IMPORT_RAISES = ("target-import-raises-a-key-error", "target-import-is-not-python",
+                 "target-import-raises-outside-exception")
+
+
+@pytest.mark.parametrize("site", [pytest.param(BY_NAME[name], id=name) for name in IMPORT_RAISES])
+def test_sr64_a_sweep_whose_targets_import_raises_is_refused_in_the_dry_runs_words(
+    site: Site, scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever the import raises: exit 1, the sentence the dry run gives, nothing stored, and the
+    traceback in the errors log."""
+    arrange(site, scene, monkeypatch)
+    before = scene.files()
+    checked = scene.run(*site.words(), "--dry-run", "--json")
+    refused_document(checked, "target")
+    for mode in ((), ("--json",)):
+        r = scene.run(*site.words(), "--yes", *mode)
+        assert (r.code, r.out) == (1, ""), r
+        assert error_line(r) == error_line(checked) and next_lines(r) == next_lines(checked), (r.err, checked.err)
+    assert scene.files() == before
+    assert "Traceback" in (scene.home / ".cache" / "poisson-prove" / "errors.log").read_text(encoding="utf-8")
+
+
+def test_sr64_a_target_that_exits_at_import_is_refused_by_the_dry_run_and_fails_the_sweep(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``sys.exit`` at module level: the dry run refuses it, exit 1; the sweep fails, exit 3, with
+    ``stopped_by`` ``error`` and no run."""
+    scene.write("case.toml", OWN)
+    scene.write("agent.py", "import sys\nsys.exit(0)\n")
+    before = scene.files()
+    words = ("--store", "runs", "sweep", "case.toml", "--max-mde", "1")
+    refused_document(scene.run(*words, "--dry-run", "--json"), "target")
+    r = scene.run(*words, "--yes", "--json")
+    assert r.code == 3, r
+    read = document(r)
+    assert (read["verdict"], read["stopped_by"]) == ("failed", "error") and "run_id" not in read, read
+    assert scene.files() == before
 
 
 # ---------- a wrong command line ----------
