@@ -428,15 +428,16 @@ prints `refused` with its `reason`. Every other exit 1 of `sweep` outside a dry 
 `diff`, `check` or `runs`, and every exit 2 leave stdout empty under `--json`; the reason is on
 stderr.
 
-In this release that `failed` ending is the one exit 1 that can follow a call of the rollout:
-the one call of `sweep --try` was made, and a target that charges per call has charged for it.
-`failed` is also printed when importing the target raised, ran out of time or ended its own
-process, before the rollout was called. So a script must not retry `sweep --try` on exit 1
-blindly. Under `--json` it can tell the cases apart first: `failed` with `call.during` `call`
-means the rollout was called, and with `call.during` `import` that it was not; `failed` with
-`call.ended` `exited` (its `during` null) does not say which. `refused`, or nothing on stdout,
-means the rollout was not called. `failed` with exit 3 is a sweep that failed after work started:
-it has `stopped_by` `error` and no `call`.
+In this release that `failed` ending is the one exit 1 that can follow a call of the rollout: the
+one call of `sweep --try` was made, and a target that charges per call has charged for it. `failed`
+is also printed when the call's own process could not import the target (the import raised, ran out
+of time or ended the process), before the rollout was called. The target is imported once before
+that, to check it, and one whose import fails there is refused, with stdout empty. So a script must
+not retry `sweep --try` on exit 1 blindly. Under `--json` it can tell the cases apart first:
+`failed` with `call.during` `call` means the rollout was called, and with `call.during` `import`
+that it was not; `failed` with `call.ended` `exited` (its `during` null) does not say which.
+`refused`, or nothing on stdout, means the rollout was not called. `failed` with exit 3 is a sweep
+that failed after work started: it has `stopped_by` `error` and no `call`.
 
 Not calling the rollout is not the same as spending nothing. A sweep on this machine, without
 `--dry-run` or `--try` (which import the target with the network blocked), imports the target's

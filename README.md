@@ -244,8 +244,7 @@ install a checkout, run the two test suites and send a change.
 ## Licence
 
 MIT. See [LICENSE](https://github.com/poisson-labs/prove/blob/main/LICENSE) and
-[NOTICE](https://github.com/poisson-labs/prove/blob/main/NOTICE) for what Prove includes from others
-and the licences of the packages it depends on.
+[NOTICE](https://github.com/poisson-labs/prove/blob/main/NOTICE) for what it includes and depends on.
 
 ## Citation
 

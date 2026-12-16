@@ -164,19 +164,19 @@ All notable changes to Poisson Prove are written here. The format follows
   words `docs/concepts/what-the-statistics-claim.md` uses.
 - An event's `max_mde_unchanged` reads every condition that did not move. It was the largest
   limit among the unchanged conditions whose `mde` is a number, so two kinds of condition were
-  left out of a number read as "the largest change the unchanged conditions could have hidden".
-  A condition with no limit in either direction (too small to flag at all, say) could have hidden
+  left out of a number read as "the largest change the unchanged conditions could have hidden". A
+  condition with no limit in either direction (too small to flag at all, say) could have hidden
   any change: with one, the value is now null, `max_mde_unchanged_cell` names the first of them,
-  and the new key `n_unchanged_without_limit` (in `by_event.<event>` of `diff --json`,
-  `check --json` and `comparison.json`, always present) counts them, which tells this null from
-  the null of an event whose every condition moved. A condition with a limit one way only (at 1
-  failure in 100 a rise has a limit and no fall could be caught; its `mde` is null) now enters
-  with the larger of that limit and the room of the way it cannot catch, the most it could have
-  hidden: on the quickstart pair `timeout` reads 0.183 where 0.7.1 gave 0.123. When the condition
-  with the largest number has a limit on a fall only, the report's and the page's line say it
-  could see no rise and name no count of rises. An event whose unchanged conditions all have an
-  `mde` is unchanged, and so are the verdict, the flags and `max_mde`. A reader that took null to
-  mean "every condition moved" should read the count first.
+  and the new key `n_unchanged_without_limit` (in `by_event.<event>` of `diff --json`, `check
+  --json` and `comparison.json`, always present) counts them, which tells this null from the null
+  of an event whose every condition moved. A condition with a limit one way only (at 1 failure in
+  100 a rise has a limit and no fall could be caught; its `mde` is null) now enters with the
+  larger of that limit and the room of the way it cannot catch, the most it could have hidden: in
+  one stored quickstart pair of 100 replicates `timeout` reads 0.183 where 0.7.1 gave 0.123. When
+  the condition with the largest number has a limit on a fall only, the report's and the page's
+  line say it could see no rise and name no count of rises. An event whose unchanged conditions
+  all have an `mde` is unchanged, and so are the verdict, the flags and `max_mde`. A reader that
+  took null to mean "every condition moved" should read the count first.
 - A comparison of two runs whose horizons differ no longer turns a budget outcome into a change.
   An outcome a run gives when an episode reaches its budget, a timeout say, is stamped at the
   run's own horizon. Both runs were read up to and including the shorter horizon, so the run with
