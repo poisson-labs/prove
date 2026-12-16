@@ -4,6 +4,60 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.7.3 — 2026-12-16
+
+### Fixed
+
+- On Modal, a target in a package whose `__init__.py` raises when it is imported is refused: exit
+  1, nothing written, reason `target` in a dry run's document, in the words a local target's
+  import gets, with the traceback in the errors log, with `--dry-run` and without. Finding the
+  target on this machine (for `--target pkg.agent:rollout`, finding `pkg.agent`) imports the
+  package, and an error there ended the sweep and its dry run as an unexpected failure, exit 3. A
+  `sys.exit` there is refused by `--dry-run` and ends the sweep with exit 3, as at a local
+  target's import. An `ImportError` there is still taken as the package not being installed here
+  and left to the container.
+- A cloud sweep started from Python whose caller installed no signal handler has the cluster
+  stopped first again on Ctrl-C, SIGTERM or SIGHUP, as on the command line and as before 0.7.2: the
+  rows that had come back are kept, the run is left partial, and the interrupt is raised once the
+  cluster has stopped. Prove takes a signal whose handler is still Python's default as well as
+  where the command line's handlers are on, and leaves every handler the caller installed in
+  place, during the sweep and after it. In 0.7.2 such a SIGTERM ended the process at once and the
+  nodes stopped themselves.
+- docs/commands/sweep.md: what `sys.exit` does on Modal, where a top-level target is imported only
+  in the container and the package of a target in one is imported here, and on a cloud account
+  with an episode timeout, where the plan's run of the first conversation records it as an errored
+  episode on both sides and does not refuse the sweep. `--max-rollouts`, `--batch-size` and
+  `--episode-timeout` under `--try` are not checked as a sweep checks them; the page said they
+  were read as a sweep reads them.
+- docs/stability.md, docs/commands/sweep.md and docs/backends.md say that a `sweep --resume` on
+  Modal or a cloud account that is refused at its start, such as by another sweep running on the
+  account, exits 3 with verdict `failed` and adds `resumed`, `progress` and `interrupted` lines to
+  the run's `events.jsonl`, where the pages said every such refusal exits 1 with nothing written.
+  A new sweep refused there still exits 1 with nothing written.
+
+### Corrections to the 0.7.2 entry
+
+- It said a sweep whose target raises an error when it is imported is refused whatever the error.
+  On Modal that holds from 0.7.3 for the package the target sits in, which is imported here; a
+  top-level Modal target is imported only in the container, so its import errors show there as
+  errored rollouts, and its dry run passes.
+- It said the Python API's cloud sweep installs no signal handler, so a caller without one got
+  Python's own. From 0.7.3 a signal still at Python's default is Prove's during a cloud sweep, as
+  above; a caller's own handlers stay, as 0.7.2 made true.
+- It said that on exit 3 stderr's `error:` line ends with the run's id for an error Prove names.
+  It does so once the run was written; a cloud sweep that fails on a named error before then,
+  such as a cluster that failed to start after a node was started, names no run there.
+- What it said `docs/stability.md` states of each exit 3 included that a `sweep --try` of a named
+  case (`--config` or `--seed`) that fails on an unexpected error has neither `design_mde` nor
+  `design_paired`. Its document carries both, the reading of the spec's own design, with the
+  plan's other keys; the page now says so.
+- It said `--max-rollouts`, `--batch-size` and `--episode-timeout` under their least value are
+  refused when the sweep is planned, and not under `--try`. docs/commands/sweep.md still said
+  `--try` read them as a sweep does; it now says they are not checked there.
+- It said a sweep refused with exit 1 has nothing written. A `sweep --resume` on Modal or a cloud
+  account that is refused at its start writes to the run's log and exits 3, as above; no stored
+  row is lost, and the next resume works.
+
 ## 0.7.2 — 2026-12-15
 
 ### Added
