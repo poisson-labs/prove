@@ -1525,8 +1525,10 @@ class _Presses:
     Until the stop begins, the first of them is an interrupt where ``_stop`` says a signal
     interrupts: not while a batch that came back is written, nor after the last one, where it is
     only noted. From the interrupt on the stop is under way: no later press can interrupt the way
-    to it. While the cluster stops, one press says once that Prove is stopping it, and the next
-    leaves at once (the nodes then stop themselves, and the next cloud sweep finishes the stop).
+    to it. That holds for the interrupt the sweep raises itself once a batch is stored, for a
+    signal that came while it was written. While the cluster stops, one press says once that
+    Prove is stopping it, and the next leaves at once (the nodes then stop themselves, and the
+    next cloud sweep finishes the stop).
 
     It stands in for the command line's own handlers and for Python's defaults, so a caller of
     the Python API who installed no handler has the cluster stopped as the command line does. A
@@ -1589,10 +1591,14 @@ class _Presses:
     def _pressed(self, signum: int, frame: Any) -> None:
         _stop.note(signum)
         if not self.stopping:
-            if not _stop.interrupts(self.outer):
+            if _stop.interrupts(self.outer):
+                self.stopping = True
+                raise KeyboardInterrupt
+            if not _stop.answering(self.outer):
                 return
+            # The sweep raised the interrupt itself, for a signal noted while a batch was
+            # written: the stop is under way, and this press is the one after it.
             self.stopping = True
-            raise KeyboardInterrupt
         self.presses += 1
         if self.presses > 1:
             raise _LeftDuringStop

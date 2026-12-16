@@ -98,6 +98,13 @@ def _interrupt_in_flight(outer: tuple[BaseException, ...] = ()) -> bool:
     return False
 
 
+def answering(outer: tuple[BaseException, ...] = ()) -> bool:
+    """Whether an interrupt of this sweep is being answered now, ``outer``'s left out: the one a
+    handler raised, or the one the sweep raised itself for a signal noted while rows were
+    written."""
+    return _interrupt_in_flight(outer)
+
+
 def interrupts(outer: tuple[BaseException, ...] = ()) -> bool:
     """Whether a stop signal taken now interrupts the sweep. It does not while rows are written,
     nor once the sweep has settled (outside ``arm()`` and ``disarm()``), nor while an earlier

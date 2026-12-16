@@ -1047,6 +1047,35 @@ def test_sr58_a_signal_after_a_cloud_sweeps_last_batch_arrived_ends_it_done(
     assert stops(w) == 1 and ended_clean(w) == [], r.err
 
 
+def test_sr58_a_second_signal_after_one_while_a_batch_was_written_is_the_note(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first SIGTERM comes while the first batch is written, and the sweep raises the
+    interrupt once the batch is stored: the stop is under way from there. A second SIGTERM
+    before the cluster's stop begins is the one note, as it is after a first that interrupted at
+    once; the stop then runs to its end."""
+    from poisson_prove import executor_cloud
+
+    quick_cloud(w)
+    signal_at_append(monkeypatch, 1, "before")
+    real = executor_cloud._Presses.stop_begins
+
+    def stop_begins(self: Any) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        real(self)
+
+    monkeypatch.setattr(executor_cloud._Presses, "stop_begins", stop_begins)
+    r = w.sweep("--json")
+    assert r.code == 130, r
+    notes = [line for line in r.err.splitlines() if line.startswith(NOTE_SECOND.split(", and")[0])]
+    assert len(notes) == 1, r.err
+    assert "Traceback" not in r.err, r.err
+    doc = document(r.out)
+    assert (doc["stopped_by"], doc["signal"], doc["rows"]) == ("interrupt", "SIGTERM", 2), doc
+    the_partial_run(w)
+    assert stops(w) == 1 and ended_clean(w) == [], r.err
+
+
 # ---------- SR.59: a Python caller of a cloud sweep keeps its own handlers; Python's defaults are Prove's ----------
 
 

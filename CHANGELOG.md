@@ -32,6 +32,12 @@ All notable changes to Poisson Prove are written here. The format follows
   only noted by Prove. In 0.7.2 such a SIGTERM ended the process at once and the nodes stopped
   themselves. Python sets handlers on the main thread only, so a sweep started on another thread
   takes none and is as in 0.7.2; `cancel=` stops it from any thread.
+- On a cloud account, a first Ctrl-C, SIGTERM or SIGHUP that came while a batch that came back
+  was being written interrupted the sweep once the batch was stored, as it should, but a second
+  before the cluster's stop began was then only noted, with no word that the cluster was
+  stopping, so a third did not leave. That interrupt now counts as the stop begun, as one that interrupts
+  at once does: a second says once that the cluster is stopping, and a third leaves at once. This
+  came in 0.7.2.
 - docs/commands/sweep.md: what `sys.exit` does on Modal, where a top-level target is imported only
   in the container and the package of a target in one is imported here, and on a cloud account
   with an episode timeout, where the plan's run of the first conversation records it as an errored
