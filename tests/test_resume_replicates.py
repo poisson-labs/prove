@@ -21,6 +21,11 @@ other.
   highest replicate stored plus one, for a resume that grew the run and was stopped by Ctrl-C
   before it recorded so.
 - RR7 The sweep page says a resume keeps the run's replicates.
+- RR8 A resume that grows the run records the number before it runs anything, so whatever ends it
+  (Ctrl-C, the target ending the process, a refusal at its start), a plain resume that follows
+  runs that many. ``environment["resumes"]`` still lists only the resumes that added rows.
+- RR9 The line a stopped or failed resume ends with counts what is kept against the whole run's
+  rollouts, not against the ones this resume had left to run.
 """
 
 from __future__ import annotations
@@ -60,6 +65,8 @@ def rollout(cfg, seed):
         calls = f.read().count("rollout")
     if str(calls) == os.environ.get("RESUME_REPLICATES_CTRL_C_AT"):
         raise KeyboardInterrupt
+    if str(calls) == os.environ.get("RESUME_REPLICATES_EXIT_AT"):
+        raise SystemExit(0)
     return _rollout(cfg, seed)
 """
 
@@ -350,6 +357,87 @@ def test_rr6_a_run_grown_by_a_resume_stopped_by_ctrl_c_resumes_at_the_grown_size
     r = cli("--store", store, "sweep", spec, "--resume", "--yes")
     assert r.code == 0, r
     assert per_condition(store, run_id) == {"search": list(range(12)), "refund": list(range(12))}
+
+
+# ---------- RR8 the grown number is recorded before anything runs ----------
+
+
+@pytest.mark.parametrize(
+    ("variable", "code"), [("RESUME_REPLICATES_CTRL_C_AT", 130), ("RESUME_REPLICATES_EXIT_AT", 3)]
+)
+def test_rr8_a_grown_resume_ended_in_its_second_rollout_leaves_the_run_at_the_grown_size(
+    spec: Path, tmp_path: Path, calls: Path, monkeypatch: pytest.MonkeyPatch, variable: str, code: int
+) -> None:
+    """One row of replicate 10 is stored and none of replicate 11, so the stored rows alone say
+    11: the number has to come from the manifest."""
+    store = tmp_path / "store"
+    run_id = stopped_at_twelve(store, spec)
+    calls.unlink()
+    monkeypatch.setenv(variable, "2")
+    r = sweep(store, spec, "--resume", run_id, "--replicates", "12", "--yes")
+    assert r.code == code, r
+    monkeypatch.delenv(variable)
+    assert len(Store(store).read(run_id, meta=False)) == 13
+    assert not manifest_of(store, run_id)["environment"].get("resumes")
+    r = cli("--store", store, "sweep", spec, "--resume", "--yes")
+    assert r.code == 0, r
+    assert per_condition(store, run_id) == {"search": list(range(12)), "refund": list(range(12))}
+
+
+def test_rr8_a_grown_resume_refused_at_its_start_leaves_the_run_at_the_grown_size(
+    spec: Path, tmp_path: Path, calls: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from poisson_prove.core import _ops
+    from poisson_prove.executor import ExecutorError
+
+    store = tmp_path / "store"
+    run_id = stopped_at_twelve(store, spec)
+
+    def refuses(*args: Any, **kwargs: Any) -> Any:
+        raise ExecutorError("refused before the first rollout")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_ops, "run_local", refuses)
+        r = sweep(store, spec, "--resume", run_id, "--replicates", "12", "--yes")
+        assert r.code == 3, r
+    r = cli("--store", store, "sweep", spec, "--resume", "--yes")
+    assert r.code == 0, r
+    assert per_condition(store, run_id) == {"search": list(range(12)), "refund": list(range(12))}
+
+
+def test_rr8_a_resume_that_does_not_grow_the_run_records_no_number(
+    spec: Path, tmp_path: Path, calls: Path
+) -> None:
+    store = tmp_path / "store"
+    run_id = stopped_at_twelve(store, spec)
+    before = manifest_of(store, run_id)["environment"]
+    r = sweep(store, spec, "--resume", run_id, "--max-rollouts", "2", "--yes")
+    assert r.code == 3, r
+    after = manifest_of(store, run_id)["environment"]
+    assert set(after) - set(before) == {"resumes"}
+
+
+# ---------- RR9 the kept line of a stopped resume ----------
+
+
+@pytest.mark.parametrize(
+    ("variable", "code"), [("RESUME_REPLICATES_CTRL_C_AT", 130), ("RESUME_REPLICATES_EXIT_AT", 3)]
+)
+def test_rr9_a_stopped_resume_counts_what_is_kept_against_the_whole_run(
+    spec: Path,
+    tmp_path: Path,
+    calls: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    code: int,
+) -> None:
+    store = tmp_path / "store"
+    run_id = stopped_at_twelve(store, spec)
+    calls.unlink()
+    monkeypatch.setenv(variable, "2")
+    r = sweep(store, spec, "--resume", run_id, "--replicates", "12", "--yes", "--json")
+    assert r.code == code, r
+    assert "13 of 24 rollouts kept" in json.loads(r.out)["sentence"], r.out
 
 
 # ---------- RR7 the page ----------

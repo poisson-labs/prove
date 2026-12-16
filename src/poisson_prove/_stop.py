@@ -80,16 +80,24 @@ def _interrupt_in_flight() -> bool:
     return False
 
 
-def _handler(signum: int, frame: FrameType | None) -> None:
+def interrupts() -> bool:
+    """Whether a stop signal taken now interrupts the sweep. It does not while rows are written,
+    nor once the sweep has settled (outside ``arm()`` and ``disarm()``), nor while an earlier
+    interrupt is being answered: there it is only noted."""
     state = _state
-    if state.first is None:
-        state.first = signum
-    state.count += 1
-    if state.settled and not state.armed:
-        return
-    if _interrupt_in_flight():
-        return
-    raise KeyboardInterrupt
+    return not (state.settled and not state.armed) and not _interrupt_in_flight()
+
+
+def _handler(signum: int, frame: FrameType | None) -> None:
+    note(signum)
+    if interrupts():
+        raise KeyboardInterrupt
+
+
+def takes(sig: int) -> bool:
+    """Whether ``sig`` is the command line's to answer now: its handler is the one installed. False
+    under the Python API, where the caller's handlers stand, and for a signal that is ignored."""
+    return signal.getsignal(sig) is _handler
 
 
 @contextlib.contextmanager

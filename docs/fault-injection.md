@@ -56,7 +56,10 @@ details are in `~/.cache/poisson-prove/errors.log`, where the line names both li
 is stored. Import your model client where the target's module is imported, so one of the two is
 loaded by then. A library loaded later, inside the rollout, is hooked at the next `position()`.
 A target path missing from a response, a mutation that changes nothing, or a streamed response at
-an eligible position fails the episode. The table is not part of the sweep's identity, so a faulted run
+an eligible position is never a quiet no-op either. On this machine it fails the whole sweep, as an
+unexpected failure (exit 3) that keeps the conversations that had finished; with
+`--episode-timeout`, where each conversation runs in a process of its own, it is one errored row
+and the sweep goes on. The table is not part of the sweep's identity, so a faulted run
 paired with a clean one shares its seeds.
 
 ## The faults

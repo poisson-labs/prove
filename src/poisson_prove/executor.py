@@ -196,13 +196,16 @@ def _all_keys(spec: SweepSpec) -> list[tuple[str, int]]:
 
 def _recorded_replicates(manifest: RunManifest) -> int | None:
     """The most replicates a run was asked for: the number it was started with
-    (``environment["sweep"]["replicates"]``) or, when a resume grew it, the largest that resume
-    recorded (``environment["resumes"][*]["replicates_after"]``). None for a run that recorded
-    none of them."""
+    (``environment["sweep"]["replicates"]``) or, when a resume grew it, the number that resume
+    recorded before it ran anything (``environment["replicates_asked"]``) or the largest a resume
+    recorded at its end (``environment["resumes"][*]["replicates_after"]``). None for a run that
+    recorded none of them."""
     found: list[int] = []
     sweep = manifest.environment.get("sweep")
     if isinstance(sweep, Mapping) and sweep.get("replicates") is not None:
         found.append(int(sweep["replicates"]))
+    if manifest.environment.get("replicates_asked") is not None:
+        found.append(int(manifest.environment["replicates_asked"]))
     for entry in manifest.environment.get("resumes") or ():
         if isinstance(entry, Mapping) and entry.get("replicates_after") is not None:
             found.append(int(entry["replicates_after"]))
@@ -211,8 +214,8 @@ def _recorded_replicates(manifest: RunManifest) -> int | None:
 
 def _resume_replicates(store: Store, manifest: RunManifest) -> int | None:
     """The fewest replicates a resume of this run may run: the most the run was asked for, or,
-    where rows of a higher replicate are stored (a resume that grew the run and was stopped
-    before it recorded so), the highest stored replicate plus one. None for a run that recorded
+    where rows of a higher replicate are stored (a run an earlier Prove grew, stopped before that
+    was recorded), the highest stored replicate plus one. None for a run that recorded
     no replicates."""
     recorded = _recorded_replicates(manifest)
     if recorded is None:

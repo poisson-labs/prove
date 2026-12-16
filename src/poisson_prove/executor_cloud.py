@@ -1520,18 +1520,18 @@ def _iso(t: float) -> str:
 
 
 class _Presses:
-    """Ctrl-C, SIGTERM and SIGHUP during a cloud sweep, on the main thread.
+    """Ctrl-C, SIGTERM and SIGHUP during a cloud sweep the command line runs.
 
-    Until the stop begins, the first of them is an interrupt, and from that press on the stop is
-    under way: no later press can interrupt the way to it. While the cluster stops, one press
-    says once that Prove is stopping it, and the next leaves at once (the nodes then stop
-    themselves, and the next cloud sweep finishes the stop).
+    Until the stop begins, the first of them is an interrupt where ``_stop`` says a signal
+    interrupts: not while a batch that came back is written, nor after the last one, where it is
+    only noted. From the interrupt on the stop is under way: no later press can interrupt the way
+    to it. While the cluster stops, one press says once that Prove is stopping it, and the next
+    leaves at once (the nodes then stop themselves, and the next cloud sweep finishes the stop).
 
-    A signal the process was started ignoring stays ignored (a sweep under ``nohup`` is not
-    stopped by a closed terminal), and each signal taken is recorded, so the command line can
-    name the first."""
-
-    _SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    It stands in only for the command line's own handlers. A caller of the Python API keeps the
+    ones it has, and a signal the process was started ignoring stays ignored (a sweep under
+    ``nohup`` is not stopped by a closed terminal). Each signal taken is recorded, so the command
+    line can name the first."""
 
     def __init__(self, on_cluster: Callable[[dict[str, Any]], None] | None, bound: float) -> None:
         self.on_cluster = on_cluster
@@ -1542,8 +1542,8 @@ class _Presses:
 
     def __enter__(self) -> _Presses:
         if threading.current_thread() is threading.main_thread():
-            for sig in self._SIGNALS:
-                if signal.getsignal(sig) is not signal.SIG_IGN:
+            for sig in _stop.SIGNALS:
+                if _stop.takes(sig):
                     self.previous[sig] = signal.signal(sig, self._pressed)
         return self
 
@@ -1557,6 +1557,8 @@ class _Presses:
     def _pressed(self, signum: int, frame: Any) -> None:
         _stop.note(signum)
         if not self.stopping:
+            if not _stop.interrupts():
+                return
             self.stopping = True
             raise KeyboardInterrupt
         self.presses += 1
@@ -2180,7 +2182,8 @@ def run_cloud(
             stopped_at = _stop_all(
                 software, record, ledger, options, p.run_id, start, life, ended, on_cluster
             )
-        except _LeftDuringStop:
+        except KeyboardInterrupt:
+            # ``_LeftDuringStop``, or the Ctrl-C of a Python caller, whose handlers are its own.
             if summary is None or not summary.complete:
                 raise
             # The run had finished before anyone asked it to stop: leaving the cluster's stop

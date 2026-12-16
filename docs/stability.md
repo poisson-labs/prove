@@ -175,23 +175,23 @@ started (exit 3).
 | `sentence` | string | always |
 | `next` | list of strings | always, last |
 | `run_id`, `run_name` | string | when `verdict` is `plan` or `done`, and in a sweep stopped or failed after its run was written |
-| `plan` | object | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made |
+| `plan` | object | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table |
 | `plan.rollouts`, `.cells`, `.replicates` | whole number | always |
 | `plan.backend` | one of `local`, `modal`, `cloud` | always |
 | `plan.target` | string: the target as `module:function` | always |
 | `plan.cost` | string: words, never to be parsed | always |
 | `plan.lines` | list of strings: words, never to be parsed | always |
-| `cost` | object | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made; from 0.5.0 |
+| `cost` | object | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table; from 0.5.0 |
 | `cost.compute_usd`, `.agent_usd_per_rollout`, `.agent_usd`, `.total_usd`, `.cap_usd` | number or null | always |
 | `cost.agent_basis` | string or null | always |
-| `design_mde` | object: the gate's reading of the design, as defined below | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made |
+| `design_mde` | object: the gate's reading of the design, as defined below | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table |
 | `design_mde.mde` | number or null: a fraction; null when no lone condition can be flagged, and when no change the worst base rate leaves room for reaches the power there | always |
 | `design_mde.base_rate`, `.level`, `.q`, `.power` | number | always |
 | `design_mde.direction` | one of `rise`, `fall` | always |
 | `design_mde.test` | one of `fisher`, `mcnemar` | always |
 | `design_mde.family`, `.conditions`, `.events` | whole number | always |
 | `design_mde.flaggable` | true or false | always |
-| `design_paired` | object: the keys of `design_mde`, for the paired reading | only in a sweep that is neither paired nor a resume, and then when `verdict` is `plan` or `done`, in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made; from 0.5.0 |
+| `design_paired` | object: the keys of `design_mde`, for the paired reading | only in a sweep that is neither paired nor a resume, and then when `verdict` is `plan` or `done`, in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table; from 0.5.0 |
 | `status` | one of `partial`, `complete` | when `verdict` is `done`, and in a sweep stopped or failed after its run was written |
 | `rows`, `with_outcome`, `no_outcome`, `timed_out` | whole number | when `verdict` is `done`, and in a sweep stopped or failed after its run was written |
 | `wall_time_s` | number | when `verdict` is `done`, and in a sweep stopped or failed after its run was written |
@@ -216,8 +216,8 @@ started (exit 3).
 | `call.outcome` | string or null: for `undeclared_outcome`, the outcome the rollout returned | always |
 | `call.seconds` | number | always |
 | `call.printed` | whole number | always |
-| `run_salt` | string: the salt the run's seeds are derived from | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made; from 0.6.0 |
-| `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made; from 0.6.0 |
+| `run_salt` | string: the salt the run's seeds are derived from | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table; from 0.6.0 |
+| `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table; from 0.6.0 |
 | `reason` | one of `underpowered`, `store`, `spec`, `option`, `run`, `target`, `setup`, `cost`: which refusal this is; the list may gain a word within `/1` | when `verdict` is `refused`; `underpowered` from 0.6.0, the others from 0.7.2 |
 | `reading` | one of `fisher`, `mcnemar`: the reading that failed, the paired one when both do | only when `reason` is `underpowered`; from 0.6.0 |
 | `mde` | number or null: the change the failed reading would flag at its worst base rate; null when no lone condition can be flagged, and when no change that base rate leaves room for reaches the power there | only when `reason` is `underpowered`; from 0.6.0 |
@@ -243,6 +243,20 @@ is over the cap, a cap was given and no estimate is possible, or the record of w
 has spent cannot be read. A reader that meets a word it does not know treats the document as a
 refusal and shows its `sentence`. A refused document names no run: it carries none of `run_id`,
 `run_name`, `stopped_by`, `status` or `rows`.
+
+Four kinds of document follow a plan without its keys (`plan`, `cost`, `run_salt`, `target_file`,
+`design_mde` and `design_paired`): a dry run on a cloud account refused for `cost`; a `sweep --try`
+whose question was answered no; a `sweep --try` whose call was made, its `ok` and its `failed` with
+`call`; and a sweep interrupted before anything was written. A `sweep --try` of a named case
+(`--config` or `--seed`) has no design, so when it fails on an unexpected error (exit 3) its
+document has the others and neither `design_mde` nor `design_paired`.
+
+An option out of range is refused in one of two ways. `--replicates` below 1, and on this machine a
+`--max-cost` below 0, are a wrong command line: exit 2, with stdout empty. `--max-mde`,
+`--batch-size`, `--max-rollouts` and `--episode-timeout` out of range, and the options of Modal and
+of a cloud account, `--max-cost` there included, are a refusal: exit 1, `reason` `option` in a dry
+run's document. `sweep --try` does not check `--batch-size`, `--max-rollouts` or
+`--episode-timeout`.
 
 ### `poisson-prove.runs/1`
 
@@ -460,7 +474,11 @@ the exit code.
 | `interrupt` | `stopped` | 130 | a person or a program stopped it: Ctrl-C, SIGTERM or SIGHUP, with `signal` naming which | `partial` |
 
 For an error the one `error:` line is on stderr as before, and what the error says to run first
-is in the document's `next`, ahead of the command that resumes the run. An unexpected failure of
+is in the document's `next`, ahead of the command that resumes the run. For an error Prove names,
+that line ends with the run's id once the run was written. An unexpected failure, a target that
+ended the process among them, names the errors log there and not the run: the run's keys are in
+the document, under `--json` only and only once the run was written, and without `--json` nothing
+on stdout says `failed`. An unexpected failure of
 `diff`, `check` or `runs` leaves stdout empty under `--json`; the reason is on stderr.
 
 On macOS and Linux a sweep that is sent SIGINT, SIGTERM or SIGHUP writes every conversation that
@@ -514,7 +532,8 @@ These options keep their names and meanings within `/1`.
 
 `--resume [RUN]` continues a partial run where it stopped; alone, the latest partial run. A
 resumed run keeps its name, its note and its salt, and runs no fewer replicates than the run has;
-`--replicates` with a larger number grows the run.
+`--replicates` with a larger number grows the run. The larger number is recorded before anything
+runs, so a resume after that one, however it ended, runs no fewer.
 
 `--pair-with RUN` is the way to give a sweep an earlier run's seeds: the new run takes that run's
 salt, so its conversations match the earlier run's condition by condition and replicate by

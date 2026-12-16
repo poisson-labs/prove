@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import traceback
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -104,6 +105,7 @@ from poisson_prove.executor import (
     _plan_design,
     _plan_paired,
     _recorded_design,
+    _recorded_replicates,
     _resume_replicates,
     check_local_options,
     check_power,
@@ -2316,6 +2318,16 @@ def _end(proc: subprocess.Popen[bytes]) -> None:
     proc.wait()
 
 
+def _import_raised(target: str, kind: str, words: str, trace: str, typed: Sequence[str]) -> Refusal:
+    """The refusal of a target whose import raised, in the check's process or in the sweep's own;
+    the traceback goes to the errors log."""
+    _log_traceback(trace, typed)
+    return refusal(
+        f'the target "{target}" could not be imported ({_python_words(kind, words)})',
+        [f"the traceback is in {_ERRORS_LOG}"],
+    )
+
+
 def _checked_import(
     target: str, module_name: str, attr: str, folder: str, typed: Sequence[str]
 ) -> list[_Param] | None:
@@ -2361,11 +2373,7 @@ def _checked_import(
         )
     if "error" in answer:
         kind, words, trace = answer["error"]
-        _log_traceback(trace, typed)
-        raise refusal(
-            f'the target "{target}" could not be imported ({_python_words(kind, words)})',
-            [f"the traceback is in {_ERRORS_LOG}"],
-        )
+        raise _import_raised(target, kind, words, trace, typed)
     if not answer["callable"]:
         has = ", ".join(answer["callables"]) or "none"
         raise refusal(
@@ -2451,9 +2459,17 @@ def _resolve_target(
     # from the spec's folder are imported again when one of them has changed on disk.
     _fresh.forget_edited(folder)
     try:
-        fn = _resolve_import(target)
-    except (ValueError, ImportError, AttributeError, RuntimeError) as exc:
-        raise refusal(f'cannot resolve --target "{target}": {exc}') from exc
+        importlib.import_module(module_name)
+        try:
+            fn = _resolve_import(target)
+        except AttributeError as exc:
+            raise refusal(f'cannot resolve --target "{target}": {exc}') from exc
+    except (Refusal, KeyboardInterrupt, SystemExit):
+        # A person's stop, and a target that ends the process: neither is the import failing.
+        raise
+    except BaseException as exc:  # noqa: BLE001 - whatever else it raises, as in the check
+        trace = "".join(traceback.format_exception(exc))
+        raise _import_raised(target, type(exc).__name__, str(exc), trace, typed) from exc
     finally:
         _fresh.remember(folder)
     return fn, _params_of(fn)
@@ -2587,7 +2603,8 @@ def _modal_config(o: Mapping[str, Any], spec_path: Path, target_path: str) -> tu
     try:
         target = _modal.ModalTarget(import_path=target_path, image=image)
     except ValueError as exc:
-        raise refusal(str(exc)) from exc
+        # The image was read above, so what is wrong here is the import path.
+        raise _reason.tagged(refusal(str(exc)), "target") from exc
     return target, options
 
 
@@ -3759,6 +3776,15 @@ def _resume_before(store: Store, p: Any) -> dict[str, Any]:
     }
 
 
+def _record_growth(store: Store, p: Any) -> None:
+    """A resume asked for more replicates than its run records writes the number down before it
+    runs anything: the plain ``--resume`` that follows a stop, an error or a refusal then runs
+    that many. A run that records no replicates keeps recording none."""
+    recorded = _recorded_replicates(store.manifest(p.run_id))
+    if recorded is not None and int(p.spec.replicates) > recorded:
+        store._record_replicates_asked(p.run_id, p.spec.replicates)  # noqa: SLF001
+
+
 def _record_resume(store: Store, p: Any, before: Mapping[str, Any]) -> None:
     tally = store.tally(p.run_id)
     after = int(tally.with_outcome + tally.no_outcome)
@@ -3801,6 +3827,9 @@ def start(
     # A resumed run that has no log yet (one 0.0.1 wrote) starts its log at ``resumed``.
     events = _Events(store.root, p.run_id, on_event)
     total = len(p.pairs)
+    #: What the run holds once it is complete: a resume's line counts against this, not against
+    #: the rollouts the resume had left.
+    whole = total + p.already_stored
     began = time.monotonic()
 
     def on_progress(done: int, total_: int) -> None:
@@ -3867,6 +3896,7 @@ def start(
     try:
         if p.resumed:
             before = _resume_before(st, p)
+            _record_growth(st, p)
         if p.backend == "modal":
             assert plan.modal is not None
             if p.resumed:
@@ -3921,7 +3951,7 @@ def start(
         if written():
             begin()
             sentence, nexts = _kept(
-                st, store, p.run_id, len(p.pairs), _resume_command(o, plan.typed_target)
+                st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
             )
             if p.backend == "cloud" and cluster:
                 sentence += "; the cluster was stopped"
@@ -3952,7 +3982,7 @@ def start(
         if written():
             begin()
             sentence, nexts = _kept(
-                st, store, p.run_id, len(p.pairs), _resume_command(o, plan.typed_target)
+                st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
             )
             # What the error says to do comes before the resume (an install line, say).
             nexts = [*getattr(exc, "nexts", ()), *nexts]
@@ -3977,7 +4007,7 @@ def start(
             if written():
                 begin()
                 sentence_kept, nexts_kept = _kept(
-                    st, store, p.run_id, len(p.pairs), _resume_command(o, plan.typed_target)
+                    st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
                 )
                 kept = closing_progress()
                 error = _final(f'{type(exc).__name__}: {exc} (run "{p.run_id}")')

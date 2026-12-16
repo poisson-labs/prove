@@ -248,7 +248,11 @@ reached `stop_cost`, or no rollout of the first batch had an outcome), or it was
 interrupt is Ctrl-C, and on a cloud sweep SIGTERM and SIGHUP too (a `kill`, a closed terminal):
 each stops the cluster, keeps what ran, and exits 130. A second Ctrl-C while the cluster is
 stopping does not leave; Prove says so once. A third leaves at once, and what is left is found
-later, as below.
+later, as below. A signal that comes while a batch that came back is being written waits until it
+is stored, and one that comes after the last batch changes nothing: the sweep is done. This is the
+command line's. A sweep started from Python keeps the caller's own signal handlers: a Ctrl-C there
+interrupts wherever it lands, the cluster's stop included, and a SIGTERM the caller does not handle
+ends the process, after which the nodes stop themselves, as below.
 
 Prove never changes or stops a coordinator or nodes it did not start. When it finds either
 running for your account, the sweep is refused before anything starts.

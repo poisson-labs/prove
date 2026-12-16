@@ -193,8 +193,10 @@ examples:
   From 0.6.0 a sweep the power gate refuses prints one too, with verdict `refused` and the numbers
   the refusal is about (see [the refusal's document](#the-refusals-document-with---json)), and a
   `--try` whose call was made and failed prints one with verdict `failed` and a `call` object (see
-  [A call that was made and failed](#a-call-that-was-made-and-failed-with---json)); every other
-  refusal leaves stdout empty.
+  [A call that was made and failed](#a-call-that-was-made-and-failed-with---json)). From 0.7.2 a
+  `--dry-run` that is refused for any reason prints one with verdict `refused` and its `reason`,
+  and a sweep that exits 3 prints one (see [Exit codes](#exit-codes)). Every other refusal leaves
+  stdout empty.
   From 0.6.0 a plan's document, a finished sweep's and a stopped one's have the run's `run_salt`;
   a finished or stopped sweep's also has `outcomes`, how many of the kept conversations ended in
   each outcome, as `runs --json` gives it, and a finished sweep of a complete run that declares a
@@ -331,9 +333,11 @@ lines still go to stderr, in text, and the exit code is still 1. The first refus
   document does (and `design_paired`, in a sweep neither paired nor resumed), and no `run_id` or
   `run_name`: no run exists, and none is made. Nothing is written.
 
-The keys and when each is null are listed in [What stays the same](../stability.md). Only the
-power gate's refusal prints a document; every other refusal, with `--json` or without, leaves
-stdout empty. Without `--json` nothing changes.
+The keys and when each is null are listed in [What stays the same](../stability.md). With
+`--dry-run --json` every other refusal that exits 1 prints a `refused` document too, with another
+`reason` and none of the keys above that are the gate's reading. Without `--dry-run` the power
+gate's is the one refusal that prints a document; every other leaves stdout empty. Without `--json`
+no refusal prints one.
 
 A sweep stopped short keeps what it ran, exits 3 and says how to go on:
 
@@ -758,9 +762,10 @@ The `call` object says how the call ended, on which case and seed:
 
 The document has no `try` object. Nothing else about a failed call changes: nothing is stored, a
 raise's traceback goes to the errors log, and the text without `--json` is as it was. So under
-`--json`, `ok` is a good call, `failed` a call that was made and failed, `refused` a design the
-power check refused, `stopped` a no at the question or a Ctrl-C, and an empty stdout with exit 1
-a setup refused before the call.
+`--json`, `ok` is a good call, `failed` with exit 1 a call that was made and failed, `refused` a
+design the power check refused, `stopped` a no at the question or a Ctrl-C, and an empty stdout
+with exit 1 a setup refused before the call. `failed` with exit 3 is an unexpected failure of Prove
+itself, and has no `call`.
 
 ### A named case: `--config` and `--seed`
 
@@ -876,10 +881,12 @@ Everything the target writes to stdout goes to stderr instead, once, as it is wr
 in the rollout or at import, a write to `sys.stdout.buffer`, `os.write(1, ...)`, the C library, a
 program the target starts, an `atexit` hook, and all of these under `--episode-timeout` too.
 Nothing is dropped, and the exit code is the one the sweep would have had without `--json`.
-A sweep the power gate refuses is the one refusal that also prints a document, with verdict
-`refused` and exit 1 (see [the refusal's document](#the-refusals-document-with---json)); any
-other refusal leaves stdout empty. A `--try` whose call was made and failed prints the `failed`
-document, exit 1 (see [A call that was made and failed](#a-call-that-was-made-and-failed-with---json)).
+Two refusals print a document, with verdict `refused` and exit 1: the power gate's (see [the
+refusal's document](#the-refusals-document-with---json)) and, from 0.7.2, any refusal of a
+`--dry-run`; any other leaves stdout empty. A `--try` whose call was made and failed prints the
+`failed` document, exit 1 (see [A call that was made and
+failed](#a-call-that-was-made-and-failed-with---json)), and a sweep that stopped or failed after
+work started prints its document, exit 3.
 
 For a caller, three things follow:
 
@@ -892,9 +899,19 @@ For a caller, three things follow:
 - The target sees stderr as its stdout. With stdout piped and stderr a terminal,
   `sys.stdout.isatty()` is true in the target, so a framework may draw there.
 
-A target that calls `sys.exit`, at import or in a rollout, ends the sweep with exit 3 and one
-`error: ` line that names the errors log, with `--json` or without, never with the target's own
-code.
+A target that calls `sys.exit` never ends the command with its own code. What it does depends on
+where it runs:
+
+- In the sweep's own process it ends the sweep with exit 3 and one `error: ` line that names the
+  errors log, with `--json` or without: at import, on this machine and on a cloud account, and in a
+  rollout on this machine without `--episode-timeout`.
+- In a rollout's own process it is an errored row and the sweep goes on: on this machine with
+  `--episode-timeout`, and on Modal and on a cloud account. Where those run without an episode
+  timeout, which is a cloud account's default, it ends its whole batch, which is tried again and
+  then stored as errored rows.
+- Under `--dry-run` and `--try` an import that calls it is refused, exit 1. On a cloud account so is
+  a sweep whose first conversation calls it, because the plan runs that one on this machine. With
+  `--try`, a call that calls it was made and failed, exit 1.
 
 Without `--json` nothing moves in a sweep: the target's text stays on stdout, around Prove's own
 lines. (`--try` is the exception: there the rollout's text goes to stderr either way.)
@@ -922,6 +939,7 @@ do. A local sweep is not stopped this way.
   With `--try`, the one call returned an Episode the sweep could store, or the answer at the
   question was no and nothing was called.
 - `1`: refused before anything ran, and nothing was written: the spec or the rollout is wrong, the
+  target's import raised an error, an option is out of range (but for the two under `2`), the
   design is underpowered, the backend's extra is missing, the estimate is above `--max-cost`
   (or, on this machine, `--max-cost` was given and the spec declares no `[cost]`), or the
   question cannot be asked (piped, without `--yes`). Declining the question also writes
@@ -934,7 +952,8 @@ do. A local sweep is not stopped this way.
   `refused`, whose `reason` says what the refusal is about: `store`, `spec`, `option`, `run`,
   `target`, `setup`, `cost`, or `underpowered` for the power gate. The same refusal of a sweep
   that is not a dry run prints nothing on stdout, the power gate's excepted.
-- `2`: the command line is wrong, such as `--pair-with` and `--resume` together. With `--try`,
+- `2`: the command line is wrong, such as `--pair-with` and `--resume` together, `--replicates`
+  below 1, or on this machine a `--max-cost` below 0. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal
   without `--yes`. With a named case, also a `--config` that is not one strict JSON object or a
   file that cannot be read, a `--seed` that is not a whole number from 0 to 2^63 - 1, `--seed`
@@ -944,12 +963,15 @@ do. A local sweep is not stopped this way.
   errored (the run is stored complete; `inspect` shows the errors), on Modal or a cloud account
   the first batch had no outcome in any rollout (the run is partial), or on a cloud account the
   spend reached `stop_cost`, the cluster failed to start after a node was started, or Prove could
-  not confirm the nodes stopped. Also a target that called `sys.exit`, with `--json` or without.
+  not confirm the nodes stopped. Also a target that called `sys.exit` in the sweep's own process
+  (see [What the target prints](#what-the-target-prints-with---json)), with `--json` or without,
+  and any unexpected failure.
   With `--json` each of these prints one document: its verdict is `stopped` for a stop and
   `failed` for an error after work started, `stopped_by` says which case it is (`max_rollouts`,
   `first_batch_errored`, `stop_cost`, `error`, or null when every rollout errored), and it names
   the run and counts the rows kept once the run was written. Without `--json` the last line's
-  first word is the same: `failed` for an error, `stopped` for a stop.
+  first word is the same, `failed` for an error Prove names and `stopped` for a stop; an unexpected
+  failure prints only its `error:` line, which names the errors log and not the run.
 - `130`: interrupted; what ran is kept and the run is partial, to resume, and the run records
   that it was interrupted. On macOS and Linux a sweep takes three signals this way wherever it
   runs, on this machine, on Modal and on a cloud account: Ctrl-C (SIGINT), a `kill` (SIGTERM)
