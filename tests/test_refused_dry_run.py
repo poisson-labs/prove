@@ -844,6 +844,77 @@ def test_sr64_a_target_that_exits_at_import_is_refused_by_the_dry_run_and_fails_
     assert scene.files() == before
 
 
+#: What a Modal target's package runs when it is imported, each one way that import raises.
+PACKAGE_RAISES = {
+    "a-key-error": "import os\nos.environ['PROVE_TEST_NOT_SET']\n",
+    "not-python": "def broken(\n",
+    "a-runtime-error": "raise RuntimeError('at import')\n",
+    "outside-exception": "class Odd(BaseException):\n    pass\nraise Odd('at import')\n",
+}
+
+
+def modal_package(scene: Scene, monkeypatch: pytest.MonkeyPatch, name: str, init: str) -> tuple[str, ...]:
+    """A Modal sweep of ``<name>.agent:rollout``, the package ``<name>`` beside the sweep file
+    running ``init`` when it is imported; Modal's stand-in signed in. The command's words."""
+    scene.write("case.toml", modal_file())
+    (scene.root / name).mkdir()
+    scene.write(f"{name}/__init__.py", init)
+    scene.write(f"{name}/agent.py", ROLLOUT)
+    install_modal(monkeypatch, "ak-stand-in-token-id")
+    return ("--store", "runs", "sweep", "case.toml", "--target", f"{name}.agent:rollout", "--max-mde", "1")
+
+
+@pytest.mark.parametrize("how", list(PACKAGE_RAISES))
+def test_sr64_on_modal_a_targets_package_that_raises_is_refused_in_the_dry_runs_words(
+    how: str, scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding a Modal target here imports its package: whatever that raises, the dry run and the
+    sweep refuse it, exit 1, reason ``target``, in the words a local target's import gets, with
+    nothing stored and the traceback in the errors log."""
+    name = f"modal_pkg_{how.replace('-', '_')}"
+    words = modal_package(scene, monkeypatch, name, PACKAGE_RAISES[how])
+    before = scene.files()
+    checked = scene.run(*words, "--dry-run", "--json")
+    read = refused_document(checked, "target")
+    assert read["sentence"].startswith(f'the target "{name}.agent:rollout" could not be imported ('), read
+    for mode in ((), ("--json",)):
+        r = scene.run(*words, "--yes", *mode)
+        assert (r.code, r.out) == (1, ""), r
+        assert error_line(r) == error_line(checked) and next_lines(r) == next_lines(checked), (r.err, checked.err)
+    assert scene.files() == before
+    assert "Traceback" in (scene.home / ".cache" / "poisson-prove" / "errors.log").read_text(encoding="utf-8")
+    assert name not in sys.modules
+
+
+def test_sr64_on_modal_a_targets_package_that_exits_is_refused_by_the_dry_run_and_fails_the_sweep(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``sys.exit`` in a Modal target's package, as at a local target's import: the dry run
+    refuses it, exit 1, reason ``target``; the sweep fails, exit 3, ``stopped_by`` ``error`` and
+    no run."""
+    words = modal_package(scene, monkeypatch, "modal_pkg_exits", "import sys\nsys.exit(0)\n")
+    before = scene.files()
+    read = refused_document(scene.run(*words, "--dry-run", "--json"), "target")
+    assert "its import ended the process (exit 0)" in read["sentence"], read
+    r = scene.run(*words, "--yes", "--json")
+    assert r.code == 3, r
+    read = document(r)
+    assert (read["verdict"], read["stopped_by"]) == ("failed", "error") and "run_id" not in read, read
+    assert scene.files() == before
+
+
+def test_sr64_on_modal_a_top_level_target_is_not_imported_here(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Modal target that is a top-level module is imported only in the container: one that
+    raises at import is planned here, exit 0, as before."""
+    scene.write("case.toml", modal_file())
+    scene.write("modal_top_raises.py", "raise RuntimeError('at import')\n" + ROLLOUT)
+    install_modal(monkeypatch, "ak-stand-in-token-id")
+    r = scene.run("--store", "runs", "sweep", "case.toml", "--target", "modal_top_raises:rollout", "--max-mde", "1",
+                  "--dry-run", "--json")
+    assert r.code == 0, r
+    assert document(r)["verdict"] == "plan", r.out
+
+
 # ---------- a wrong command line ----------
 
 NO_TARGET = sweep_file(head=without("target ="))

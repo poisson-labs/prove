@@ -2475,6 +2475,38 @@ def _resolve_target(
     return fn, _params_of(fn)
 
 
+def _find_modal_target(target: str, *, checked: bool, typed: Sequence[str]) -> None:
+    """A Modal target's module is imported only in the container, but finding it here (for the
+    plan's ``target_file`` and ``produced_by``) imports the packages it sits in: for
+    ``pkg.agent:rollout``, ``pkg/__init__.py``. What that raises is refused as a local target's
+    import is, in the same words; an ``ImportError`` is the package not being found here, which
+    the container may still import. ``sys.exit`` there is refused by the check (``--dry-run``)
+    and ends the sweep, as at a local target's import. A top-level module is only looked for."""
+    try:
+        module_name = split_import_path(target)[0]
+    except ValueError:
+        return
+    try:
+        importlib.util.find_spec(module_name)
+    except (ImportError, ValueError):
+        return
+    except SystemExit as exc:
+        if not checked:
+            raise
+        _log_traceback("".join(traceback.format_exception(exc)), typed)
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+        raise refusal(
+            f'the target "{target}" could not be imported: its import ended the process '
+            f"(exit {code})",
+            [f"the details are in {_ERRORS_LOG}"],
+        ) from None
+    except (Refusal, KeyboardInterrupt):
+        raise
+    except BaseException as exc:  # noqa: BLE001 - whatever else it raises, as a local target's import
+        trace = "".join(traceback.format_exception(exc))
+        raise _import_raised(target, type(exc).__name__, str(exc), trace, typed) from exc
+
+
 def _has_module(name: str) -> bool:
     try:
         return importlib.util.find_spec(name) is not None
@@ -2961,6 +2993,8 @@ def _planned(
             _where_checks.check_modal()
         with _reason.about("spec"):
             modal = _modal_config(o, Path(spec_path or DEFAULT_SPEC), target)
+        with _reason.about("target"):
+            _find_modal_target(target, checked=checked, typed=typed)
     else:
         with _reason.about("target"):
             rollout, params = _resolve_target(target, folder=folder, checked=checked, typed=typed)
