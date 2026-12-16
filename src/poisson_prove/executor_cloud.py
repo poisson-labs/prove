@@ -1528,10 +1528,11 @@ class _Presses:
     to it. While the cluster stops, one press says once that Prove is stopping it, and the next
     leaves at once (the nodes then stop themselves, and the next cloud sweep finishes the stop).
 
-    It stands in only for the command line's own handlers. A caller of the Python API keeps the
-    ones it has, and a signal the process was started ignoring stays ignored (a sweep under
-    ``nohup`` is not stopped by a closed terminal). Each signal taken is recorded, so the command
-    line can name the first."""
+    It stands in for the command line's own handlers and for Python's defaults, so a caller of
+    the Python API who installed no handler has the cluster stopped as the command line does. A
+    handler the caller installed stays in place, and a signal the process was started ignoring
+    stays ignored (a sweep under ``nohup`` is not stopped by a closed terminal). Each signal
+    taken is recorded, so the command line can name the first."""
 
     def __init__(self, on_cluster: Callable[[dict[str, Any]], None] | None, bound: float) -> None:
         self.on_cluster = on_cluster
@@ -1539,17 +1540,23 @@ class _Presses:
         self.stopping = False
         self.presses = 0
         self.previous: dict[int, Any] = {}
+        self.counted = contextlib.ExitStack()
 
     def __enter__(self) -> _Presses:
         if threading.current_thread() is threading.main_thread():
-            for sig in _stop.SIGNALS:
-                if _stop.takes(sig):
-                    self.previous[sig] = signal.signal(sig, self._pressed)
+            taken = [sig for sig in _stop.SIGNALS if _stop.takes(sig) or _stop.is_default(sig)]
+            if taken:
+                # Over Python's defaults the command line's count is not running: start it, so a
+                # signal that comes while rows are written is kept for the next boundary.
+                self.counted.enter_context(_stop.counting())
+            for sig in taken:
+                self.previous[sig] = signal.signal(sig, self._pressed)
         return self
 
     def __exit__(self, *exc: object) -> None:
         for sig, handler in self.previous.items():
             signal.signal(sig, handler)
+        self.counted.close()
 
     def stop_begins(self) -> None:
         self.stopping = True

@@ -4,8 +4,10 @@ terminal).
 **The command line's handlers.** ``handling()`` installs one handler for the three signals for
 as long as the ``sweep`` verb runs, on the main thread only, and only over a default: a process
 started with SIGHUP ignored (``nohup``) or SIGINT ignored (a background shell) keeps ignoring it,
-and a handler some other code installed is left alone. The Python API installs nothing; a caller
-of ``poisson_prove.core`` keeps its own handlers.
+and a handler some other code installed is left alone. The Python API installs nothing, with one
+exception: a cloud sweep takes a signal whose handler is still Python's default, so that a caller
+who installed none has the cluster stopped (``executor_cloud``, with ``counting()``). A caller of
+``poisson_prove.core`` keeps every handler it installed.
 
 A stop signal is an interrupt: the handler raises ``KeyboardInterrupt``, so SIGTERM and SIGHUP
 take every path Ctrl-C takes. Three things make that safe around rows that are being kept:
@@ -100,28 +102,50 @@ def takes(sig: int) -> bool:
     return signal.getsignal(sig) is _handler
 
 
+def is_default(sig: int) -> bool:
+    """Whether ``sig``'s handler is still Python's own: ``SIG_DFL``, or for SIGINT the handler that
+    raises ``KeyboardInterrupt``. A caller of the Python API who installed none has these; an
+    ignored signal is not one of them."""
+    default = signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL
+    return signal.getsignal(sig) is default
+
+
 @contextlib.contextmanager
-def handling() -> Iterator[None]:
-    """The command line's handlers, for the block. Off the main thread, or inside another
-    ``handling()``, nothing is installed."""
+def counting() -> Iterator[None]:
+    """Stop signals are counted for the block (``note``, ``pending``, ``first_signal``), as under
+    the command line's handlers, with no handler installed: for a handler that takes them on
+    the command line's behalf where it has none (a cloud sweep's, over Python's defaults). Off
+    the main thread, or inside ``handling()`` or another ``counting()``, it changes nothing."""
     state = _state
     if state.active or threading.current_thread() is not threading.main_thread():
         yield
         return
-    replaced: dict[int, Any] = {}
     state.first, state.count, state.settled, state.armed = None, 0, False, False
     state.active = True
     try:
-        for sig in SIGNALS:
-            default = signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL
-            if signal.getsignal(sig) is default:
-                replaced[sig] = signal.signal(sig, _handler)
         yield
     finally:
-        for sig, previous in replaced.items():
-            signal.signal(sig, previous)
         state.active = False
         state.settled = state.armed = False
+
+
+@contextlib.contextmanager
+def handling() -> Iterator[None]:
+    """The command line's handlers, for the block. Off the main thread, or inside another
+    ``handling()``, nothing is installed."""
+    if _state.active or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    replaced: dict[int, Any] = {}
+    with counting():
+        try:
+            for sig in SIGNALS:
+                if is_default(sig):
+                    replaced[sig] = signal.signal(sig, _handler)
+            yield
+        finally:
+            for sig, previous in replaced.items():
+                signal.signal(sig, previous)
 
 
 def note(signum: int) -> None:
