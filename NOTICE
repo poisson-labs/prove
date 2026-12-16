@@ -1,8 +1,16 @@
 Poisson Prove
 Copyright (c) 2026 Taylor Kolasinski / Poisson Labs
 
-This product includes data from a third party, listed below. Poisson Prove itself is
-distributed under the MIT licence; see LICENSE.
+This product includes data from one third party, AgentChaos, whose section comes first. The
+sections after it are the packages Poisson Prove depends on: those every install brings, and
+those the modal, cloud and agent extras add. pip installs them from their own distributions, and
+no code of theirs is in this one. Each section gives the project, the licence, the versions Prove
+asks for, the version the licence was read from, and the licence's own words with the address of
+the file they are quoted from. Another version may come under other terms: read the licence of the
+version you install. The packages these packages depend on in turn are not listed, but for the
+one Prove asks for by name through an extra of botocore.
+
+Poisson Prove itself is distributed under the MIT licence; see LICENSE.
 
 --------------------------------------------------------------------------------
 AgentChaos
@@ -36,3 +44,418 @@ PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIG
 HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
 OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+NumPy
+https://github.com/numpy/numpy
+On PyPI: numpy
+Licence: BSD 3-Clause (BSD-3-Clause)
+Prove asks for: numpy>=1.24.0, always installed
+Licence read from version: 2.4.6
+Licence file: https://github.com/numpy/numpy/blob/v2.4.6/LICENSE.txt
+
+The package's metadata gives its licence as "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0": the
+others are those of code NumPy bundles, whose licences its wheel carries.
+
+The licence in full:
+
+Copyright (c) 2005-2025, NumPy Developers.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above
+       copyright notice, this list of conditions and the following
+       disclaimer in the documentation and/or other materials provided
+       with the distribution.
+
+    * Neither the name of the NumPy Developers nor the names of any
+       contributors may be used to endorse or promote products derived
+       from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+pandas
+https://github.com/pandas-dev/pandas
+On PyPI: pandas
+Licence: BSD 3-Clause (BSD-3-Clause)
+Prove asks for: pandas>=2.0.0, always installed
+Licence read from version: 3.1.2
+Licence file: https://github.com/pandas-dev/pandas/blob/v3.1.2/LICENSE
+
+The licence in full:
+
+BSD 3-Clause License
+
+Copyright (c) 2008-2011, AQR Capital Management, LLC, Lambda Foundry, Inc. and PyData Development Team
+All rights reserved.
+
+Copyright (c) 2011-2026, Open source contributors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+SciPy
+https://github.com/scipy/scipy
+On PyPI: scipy
+Licence: BSD 3-Clause (BSD-3-Clause)
+Prove asks for: scipy>=1.10.0, always installed
+Licence read from version: 1.17.1
+Licence file: https://github.com/scipy/scipy/blob/v1.17.1/LICENSE.txt
+
+SciPy's wheel bundles other code and carries the licences of it beside this one.
+
+The licence in full:
+
+Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above
+   copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided
+   with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived
+   from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+Apache Arrow (PyArrow)
+https://github.com/apache/arrow
+On PyPI: pyarrow
+Licence: Apache License 2.0 (Apache-2.0)
+Prove asks for: pyarrow>=17.0.0, always installed
+Licence read from version: 26.0.1
+Licence file: https://github.com/apache/arrow/blob/apache-arrow-26.0.1/LICENSE.txt
+
+Copyright 2016-2026 The Apache Software Foundation, as its notice file says:
+https://github.com/apache/arrow/blob/apache-arrow-26.0.1/NOTICE.txt
+The licence file also holds the licences of the code Arrow bundles.
+
+The licence's own copyright grant (its section 2):
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+--------------------------------------------------------------------------------
+Rich
+https://github.com/Textualize/rich
+On PyPI: rich
+Licence: MIT
+Prove asks for: rich>=14.2.0, always installed
+Licence read from version: 15.0.0
+Licence file: https://github.com/Textualize/rich/blob/v15.0.0/LICENSE
+
+The licence in full:
+
+Copyright (c) 2020 Will McGugan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+Textual
+https://github.com/Textualize/textual
+On PyPI: textual
+Licence: MIT
+Prove asks for: textual>=6.4.0, always installed
+Licence read from version: 8.2.8
+Licence file: https://github.com/Textualize/textual/blob/v8.2.8/LICENSE
+
+The licence in full:
+
+MIT License
+
+Copyright (c) 2021 Will McGugan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+threadpoolctl
+https://github.com/joblib/threadpoolctl
+On PyPI: threadpoolctl
+Licence: BSD 3-Clause (BSD-3-Clause)
+Prove asks for: threadpoolctl>=3.0.0, always installed
+Licence read from version: 3.8.0
+Licence file: https://github.com/joblib/threadpoolctl/blob/3.8.0/LICENSE
+
+The licence in full:
+
+Copyright (c) 2019, threadpoolctl contributors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of copyright holder nor the names of its contributors
+      may be used to endorse or promote products derived from this software
+      without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+Modal client
+https://github.com/modal-labs/modal-client
+On PyPI: modal
+Licence: Apache License 2.0 (Apache-2.0)
+Prove asks for: modal>=1.0.0, with the modal extra
+Licence read from version: 1.7.0
+Licence file: https://github.com/modal-labs/modal-client/blob/py/v1.7.0/LICENSE
+
+The licence file names no copyright holder. It covers the client package; use of the Modal
+service is under Modal's own terms, which are not quoted here.
+
+The licence's own copyright grant (its section 2):
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+--------------------------------------------------------------------------------
+Burla
+https://github.com/Burla-Cloud/burla
+On PyPI: burla
+Licence: Functional Source License, Version 1.1, Apache 2.0 Future License (FSL-1.1-Apache-2.0)
+Prove asks for: burla==1.8.4, this version only, with the cloud extra
+Licence read from version: 1.8.4
+Licence file: https://github.com/Burla-Cloud/burla/blob/1.8.4/LICENSE
+
+This is not an open source licence: it does not permit a Competing Use, as defined below. The
+licence was read from the file in the source repository at the tag 1.8.4. The burla 1.8.4 wheel
+on PyPI holds no licence file and its metadata names no licence, so that the repository's
+licence covers the wheel could not be confirmed from the wheel itself.
+
+The copyright line, the grant, the purposes it permits and the later grant, from the licence:
+
+Copyright 2024 Burla, Inc.
+
+### License Grant
+
+Subject to your compliance with this License Grant and the Patents,
+Redistribution and Trademark clauses below, we hereby grant you the right to
+use, copy, modify, create derivative works, publicly perform, publicly display
+and redistribute the Software for any Permitted Purpose identified below.
+
+### Permitted Purpose
+
+A Permitted Purpose is any purpose other than a Competing Use. A Competing Use
+means making the Software available to others in a commercial product or
+service that:
+
+1. substitutes for the Software;
+
+2. substitutes for any other product or service we offer using the Software
+   that exists as of the date we make the Software available; or
+
+3. offers the same or substantially similar functionality as the Software.
+
+Permitted Purposes specifically include using the Software:
+
+1. for your internal use and access;
+
+2. for non-commercial education;
+
+3. for non-commercial research; and
+
+4. in connection with professional services that you provide to a licensee
+   using the Software in accordance with these Terms and Conditions.
+
+## Grant of Future License
+
+We hereby irrevocably grant you an additional license to use the Software under
+the Apache License, Version 2.0 that is effective on the second anniversary of
+the date we make the Software available. On or after that date, you may use the
+Software under the Apache License, Version 2.0, in which case the following
+will apply:
+
+--------------------------------------------------------------------------------
+botocore
+https://github.com/boto/botocore
+On PyPI: botocore
+Licence: Apache License 2.0 (Apache-2.0)
+Prove asks for: botocore[crt]>=1.42.39, with the cloud extra
+Licence read from version: 1.45.1
+Licence file: https://github.com/boto/botocore/blob/1.45.1/LICENSE.txt
+
+Copyright 2012-2022 Amazon.com, Inc. or its affiliates. All Rights Reserved., as its notice file
+says: https://github.com/boto/botocore/blob/1.45.1/NOTICE
+
+The licence's own copyright grant (its section 2):
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+--------------------------------------------------------------------------------
+AWS CRT for Python (awscrt)
+https://github.com/awslabs/aws-crt-python
+On PyPI: awscrt
+Licence: Apache License 2.0 (Apache-2.0)
+Prove asks for: no floor of Prove's own: botocore's crt extra, which the cloud extra asks for, chooses the version
+Licence read from version: 0.38.0
+Licence file: https://github.com/awslabs/aws-crt-python/blob/v0.38.0/LICENSE
+
+Copyright 2018 Amazon.com, Inc. or its affiliates. All Rights Reserved., as its notice file says:
+https://github.com/awslabs/aws-crt-python/blob/v0.38.0/NOTICE
+
+The licence's own copyright grant (its section 2):
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+--------------------------------------------------------------------------------
+OpenAI Python library
+https://github.com/openai/openai-python
+On PyPI: openai
+Licence: Apache License 2.0 (Apache-2.0)
+Prove asks for: openai>=2.20,<4, with the agent extra
+Licence read from version: 3.69.1
+Licence file: https://github.com/openai/openai-python/blob/v3.69.1/LICENSE
+
+Copyright 2026 OpenAI, as the licence file says. The licence covers the library; use of OpenAI's
+service is under OpenAI's own terms, which are not quoted here.
+
+The licence's own copyright grant (its section 2):
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+--------------------------------------------------------------------------------
+OpenTelemetry Python SDK
+https://github.com/open-telemetry/opentelemetry-python
+On PyPI: opentelemetry-sdk
+Licence: Apache License 2.0 (Apache-2.0)
+Prove asks for: opentelemetry-sdk>=1.41.0, with the agent extra
+Licence read from version: 1.46.1
+Licence file: https://github.com/open-telemetry/opentelemetry-python/blob/v1.46.1/LICENSE
+
+The licence file names no copyright holder.
+
+The licence's own copyright grant (its section 2):
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.

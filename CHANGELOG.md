@@ -41,6 +41,10 @@ All notable changes to Poisson Prove are written here. The format follows
   before a rollout enters a blocking call is acted on when that call returns, or at once if a
   second signal follows. Python runs a signal's handler only between instructions, so this holds
   for any Python program; the stop tests now hold it by force and no longer hang on it.
+- `NOTICE` lists what Prove depends on, not only what it includes: each package every install
+  brings and each one the `modal`, `cloud` and `agent` extras add, with its project, its licence
+  quoted from the project's own licence file and that file's address, the versions Prove asks for
+  and the version the licence was read from. It says where a licence could not be confirmed.
 
 ### Changed
 
