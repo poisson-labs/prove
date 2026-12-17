@@ -547,16 +547,11 @@ def _price(m: RunManifest, rollouts: int) -> dict[str, Any] | None:
     return _cost.priced(recorded, rollouts) if isinstance(recorded, Mapping) else None
 
 
-def _target_file(target: str) -> str | None:
+def _target_file(origin: str | None) -> str | None:
     """The full path, symbolic links resolved, of the source file the target's module resolves
-    to on this machine as the sweep is planned (the spec's folder first on the path); None when
+    to on this machine as the sweep is planned (``origin``, from ``_target_origin``); None when
     the module has no source file or is not found. Printed in the sweep's document and never
     stored: a full path names a person's folders."""
-    try:
-        found = importlib.util.find_spec(split_import_path(target)[0])
-    except (ImportError, ValueError):
-        return None
-    origin = None if found is None else found.origin
     if isinstance(origin, str) and origin.endswith(".py") and os.path.isfile(origin):
         return os.path.realpath(origin)
     return None
@@ -2174,7 +2169,8 @@ _ERRORS_LOG = Path("~") / ".cache" / "poisson-prove" / "errors.log"
 #: process ends. The module is imported on the process's main thread, as a real sweep imports it,
 #: with no byte code written; the target is looked up and its signature read, never called; the
 #: answer goes to a file, and the process ends at once, so nothing the import left running reaches
-#: the network after it. Standard library only.
+#: the network after it. A Modal target is only found (``_find``): the packages its module sits in
+#: are imported, as finding it imports them, and the module itself is not. Standard library only.
 _CHECK_IMPORT = r"""
 import ipaddress, json, os, sys
 
@@ -2230,7 +2226,7 @@ def _hook(event, args):
 
 sys.addaudithook(_hook)
 sys.dont_write_bytecode = True
-_out, _folder, _module, _attr, _path = json.loads(sys.argv[1])
+_out, _folder, _module, _attr, _path, _find = json.loads(sys.argv[1])
 sys.path[:] = [_folder, *(p for p in _path if p != _folder)]
 _result = {"attempts": _ATTEMPTS}
 
@@ -2241,36 +2237,59 @@ def _failed(exc):
     _result["error"] = [type(exc).__name__, str(exc), "".join(traceback.format_exception(exc))]
 
 
-try:
-    import importlib
+def _origin(spec):
+    origin = getattr(spec, "origin", None)
+    return origin if isinstance(origin, str) else None
 
-    module = importlib.import_module(_module)
-except BaseException as exc:
-    _failed(exc)
-else:
+
+def _found():
+    # Only looked for: the packages the module sits in are imported, the module itself is not.
+    # An ImportError is the module not being found here.
+    try:
+        import importlib.util
+
+        _result["origin"] = _origin(importlib.util.find_spec(_module))
+    except ImportError:
+        pass
+    except BaseException as exc:
+        _failed(exc)
+
+
+def _imported():
+    try:
+        import importlib
+
+        module = importlib.import_module(_module)
+    except BaseException as exc:
+        _failed(exc)
+        return
+    _result["origin"] = _origin(getattr(module, "__spec__", None))
     try:
         target = getattr(module, _attr, None)
     except BaseException as exc:
         _failed(exc)
-    else:
-        import inspect
+        return
+    import inspect
 
-        _result["callable"] = callable(target)
-        _result["callables"] = sorted(
-            name for name, value in vars(module).items()
-            if not name.startswith("_")
-            and callable(value)
-            and getattr(value, "__module__", None) == module.__name__
-        )
-        try:
-            _result["params"] = [
-                [p.name, p.kind.name, p.default is not p.empty]
-                for p in inspect.signature(target).parameters.values()
-            ]
-        except (TypeError, ValueError):
-            _result["params"] = None
-        except BaseException as exc:
-            _failed(exc)
+    _result["callable"] = callable(target)
+    _result["callables"] = sorted(
+        name for name, value in vars(module).items()
+        if not name.startswith("_")
+        and callable(value)
+        and getattr(value, "__module__", None) == module.__name__
+    )
+    try:
+        _result["params"] = [
+            [p.name, p.kind.name, p.default is not p.empty]
+            for p in inspect.signature(target).parameters.values()
+        ]
+    except (TypeError, ValueError):
+        _result["params"] = None
+    except BaseException as exc:
+        _failed(exc)
+
+
+_found() if _find else _imported()
 with open(_out, "w", encoding="utf-8") as fh:
     json.dump({**_result, "attempts": list(_ATTEMPTS)}, fh)
 os._exit(0)
@@ -2328,15 +2347,15 @@ def _import_raised(target: str, kind: str, words: str, trace: str, typed: Sequen
     )
 
 
-def _checked_import(
-    target: str, module_name: str, attr: str, folder: str, typed: Sequence[str]
-) -> list[_Param] | None:
-    """The check's import of the target (``_CHECK_IMPORT``), its answer read back: every way it
-    fails is a refusal; the target's parameters when it passes (None when they cannot be read).
-    The rollout is never called, and this process's import path and modules are untouched."""
+def _run_check(
+    target: str, module_name: str, attr: str, folder: str, typed: Sequence[str], *, find: bool
+) -> dict[str, Any]:
+    """The check (``_CHECK_IMPORT``) run in a process of its own, its answer read back: a refusal
+    for an import that took too long, ended the process, tried to connect or raised. This
+    process's import path and modules are untouched."""
     with tempfile.TemporaryDirectory(prefix="poisson-prove-check-") as scratch:
         out, err = Path(scratch) / "result.json", Path(scratch) / "stderr.txt"
-        request = json.dumps([str(out), folder, module_name, attr, list(sys.path)])
+        request = json.dumps([str(out), folder, module_name, attr, list(sys.path), find])
         with err.open("wb") as stderr:
             proc = _session.start(
                 [sys.executable, "-B", "-c", _CHECK_IMPORT, request],
@@ -2361,7 +2380,7 @@ def _checked_import(
                 f"(exit {proc.returncode})",
                 [f"the details are in {_ERRORS_LOG}"],
             )
-        answer = json.loads(out.read_text(encoding="utf-8"))
+        answer: dict[str, Any] = json.loads(out.read_text(encoding="utf-8"))
     if answer["attempts"]:
         raise refusal(
             f"importing the target tried to connect to {answer['attempts'][0]}; the check does "
@@ -2374,15 +2393,38 @@ def _checked_import(
     if "error" in answer:
         kind, words, trace = answer["error"]
         raise _import_raised(target, kind, words, trace, typed)
+    return answer
+
+
+def _checked_import(
+    target: str, module_name: str, attr: str, folder: str, typed: Sequence[str]
+) -> tuple[list[_Param] | None, str | None]:
+    """The check's import of the target, in a process of its own (``_run_check``): every way it
+    fails is a refusal; when it passes, the target's parameters (None when they cannot be read)
+    and the source its module was loaded from. The rollout is never called."""
+    answer = _run_check(target, module_name, attr, folder, typed, find=False)
     if not answer["callable"]:
         has = ", ".join(answer["callables"]) or "none"
         raise refusal(
             f'"{module_name}" has no callable "{attr}"; it has {has}',
             [f"set target to one of them, as {module_name}:NAME, in the sweep spec"],
         )
+    origin = answer.get("origin")
     if answer["params"] is None:
+        return None, origin
+    params = [_Param(name, kind, has_default) for name, kind, has_default in answer["params"]]
+    return params, origin
+
+
+def _origin_here(module_name: str) -> str | None:
+    """Where ``module_name`` is found in this process, for a module already imported here or a
+    top-level one, which finding imports nothing of; None when it is not found."""
+    try:
+        found = importlib.util.find_spec(module_name)
+    except (ImportError, ValueError):
         return None
-    return [_Param(name, kind, has_default) for name, kind, has_default in answer["params"]]
+    origin = None if found is None else found.origin
+    return origin if isinstance(origin, str) else None
 
 
 def _params_of(fn: Any) -> list[_Param] | None:
@@ -2435,17 +2477,18 @@ def _folder_first(folder: str) -> Iterator[None]:
 
 def _resolve_target(
     target: str, *, folder: str, checked: bool, typed: Sequence[str]
-) -> tuple[Any, list[_Param] | None]:
-    """The rollout at ``target`` and its parameters. A sweep imports it here (the spec's folder is
-    first on the path while it plans and runs); the check (``sweep --dry-run``) imports it in a
-    process of its own instead (``_checked_import``), refuses a target that does not take
-    ``(cfg, seed)``, and returns no rollout: it is never called."""
+) -> tuple[Any, list[_Param] | None, str | None]:
+    """The rollout at ``target``, its parameters and the source its module was loaded from. A
+    sweep imports it here (the spec's folder is first on the path while it plans and runs); the
+    check (``sweep --dry-run``) imports it in a process of its own instead (``_checked_import``),
+    refuses a target that does not take ``(cfg, seed)``, and returns no rollout: it is never
+    called."""
     try:
         module_name, attr = split_import_path(target)
     except ValueError as exc:
         raise refusal(f'cannot resolve --target "{target}": {exc}') from exc
     if checked:
-        params = _checked_import(target, module_name, attr, folder, typed)
+        params, origin = _checked_import(target, module_name, attr, folder, typed)
         if params is not None and not _takes_cfg_and_seed(params):
             raise refusal(
                 f"the target takes {_parameters(params)}; a rollout takes (cfg, seed)",
@@ -2454,7 +2497,7 @@ def _resolve_target(
                     "docs/your-own-agent.md)"
                 ],
             )
-        return None, params
+        return None, params, origin
     # A process that has swept before holds the modules that sweep imported: the ones loaded
     # from the spec's folder are imported again when one of them has changed on disk.
     _fresh.forget_edited(folder)
@@ -2472,7 +2515,24 @@ def _resolve_target(
         raise _import_raised(target, type(exc).__name__, str(exc), trace, typed) from exc
     finally:
         _fresh.remember(folder)
-    return fn, _params_of(fn)
+    return fn, _params_of(fn), _origin_here(module_name)
+
+
+def _find_modal_target(target: str, *, folder: str, typed: Sequence[str]) -> str | None:
+    """Where a Modal target's module is found on this machine, for the plan's ``target_file`` and
+    ``produced_by``; its module is imported only in the container. Finding a module in a package
+    imports the package (for ``pkg.agent:rollout``, ``pkg/__init__.py``), so that is done by the
+    check, in a process of its own, for a sweep and a dry run alike: what the package's import
+    raises, prints, connects to or takes too long over is refused as a local target's import is,
+    in the same words. An ``ImportError`` there is the package not being found here, which the
+    container may still import. A top-level module is only looked for, which imports nothing."""
+    try:
+        module_name = split_import_path(target)[0]
+    except ValueError:
+        return None
+    if "." not in module_name:
+        return _origin_here(module_name)
+    return _run_check(target, module_name, "", folder, typed, find=True).get("origin")
 
 
 def _has_module(name: str) -> bool:
@@ -2961,9 +3021,13 @@ def _planned(
             _where_checks.check_modal()
         with _reason.about("spec"):
             modal = _modal_config(o, Path(spec_path or DEFAULT_SPEC), target)
+        with _reason.about("target"):
+            origin = _find_modal_target(target, folder=folder, typed=typed)
     else:
         with _reason.about("target"):
-            rollout, params = _resolve_target(target, folder=folder, checked=checked, typed=typed)
+            rollout, params, origin = _resolve_target(
+                target, folder=folder, checked=checked, typed=typed
+            )
     if backend == "cloud":
         with _reason.about("spec"):
             cloud_options = _cloud_config(o, Path(spec_path or DEFAULT_SPEC))
@@ -2989,7 +3053,7 @@ def _planned(
             refusal(_with_names(_look.plain_words(str(exc)), idx)), _reason.of(exc) or "run"
         ) from exc
     p = dataclasses.replace(
-        p, name=name, note=note, produced_by=_produced_by(spec_path, target, backend)
+        p, name=name, note=note, produced_by=_produced_by(spec_path, target, backend, origin)
     )
     # What the plan prices: the backend's compute, and the agent's own calls as [cost] declares
     # them. ``as_is`` is the agent's part of the Cost: line, which is printed as it was worded
@@ -3057,7 +3121,7 @@ def _planned(
         },
         "cost": _cost.document(agent, compute_usd=compute_usd, cap=cap_usd),
         "run_salt": p.run_salt,
-        "target_file": _target_file(target),
+        "target_file": _target_file(origin),
     }
     # A new run's manifest records the price this plan gave (``environment.cost``); a resumed
     # run keeps the one it recorded when it was opened.
@@ -3563,14 +3627,17 @@ def try_once(
     )
 
 
-def _produced_by(spec_path: str | None, target: str, backend: str) -> dict[str, Any]:
+def _produced_by(
+    spec_path: str | None, target: str, backend: str, origin: str | None
+) -> dict[str, Any]:
     """What this segment of the run is made from, as the manifest's ``produced_by`` records it
     (the artifact format's 1.1): this version; ``from``, the sweep spec file by its name without
     its folder and then the target's module by its import path less the function, each a SHA-256
     over the bytes read; the tool; the backend. A segment that read no spec file (a resume from
     the record) lists the target alone. A module with no source file (a compiled module, a
-    namespace) is listed with a null digest, never left out. Nothing here is a path outside the
-    spec's folder, a host name or a key."""
+    namespace) is listed with a null digest, never left out. ``origin`` is where the target's
+    module was found as the sweep was planned (``_target_file``'s). Nothing here is a path
+    outside the spec's folder, a host name or a key."""
     import hashlib
 
     from poisson_prove import __version__
@@ -3583,11 +3650,6 @@ def _produced_by(spec_path: str | None, target: str, backend: str) -> dict[str, 
         )
     module = split_import_path(target)[0]
     digest: str | None = None
-    try:
-        found = importlib.util.find_spec(module)
-    except (ImportError, ValueError):
-        found = None
-    origin = None if found is None else found.origin
     if isinstance(origin, str) and origin.endswith(".py"):
         try:
             digest = hashlib.sha256(Path(origin).read_bytes()).hexdigest()

@@ -42,7 +42,7 @@ import threading
 import time
 import traceback
 import types
-from typing import IO, Any
+from typing import IO, Any, cast
 
 BUNDLE = b""
 BUNDLE_SHA256 = ""
@@ -191,7 +191,10 @@ def _bootstrap(
     item = (k, jobs, import_path, episode_timeout, capture, chaos)
     out: tuple[int, list[Any] | None, str | None]
     if capture is None and chaos is None:
-        out = importlib.import_module("poisson_prove.executor_modal")._container_batch(item)
+        out = cast(
+            "tuple[int, list[Any] | None, str | None]",
+            importlib.import_module("poisson_prove.executor_modal")._container_batch(item),
+        )
         return out
     done = subprocess.run(
         [sys.executable, "-I", "-S", "-c", _FRESH],
@@ -200,7 +203,7 @@ def _bootstrap(
     )
     if done.returncode != 0 or not done.stdout:
         return k, None, done.stderr.decode("utf-8", "replace")
-    out = pickle.loads(done.stdout)
+    out = cast("tuple[int, list[Any] | None, str | None]", pickle.loads(done.stdout))
     # What the batch wrote stays with this worker, as it does when a batch runs in this process.
     try:
         sys.stderr.write(done.stderr.decode("utf-8", "replace"))

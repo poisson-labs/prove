@@ -36,6 +36,7 @@ import json
 import os
 import shutil
 import sys
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -842,6 +843,140 @@ def test_sr64_a_target_that_exits_at_import_is_refused_by_the_dry_run_and_fails_
     read = document(r)
     assert (read["verdict"], read["stopped_by"]) == ("failed", "error") and "run_id" not in read, read
     assert scene.files() == before
+
+
+#: What a Modal target's package runs when it is imported, each one way that import raises.
+PACKAGE_RAISES = {
+    "a-key-error": "import os\nos.environ['PROVE_TEST_NOT_SET']\n",
+    "not-python": "def broken(\n",
+    "a-runtime-error": "raise RuntimeError('at import')\n",
+    "outside-exception": "class Odd(BaseException):\n    pass\nraise Odd('at import')\n",
+    "a-value-error": "int('x')\n",
+    "a-json-decode-error": "import json\njson.loads('')\n",
+}
+
+
+def modal_package(scene: Scene, monkeypatch: pytest.MonkeyPatch, name: str, init: str) -> tuple[str, ...]:
+    """A Modal sweep of ``<name>.agent:rollout``, the package ``<name>`` beside the sweep file
+    running ``init`` when it is imported; Modal's stand-in signed in. The command's words."""
+    scene.write("case.toml", modal_file())
+    (scene.root / name).mkdir()
+    scene.write(f"{name}/__init__.py", init)
+    scene.write(f"{name}/agent.py", ROLLOUT)
+    install_modal(monkeypatch, "ak-stand-in-token-id")
+    return ("--store", "runs", "sweep", "case.toml", "--target", f"{name}.agent:rollout", "--max-mde", "1")
+
+
+def refused_alike(scene: Scene, words: tuple[str, ...]) -> dict[str, Any]:
+    """The dry run refuses with reason ``target``; the sweep, with ``--json`` and without, exits 1
+    with stdout empty and the dry run's lines; nothing stored. The dry run's document."""
+    before = scene.files()
+    checked = scene.run(*words, "--dry-run", "--json")
+    read = refused_document(checked, "target")
+    for mode in ((), ("--json",)):
+        r = scene.run(*words, "--yes", *mode)
+        assert (r.code, r.out) == (1, ""), r
+        assert error_line(r) == error_line(checked) and next_lines(r) == next_lines(checked), (r.err, checked.err)
+    assert scene.files() == before
+    return read
+
+
+@pytest.mark.parametrize("how", list(PACKAGE_RAISES))
+def test_sr64_on_modal_a_targets_package_that_raises_is_refused_in_the_dry_runs_words(
+    how: str, scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding a Modal target here imports its package: whatever that raises, a ``ValueError``
+    among them, the dry run and the sweep refuse it, exit 1, reason ``target``, in the words a
+    local target's import gets, with nothing stored and the traceback in the errors log. The
+    package is imported in the check's process, never in the sweep's own."""
+    name = f"modal_pkg_{how.replace('-', '_')}"
+    read = refused_alike(scene, modal_package(scene, monkeypatch, name, PACKAGE_RAISES[how]))
+    assert read["sentence"].startswith(f'the target "{name}.agent:rollout" could not be imported ('), read
+    assert "Traceback" in (scene.home / ".cache" / "poisson-prove" / "errors.log").read_text(encoding="utf-8")
+    assert name not in sys.modules
+
+
+#: A package that ends the process at import, each way, and the same module as a local target.
+PACKAGE_ENDS = {"sys-exit": "import sys\nsys.exit(0)\n", "os-exit": "import os\nos._exit(3)\n"}
+
+
+@pytest.mark.parametrize("how", list(PACKAGE_ENDS))
+def test_sr64_on_modal_a_targets_package_that_ends_the_process_is_refused_as_a_local_check_refuses_it(
+    how: str, scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``sys.exit`` or ``os._exit`` in a Modal target's package: the dry run and the sweep refuse
+    it, exit 1, reason ``target``, in the words the dry run gives a local target that does the
+    same; the sweep's own process goes on."""
+    name = f"modal_pkg_ends_{how.replace('-', '_')}"
+    read = refused_alike(scene, modal_package(scene, monkeypatch, name, PACKAGE_ENDS[how]))
+    scene.write("local.toml", OWN)
+    scene.write("agent.py", PACKAGE_ENDS[how])
+    local = refused_document(
+        scene.run("--store", "runs", "sweep", "local.toml", "--max-mde", "1", "--dry-run", "--json"), "target"
+    )
+    assert read["sentence"] == local["sentence"].replace('"agent:rollout"', f'"{name}.agent:rollout"'), (read, local)
+    assert name not in sys.modules
+
+
+@pytest.mark.parametrize("json_", [False, True])
+def test_sr64_on_modal_what_a_targets_package_prints_is_not_shown(
+    json_: bool, scene: Scene, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A ``print`` in a Modal target's package is not shown by the dry run, with ``--json`` or
+    without: the package is imported in the check's process, whose output goes nowhere."""
+    words = modal_package(scene, monkeypatch, "modal_pkg_prints", "print('from the package')\n")
+    r = scene.run(*words, "--dry-run", *(("--json",) if json_ else ()))
+    assert r.code == 0, r
+    seen = capfd.readouterr()
+    assert "from the package" not in r.out + r.err + seen.out + seen.err, (r, seen)
+    assert "modal_pkg_prints" not in sys.modules
+
+
+def test_sr64_on_modal_a_targets_package_that_takes_too_long_is_refused_at_the_limit(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Modal target's package whose import runs past the check's limit is refused at the limit,
+    as a local target's is."""
+    from poisson_prove.core import _ops
+
+    monkeypatch.setattr(_ops, "IMPORT_LIMIT_S", 1)
+    words = modal_package(scene, monkeypatch, "modal_pkg_slow", "import time\ntime.sleep(8)\n")
+    started = time.monotonic()
+    read = refused_document(scene.run(*words, "--dry-run", "--json"), "target")
+    assert time.monotonic() - started < 6, read
+    assert read["sentence"] == "importing the target took over 1 s", read
+
+
+def test_sr64_on_modal_a_targets_package_that_connects_is_refused(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Modal target's package that looks up a host other than this machine is refused, as a
+    local target's import is: the check blocks it before it reaches the network."""
+    init = "import socket\nsocket.getaddrinfo('203.0.113.7', 443)\n"
+    read = refused_alike(scene, modal_package(scene, monkeypatch, "modal_pkg_connects", init))
+    assert read["sentence"].startswith("importing the target tried to connect to 203.0.113.7:443"), read
+
+
+def test_sr64_on_modal_a_package_not_found_here_is_left_to_the_container(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ``ImportError`` in a Modal target's package is the package not being found here, which
+    the container's image may still hold: the dry run plans it, exit 0."""
+    words = modal_package(scene, monkeypatch, "modal_pkg_needs", "import prove_test_not_installed_here\n")
+    r = scene.run(*words, "--dry-run", "--json")
+    assert r.code == 0, r
+    assert document(r)["verdict"] == "plan", r.out
+
+
+def test_sr64_on_modal_a_top_level_target_is_not_imported_here(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Modal target that is a top-level module is imported only in the container: one that
+    raises at import is planned here, exit 0, as before."""
+    scene.write("case.toml", modal_file())
+    scene.write("modal_top_raises.py", "raise RuntimeError('at import')\n" + ROLLOUT)
+    install_modal(monkeypatch, "ak-stand-in-token-id")
+    r = scene.run("--store", "runs", "sweep", "case.toml", "--target", "modal_top_raises:rollout", "--max-mde", "1",
+                  "--dry-run", "--json")
+    assert r.code == 0, r
+    assert document(r)["verdict"] == "plan", r.out
+    assert "modal_top_raises" not in sys.modules
 
 
 # ---------- a wrong command line ----------

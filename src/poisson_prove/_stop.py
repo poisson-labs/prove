@@ -4,8 +4,11 @@ terminal).
 **The command line's handlers.** ``handling()`` installs one handler for the three signals for
 as long as the ``sweep`` verb runs, on the main thread only, and only over a default: a process
 started with SIGHUP ignored (``nohup``) or SIGINT ignored (a background shell) keeps ignoring it,
-and a handler some other code installed is left alone. The Python API installs nothing; a caller
-of ``poisson_prove.core`` keeps its own handlers.
+and a handler some other code installed is left alone. The Python API installs nothing, with one
+exception: a cloud sweep started on the main thread takes a signal whose handler is still Python's
+default, so that a caller who installed none has the cluster stopped (``executor_cloud``, with
+``counting()``). A caller of ``poisson_prove.core`` keeps every handler it installed, but for the
+moment a child process starts (``Held`` below).
 
 A stop signal is an interrupt: the handler raises ``KeyboardInterrupt``, so SIGTERM and SIGHUP
 take every path Ctrl-C takes. Three things make that safe around rows that are being kept:
@@ -63,15 +66,30 @@ class _State:
 _state = _State()
 
 
-def _interrupt_in_flight() -> bool:
+def in_flight() -> tuple[BaseException, ...]:
+    """The exceptions this thread is handling now, with those each was raised while handling: for
+    a sweep to set aside, as they are its caller's, not its own (``interrupts(outer=...)``)."""
+    found: list[BaseException] = []
+    stack: list[BaseException | None] = [sys.exc_info()[1]]
+    while stack:
+        exc = stack.pop()
+        if exc is None or any(exc is old for old in found):
+            continue
+        found.append(exc)
+        stack += [exc.__cause__, exc.__context__]
+    return tuple(found)
+
+
+def _interrupt_in_flight(outer: tuple[BaseException, ...] = ()) -> bool:
     """Whether this thread is handling a ``KeyboardInterrupt`` now: in an ``except`` block for
     it, or in a ``finally`` or ``__exit__`` it is unwinding through, or for an exception raised
-    while one was."""
+    while one was. ``outer``'s exceptions, and those they were raised while handling, are left
+    out: an interrupt the caller was handling when the sweep began is not the sweep's."""
     seen: set[int] = set()
     stack: list[BaseException | None] = [sys.exc_info()[1]]
     while stack:
         exc = stack.pop()
-        if exc is None or id(exc) in seen:
+        if exc is None or id(exc) in seen or any(exc is old for old in outer):
             continue
         seen.add(id(exc))
         if isinstance(exc, KeyboardInterrupt):
@@ -80,12 +98,20 @@ def _interrupt_in_flight() -> bool:
     return False
 
 
-def interrupts() -> bool:
+def answering(outer: tuple[BaseException, ...] = ()) -> bool:
+    """Whether an interrupt of this sweep is being answered now, ``outer``'s left out: the one a
+    handler raised, or the one the sweep raised itself for a signal noted while rows were
+    written."""
+    return _interrupt_in_flight(outer)
+
+
+def interrupts(outer: tuple[BaseException, ...] = ()) -> bool:
     """Whether a stop signal taken now interrupts the sweep. It does not while rows are written,
     nor once the sweep has settled (outside ``arm()`` and ``disarm()``), nor while an earlier
-    interrupt is being answered: there it is only noted."""
+    interrupt is being answered: there it is only noted. ``outer`` is what the caller was
+    handling when the sweep began (``in_flight()``), which does not count as an interrupt."""
     state = _state
-    return not (state.settled and not state.armed) and not _interrupt_in_flight()
+    return not (state.settled and not state.armed) and not _interrupt_in_flight(outer)
 
 
 def _handler(signum: int, frame: FrameType | None) -> None:
@@ -100,28 +126,50 @@ def takes(sig: int) -> bool:
     return signal.getsignal(sig) is _handler
 
 
+def is_default(sig: int) -> bool:
+    """Whether ``sig``'s handler is still Python's own: ``SIG_DFL``, or for SIGINT the handler that
+    raises ``KeyboardInterrupt``. A caller of the Python API who installed none has these; an
+    ignored signal is not one of them."""
+    default = signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL
+    return signal.getsignal(sig) is default
+
+
 @contextlib.contextmanager
-def handling() -> Iterator[None]:
-    """The command line's handlers, for the block. Off the main thread, or inside another
-    ``handling()``, nothing is installed."""
+def counting() -> Iterator[None]:
+    """Stop signals are counted for the block (``note``, ``pending``, ``first_signal``), as under
+    the command line's handlers, with no handler installed: for a handler that takes them on
+    the command line's behalf where it has none (a cloud sweep's, over Python's defaults). Off
+    the main thread, or inside ``handling()`` or another ``counting()``, it changes nothing."""
     state = _state
     if state.active or threading.current_thread() is not threading.main_thread():
         yield
         return
-    replaced: dict[int, Any] = {}
     state.first, state.count, state.settled, state.armed = None, 0, False, False
     state.active = True
     try:
-        for sig in SIGNALS:
-            default = signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL
-            if signal.getsignal(sig) is default:
-                replaced[sig] = signal.signal(sig, _handler)
         yield
     finally:
-        for sig, previous in replaced.items():
-            signal.signal(sig, previous)
         state.active = False
         state.settled = state.armed = False
+
+
+@contextlib.contextmanager
+def handling() -> Iterator[None]:
+    """The command line's handlers, for the block. Off the main thread, or inside another
+    ``handling()``, nothing is installed."""
+    if _state.active or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    replaced: dict[int, Any] = {}
+    with counting():
+        try:
+            for sig in SIGNALS:
+                if is_default(sig):
+                    replaced[sig] = signal.signal(sig, _handler)
+            yield
+        finally:
+            for sig, previous in replaced.items():
+                signal.signal(sig, previous)
 
 
 def note(signum: int) -> None:
