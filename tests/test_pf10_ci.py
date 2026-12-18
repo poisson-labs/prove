@@ -266,6 +266,9 @@ def test_pf10_4_each_lane_selects_its_tests_and_none_selects_a_backend_test() ->
     nightly_math = by_lane[("nightly.yml", "math")]
     assert selects(nightly_math, {"math"}) and selects(nightly_math, {"calibration"}) and not selects(nightly_math, set())
     assert selects(by_lane[("nightly.yml", "slow")], {"slow"}) and not selects(by_lane[("nightly.yml", "slow")], set())
+    for marks in ({"calibration", "slow"}, {"math", "calibration", "slow"}):
+        # A slow calibration test runs once a night on each Python, in the math lane, not again in the slow lane.
+        assert [selects(nightly_math, marks), selects(by_lane[("nightly.yml", "slow")], marks)] == [True, False], marks
     for key, expression in by_lane.items():
         assert not selects(expression, {"backend"}) and not selects(expression, {"backend", "slow"}), key
 
