@@ -1,31 +1,46 @@
-# Release: pushing a tag vX.Y.Z publishes that version to PyPI, after a rehearsal on TestPyPI.
+# Release: pushing a tag vX.Y.Z rehearses that version on TestPyPI and stops there. Starting this
+# workflow by hand on that tag, with the version typed in, publishes the same files to PyPI.
 #
 # A release is a version bump and a dated CHANGELOG entry, merged through the gate, then a signed
-# tag on that merge (CONTRIBUTING.md, "Releasing"). This workflow runs nothing slow:
+# tag on that merge, then the run started by hand (CONTRIBUTING.md, "Releasing"). Nothing slow runs
+# here.
+#
+# On the tag's push:
 #
 # - build: checks that the tag, pyproject.toml, __version__ and the CHANGELOG entry agree
 #   (release_check.py); checks every commit's addresses and message (history.py); builds the sdist and the wheel from the tagged tree (`git archive`, never
 #   the checkout); runs twine's metadata check; then runs the packaging and hygiene tests on those
-#   exact two files (use_built.py swaps them in), and keeps them as an artifact. The tag check
-#   runs only on a tag; a run started by hand on a branch skips it and builds the branch's version.
+#   exact two files (use_built.py swaps them in), and keeps them as the artifact `dist`.
 # - tasks-check: Poisson Tasks' own Prove check (tasks_check.py), from Tasks' latest release tag,
 #   run unedited against Prove built from the tagged tree under a local version PyPI cannot hold.
-#   It needs no publish rights and reads no secret; `publish` waits for it.
+#   It needs no publish rights and reads no secret; `testpypi` waits for it.
 # - clean-install: the built wheel installed into a fresh virtual environment outside the checkout,
 #   its command run there, and the keyless demo written and planned with a dry run
-#   (.github/lanes/clean_install.py). It reads no secret; `publish` waits for it.
+#   (.github/lanes/clean_install.py). It reads no secret; `testpypi` waits for it.
 # - testpypi: uploads that artifact to TestPyPI by trusted publishing; testpypi-check then checks
 #   that TestPyPI serves those files byte for byte (.github/lanes/index_check.py) and that the
 #   wheel it serves installs and runs as clean-install does. A version TestPyPI already holds is
 #   skipped, never replaced, and the byte check then decides.
-# - publish: uploads that artifact to PyPI by trusted publishing, and runs only on a tag's push,
-#   after every job above passed. The two uploads are the only jobs in any workflow that may ask
-#   for an OIDC token, and only in the environment `pypi`, which the publishers of PyPI and of
-#   TestPyPI for this repository name; no password or API token is stored anywhere.
 #
-# Started by hand with "Run workflow", the workflow runs every job but `publish`, so a branch can
-# be checked before a tag. The environment `pypi` deploys only from tags `v*`, so on a branch the
-# two upload jobs stop at that rule, and everything before them still runs.
+# The run ends there. `publish` never runs on a push, so neither that run nor a rerun of any of its
+# jobs can reach PyPI.
+#
+# Started by hand on the tag ("Run workflow", the version typed in):
+#
+# - pypi-ready: the run is on the tag `v<version>`; the newest run of that tag's push, on this
+#   commit, passed whole; and TestPyPI serves the files that run built, byte for byte
+#   (index_check.py). It keeps the files it checked as this run's `dist`.
+# - publish: waits for pypi-ready, then uploads those files to PyPI by trusted publishing. It
+#   builds nothing.
+#
+# Started by hand on a branch, the workflow runs build (without the tag check), tasks-check and
+# clean-install, which is what a branch can check before a tag; pypi-ready fails, as the run is not
+# on a tag, and nothing is uploaded anywhere.
+#
+# The two uploads are the only jobs in any workflow that may ask for an OIDC token, and only in the
+# environment `pypi`, which the publishers of PyPI and of TestPyPI for this repository name with
+# this file's name. The environment deploys only from tags `v*`, and each upload waits for its
+# reviewer's approval. No password or API token is stored anywhere.
 #
 # Every action is pinned to a full commit SHA.
 
@@ -35,6 +50,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Publish to PyPI: the version, as its tag names it without the v (0.7.3). Run on the tag; on a branch nothing is published."
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -53,6 +73,7 @@ env:
 
 jobs:
   build:
+    if: github.event_name == 'push' || github.ref_type == 'branch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -96,6 +117,7 @@ jobs:
           if-no-files-found: error
 
   tasks-check:
+    if: github.event_name == 'push' || github.ref_type == 'branch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -148,6 +170,7 @@ jobs:
         run: python .github/lanes/clean_install.py --wheel "$(ls dist/poisson_prove-*.whl)" --work "$RUNNER_TEMP/clean-install"
 
   testpypi:
+    if: github.event_name == 'push'
     needs: [build, tasks-check, clean-install]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -194,9 +217,71 @@ jobs:
             --index-url https://test.pypi.org/simple/ "poisson-prove==$version"
           python .github/lanes/clean_install.py --wheel "$(ls "$RUNNER_TEMP"/from-test/poisson_prove-*.whl)" --work "$RUNNER_TEMP/clean-install-test"
 
+  pypi-ready:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: The run is on the tag of the version typed
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::this run is on the $GITHUB_REF_TYPE $GITHUB_REF_NAME; PyPI takes version $VERSION only from a run on the tag v$VERSION"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+      - id: tag-run
+        name: The newest run of this tag's push passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # An older run that passed never stands in for a newer one that did not. A rerun keeps
+          # its run's number, and the run's conclusion is its newest attempt's.
+          found=$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --event push \
+            --branch "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --limit 100 \
+            --json databaseId,number,status,conclusion \
+            --jq 'sort_by(.number) | last | if . then "\(.databaseId) \(.status) \(.conclusion)" else "" end')
+          if [ -z "$found" ]; then
+            echo "::error::no run of the push of $GITHUB_REF_NAME on $GITHUB_SHA was found"
+            exit 1
+          fi
+          read -r id status conclusion <<< "$found"
+          if [ "$status $conclusion" != "completed success" ]; then
+            echo "::error::the newest run of the push of $GITHUB_REF_NAME, $id, has not passed: status $status, conclusion $conclusion"
+            exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "The tag's run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+          run-id: ${{ steps.tag-run.outputs.id }}
+          github-token: ${{ github.token }}
+      - name: TestPyPI serves the files that run built
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python .github/lanes/index_check.py testpypi dist "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          retention-days: 90
+          if-no-files-found: error
+
   publish:
-    if: github.event_name == 'push'
-    needs: [build, tasks-check, clean-install, testpypi, testpypi-check]
+    if: github.event_name == 'workflow_dispatch'
+    needs: pypi-ready
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:

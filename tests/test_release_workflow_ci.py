@@ -1,18 +1,21 @@
-"""The release workflow's rehearsal and its clean install: ``release.yml`` as parsed, and the two
-scripts it runs (``.github/lanes/clean_install.py`` and ``.github/lanes/index_check.py``) on
-made-up inputs.
+"""The release workflow's rehearsal, its clean install and its publish: ``release.yml`` as parsed,
+the two scripts it runs (``.github/lanes/clean_install.py`` and ``.github/lanes/index_check.py``) on
+made-up inputs, and ``pypi-ready``'s own shell steps on a made-up tag and a made-up ``gh``.
 
 **What is pinned.** A tag's push builds, installs the built wheel in a clean environment, uploads to
-TestPyPI, checks what TestPyPI serves, and only then publishes; a run started by hand runs the same
-jobs and never publishes. The tag check runs on a tag alone, and the clean install runs from the
-files ``build`` made, outside the checkout. Whether the jobs really pass on a hosted runner is the
-workflow's own run, not something a test here can see.
+TestPyPI, checks what TestPyPI serves, and stops: no job of that run publishes to PyPI. A run started
+by hand on the tag, with the version typed in, publishes the files that push built, after
+``pypi-ready`` found the push's run passed and TestPyPI serving those files. A run started by hand on
+a branch builds and checks, and uploads nothing. The tag check runs on a tag alone, and the clean
+install runs from the files ``build`` made, outside the checkout. Whether the jobs really pass on a
+hosted runner is the workflow's own run, not something a test here can see.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -23,7 +26,11 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 LANES = ROOT / ".github" / "lanes"
-ORDER = ["build", "tasks-check", "clean-install", "testpypi", "testpypi-check", "publish"]
+ORDER = ["build", "tasks-check", "clean-install", "testpypi", "testpypi-check", "pypi-ready", "publish"]
+ON_A_PUSH = "github.event_name == 'push'"
+BY_HAND = "github.event_name == 'workflow_dispatch'"
+#: A tag's push, or a run started by hand on a branch; not one started by hand on a tag.
+BEFORE_A_TAG_OR_ON_ITS_PUSH = "github.event_name == 'push' || github.ref_type == 'branch'"
 
 
 def release() -> dict[str, Any]:
@@ -54,13 +61,27 @@ def test_the_release_has_these_jobs_and_no_other() -> None:
     assert list(jobs()) == ORDER
 
 
-def test_a_run_started_by_hand_runs_every_job_but_publish() -> None:
+def test_a_push_never_publishes_to_pypi_and_a_run_started_by_hand_never_uploads_to_testpypi() -> None:
     assert "workflow_dispatch" in release()[True], "YAML reads the key `on` as True"
-    for name, spec in jobs().items():
-        assert spec.get("if") == ("github.event_name == 'push'" if name == "publish" else None), name
+    assert {name: spec.get("if") for name, spec in jobs().items()} == {
+        "build": BEFORE_A_TAG_OR_ON_ITS_PUSH,
+        "tasks-check": BEFORE_A_TAG_OR_ON_ITS_PUSH,
+        "clean-install": None,  # skipped with build, which it needs
+        "testpypi": ON_A_PUSH,
+        "testpypi-check": None,  # skipped with testpypi, which it needs
+        "pypi-ready": BY_HAND,
+        "publish": BY_HAND,
+    }
 
 
-def test_the_rehearsal_waits_for_the_checks_and_publish_waits_for_the_rehearsal() -> None:
+def test_the_version_is_typed_to_start_the_run_by_hand() -> None:
+    inputs = release()[True]["workflow_dispatch"]["inputs"]
+    assert list(inputs) == ["version"]
+    assert inputs["version"]["required"] is True and inputs["version"]["type"] == "string"
+    assert "default" not in inputs["version"], "typed, never filled in"
+
+
+def test_the_rehearsal_waits_for_the_checks_and_publish_waits_for_pypi_ready() -> None:
     needs = {name: spec.get("needs") for name, spec in jobs().items()}
     assert needs == {
         "build": None,
@@ -68,8 +89,85 @@ def test_the_rehearsal_waits_for_the_checks_and_publish_waits_for_the_rehearsal(
         "clean-install": "build",
         "testpypi": ["build", "tasks-check", "clean-install"],
         "testpypi-check": "testpypi",
-        "publish": ["build", "tasks-check", "clean-install", "testpypi", "testpypi-check"],
+        "pypi-ready": None,
+        "publish": "pypi-ready",
     }
+
+
+def test_only_publish_sends_files_to_pypi_and_it_sends_the_ones_pypi_ready_checked() -> None:
+    uploads = {name: s.get("with", {}).get("repository-url") for name, spec in jobs().items() for s in spec["steps"]
+               if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")}
+    assert uploads == {"testpypi": "https://test.pypi.org/legacy/", "publish": None}, "no address means PyPI"
+    ready = jobs()["pypi-ready"]["steps"]
+    uses = [s.get("uses", "").split("@")[0] or s["name"] for s in ready]
+    assert uses == ["The run is on the tag of the version typed", "actions/checkout", "actions/setup-python",
+                    "The newest run of this tag's push passed", "actions/download-artifact",
+                    "TestPyPI serves the files that run built", "actions/upload-artifact"]
+    taken, checked, kept = ready[-3:]
+    assert taken["with"] == {"name": "dist", "path": "dist/", "run-id": "${{ steps.tag-run.outputs.id }}",
+                             "github-token": "${{ github.token }}"}, "the files the tag's run built"
+    assert 'index_check.py testpypi dist "$VERSION"' in checked["run"]
+    assert checked["shell"] == "bash", "bash with pipefail: a failed check is not hidden by the tee after it"
+    assert kept["with"]["name"] == "dist" and kept["with"]["path"] == "dist/"
+    (given, _) = jobs()["publish"]["steps"]
+    assert given["with"] == {"name": "dist", "path": "dist/"}, "this run's own artifact, the files just checked"
+    assert not any("if" in s or "continue-on-error" in s for s in ready), "no check of pypi-ready can be passed over"
+
+
+# ---------- pypi-ready's own steps, run ----------
+
+
+def shell_step(name: str, env: dict[str, str], folder: Path, gh: str | None = None) -> tuple[int, str, str]:
+    """Run ``pypi-ready``'s step ``name`` as GitHub does. Returns (exit code, printed, outputs).
+
+    ``gh``, when given, is what a made-up ``gh`` prints; it also keeps the arguments it was given."""
+    (step,) = [s for s in jobs()["pypi-ready"]["steps"] if s.get("name") == name]
+    tools = folder / "bin"
+    tools.mkdir()
+    if gh is not None:
+        (tools / "gh").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{folder}/asked'\nprintf '%s\\n' '{gh}'\n")
+        (tools / "gh").chmod(0o755)
+    for kept in ("outputs", "summary"):
+        (folder / kept).write_text("")
+    done = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True, timeout=60, cwd=folder, env={
+        "PATH": f"{tools}:/usr/bin:/bin", "GITHUB_OUTPUT": str(folder / "outputs"), "GITHUB_STEP_SUMMARY": str(folder / "summary"),
+        "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "poisson-labs/prove", **env})
+    return done.returncode, done.stdout + done.stderr, (folder / "outputs").read_text()
+
+
+@pytest.mark.parametrize(("kind", "ref", "typed", "passes"), [
+    ("tag", "v0.7.3", "0.7.3", True),
+    ("tag", "v0.7.3", "0.7.2", False),
+    ("tag", "v0.7.3", "v0.7.3", False),
+    ("branch", "main", "0.7.3", False),
+    ("branch", "v0.7.3", "0.7.3", False),
+    ("tag", "v0.7.3", "", False),
+], ids=["the-tag", "another-version", "typed-with-its-v", "a-branch", "a-branch-named-as-the-tag", "nothing-typed"])
+def test_pypi_ready_takes_only_a_run_on_the_tag_of_the_version_typed(kind: str, ref: str, typed: str, passes: bool, tmp_path: Path) -> None:
+    code, said, _ = shell_step("The run is on the tag of the version typed",
+                               {"GITHUB_REF_TYPE": kind, "GITHUB_REF_NAME": ref, "VERSION": typed}, tmp_path)
+    assert code == (0 if passes else 1), said
+    assert passes or (kind in said and ref in said), said
+
+
+@pytest.mark.parametrize(("newest", "passes"), [
+    ("49970648344 completed success", True),
+    ("49970648344 completed failure", False),
+    ("49970648344 completed cancelled", False),
+    ("49970648344 in_progress null", False),
+    ("", False),
+], ids=["passed", "failed", "cancelled", "still-running", "no-run"])
+def test_pypi_ready_needs_the_tags_own_run_to_have_passed(newest: str, passes: bool, tmp_path: Path) -> None:
+    sha = "c5e0cbab9f46a41e4c5caa1921d71d3aee2d9f23"
+    code, said, outputs = shell_step("The newest run of this tag's push passed",
+                                     {"GITHUB_REF_NAME": "v0.7.3", "GITHUB_SHA": sha, "GH_TOKEN": "made-up"}, tmp_path, gh=newest)
+    assert code == (0 if passes else 1), said
+    assert outputs == ("id=49970648344\n" if passes else ""), "no files are taken from a run that did not pass"
+    asked = (tmp_path / "asked").read_text().splitlines()
+    given = dict(zip(asked, asked[1:], strict=False))
+    assert asked[:2] == ["run", "list"] and given["--workflow"] == "release.yml"
+    assert (given["--event"], given["--branch"], given["--commit"]) == ("push", "v0.7.3", sha), "a push of this tag, on this very commit"
+    assert given["--jq"].startswith("sort_by(.number) | last |"), "the newest run, never an older one that passed"
 
 
 def test_the_tag_is_checked_on_a_tag_and_only_there() -> None:

@@ -137,7 +137,9 @@ def test_pf10_1_the_gate_runs_on_pull_requests_and_pushes_to_main_nightly_on_a_s
     nightly = triggers("nightly.yml")
     assert set(nightly) == {"schedule", "workflow_dispatch"}
     assert len(nightly["schedule"]) == 1 and set(nightly["schedule"][0]) == {"cron"}
-    assert triggers("release.yml") == {"push": {"tags": ["v*"]}, "workflow_dispatch": None}
+    release = triggers("release.yml")
+    assert set(release) == {"push", "workflow_dispatch"} and release["push"] == {"tags": ["v*"]}
+    assert set(release["workflow_dispatch"]) == {"inputs"} and set(release["workflow_dispatch"]["inputs"]) == {"version"}
 
 
 # ---------- PF10.2: the runner, and the one required check ----------
@@ -214,7 +216,7 @@ def test_pf10_3_no_job_reads_a_secret_and_only_the_release_publishes_with_an_id_
     release = jobs("release.yml")
     assert {job: spec.get("permissions") for job, spec in release.items()} == {
         "build": None, "tasks-check": None, "clean-install": None, "testpypi": {"id-token": "write"}, "testpypi-check": None,
-        "publish": {"id-token": "write"}}
+        "pypi-ready": {"contents": "read", "actions": "read"}, "publish": {"id-token": "write"}}
     assert {job: spec["environment"]["name"] for job, spec in release.items() if "environment" in spec} == {"testpypi": "pypi", "publish": "pypi"}
     publishers = [(job, s) for job, spec in release.items() for s in spec["steps"] if s.get("uses", "").startswith(PUBLISH)]
     assert [job for job, _ in publishers] == ["testpypi", "publish"], "the two uploads are the only publishers"
@@ -647,8 +649,10 @@ def test_pf10_10_the_release_checks_the_tag_builds_from_the_tagged_tree_and_test
     step = [s for s in build["steps"] if "use_built" in s.get("run", "")][0]
     assert step["env"] == {"PROVE_DIST": "dist", "PYTHONPATH": ".github/lanes"}
     assert order[-1].startswith("actions/upload-artifact@")
+    rehearsal = jobs("release.yml")["testpypi"]
+    assert rehearsal["needs"] == ["build", "tasks-check", "clean-install"], "the tag's run uploads only what every check passed"
     publish = jobs("release.yml")["publish"]
-    assert publish["needs"] == ["build", "tasks-check", "clean-install", "testpypi", "testpypi-check"]
+    assert publish["needs"] == "pypi-ready" and publish["if"] == "github.event_name == 'workflow_dispatch'", "never on a tag's push"
     assert [s["uses"].split("@")[0] for s in publish["steps"]] == ["actions/download-artifact", "pypa/gh-action-pypi-publish"]
 
 
