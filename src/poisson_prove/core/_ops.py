@@ -2334,7 +2334,7 @@ def _end(proc: subprocess.Popen[bytes]) -> None:
             proc.kill()
     except OSError:
         pass
-    proc.wait()
+    _session.reap(proc)
 
 
 def _import_raised(target: str, kind: str, words: str, trace: str, typed: Sequence[str]) -> Refusal:

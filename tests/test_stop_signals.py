@@ -40,6 +40,7 @@ from stop_support import (
     HOOK_APPEND,
     HOOK_FORK,
     HOOKS_POPEN,
+    HOOKS_WAIT_LOCK,
     SIGNALS,
     SWEEP,
     Child,
@@ -671,6 +672,29 @@ def test_sr51_a_signal_while_a_checked_import_or_a_trial_call_starts_ends_that_c
         assert fired(tmp_path) == ["starting popen"], child.report()
         doc = assert_stopped_by(child, code, signame)
         (started,) = pids(tmp_path, "started.txt")
+        assert gone(started), started
+    finally:
+        reap(tmp_path)
+    assert "run_id" not in doc and run_ids(tmp_path) == []
+
+
+@pytest.mark.parametrize("signame", list(SIGNALS))
+@pytest.mark.parametrize("verb", ["dry-run", "try"])
+def test_a_signal_taken_as_a_childs_wait_takes_its_lock_still_ends_the_child_and_the_command(
+    tmp_path: Path, verb: str, signame: str
+) -> None:
+    """While the checked import or the trial call holds, the signal is taken in the instant after
+    the wait on that child takes the ``Popen``'s own lock and before that lock can be released,
+    so the lock stays held. Ending the child must not wait on it: exit 130, the stop document,
+    the child not running, and no run written."""
+    folder(tmp_path, at_import=IMPORT_HOLDS if verb == "dry-run" else "")
+    hooks = tmp_path / "hooks.py"
+    hooks.write_text(HOOKS_WAIT_LOCK, encoding="utf-8")
+    try:
+        code, child = run(tmp_path, [*SWEEP, f"--{verb}", "--json"], hooks=hooks, TAKEN=signame, HOLD_AT="1")
+        assert fired(tmp_path) == ["lock taken"], child.report()
+        doc = assert_stopped_by(child, code, signame)
+        (started,) = pids(tmp_path, "marker.txt")
         assert gone(started), started
     finally:
         reap(tmp_path)

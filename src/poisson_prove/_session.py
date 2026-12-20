@@ -79,3 +79,23 @@ def run(
             _end(proc)
             raise
     return subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
+
+
+def reap(proc: subprocess.Popen[Any]) -> None:
+    """Wait for a child Prove has just killed, and record how it ended.
+
+    ``Popen.wait()`` and ``Popen.poll()`` take a lock of the ``Popen``'s own and release it in a
+    ``finally`` that begins just after the lock is taken. A stop signal whose handler raises in
+    that instant leaves the lock held, and every later ``wait()`` blocks on it for good: a stop
+    that came while Prove waited on a child would then never end. So the child is reaped by its
+    pid, without that lock. Where there is no ``waitpid`` (Windows) it is ``wait()``."""
+    if proc.returncode is not None:
+        return
+    if os.name != "posix":
+        proc.wait()
+        return
+    try:
+        _, status = os.waitpid(proc.pid, 0)
+    except ChildProcessError:
+        return  # already reaped, by a wait or a poll the interrupt left before it noted the code
+    proc.returncode = os.waitstatus_to_exitcode(status)

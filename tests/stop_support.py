@@ -413,6 +413,61 @@ def _execute(self, *args, **kwargs):
 subprocess.Popen._execute_child = _execute
 '''
 
+#: Run in the command's own process by ``LAUNCH``: the signal ``TAKEN=SIGNAME`` is taken in the
+#: instant after a ``Popen``'s wait or poll takes the ``Popen``'s own lock and before the ``try``
+#: that releases it, once the target holds (``marker.txt`` names a process). ``raise_signal`` runs
+#: the handler before it returns, so the handler's interrupt leaves that lock held, as a signal
+#: arriving in that instant does. Once only; ``fired.txt`` says it was reached.
+HOOKS_WAIT_LOCK = '''
+import os, signal, subprocess
+
+_PID = os.getpid()
+_signame = os.environ["TAKEN"]
+_real_init = subprocess.Popen.__init__
+_sent = {"fired": False}
+
+
+def _holds():
+    try:
+        with open("marker.txt") as fh:
+            return fh.read().strip() != ""
+    except OSError:
+        return False
+
+
+class _Lock:
+    def __init__(self, real):
+        self.real = real
+
+    def acquire(self, blocking=True, timeout=-1):
+        got = self.real.acquire(blocking, timeout)
+        if got and not blocking and not _sent["fired"] and _holds():
+            _sent["fired"] = True
+            with open("fired.txt", "a") as fh:
+                fh.write("lock taken\\n")
+            signal.raise_signal(getattr(signal, _signame))
+        return got
+
+    def release(self):
+        self.real.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
+
+def _init(self, *args, **kwargs):
+    _real_init(self, *args, **kwargs)
+    if os.getpid() == _PID:
+        self._waitpid_lock = _Lock(self._waitpid_lock)
+
+
+subprocess.Popen.__init__ = _init
+'''
+
 #: ``python -c LAUNCH HOOKS.py ARGV``: the hooks file runs first, then the command's own entry point.
 LAUNCH = (
     "import runpy, sys\n"
