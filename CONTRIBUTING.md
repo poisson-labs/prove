@@ -115,7 +115,7 @@ a release run: report a failed job, and go on only with a new run of the tag or 
    build of the tagged tree. `clean-install` installs the built wheel into a fresh environment
    outside the checkout, runs `poisson-prove` there, writes the keyless demo with
    `init --demo --with-setup` and plans it with `sweep --dry-run` (`.github/lanes/clean_install.py`).
-   Then `testpypi` waits for a reviewer's approval and uploads the two files to TestPyPI, and
+   Then `testpypi` uploads the two files to TestPyPI, with no approval to wait for, and
    `testpypi-check` checks that TestPyPI serves them byte for byte and that the wheel it serves
    passes the same clean install. TestPyPI can list a new version late, so the job keeps asking for
    up to twelve minutes before it fails. The run ends there.
@@ -146,7 +146,8 @@ a release run: report a failed job, and go on only with a new run of the tag or 
 
    Then publish the GitHub release for the tag, with its CHANGELOG entry.
 
-Both uploads run in the `pypi` environment, so each waits for its own approval, in its own run.
+The two uploads run in environments of their own, `testpypi` and `pypi`, each named by its index's
+trusted publisher, so PyPI refuses the rehearsal's credentials. Only `pypi` waits for an approval.
 Nothing slow runs at a release.
 
 To check a branch before a tag, start `release.yml` on the branch with its version typed in. It
