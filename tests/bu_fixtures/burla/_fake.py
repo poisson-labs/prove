@@ -15,6 +15,8 @@ Records, appended by the fake, one JSON object per line:
 - ``calls.jsonl``: one line per call attempt when it starts, one ``"event": "end"`` line when it
   ends, however it ends.
 - ``served.jsonl``: one line per input a worker served, written by the worker itself.
+- ``holds.jsonl``: one line when a call starts to hold under ``hang_after``, every result before it
+  already handed to the caller.
 
 The script's keys, each a fault the Burla backend must survive:
 ``busy`` (AllNodesBusy at the first iteration), ``refuse`` (a named exception at the first
