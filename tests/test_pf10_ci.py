@@ -217,7 +217,8 @@ def test_pf10_3_no_job_reads_a_secret_and_only_the_release_publishes_with_an_id_
     assert {job: spec.get("permissions") for job, spec in release.items()} == {
         "build": None, "tasks-check": None, "clean-install": None, "testpypi": {"id-token": "write"}, "testpypi-check": None,
         "pypi-ready": {"contents": "read", "actions": "read"}, "publish": {"id-token": "write"}}
-    assert {job: spec["environment"]["name"] for job, spec in release.items() if "environment" in spec} == {"testpypi": "pypi", "publish": "pypi"}
+    assert {job: spec["environment"]["name"] for job, spec in release.items() if "environment" in spec} == {"testpypi": "testpypi", "publish": "pypi"}, \
+        "PyPI's publisher names pypi alone, so it refuses a token the rehearsal asked for"
     publishers = [(job, s) for job, spec in release.items() for s in spec["steps"] if s.get("uses", "").startswith(PUBLISH)]
     assert [job for job, _ in publishers] == ["testpypi", "publish"], "the two uploads are the only publishers"
     assert publishers[0][1]["with"] == {"repository-url": "https://test.pypi.org/legacy/", "skip-existing": True}, "TestPyPI, and no password"

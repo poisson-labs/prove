@@ -38,10 +38,11 @@
 # clean-install, which is what a branch can check before a tag; pypi-ready fails, as the run is not
 # on a tag, and nothing is uploaded anywhere.
 #
-# The two uploads are the only jobs in any workflow that may ask for an OIDC token, and only in the
-# environment `pypi`, which the publishers of PyPI and of TestPyPI for this repository name with
-# this file's name. The environment deploys only from tags `v*`, and each upload waits for its
-# reviewer's approval. No password or API token is stored anywhere.
+# The two uploads are the only jobs in any workflow that may ask for an OIDC token, each in an
+# environment of its own: `testpypi`, which TestPyPI's publisher for this repository names with this
+# file's name, and `pypi`, which PyPI's names. So PyPI refuses a token the rehearsal's job asked
+# for. Both environments deploy only from tags `v*`; `pypi` also waits for its reviewer's approval,
+# and `testpypi` waits for nobody. No password or API token is stored anywhere.
 #
 # Every action is pinned to a full commit SHA.
 
@@ -176,7 +177,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
-      name: pypi
+      name: testpypi
       url: https://test.pypi.org/project/poisson-prove/
     permissions:
       id-token: write
