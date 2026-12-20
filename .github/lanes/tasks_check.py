@@ -7,7 +7,7 @@
 
 Our tools depend on Prove with a floor only, so Prove checks its users before it ships. The job
 ``tasks-check`` runs this script on every pull request (``ci.yml``, one more need of ``gate``) and
-before ``publish`` in ``release.yml``; a red check closes the gate and stops the release.
+before ``testpypi`` in ``release.yml``; a red check closes the gate and stops the release.
 
 - ``tag`` asks ``git ls-remote`` for Tasks' tags, with no credential, and writes the latest release
   tag, the highest ``vX.Y.Z`` (no pre-release, no other tag), as the step output ``tag``. No such

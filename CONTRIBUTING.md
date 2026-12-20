@@ -86,29 +86,71 @@ runner.
 
 ## Releasing
 
-A release is a version bump (`pyproject.toml` and `__version__`) and a dated CHANGELOG entry,
-`## X.Y.Z — YYYY-MM-DD`, merged through the gate like any change. Then a signed tag on that merge:
+A release is a pull request, a signed tag, and then a run of `release.yml` started by hand. The tag
+rehearses on TestPyPI and stops; only the run started by hand can reach PyPI. Never rerun a job of
+a release run: report a failed job, and go on only with a new run of the tag or the run started by hand.
 
-<!-- docs-check: skip: tags and publishes a release -->
-```bash
-git tag -s vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z
-```
+1. **The release pull request** carries the version bump (`pyproject.toml` and `__version__`), a
+   dated CHANGELOG entry, `## X.Y.Z — YYYY-MM-DD`, and fresh shard times: `.github/lanes/times.json`,
+   rewritten from the reports of main's last CI run, which GitHub keeps for a week:
 
-The tag runs `release.yml`: it checks that the tag, the version and the CHANGELOG agree and that no
-commit names an assistant or a personal address (`.github/lanes/history.py`), builds the sdist and the wheel from the tagged tree, runs the packaging and hygiene tests on those two files,
-and publishes them to PyPI by trusted publishing. Beside `build`, the same `tasks-check` job as
-the gate's runs Tasks' Prove check on a labelled build of the tagged tree, and `clean-install`
-installs the built wheel into a fresh environment outside the checkout, runs `poisson-prove` there,
-writes the keyless demo with `init --demo --with-setup` and plans it with `sweep --dry-run`
-(`.github/lanes/clean_install.py`). Then `testpypi` uploads the same two files to TestPyPI and
-`testpypi-check` checks that TestPyPI serves them byte for byte and that the wheel it serves
-passes the same clean install. `publish` waits for all of these: a red job stops the release.
-Both uploads run in the `pypi` environment, so each waits for its reviewer's approval. Nothing slow
-runs at a release.
+   <!-- docs-check: skip: needs the GitHub command line signed in, and rewrites the shard times -->
+   ```bash
+   gh run download RUN_ID --pattern 'junit-shard-*' --dir shard-reports
+   python .github/lanes/shards.py measure shard-reports
+   ```
 
-"Run workflow" on `release.yml` runs every job but `publish`. On a branch the `pypi`
-environment refuses the two upload jobs, which deploys only from tags, so `build`, `tasks-check`
-and `clean-install` are what a branch can check before a tag.
+   Leave `shard-reports` out of the commit.
+2. **Merge it** through the gate like any change.
+3. **Push a signed tag** on that merge:
+
+   <!-- docs-check: skip: tags and rehearses a release -->
+   ```bash
+   git tag -s vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z
+   ```
+4. **The tag's run** must pass whole. `build` checks that the tag, the version and the CHANGELOG
+   agree and that no commit names an assistant or a personal address (`.github/lanes/history.py`),
+   builds the sdist and the wheel from the tagged tree, and runs the packaging and hygiene tests on
+   those two files. `tasks-check`, the same job as the gate's, runs Tasks' Prove check on a labelled
+   build of the tagged tree. `clean-install` installs the built wheel into a fresh environment
+   outside the checkout, runs `poisson-prove` there, writes the keyless demo with
+   `init --demo --with-setup` and plans it with `sweep --dry-run` (`.github/lanes/clean_install.py`).
+   Then `testpypi` waits for a reviewer's approval and uploads the two files to TestPyPI, and
+   `testpypi-check` checks that TestPyPI serves them byte for byte and that the wheel it serves
+   passes the same clean install. The run ends there.
+5. **Check the candidate in the lab.** Install the wheel TestPyPI serves beside the newest
+   `poisson-labs` in a fresh environment; `pip check`, `poisson doctor` and the lab's own tests that
+   read Prove must pass.
+6. **Start the publish by hand**, on the tag, with the version typed in:
+
+   <!-- docs-check: skip: publishes a release -->
+   ```bash
+   gh workflow run release.yml --ref vX.Y.Z -f version=X.Y.Z
+   ```
+
+   `pypi-ready` fails unless the run is on the tag `vX.Y.Z`, the newest run of that tag's push
+   passed, and TestPyPI serves the files that run built, byte for byte.
+7. **Approve the upload.** `publish` waits for a reviewer's approval in the `pypi` environment, then
+   uploads the files `pypi-ready` checked. It builds nothing.
+8. **Check what PyPI serves**, from a checkout of the tag: the files the tag's run built, and a clean
+   install of the wheel:
+
+   <!-- docs-check: skip: reads a published release -->
+   ```bash
+   gh run download TAG_RUN_ID --name dist --dir dist
+   python .github/lanes/index_check.py pypi dist X.Y.Z
+   python -m pip download --no-deps --only-binary :all: --dest from-pypi "poisson-prove==X.Y.Z"
+   python .github/lanes/clean_install.py --wheel from-pypi/poisson_prove-X.Y.Z-py3-none-any.whl --work "$(mktemp -d)/clean-install"
+   ```
+
+   Then publish the GitHub release for the tag, with its CHANGELOG entry.
+
+Both uploads run in the `pypi` environment, so each waits for its own approval, in its own run.
+Nothing slow runs at a release.
+
+To check a branch before a tag, start `release.yml` on the branch with its version typed in. It
+runs `build`, `tasks-check` and `clean-install`; `pypi-ready` fails, because the run is not on a
+tag, so the run ends red, and nothing is uploaded.
 
 ## The docs are tested
 

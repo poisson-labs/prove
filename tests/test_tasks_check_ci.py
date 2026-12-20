@@ -1,7 +1,7 @@
 """The job that runs Poisson Tasks' own Prove check against Prove built from the tree under test.
 
 Our tools depend on Prove with a floor only, so Prove checks its users before it ships: this job
-runs on every pull request and, in ``release.yml``, before the publish job, and a failure stops the
+runs on every pull request and, in ``release.yml``, before the upload to TestPyPI, and a failure stops the
 release. It sits beside ``test_pf10_ci.py`` and reads the workflows the same way.
 
 **What is pinned.** The parsed workflows, and ``.github/lanes/tasks_check.py``, which is run on
@@ -108,13 +108,18 @@ def test_a_red_or_skipped_check_closes_the_gate() -> None:
     assert gate.problems({**passed, JOB: {"result": "skipped"}}) != [], "not a job a change may skip"
 
 
-# ---------- the release: publish needs it ----------
+# ---------- the release: both uploads wait on it ----------
 
 
-def test_publish_needs_the_job_and_runs_only_when_it_passed() -> None:
-    publish = jobs("release.yml")["publish"]
-    assert JOB in publish["needs"] and "build" in publish["needs"]
-    assert publish["if"] == "github.event_name == 'push'", "every need passed, and only on a tag's push"
+def test_both_uploads_wait_on_the_job_and_run_only_when_it_passed() -> None:
+    release = jobs("release.yml")
+    rehearsal = release["testpypi"]
+    assert JOB in rehearsal["needs"] and "build" in rehearsal["needs"]
+    assert rehearsal["if"] == "github.event_name == 'push'", "every need passed, and only on a tag's push"
+    # PyPI's upload is in another run, started by hand. It waits for pypi-ready, which takes only a
+    # tag's run that passed whole, this job with it.
+    assert release["publish"]["needs"] == "pypi-ready"
+    assert '!= "completed success"' in runs("release.yml", "pypi-ready")
 
 
 def test_the_release_job_reads_nothing_and_publishes_nothing() -> None:
