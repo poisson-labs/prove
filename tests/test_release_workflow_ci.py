@@ -195,6 +195,38 @@ def test_the_rehearsal_checks_the_index_serves_the_built_files_and_installs_the_
     assert "pypi.org/simple" not in body.replace("https://test.pypi.org/simple/", ""), "dependencies come from PyPI"
 
 
+@pytest.mark.parametrize(("late", "passes"), [(0, True), (3, True), (24, True), (25, False)],
+                         ids=["listed-at-once", "listed-late", "listed-at-the-last-try", "never-listed"])
+def test_the_rehearsal_waits_for_pip_to_be_given_the_version_and_fails_if_it_never_is(late: int, passes: bool, tmp_path: Path) -> None:
+    """The step as bash runs it, with a made-up ``python`` whose ``pip download`` fails ``late`` times
+    and a ``sleep`` that only keeps what it was asked for."""
+    (step,) = [s for s in jobs()["testpypi-check"]["steps"] if "pip download" in s.get("run", "")]
+    tools, wheels = tmp_path / "bin", tmp_path / "from-test"
+    tools.mkdir()
+    (tools / "python").write_text(f"""#!/bin/bash
+echo "$*" >> '{tmp_path}/ran'
+case "$*" in
+  -c*) echo 9.9.9 ;;
+  *"pip download"*)
+    [ "$(grep -c 'pip download' '{tmp_path}/ran')" -gt {late} ] || exit 1
+    mkdir -p '{wheels}'; touch '{wheels}/poisson_prove-9.9.9-py3-none-any.whl' ;;
+esac
+""")
+    (tools / "sleep").write_text(f"#!/bin/sh\necho \"$1\" >> '{tmp_path}/slept'\n")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], capture_output=True, text=True,
+                          timeout=60, cwd=tmp_path, env={"PATH": f"{tools}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path),
+                                                         "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")})
+    assert done.returncode == (0 if passes else 1), done.stdout + done.stderr
+    ran = (tmp_path / "ran").read_text().splitlines()
+    slept = (tmp_path / "slept").read_text().split() if (tmp_path / "slept").exists() else []
+    assert sum("pip download" in line for line in ran) == min(late + 1, 25)
+    assert slept == ["30"] * min(late, 24), "twelve minutes at most, inside the job's thirty"
+    assert ("clean_install.py" in ran[-1]) is passes, "the wheel is installed once pip has it, and never without it"
+    assert passes or "::error::pip did not get poisson-prove 9.9.9 from TestPyPI" in done.stdout
+
+
 # ---------- clean_install.py ----------
 
 
