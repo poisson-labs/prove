@@ -4,17 +4,6 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## Unreleased
-
-### Fixed
-
-- A stop signal (Ctrl-C, SIGTERM or SIGHUP) that came while `sweep --dry-run` imported the target,
-  or while `sweep --try` made its call, could leave the command running for good, printing
-  nothing, if it arrived in the instant Python's own wait on that child process takes its
-  internal lock: the child was killed, and Prove's wait for it blocked on that lock. Prove now
-  collects the killed child by its process id, so the command exits 130 with the stop's document
-  as it does otherwise. A further signal could not end it before.
-
 ## 0.7.3 — 2026-12-16
 
 ### Fixed
