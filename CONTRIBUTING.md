@@ -117,7 +117,8 @@ a release run: report a failed job, and go on only with a new run of the tag or 
    `init --demo --with-setup` and plans it with `sweep --dry-run` (`.github/lanes/clean_install.py`).
    Then `testpypi` waits for a reviewer's approval and uploads the two files to TestPyPI, and
    `testpypi-check` checks that TestPyPI serves them byte for byte and that the wheel it serves
-   passes the same clean install. The run ends there.
+   passes the same clean install. TestPyPI can list a new version late, so the job keeps asking for
+   up to twelve minutes before it fails. The run ends there.
 5. **Check the candidate in the lab.** Install the wheel TestPyPI serves beside the newest
    `poisson-labs` in a fresh environment; `pip check`, `poisson doctor` and the lab's own tests that
    read Prove must pass.

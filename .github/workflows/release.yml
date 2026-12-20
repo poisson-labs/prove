@@ -19,8 +19,9 @@
 #   (.github/lanes/clean_install.py). It reads no secret; `testpypi` waits for it.
 # - testpypi: uploads that artifact to TestPyPI by trusted publishing; testpypi-check then checks
 #   that TestPyPI serves those files byte for byte (.github/lanes/index_check.py) and that the
-#   wheel it serves installs and runs as clean-install does. A version TestPyPI already holds is
-#   skipped, never replaced, and the byte check then decides.
+#   wheel it serves installs and runs as clean-install does. pip's page of the index can list a
+#   new version minutes after the one the byte check reads, so pip asks for up to twelve minutes.
+#   A version TestPyPI already holds is skipped, never replaced, and the byte check then decides.
 #
 # The run ends there. `publish` never runs on a push, so neither that run nor a rerun of any of its
 # jobs can reach PyPI.
@@ -213,8 +214,20 @@ jobs:
           version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
           python .github/lanes/index_check.py testpypi dist "$version" | tee -a "$GITHUB_STEP_SUMMARY"
           # Prove from TestPyPI alone; what it requires comes from PyPI
-          python -m pip download --quiet --no-deps --only-binary :all: --dest "$RUNNER_TEMP/from-test" \
-            --index-url https://test.pypi.org/simple/ "poisson-prove==$version"
+          # pip's page of the index can list a new version minutes after the page index_check.py
+          # reads, as a copy may be cached for ten minutes: ask every 30 seconds for twelve minutes
+          for try in $(seq 1 25); do
+            if python -m pip download --quiet --no-cache-dir --no-deps --only-binary :all: --dest "$RUNNER_TEMP/from-test" \
+              --index-url https://test.pypi.org/simple/ "poisson-prove==$version"; then
+              break
+            fi
+            if [ "$try" = 25 ]; then
+              echo "::error::pip did not get poisson-prove $version from TestPyPI in 25 tries over twelve minutes"
+              exit 1
+            fi
+            echo "try $try: pip did not get poisson-prove $version from TestPyPI; asking again in 30 seconds"
+            sleep 30
+          done
           python .github/lanes/clean_install.py --wheel "$(ls "$RUNNER_TEMP"/from-test/poisson_prove-*.whl)" --work "$RUNNER_TEMP/clean-install-test"
 
   pypi-ready:
