@@ -139,6 +139,56 @@ _ERRORS_LOG = "~/.cache/poisson-prove/errors.log"
 # ---------- streams, exits, parser ----------
 
 
+class _Pipe:
+    """One of the command's output streams, whose reader may leave before the command ends
+    (``| head``). The first write or flush that finds the reader gone points the stream's file
+    descriptor at the null device, so nothing at exit fails on it either, and from then on every
+    write to it is dropped. Nothing is said about it, and the command goes on to the end it would
+    have had: what it does and the exit code it ends in never depend on whether its output was
+    read. Everything else is the stream's own."""
+
+    def __init__(self, stream: TextIO) -> None:
+        self._stream = stream
+        #: True once the reader has gone.
+        self.closed_pipe = False
+
+    def write(self, text: str) -> int:
+        if not self.closed_pipe:
+            try:
+                return self._stream.write(text)
+            except BrokenPipeError:
+                self._reader_gone()
+        return len(text)
+
+    def flush(self) -> None:
+        if not self.closed_pipe:
+            try:
+                self._stream.flush()
+            except BrokenPipeError:
+                self._reader_gone()
+
+    def _reader_gone(self) -> None:
+        self.closed_pipe = True
+        _to_null_device(self._stream)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
+
+
+def _to_null_device(stream: Any) -> None:
+    """Point ``stream``'s file descriptor at the null device; one with none is left as it is."""
+    try:
+        fd = stream.fileno()
+    except (OSError, ValueError, AttributeError):
+        return
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, fd)
+        os.close(devnull)
+    except OSError:
+        pass
+
+
 @dataclass
 class _IO:
     """The streams, and what each kind of line is. Off a terminal every line is written as it is
@@ -1303,9 +1353,10 @@ def main(
     args = list(sys.argv[1:] if argv is None else argv)
     # Before anything is imported or opened: whatever writes from here on finds stdout moved.
     document = _document_stream(args) if stdout is None else None
+    out = stdout if stdout is not None else sys.stdout if document is None else document
     io = _IO(
-        out=stdout if stdout is not None else sys.stdout if document is None else document,
-        err=sys.stderr if stderr is None else stderr,
+        out=_Pipe(out),  # type: ignore[arg-type]
+        err=_Pipe(sys.stderr if stderr is None else stderr),  # type: ignore[arg-type]
         inp=sys.stdin if stdin is None else stdin,
     )
     io.ascii = not _look.can_encode(getattr(io.out, "encoding", None))
@@ -1313,29 +1364,12 @@ def main(
     if store is not None and _app_wanted(io):
         return _open_app(io, store or None)
     _terminal_rendering(io, args)
-    try:
-        code = _run(args, io)
-        io.flush()
-        io.err.flush()
-        return code
-    except BrokenPipeError as exc:
-        # The reader went away: nothing more to say, and nothing to say about it. Unless an
-        # interrupt came first: then the command was interrupted, whatever the pipe's state.
-        _quiet_closed_pipe(io)
-        return 130 if _interrupted(exc) else 0
-
-
-def _interrupted(exc: BaseException) -> bool:
-    """Whether a closed pipe was found while an interrupt was being answered: a
-    ``KeyboardInterrupt`` is in the exception's context chain."""
-    seen: set[int] = set()
-    at: BaseException | None = exc
-    while at is not None and id(at) not in seen:
-        seen.add(id(at))
-        if isinstance(at, KeyboardInterrupt):
-            return True
-        at = at.__context__
-    return False
+    # A reader that went away is not a result: the streams drop what it would have read (see
+    # ``_Pipe``), so the code is the one the command would have had with its output read.
+    code = _run(args, io)
+    io.flush()
+    io.err.flush()
+    return code
 
 
 def _tty(stream: Any) -> bool:
@@ -1436,20 +1470,6 @@ def _terminal_rendering(io: _IO, args: Sequence[str]) -> None:
         io.out_term = Terminal(_width(io.out), styler)
     if err_tty:
         io.err_term = Terminal(_width(io.err), styler)
-
-
-def _quiet_closed_pipe(io: _IO) -> None:
-    for stream in (io.out, io.err):
-        try:
-            fd = stream.fileno()
-        except (OSError, ValueError, AttributeError):
-            continue
-        try:
-            devnull = os.open(os.devnull, os.O_WRONLY)
-            os.dup2(devnull, fd)
-            os.close(devnull)
-        except OSError:
-            pass
 
 
 def _scan_globals(args: list[str]) -> None:
@@ -1610,37 +1630,27 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
         io.error(exc.error)
         return 3
     except core.Interrupted as exc:
-        # An interrupt wins over a closed pipe: the reader that left with the Ctrl-C (``| head``)
-        # gets nothing more, and the exit code carries the result.
-        try:
-            if state.json:
-                _write_json(
-                    io, state.verb, "stopped", exc.sentence, _signalled(exc.payload), exc.next
-                )
-            else:
-                io.verdict("stopped", exc.sentence)
-                for command in exc.next:
-                    io.next(command)
-            io.flush()
-        except BrokenPipeError:
-            _quiet_closed_pipe(io)
+        # An interrupt is 130 whatever the state of the output: a reader that left with the
+        # Ctrl-C (``| head``) gets nothing more, and the exit code carries the result.
+        if state.json:
+            _write_json(io, state.verb, "stopped", exc.sentence, _signalled(exc.payload), exc.next)
+        else:
+            io.verdict("stopped", exc.sentence)
+            for command in exc.next:
+                io.next(command)
+        io.flush()
         return 130
     except KeyboardInterrupt:
         sentence = "interrupted" if state.saved else "interrupted; nothing was written"
         # A sweep says what stopped it, and which signal when one did; the other verbs print
         # the four keys they always have.
         payload = _signalled({"stopped_by": "interrupt"}) if state.verb == "sweep" else {}
-        try:
-            if state.json:
-                _write_json(io, state.verb, "stopped", sentence, payload, [])
-            else:
-                io.verdict("stopped", sentence)
-            io.flush()
-        except BrokenPipeError:
-            _quiet_closed_pipe(io)
+        if state.json:
+            _write_json(io, state.verb, "stopped", sentence, payload, [])
+        else:
+            io.verdict("stopped", sentence)
+        io.flush()
         return 130
-    except BrokenPipeError:
-        raise
     except SystemExit as exc:
         # The target ended the process (``sys.exit`` at import or in a rollout). That would be an
         # exit code of the target's choosing, 0 included, so with --json or without it is a
@@ -1652,20 +1662,29 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
 
 def _unexpected(io: _IO, state: _State, exc: BaseException) -> int:
     """An unexpected failure: the log gets the command and the traceback, the user gets one
-    line naming the log. Exit 3. A sweep under ``--json`` also prints its document, verdict
-    ``failed``: the run and what it kept when the run was written, the plan's keys when only
-    the plan was made."""
+    line naming the log. Exit 3. A sweep that wrote its run says what it kept as a sweep that
+    failed on an error Prove names does: the ``failed`` line with the command that resumes it,
+    and the run's id at the end of the error line. Under ``--json`` a sweep prints its document,
+    verdict ``failed``: the run and what it kept when the run was written, the plan's keys when
+    only the plan was made."""
     sentence = _record_failure([_COMMAND, *state.argv], exc)
     if state.debug:
         io.err_write("".join(traceback.format_exception(exc)))
+    failure = getattr(exc, "sweep_failure", None) if state.verb == "sweep" else None
+    if not isinstance(failure, core.Failure):
+        failure = None
     if state.json and state.verb == "sweep":
-        failure = getattr(exc, "sweep_failure", None)
-        if isinstance(failure, core.Failure):
+        if failure is not None:
             said, payload, nexts = failure.sentence or sentence, failure.payload, failure.next
         else:
             said, payload, nexts = sentence, {**state.plan_keys, "stopped_by": "error"}, ()
         _write_json(io, state.verb, "failed", said, payload, nexts)
-    io.error(sentence)
+    elif failure is not None and failure.sentence is not None:
+        io.verdict("failed", failure.sentence)
+        for command in failure.next:
+            io.next(command)
+    run_id = failure.payload.get("run_id") if failure is not None else None
+    io.error(sentence if run_id is None else f'{sentence} (run "{run_id}")')
     return 3
 
 
