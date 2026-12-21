@@ -94,6 +94,7 @@ Printed by `poisson-prove diff --json`.
 | `seed_identity_match` | true or false, as defined below | always |
 | `unpaired_analysis` | true or false, as defined below | always |
 | `n_tests` | whole number | always |
+| `n_approximate_level` | whole number: the cells whose `holm_one_sided_note` is not null | always; from 0.7.4 |
 | `horizon_a`, `horizon_b` | number: the baseline's and the candidate's own horizon, in the runs' `t_unit`. The comparison's `horizon` is the smaller, and an episode that reached it counts as still running there in both runs | only when the two runs' horizons differ; from 0.7.2 |
 | `events` | list of strings: the events compared, in the order compared | always |
 | `left_out` | list of strings: the outcomes the comparison left out | only when an outcome was left out; from 0.5.0 |
@@ -114,6 +115,7 @@ Printed by `poisson-prove diff --json`.
 | cell `q_holm_one_sided` | number or null: Holm's adjusted value over both directions of every condition, the one the verdict reads | always; from 0.7.0 |
 | cell `holm_one_sided` | true or false: whether the condition counts for the verdict | always; from 0.7.0 |
 | cell `holm_one_sided_direction` | one of `higher`, `lower`, or null: the direction the condition counts in; null when it does not count | always; from 0.7.0 |
+| cell `holm_one_sided_note` | string or null: a caveat on the level the condition was counted at; today `approximate level`, under `logrank_bh` for a condition whose two runs differ much in size; null when there is none | always; from 0.7.4 |
 | cell `ci_lo`, `ci_hi`, `ci_level` | number or null | always |
 | cell `mde`, `mde_rise`, `mde_fall` | number or null: a fraction, not points | always |
 | cell `mde_rise_note`, `mde_fall_note` | string or null: today one of `no room`, `none detectable`, `cannot be flagged`, `no matched pairs` | always |
@@ -132,7 +134,8 @@ Printed by `poisson-prove diff --json`.
 | `conversations.pairs` | list: one item per conversation, in the order of `config_hash` and then `replicate_index` | always |
 
 The note words are an open list: a reader treats a word it does not know as "no figure, for a
-reason given in words".
+reason given in words". `holm_one_sided_note`'s words are an open list too: a reader treats a word
+it does not know as a caveat given in words.
 
 Each item of `conversations.pairs` is one conversation: its `config_hash` (a string),
 `replicate_index` and `seed` (whole numbers, the seed as stored), and `a` and `b`, one for each

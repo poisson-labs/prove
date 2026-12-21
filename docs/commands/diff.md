@@ -102,7 +102,9 @@ examples:
 - `--method` is the test each condition gets. `mcnemar_bh` pairs the runs' episodes on their shared
   seeds, and is the default for runs paired at sweep time; `fisher_bh` treats the runs as two
   separate samples, the default otherwise; `logrank_bh` compares the time to the event. Naming
-  `fisher_bh` on paired runs works and prints a `note:` saying the pairing is unused.
+  `fisher_bh` on paired runs works and prints a `note:` saying the pairing is unused. Under
+  `logrank_bh`, a condition whose two runs differ much in size carries a `log-rank level` line:
+  [What the statistics claim](../concepts/what-the-statistics-claim.md).
 - `--q Q` is the false discovery rate the flags are held to, 0.05 by default; the verdict word
   counts the changes that also hold at the family-wise level at `q` (Holm, over a rise and a
   fall of every condition).
