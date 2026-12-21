@@ -775,6 +775,13 @@ The page bundle a report links, `style.css` and `ui.js`, ships as package resour
 the artifact format's order; extra columns may follow the nine key columns, and a reader ignores
 a column it does not know.
 
+`.poisson/ui/trace/` is kept across a dashboard rebuild and is not Prove's to write: it is the
+folder Trace (`poisson-trace`) writes its pages in. `poisson-prove ui`, and the refresh every
+command that writes a run or saves a comparison does, leave each file in it as it was, create
+none in a store that has none, and lose nothing in it when a build fails or is stopped part-way.
+No other file or folder under `.poisson/ui/` that Prove did not build is kept. [The dashboard's
+place in the store](artifact-format.md#the-dashboards-place-in-the-store) has the rule in full.
+
 ## One conversation
 
 A conversation a sweep stored can be called again by its condition and seed, alone, outside a
