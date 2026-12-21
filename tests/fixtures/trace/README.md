@@ -39,3 +39,12 @@ reader maps each to `poisson_prove.` with the same name after it.
   `OBSERVATION_KEYS` — `app.debug.dump` (16,384 bytes, 2 × limit), `app.note.at_limit` (exactly 8,192), `app.note.over_by_one` (8,193)
   and `app.note.small` — and both routing stamps, `proofload.run_id` at 9,000 bytes (over the limit on purpose: a stamp under it proves
   nothing). Used by `tests/test_a8b_cut_and_cap.py` (P8-7, P8-10, P8-11, P8-20). Nothing here was captured live.
+- `mlflow_native.jsonl` — one OTLP/JSON document a line, captured live: 16 conversations (eight cases, each
+  run twice) of a small tool-calling app traced with `mlflow-tracing` 3.18.0 and `mlflow.openai.autolog()`,
+  exported over OTLP in MLflow's default `mlflow.*` attribute form, against a local stand-in for the model
+  API (no network, no API key). A copy of
+  `tests/fixtures/ingest/otel/mlflow/native-old.jsonl` in poisson-labs/trace at commit `18bbf30e`, with one
+  change: the folder the capture ran in, which 150 source-file attributes name, is written `/srv/trace-fixture/`.
+  The script that captured it is `capture.py` in that folder. 88 spans, 42 of them model calls that carry their token
+  counts as JSON text in `mlflow.chat.tokenUsage` (6372 input and 666 output tokens in all) and none under
+  `gen_ai.usage.*`. Used by `tests/test_mlflow_token_usage.py`.
