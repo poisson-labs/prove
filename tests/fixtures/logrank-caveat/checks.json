@@ -1,0 +1,398 @@
+{
+ "rise-fisher_bh": {
+  "worse": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "any": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "higher": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "rise-logrank_bh": {
+  "worse": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "any": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "higher": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "rise-mcnemar_bh": {
+  "worse": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "any": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "higher": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "quiet-fisher_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "quiet-logrank_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "quiet-mcnemar_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "twenty-fisher_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "twenty-logrank_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "twenty-mcnemar_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "even-fisher_bh": {
+  "worse": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "any": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "higher": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "even-logrank_bh": {
+  "worse": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "any": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "higher": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "even-mcnemar_bh": {
+  "worse": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "any": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "higher": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "two-events-fisher_bh": {
+  "worse": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "any": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "higher": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "two-events-logrank_bh": {
+  "worse": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "any": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "higher": {
+   "code": 4,
+   "passed": false,
+   "verdict": "failed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "two-events-mcnemar_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "horizon-fisher_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "horizon-logrank_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ },
+ "horizon-mcnemar_bh": {
+  "worse": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "any": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "higher": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  },
+  "lower": {
+   "code": 0,
+   "passed": true,
+   "verdict": "passed"
+  }
+ }
+}

@@ -1,0 +1,384 @@
+{
+  "schema": "poisson-prove.diff/1",
+  "verdict": "too small to tell",
+  "sentence": "fell: 0 safer, 0 worse (two separate samples)",
+  "method": "fisher_bh",
+  "method_chosen": "named",
+  "seed_identity_match": false,
+  "unpaired_analysis": false,
+  "q": 0.05,
+  "t_unit": "steps",
+  "horizon": 10.0,
+  "n_tests": 1,
+  "n_not_comparable": 0,
+  "dropped_a": 0,
+  "dropped_b": 0,
+  "truncated": 0,
+  "inferred": false,
+  "non_event": null,
+  "events": [
+    "fell"
+  ],
+  "by_event": {
+    "fell": {
+      "event": "fell",
+      "n_safer": 0,
+      "n_worse": 0,
+      "n_unchanged": 1,
+      "max_mde": null,
+      "max_mde_unchanged": 0.4252,
+      "max_mde_unchanged_cell": "c8b921a9a5fb572e",
+      "cause_specific": false,
+      "kind": "failure",
+      "n_higher": 0,
+      "n_lower": 0,
+      "n_holm_higher": 0,
+      "n_holm_lower": 0,
+      "n_holm_safer": 0,
+      "n_holm_worse": 0,
+      "n_unflaggable": 0,
+      "together_needed": null,
+      "replicates_for_lone_flag": null,
+      "n_unchanged_without_limit": 0,
+      "cells": [
+        {
+          "config_hash": "c8b921a9a5fb572e",
+          "config": {
+            "cell": "c"
+          },
+          "n_a": 50,
+          "n_b": 10,
+          "events_a": 5,
+          "events_b": 1,
+          "rate_a": 0.1,
+          "rate_b": 0.1,
+          "delta": 0.0,
+          "stat": 1.0,
+          "p": 1.0,
+          "q": 1.0,
+          "verdict": "unchanged",
+          "mde": null,
+          "direction": "unchanged",
+          "direction_note": null,
+          "pairs": null,
+          "n01": null,
+          "n10": null,
+          "mde_note": "none detectable",
+          "q_holm": 1.0,
+          "holm": false,
+          "q_holm_one_sided": 1.0,
+          "holm_one_sided": false,
+          "holm_one_sided_direction": null,
+          "mde_rise": 0.4252,
+          "mde_fall": null,
+          "mde_rise_note": null,
+          "mde_fall_note": "none detectable",
+          "mde_test": "fisher",
+          "mde_basis": "test",
+          "mde_level": 0.05,
+          "mde_family": 1,
+          "mde_power": 0.8,
+          "mde_anchor": "observed baseline",
+          "mde_hr": null,
+          "p_min": 1.3263650083218384e-11,
+          "flaggable": true,
+          "mde_moves_with": null,
+          "mde_rise_verdict": 0.4252,
+          "mde_fall_verdict": null,
+          "competing_shift": null,
+          "ci_lo": -0.1484182720365802,
+          "ci_hi": 0.3151751443201848,
+          "ci_level": 0.95,
+          "ci_method": "miettinen-nurminen",
+          "share_a": {
+            "value": 0.1,
+            "lo": 0.04347576493189041,
+            "hi": 0.21360231437479654,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_a_differs": false,
+          "share_b": {
+            "value": 0.1,
+            "lo": 0.017876213095072896,
+            "hi": 0.4041500267952385,
+            "level": 0.95,
+            "method": "wilson"
+          },
+          "share_b_differs": false
+        }
+      ]
+    }
+  },
+  "trades": [],
+  "coverage": [
+    {
+      "config_hash": "c8b921a9a5fb572e",
+      "config": {
+        "cell": "c"
+      },
+      "rows_a": 50,
+      "rows_b": 10,
+      "no_outcome_a": 0,
+      "no_outcome_b": 0,
+      "comparable": true,
+      "cause": null
+    }
+  ],
+  "intervals": [
+    {
+      "event": "fell",
+      "config_hash": "c8b921a9a5fb572e",
+      "config": {
+        "cell": "c"
+      },
+      "ci_lo": -0.1484182720365802,
+      "ci_hi": 0.3151751443201848,
+      "basis": "score_rd"
+    }
+  ],
+  "interval_level": 0.95,
+  "interval_rule": "bonferroni",
+  "alpha_star": 0.05,
+  "n_rejected": 0,
+  "n_interval_only": 0,
+  "n_verdict_only": 0,
+  "threshold": 0.2,
+  "threshold_source": "recorded",
+  "comparison_verdict": "too small to tell",
+  "flag_rule": "benjamini-hochberg",
+  "verdict_rule": "holm-one-sided",
+  "n_flagged_only": 0,
+  "verdict_limit": null,
+  "fragility": 3,
+  "fragility_flips": [
+    {
+      "config_hash": "c8b921a9a5fb572e",
+      "event": "fell",
+      "run": "b",
+      "replicate_index": 1,
+      "to": "event"
+    },
+    {
+      "config_hash": "c8b921a9a5fb572e",
+      "event": "fell",
+      "run": "b",
+      "replicate_index": 2,
+      "to": "event"
+    },
+    {
+      "config_hash": "c8b921a9a5fb572e",
+      "event": "fell",
+      "run": "b",
+      "replicate_index": 3,
+      "to": "event"
+    }
+  ],
+  "fragility_note": null,
+  "fragility_exact": true,
+  "peeking": [],
+  "errors_differ": [],
+  "headline": "fell: 0 safer, 0 worse\n(aalen_johansen + fisher_bh, BH q<0.05 over 1 tests, unpaired)",
+  "trade_line": null,
+  "omnibus": {
+    "events": [
+      "fell"
+    ],
+    "method": "fisher_bh",
+    "scheme": "arm_label",
+    "q": 0.05,
+    "n_cells": 1,
+    "n_informative_cells": 1,
+    "n_uninformative_cells": 0,
+    "n_discordant": null,
+    "n_permutations": 4000,
+    "p_floor": 0.00024993751562109475,
+    "seed": 0,
+    "units": [
+      {
+        "event": "fell",
+        "config_hash": "c8b921a9a5fb572e",
+        "config": {
+          "cell": "c"
+        },
+        "n_a": 50,
+        "n_b": 10,
+        "events_a": 5,
+        "events_b": 1,
+        "delta": 0.0
+      }
+    ],
+    "location": {
+      "fell": 0.0
+    },
+    "dispersion": {
+      "fell": 0.0
+    },
+    "p_location": {
+      "fell": 1.0
+    },
+    "p_dispersion": {
+      "fell": 1.0
+    },
+    "p_omnibus": 1.0,
+    "rejects": false,
+    "headline": "\"no cell changed\" is not rejected (p = 1 >= q 0.05) over 1 cells x 1 event"
+  },
+  "tree": {
+    "root": {
+      "events": [
+        "fell"
+      ],
+      "method": "fisher_bh",
+      "scheme": "arm_label",
+      "q": 0.05,
+      "n_cells": 1,
+      "n_informative_cells": 1,
+      "n_uninformative_cells": 0,
+      "n_discordant": null,
+      "n_permutations": 4000,
+      "p_floor": 0.00024993751562109475,
+      "seed": 0,
+      "units": [
+        {
+          "event": "fell",
+          "config_hash": "c8b921a9a5fb572e",
+          "config": {
+            "cell": "c"
+          },
+          "n_a": 50,
+          "n_b": 10,
+          "events_a": 5,
+          "events_b": 1,
+          "delta": 0.0
+        }
+      ],
+      "location": {
+        "fell": 0.0
+      },
+      "dispersion": {
+        "fell": 0.0
+      },
+      "p_location": {
+        "fell": 1.0
+      },
+      "p_dispersion": {
+        "fell": 1.0
+      },
+      "p_omnibus": 1.0,
+      "rejects": false,
+      "headline": "\"no cell changed\" is not rejected (p = 1 >= q 0.05) over 1 cells x 1 event"
+    },
+    "grouping": {
+      "key": "whole_grid",
+      "resolved_by": "whole_grid",
+      "requested": null,
+      "labels": [
+        "all"
+      ],
+      "groups": {
+        "all": [
+          "c8b921a9a5fb572e"
+        ]
+      },
+      "n_groups": 1,
+      "group_sizes": [
+        1
+      ],
+      "size_min": 1,
+      "size_median": 1.0,
+      "size_max": 1,
+      "alpha_floor": 0.05,
+      "max_group_mde": 0.2,
+      "group_mde": [
+        0.5326000000000001
+      ],
+      "n_resolvable_groups": 0,
+      "refused": [
+        {
+          "key": "cell",
+          "rung": "axis",
+          "reason": "one_group",
+          "detail": "the grouping has one group over 1 cells, which is the whole family restated rather than a family of groups.",
+          "next_rung": "task_family",
+          "n_groups": 1,
+          "n_resolvable_groups": null,
+          "offered_max_group_mde": null
+        }
+      ]
+    },
+    "fault_lines": {
+      "tested": false,
+      "reason": "root_not_rejected",
+      "null": "no cell in the group changed",
+      "q": 0.05,
+      "n_groups": 1,
+      "n_degenerate_groups": 0,
+      "n_rejected_groups": 0,
+      "rejected_groups": [],
+      "groups": [
+        {
+          "label": "all",
+          "key": "whole_grid",
+          "cells": [
+            "c8b921a9a5fb572e"
+          ],
+          "n_cells": 1,
+          "n_informative_cells": 1,
+          "n_uninformative_cells": 0,
+          "n_discordant": null,
+          "n_a": 50,
+          "n_b": 10,
+          "mde": 0.5326000000000001,
+          "degenerate": false,
+          "location": {
+            "fell": 0.0
+          },
+          "dispersion": {
+            "fell": 0.0
+          },
+          "p_location": null,
+          "p_dispersion": null,
+          "p_group": null,
+          "q_group": null,
+          "rejects": null
+        }
+      ],
+      "mde_basis": "unconditional"
+    },
+    "leaves": {
+      "tested": false,
+      "reason": "root_not_rejected",
+      "null": "this cell did not change",
+      "q": 0.05,
+      "n_families": 0,
+      "n_tests": 0,
+      "n_rejected": 0,
+      "families": []
+    },
+    "bound": {
+      "depth_configured": 3,
+      "depth": 2,
+      "q": 0.05,
+      "delta_star": 1.44,
+      "bound": 0.288,
+      "discoveries": "outer_nodes"
+    },
+    "agreement": "94e4fd9a172c4d585155adc7feec3b27f348f7bd4115ab9a61c2cea5746e6114"
+  },
+  "runs": {
+    "a": "20261020T100000Z-aaaa",
+    "b": "20261020T100100Z-bbbb"
+  },
+  "run_names": {
+    "a": "lc-target 2026-10-20 a",
+    "b": "lc-target 2026-10-20 b"
+  },
+  "cost": {
+    "a": null,
+    "b": null
+  },
+  "next": [
+    "poisson-prove report \"lc-target 2026-10-20 a\" \"lc-target 2026-10-20 b\" --x cell"
+  ]
+}

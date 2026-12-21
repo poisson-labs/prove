@@ -1,0 +1,16 @@
+too small to tell  fell: 0 safer, 0 worse (two separate samples)
+  method  two separate samples (Fisher), named with --method
+  threshold  0.200 (recorded at sweep time by the runs)
+  before  lc-target 2026-10-20 a
+  after  lc-target 2026-10-20 b
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 2 one-sided tests, the one row's rise and its fall); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 1 tests
+  limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (Fisher, q 0.05 over 1 tests); 1 row that did not count has no limit on its fall (none detectable: 1), so a fall of any size cannot be excluded there
+  intervals  on each condition's change: Miettinen-Nurminen at 95%, simultaneous (Bonferroni) over the 1 tests
+  fragility  4 outcomes would change the word: 2 runs of A in cell c that ended in fell made to end otherwise; 2 runs of B in cell c made to end in fell
+
+condition  event  before  after  change  verdict    rise   fall
+cell c     fell   0.100   0.100  0.000   unchanged  0.497  none detectable
+
+  more  --full prints the per-event tables by hash, the coverage, the omnibus, the fault lines and the bound
+
+  next: poisson-prove report "lc-target 2026-10-20 a" "lc-target 2026-10-20 b" --x cell

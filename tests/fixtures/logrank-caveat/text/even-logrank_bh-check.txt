@@ -1,0 +1,14 @@
+failed  fell: 1 worse, 0 safer in 1 conditions; fail on any; failed in cell c (time to the event)
+  method  time to the event (log-rank), named with --method
+  comparison  worse
+  before  lc-target 2026-10-20 a
+  after  lc-target 2026-10-20 b
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 2 one-sided tests, the one row's rise and its fall); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 1 tests
+  test  log-rank tests the cause-specific hazard: every other ending is censored, so the hazard test and the incidence need not move together
+  competing  in 1 rows another outcome's share changed too, so the hazard test and the incidence need not agree: cell c (fell): ok
+  limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (log-rank, q 0.05 over 1 tests)
+  intervals  on each condition's change: Miettinen-Nurminen at 95%, false coverage (Benjamini-Yekutieli) over the 1 flagged; an unflagged row's interval is at the same level with no adjusted promise of its own
+  fragility  5 outcomes would change the word (the search is not exhaustive: it may be fewer): 5 runs of A in cell c made to end in fell
+
+fell: 0 safer, 1 worse
+(aalen_johansen + logrank_bh (cause-specific hazard), BH q<0.05 over 1 tests, unpaired)
