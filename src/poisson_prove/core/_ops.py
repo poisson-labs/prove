@@ -2762,6 +2762,40 @@ def _empty_index(store: OpenedStore) -> Index:
     return Index(store.shown, [], {})
 
 
+def _can_hold_a_run(store: OpenedStore) -> None:
+    """Refuse a store path no run could be written into: a file, a path under a file, a folder
+    this user may not create files in, or a path that is not there under a folder this user may
+    not create a folder in. A sweep makes its store when it is missing and writes its run there
+    before the first rollout, so each of these would stop it at its start; checked while the
+    sweep is planned, the dry run, the trial call and the sweep refuse alike. Nothing is written
+    to find out. Where a folder's mode does not say what this process may do (Windows, root),
+    the two permission checks pass and the sweep meets the folder itself."""
+    root, shown = store.root, store.shown
+    nexts = [f"{COMMAND} --store PATH sweep"]
+    can_create = os.W_OK | os.X_OK
+    if root.is_dir():
+        if not os.access(root, can_create):
+            raise refusal(
+                f"the store {shown} cannot be written: you may not create files in that folder",
+                nexts,
+            )
+        return
+    if root.exists() or root.is_symlink():
+        what = "is a file, not a folder" if root.is_file() else "is not a folder"
+        raise refusal(f"the store path {shown} {what}", nexts)
+    above = next((p for p in root.parents if p.exists() or p.is_symlink()), None)
+    if above is None:
+        return
+    place = str(above.resolve()) if str(above) == "." else str(above)
+    if not above.is_dir():
+        what = "is a file, not a folder" if above.is_file() else "is not a folder"
+        raise refusal(f"the store path {shown} is under {place}, which {what}", nexts)
+    if not os.access(above, can_create):
+        raise refusal(
+            f"the store {shown} cannot be made: you may not create a folder in {place}", nexts
+        )
+
+
 def _over_the_cap(message: str, nexts: Sequence[str] = (), **kw: Any) -> Refusal:
     """A refusal about the money: the estimate is over the cap, or a cap has no estimate to
     hold. It carries the plan it refuses."""
@@ -2860,6 +2894,7 @@ def _planned(
         with _reason.about("setup"):
             _require_extra(backend)
     with _reason.about("store"):
+        _can_hold_a_run(store)
         idx = _index(store) if store.root.is_dir() else _empty_index(store)
     name = o.get("name")
     resume_ref = o.get("resume")

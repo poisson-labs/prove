@@ -218,8 +218,14 @@ examples:
   Modal and a cloud account it holds the compute estimate plus the declared calls (and, on a
   cloud account, the ledger so far); with no `[cost]` it holds compute alone, and the cost line
   says `compute only` beside the cap. See [What the plan prices](#what-the-plan-prices).
-- `--store PATH` is the store folder, `./prove-runs` unless `$POISSON_PROVE_STORE` says otherwise;
-  `--plain` prints plain text on a terminal too; `--debug` adds the traceback of an unexpected
+- `--store PATH` is the store folder, `./prove-runs` unless `$POISSON_PROVE_STORE` says otherwise.
+  A sweep makes the folder when it is not there. A path no run could be written into is refused
+  while the sweep is planned, exit 1, by the sweep, `--dry-run` and `--try` alike, with one
+  `error:` line that names the path: a file, a path under a file, a folder you may not create
+  files in, or a path not there yet under a folder you may not create one in. The two permission
+  checks read the folder's mode and write nothing; on Windows, and as root, they pass, and a
+  folder that then cannot be written stops the sweep at its start, exit 3.
+- `--plain` prints plain text on a terminal too; `--debug` adds the traceback of an unexpected
   failure.
 
 ## Examples
@@ -955,7 +961,8 @@ do. A local sweep is not stopped this way.
 - `0`: the sweep ran to the end and the run is complete; with `--dry-run`, the plan was printed.
   With `--try`, the one call returned an Episode the sweep could store, or the answer at the
   question was no and nothing was called.
-- `1`: refused before anything ran, and nothing was written: the spec or the rollout is wrong, the
+- `1`: refused before anything ran, and nothing was written: the store's path is a file, is
+  under one or cannot be written, the spec or the rollout is wrong, the
   target's import raised an error (on Modal, the import of the package the target sits in: the
   target's own module is imported only in the container), an option is out of range (but for the two under `2`), the
   design is underpowered, the backend's extra is missing, the estimate is above `--max-cost`
