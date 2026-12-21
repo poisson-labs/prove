@@ -1,0 +1,53 @@
+too small to tell  fell: 0 safer, 0 worse (paired test on shared seeds)
+  method  paired test on shared seeds (McNemar), named with --method
+  threshold  0.200 (recorded at sweep time by the runs)
+  before  lc-target 2026-10-20 a
+  after  lc-target 2026-10-20 b
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 2 one-sided tests, the one row's rise and its fall); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 1 tests
+  limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (the paired test (McNemar), q 0.05 over 1 tests); 1 row that did not count has no limit on its fall (none detectable: 1), so a fall of any size cannot be excluded there
+  intervals  on each condition's change: Tango at 95%, simultaneous (Bonferroni) over the 1 tests
+  fragility  5 outcomes would change the word: 1 run of B in cell c that ended in fell made to end otherwise; 4 runs of A in cell c made to end in fell
+
+fell: 0 safer, 0 worse
+(aalen_johansen + mcnemar_bh, BH q<0.05 over 1 tests, paired)
+method=mcnemar_bh, seed_identity_match=True, unpaired_analysis=False, q=0.05, t_unit=steps, horizon=10, n_tests=1, n_not_comparable=0, dropped_a=0, dropped_b=0, truncated=0
+
+## fell: n_safer=0, n_worse=0, n_unchanged=1, max_mde=nan, max_mde_unchanged=0.709, max_mde_unchanged_cell=c8b921a9a5fb
+
+| config_hash | config | n_a | n_b | events_a | events_b | rate_a | rate_b | share_a [95%] | share_b [95%] | delta | change [95%, Tango] | stat | p | q | verdict | mde |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| c8b921a9a5fb | {"cell":"c"} | 20 | 10 | 2 | 1 | 0.100 | 0.100 | 0.200 [0.057, 0.510] | 0.100 [0.018, 0.404] | -0.100 | [-0.404, 0.205] | 1.000 | 1.000 | 1.000 | unchanged | rise 0.709, fall: none detectable |
+
+share_a and share_b are each condition's share of matched pairs' runs that ended in fell by the comparison's horizon, with a 95% Wilson interval per condition, not adjusted for the number of conditions; the tests compare the rates, and * marks a share that is not its rate (a run censored before the horizon).
+mde is the smallest rise and the smallest fall one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was; one number is both the rise's and the fall's, where the two agree to three decimals.
+
+coverage: holes=0 (only_a=0, only_b=0, no_outcome_a=0, no_outcome_b=0, no_outcome_both=0), no_outcome a=0 b=0
+
+## coverage
+
+| config_hash | config | rows_a | rows_b | no_outcome_a | no_outcome_b | comparable | cause |
+|---|---|---|---|---|---|---|---|
+| c8b921a9a5fb | {"cell":"c"} | 20 | 10 | 0 | 0 | True | None |
+
+intervals: 95.0% (alpha* = 0.050 = q x 1 / 1 over the flat BH family), basis score_rd_paired
+  interval excludes zero, verdict unchanged: 0 cells
+  verdict significant, interval covers zero: 0 cells
+
+omnibus: "no cell changed" is not rejected (p = 1.000 >= q 0.050) over 1 cells x 1 event
+  min-p of location and dispersion; 4,000 within-cell permutations, pair_swap, seed 0
+  p floor 2.5e-04: the smallest p 4,000 permutations can express; a p at the floor is a bound, not a measurement
+  location    fell: mean delta -0.100, p = 1.000
+  dispersion  fell: rms delta 0.100, p = 1.000
+  informative cells: 1 of 1; 0 unchanged by every exchange
+
+fault lines: grouping whole_grid (whole_grid), 1 groups; cells per group min 1 / median 1 / max 1; 0 degenerate; 0 of 1 groups resolve 0.200 at alpha 0.050
+  refused cell (axis): one_group; the grouping has one group over 1 cells, which is the whole family restated rather than a family of groups. next: task_family
+  "no cell in the group changed" not tested: the root did not reject
+  whole_grid=all  1 cells, 1 informative, 0 unchanged by every exchange; 10 units in a, 10 in b; group MDE 0.601; 1 discordant pairs
+
+cells: not tested: the root did not reject
+
+bound: depth 2 (3 configured); outer-nodes false discovery rate at most 0.288 = 2 x 2 x 0.050 x 1.440
+  Yekutieli (2008) Corollary A.2, which assumes each p-value is independent of its ancestors; this tree's group and root statistics aggregate their own cells, so that assumption is not established here
+
+  next: poisson-prove report "lc-target 2026-10-20 a" "lc-target 2026-10-20 b" --x cell

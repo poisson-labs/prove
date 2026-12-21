@@ -46,11 +46,40 @@ condition compete with each other, so read it as close rather than exact.
 family-wise level, where the chance of even one false alarm in the whole comparison is at most
 5%. Each condition is tested twice, for a rise and for a fall, and Holm's procedure at q runs over
 both tests of every condition, so a false alarm includes a change counted in the wrong direction,
-and the bound holds however the conditions depend on each other. The paired test gives the two
-p-values itself. Fisher's test and the log-rank test give one two-sided p, and a condition takes
-half of it the way it moved and one minus that half the other way; with runs of unequal size that
-half is not Fisher's own one-sided p. A condition flagged but not counted is shown as such
-(`flagged only`).
+and the bound holds however the conditions depend on each other; under the log-rank test it is
+approximate, as the next paragraph says. The paired test gives the two p-values itself. Fisher's
+test and the log-rank test give one two-sided p, and a condition takes half of it the way it moved
+and one minus that half the other way; with runs of unequal size that half is not Fisher's own
+one-sided p. A condition flagged but not counted is shown as such (`flagged only`).
+
+**Under the log-rank test the verdict's level is approximate.** The log-rank p comes from a normal
+approximation. Halving it is close when the two runs have about as many episodes in a condition.
+When one run has far more than the other and the event is rare in the smaller, the half is too
+small on one side, the side that says the smaller run had the event sooner or more often, and the
+verdict can count a change that is not there. A simulation with nothing changed, 18 conditions and
+q 0.05 tried smaller runs of 10, 30 and 100 episodes, larger runs with 1, 2, 5, 10 and 40 times as
+many, and 1 to 10 events expected in the smaller run (1 to 5 with 10 episodes there). The chance of
+at least one false alarm was above 5% in every case tried where one run had 5, 10 or 40 times the
+other's episodes and the event could happen at any step: between 0.057 and 0.18, the worst at 40 to
+1 with 10 episodes in the smaller run and 1 event expected there. At 2 to 1 it was above 5% only
+with 10 episodes in the smaller run and 3 to 5 events expected, up to 0.07. Where every episode
+ends at the same step it was above 5% at 5 to 1 and beyond mostly with 5 events or fewer expected
+in the smaller run, and also at 6 to 10 events in most cases tried with 100 episodes in the smaller
+run; the worst there was 0.17. With runs of equal size it stayed within 5%, but for 10 against 10
+with 5 events expected, at 0.057. So a condition compared under log-rank carries a caveat when its
+larger run has 5 or more times the smaller run's episodes with an outcome, or when the smaller has
+10 or fewer and the larger at least twice as many: `holm_one_sided_note` reads `approximate level`
+in `--json`, and `diff` and `check` print a `log-rank level` line that names the condition. The
+caveat changes no number, no verdict and no exit code: it says the level may not be the one
+printed. It does not change whether a condition is counted: a condition inside that line carries it
+whether it is counted or not. Not every condition that carries it is off: in the same simulation
+some cases inside that line stayed within 5%. Not tried: smaller runs of under 10, 11 to 29, 31 to
+99 or over 100 episodes; ratios between those named, or above 40 to 1; more than 10 events expected
+in the smaller run (more than 5 with 10 episodes there), or fewer than 1. The paired test uses its
+own exact one-sided tails. Fisher's test kept its printed promise in every case tried (60 cases
+without censoring before the horizon, up to 40 to 1), though its halved value leans one way, toward
+a rise in the smaller run, when the runs differ in size; cases with censoring before the horizon
+were not tried.
 
 **An interval on the change** comes with every condition, significant or not: a score interval
 on the difference of the two rates (Miettinen and Nurminen's for separate samples, Tango's for

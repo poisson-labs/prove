@@ -1197,6 +1197,9 @@ def test_c14_the_cells_columns_are_unchanged(lattice_pair: Any) -> None:
         "direction", "direction_note", "pairs", "n01", "n10", "mde_note",
         # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1): three keys added after ``holm``, what the verdict reads.
         "q_holm", "holm", "q_holm_one_sided", "holm_one_sided", "holm_one_sided_direction",
+        # Amended 2026-12-21: one key added after ``holm_one_sided_direction``, the caveat on the level a
+        # log-rank row was counted at when its two runs differ much in size, null on every other row.
+        "holm_one_sided_note",
         "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note", "mde_test",
         "mde_basis", "mde_level", "mde_family", "mde_power", "mde_anchor", "mde_hr", "p_min",
         "flaggable", "mde_moves_with", "mde_rise_verdict", "mde_fall_verdict", "competing_shift",

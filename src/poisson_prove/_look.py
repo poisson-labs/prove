@@ -134,6 +134,19 @@ def condition_words(config: Mapping[str, Any]) -> str:
     return " · ".join(parts)
 
 
+def axis_order(config: Mapping[str, Any]) -> tuple[tuple[int, float, str], ...]:
+    """A condition's place among the others: axis by axis in the order the condition prints
+    them, numbers as numbers (so 2 comes before 10) and words alphabetically. Declared order is
+    not used, since two runs may declare different ones."""
+    key = []
+    for value in config.values():
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            key.append((0, float(value), ""))
+        else:
+            key.append((1, 0.0, str(value)))
+    return tuple(key)
+
+
 _UTC = re.compile(r"^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)(:\d\d)(?:\.\d+)?Z$")
 
 

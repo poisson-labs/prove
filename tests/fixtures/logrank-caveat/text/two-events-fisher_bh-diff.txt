@@ -1,0 +1,18 @@
+worse  fell: 0 safer, 1 worse · stuck: 0 safer, 0 worse (two separate samples)
+  method  two separate samples (Fisher), named with --method
+  before  lc-target 2026-10-20 a
+  after  lc-target 2026-10-20 b
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 8 one-sided tests, a rise and a fall for each of the 4 rows); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 4 tests
+  limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (Fisher, q 0.05 over 4 tests); 3 rows that did not count have no limit on their fall (none detectable: 3), so a fall of any size cannot be excluded there
+  intervals  on each condition's change: Miettinen-Nurminen at 98.75%, false coverage (Benjamini-Yekutieli) over the 1 flagged; an unflagged row's interval is at the same level with no adjusted promise of its own
+  fragility  5 outcomes would change the word (the search is not exhaustive: it may be fewer): 5 runs of B in cell c that ended in fell made to end otherwise
+
+condition  event  before  after  change  verdict    rise   fall
+cell c     fell   0.040   0.800  +0.760  worse      0.453  none detectable
+cell c     stuck  0.100   0.100  +0.000  unchanged  0.513  none detectable
+cell d     fell   0.100   0.100  0.000   unchanged  0.409  none detectable
+cell d     stuck  0.100   0.133  +0.033  unchanged  0.409  none detectable
+
+  more  --full prints the per-event tables by hash, the coverage, the omnibus, the fault lines and the bound
+
+  next: poisson-prove report "lc-target 2026-10-20 a" "lc-target 2026-10-20 b" --x cell

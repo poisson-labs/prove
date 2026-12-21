@@ -1,0 +1,56 @@
+worse  fell: 0 safer, 1 worse (time to the event)
+  method  time to the event (log-rank), named with --method
+  before  lc-target 2026-10-20 a
+  after  lc-target 2026-10-20 b
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 2 one-sided tests, the one row's rise and its fall); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 1 tests
+  test  log-rank tests the cause-specific hazard: every other ending is censored, so the hazard test and the incidence need not move together
+  competing  in 1 rows another outcome's share changed too, so the hazard test and the incidence need not agree: cell c (fell): ok
+  limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (log-rank, q 0.05 over 1 tests)
+  intervals  on each condition's change: Miettinen-Nurminen at 95%, false coverage (Benjamini-Yekutieli) over the 1 flagged; an unflagged row's interval is at the same level with no adjusted promise of its own
+  fragility  5 outcomes would change the word (the search is not exhaustive: it may be fewer): 5 runs of A in cell c made to end in fell
+
+fell: 0 safer, 1 worse
+(aalen_johansen + logrank_bh (cause-specific hazard), BH q<0.05 over 1 tests, unpaired)
+method=logrank_bh (cause-specific hazard), seed_identity_match=False, unpaired_analysis=False, q=0.05, t_unit=steps, horizon=10, n_tests=1, n_not_comparable=0, dropped_a=0, dropped_b=0, truncated=0
+
+## fell: n_safer=0, n_worse=1, n_unchanged=0, max_mde=nan, max_mde_unchanged=nan, max_mde_unchanged_cell=None
+
+| config_hash | config | n_a | n_b | events_a | events_b | rate_a | rate_b | share_a [95%] | share_b [95%] | delta | change [95%, Miettinen-Nurminen] | stat | p | q | verdict | mde |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| c8b921a9a5fb | {"cell":"c"} | 30 | 30 | 3 | 14 | 0.100 | 0.467 | 0.100 [0.035, 0.256] | 0.467 [0.302, 0.639] | 0.367 | [0.145, 0.562] | 9.766 | 0.002 | 0.002 | worse | rise 0.320, fall: none detectable |
+
+share_a and share_b are each condition's share of runs that ended in fell by the comparison's horizon, with a 95% Wilson interval per condition, not adjusted for the number of conditions; the tests compare the rates, and * marks a share that is not its rate (a run censored before the horizon).
+mde is the smallest rise and the smallest fall one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was; one number is both the rise's and the fall's, where the two agree to three decimals.
+
+coverage: holes=0 (only_a=0, only_b=0, no_outcome_a=0, no_outcome_b=0, no_outcome_both=0), no_outcome a=0 b=0
+
+## coverage
+
+| config_hash | config | rows_a | rows_b | no_outcome_a | no_outcome_b | comparable | cause |
+|---|---|---|---|---|---|---|---|
+| c8b921a9a5fb | {"cell":"c"} | 30 | 30 | 0 | 0 | True | None |
+
+intervals: 95.0% (alpha* = 0.050 = q x 1 / 1 over the flat BH family), basis score_rd
+  interval excludes zero, verdict unchanged: 0 cells
+  verdict significant, interval covers zero: 0 cells
+
+omnibus: "no cell changed" is rejected (p = 0.003 < q 0.050) over 1 cells x 1 event
+  min-p of location and dispersion; 4,000 within-cell permutations, arm_label, seed 0
+  p floor 2.5e-04: the smallest p 4,000 permutations can express; a p at the floor is a bound, not a measurement
+  location    fell: mean delta 0.367, p = 0.003
+  dispersion  fell: rms delta 0.367, p = 0.003
+  informative cells: 1 of 1; 0 unchanged by every exchange
+
+fault lines: grouping whole_grid (whole_grid), 1 groups; cells per group min 1 / median 1 / max 1; 0 degenerate; 0 of 1 groups resolve 0.200 at alpha 0.050
+  refused cell (axis): one_group; the grouping has one group over 1 cells, which is the whole family restated rather than a family of groups. next: task_family
+  "no cell in the group changed" not tested: one group is the whole family restated
+  whole_grid=all  1 cells, 1 informative, 0 unchanged by every exchange; 30 units in a, 30 in b; group MDE 0.357
+
+cells: "this cell did not change" tested by BH within each of 1 rejecting groups at q 0.050: 1 of 1 rejected
+  whole_grid=all  1 tests, 1 rejected; cell MDE median none / max none
+    cell=c  fell: delta 0.367, q 0.002, MDE none detectable
+
+bound: depth 2 (3 configured); outer-nodes false discovery rate at most 0.288 = 2 x 2 x 0.050 x 1.440
+  Yekutieli (2008) Corollary A.2, which assumes each p-value is independent of its ancestors; this tree's group and root statistics aggregate their own cells, so that assumption is not established here
+
+  next: poisson-prove report "lc-target 2026-10-20 a" "lc-target 2026-10-20 b" --x cell

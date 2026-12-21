@@ -1149,11 +1149,15 @@ def condition_view(ctx: _Context, cid: str, h: str) -> View:
     test = _test_words(method)
     blocks = []
     config: dict[str, Any] = {}
+    # Whether this condition's level is approximate: the comparison's line about it is shown on
+    # this page only then, since the line is about the conditions it names.
+    approximate = False
     for event, entry in result["by_event"].items():
         for c in entry["cells"]:
             if str(c["config_hash"]) != h:
                 continue
             config = dict(c["config"])
+            approximate = approximate or c.get("holm_one_sided_note") is not None
             shifted = list(c.get("competing_shift") or [])
             k_a, k_b = c.get("events_a"), c.get("events_b")
             delta = _number(c.get("delta"))
@@ -1229,7 +1233,8 @@ def condition_view(ctx: _Context, cid: str, h: str) -> View:
                     "test and the incidence need not move together"
                 )
             blocks.append(_without_empty_notes(block))
-    wanted = ("verdict rule", "flagged only", "test", "competing", "limits", "intervals")
+    wanted: tuple[str, ...] = ("verdict rule", "flagged only", "test", "competing", "limits")
+    wanted += ("intervals", "log-rank level") if approximate else ("intervals",)
     rules = [f["text"] for f in ctx.detail(descriptor) if f["label"] in wanted]
     rules.append(
         f"before and after: each run's share with its {_look.level_label(stats.WILSON_LEVEL)} "
@@ -1310,7 +1315,7 @@ def could_not_detect_view(ctx: _Context, cid: str) -> View:
         )
     b = descriptor["inputs"]["runs"][1]
     design = _recorded_design(ctx.manifest(b))
-    wanted = ("peeking", "errors", "test", "competing")
+    wanted = ("peeking", "errors", "test", "competing", "log-rank level")
     fields: dict[str, Any] = {
         "verdict": result["verdict"],
         "sentence": result["sentence"],

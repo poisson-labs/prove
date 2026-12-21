@@ -1,0 +1,13 @@
+passed  fell: 0 worse, 0 safer in 2 conditions; stuck: 0 worse, 0 safer in 2 conditions; fail on any (paired test on shared seeds)
+  method  paired test on shared seeds (McNemar), named with --method
+  comparison  too small to tell
+  threshold  0.200 (recorded at sweep time by the runs)
+  before  lc-target 2026-10-20 a
+  after  lc-target 2026-10-20 b
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 8 one-sided tests, a rise and a fall for each of the 4 rows); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 4 tests
+  limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (the paired test (McNemar), q 0.05 over 4 tests); 2 rows that did not count have no limit either way (none detectable: 2), so no change of any size can be excluded there; 2 rows that did not count have no limit on their fall (none detectable: 2), so a fall of any size cannot be excluded there
+  intervals  on each condition's change: Tango at 98.75%, simultaneous (Bonferroni) over the 4 tests
+  fragility  2 outcomes would change the word (the search is not exhaustive: it may be fewer): 2 runs of A in cell c that ended in fell made to end otherwise
+
+fell: 0 safer, 0 worse · stuck: 0 safer, 0 worse
+(aalen_johansen + mcnemar_bh, BH q<0.05 over 4 tests, paired)

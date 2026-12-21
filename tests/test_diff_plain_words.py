@@ -473,6 +473,10 @@ def test_the_json_document_is_as_it_was(reading_world: dict[str, Path]) -> None:
     # way only, at the larger of that limit and the room of the way it cannot catch: ``timeout`` has
     # three (a rise limit each, and no fall they could catch), so its 0.123 is 0.1829, on one of
     # them. Each event gains ``n_unchanged_without_limit`` after ``replicates_for_lone_flag``, 0 here.
+    # Amended 2026-12-21: each cell gains ``holm_one_sided_note`` after ``holm_one_sided_direction``, the
+    # caveat on the level a log-rank row was counted at when its two runs differ much in size, null in
+    # every cell here (the pair is the paired test's), and the comparison gains ``n_approximate_level``
+    # after ``n_flagged_only``, the count of cells with one, 0 here. Every other key and value is as it was.
     got = _rounded({key: value for key, value in printed.items() if key not in ("runs", "run_names", "cost")})
     want = _rounded(json.loads(GOLDEN.read_text(encoding="utf-8")))
     assert json.dumps(got, indent=1) == json.dumps(want, indent=1)

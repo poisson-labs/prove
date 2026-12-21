@@ -73,6 +73,20 @@ examples:
   counted on the first line and does not fail the gate.
 - `--method` and `--q Q` are `diff`'s: the per-condition test (the paired one by default for runs
   paired at sweep time) and the false discovery rate of the flags, 0.05 by default.
+- Under `--method logrank_bh` the gate's level is approximate when the two runs differ much in
+  size. Where a condition's larger run has 5 or more times the smaller run's episodes with an
+  outcome, or the smaller has 10 or fewer and the larger at least twice as many, the gate can fail
+  on a change that is not there more often than `--q` says: with nothing changed, 18 conditions and
+  q 0.05, a simulation with 10, 30 or 100 episodes in the smaller run and 1, 2, 5, 10 or 40 times
+  as many in the larger counted a false change in up to 18% of comparisons, against the 5% stated;
+  other sizes were not tried. `check` then prints a `log-rank level` line naming those conditions,
+  and `--json` carries `n_approximate_level` above 0 and `holm_one_sided_note` on each such
+  condition. The exit code is not changed by it, and neither is whether a condition is counted.
+  Runs paired at sweep time (`--pair-with`) use the paired test's own exact one-sided tails. Under
+  `fisher_bh` the printed promise held in every case tried (60 cases without censoring before the
+  horizon, up to 40 to 1), though its halved value leans one way when the runs differ in size;
+  cases with censoring before the horizon were not tried.
+  [What the statistics claim](../concepts/what-the-statistics-claim.md) gives the measurement.
 - `--json` prints the verdict and the comparison as one JSON document, `poisson-prove.check/1`,
   with `passed` and `fail_on` beside the comparison's own keys. Like `diff --json` it names the
   two runs it compared, `runs` by id and `run_names` by name, each with `a` for the baseline and

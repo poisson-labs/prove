@@ -2639,19 +2639,6 @@ def _typed(argv: Sequence[str], options: Sequence[str]) -> bool:
     return any(word == name or word.startswith(f"{name}=") for word in argv for name in options)
 
 
-def _axis_order(config: Mapping[str, Any]) -> tuple[tuple[int, float, str], ...]:
-    """A condition's place among the others: axis by axis in the order the condition prints
-    them, numbers as numbers (so 2 comes before 10) and words alphabetically. Declared order is
-    not used, since two runs may declare different ones."""
-    key = []
-    for value in config.values():
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            key.append((0, float(value), ""))
-        else:
-            key.append((1, 0.0, str(value)))
-    return tuple(key)
-
-
 def _share_cell(share: Mapping[str, Any] | None) -> str:
     return "none" if share is None else _look.fmt_rate(share["value"])
 
@@ -2672,7 +2659,7 @@ def _conditions_rows(result: core.Comparison) -> list[list[str]]:
     events = multi.ordered_events()
     rank = {event: i for i, event in enumerate(events)}
     entries = [(event, record) for event in events for record in multi.by_event[event].records()]
-    entries.sort(key=lambda item: (_axis_order(item[1]["config"]), rank[item[0]]))
+    entries.sort(key=lambda item: (_look.axis_order(item[1]["config"]), rank[item[0]]))
     rows = [list(_CONDITION_COLUMNS)]
     for event, record in entries:
         delta = record.get("delta")

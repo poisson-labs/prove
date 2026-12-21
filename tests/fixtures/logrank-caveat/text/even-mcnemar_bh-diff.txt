@@ -1,0 +1,15 @@
+worse  fell: 0 safer, 1 worse (paired test on shared seeds)
+  method  paired test on shared seeds (McNemar), named with --method
+  before  lc-target 2026-10-20 a
+  after  lc-target 2026-10-20 b
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 2 one-sided tests, the one row's rise and its fall); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 1 tests
+  limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (the paired test (McNemar), q 0.05 over 1 tests)
+  intervals  on each condition's change: Tango at 95%, false coverage (Benjamini-Yekutieli) over the 1 flagged; an unflagged row's interval is at the same level with no adjusted promise of its own
+  fragility  3 outcomes would change the word: 3 runs of B in cell c that ended in fell made to end otherwise
+
+condition  event  before  after  change  verdict  rise   fall
+cell c     fell   0.100   0.467  +0.367  worse    0.346  none detectable
+
+  more  --full prints the per-event tables by hash, the coverage, the omnibus, the fault lines and the bound
+
+  next: poisson-prove report "lc-target 2026-10-20 a" "lc-target 2026-10-20 b" --x cell

@@ -198,6 +198,8 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
                     "hazard test and the incidence need not agree: " + "; ".join(shifted),
                 )
             )
+    if multi.n_approximate_level:
+        out.append(("log-rank level", _approximate_level(multi, q)))
     out.append(
         (
             "limits",
@@ -265,6 +267,30 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
             )
         )
     return out
+
+
+def _approximate_level(multi: MultiDiffResult, q: str) -> str:
+    """The caveat on the level of the conditions whose two runs differ much in size: each such
+    condition once, as the plain table writes it and in that table's order, with its two sizes."""
+    events = multi.ordered_events()
+    rank = {event: i for i, event in enumerate(events)}
+    entries = [(event, record) for event in events for record in multi.by_event[event].records()]
+    entries.sort(key=lambda item: (_look.axis_order(item[1]["config"]), rank[item[0]]))
+    named: dict[str, str] = {}
+    for _, record in entries:
+        if record.get("holm_one_sided_note") is not None:
+            named.setdefault(
+                str(record["config_hash"]),
+                f"{_look.condition_words(record['config'])} "
+                f"({int(record['n_a'])} against {int(record['n_b'])})",
+            )
+    k = len(named)
+    return (
+        f"approximate in {k} condition{'' if k == 1 else 's'}, where one run has far more "
+        f"episodes than the other: {', '.join(named.values())}; at sizes like these the log-rank "
+        f"verdict can count a change that is not there more often than q {q} allows; nothing "
+        "printed here is changed by it"
+    )
 
 
 def _without_limit(multi: MultiDiffResult) -> str:

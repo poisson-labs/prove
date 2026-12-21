@@ -61,14 +61,15 @@ CELLS_COLUMNS = (
     "n01",
     "n10",
     "mde_note",
-    # Holm's adjusted p and whether the row counts for the verdict, both
-    # directions' limits with what they were computed for, the competing outcomes that shifted
-    # under log-rank, and the interval on the change.
+    # Holm's adjusted p and whether the row counts for the verdict, with a caveat on the level it
+    # was counted at, both directions' limits with what they were computed for, the competing
+    # outcomes that shifted under log-rank, and the interval on the change.
     "q_holm",
     "holm",
     "q_holm_one_sided",
     "holm_one_sided",
     "holm_one_sided_direction",
+    "holm_one_sided_note",
     "mde_rise",
     "mde_fall",
     "mde_rise_note",
@@ -120,6 +121,7 @@ _OBJECT_COLUMNS = (
     "holm",
     "holm_one_sided",
     "holm_one_sided_direction",
+    "holm_one_sided_note",
     "flaggable",
 )
 COVERAGE_COLUMNS = (
@@ -439,8 +441,9 @@ def _correct(rows: list[dict[str, Any]], q: float, method: str, kinds: Mapping[s
     """The one pass over every row: Benjamini-Hochberg's ``q`` (the flag); Holm's ``q_holm`` and
     ``holm`` over the two-sided p-values; ``q_holm_one_sided``, ``holm_one_sided`` and
     ``holm_one_sided_direction`` from Holm over both directions of every row, which say whether
-    the row counts for the verdict and which way; its direction, its verdict word, and the
-    log-rank timing note on a flagged row whose horizon difference is 0 or the other way."""
+    the row counts for the verdict and which way; ``holm_one_sided_note``, the caveat on that
+    level; its direction, its verdict word, and the log-rank timing note on a flagged row whose
+    horizon difference is 0 or the other way."""
     if not rows:
         return
     p = np.array([r["p"] for r in rows], dtype=np.float64)
@@ -451,12 +454,31 @@ def _correct(rows: list[dict[str, Any]], q: float, method: str, kinds: Mapping[s
         r["q"], r["q_holm"], r["holm"] = float(flag_q), float(two_sided_q), bool(two_sided_q < q)
         r["q_holm_one_sided"], r["holm_one_sided"] = value, way is not None
         r["holm_one_sided_direction"] = way
+        r["holm_one_sided_note"] = _level_note(method, int(r["n_a"]), int(r["n_b"]))
         r["direction"] = _direction(flag_q < q, r["_signed"])
         r["verdict"] = _verdict_word(r["direction"], kinds.get(r["event"]))
         timing = method == "logrank_bh" and r["direction"] != _verdict.UNCHANGED
         if timing and (r["delta"] == 0 or (r["delta"] > 0) != (r["_signed"] > 0)):
             way = "sooner" if r["_signed"] > 0 else "later"
             r["direction_note"] = _TIMING_NOTE.format(way=way, delta=r["delta"])
+
+
+#: The caveat on a row's one-sided level: the log-rank p is a normal approximation, and its half
+#: is too small on one side when one run has far more episodes than the other.
+_APPROXIMATE_LEVEL = "approximate level"
+
+
+def _level_note(method: str, n_a: int, n_b: int) -> str | None:
+    """``_APPROXIMATE_LEVEL`` on a log-rank row whose two sizes are far apart: the larger 5 or more
+    times the smaller, or the smaller 10 or fewer and the larger at least twice it. Read from the
+    method and the row's own sizes only, in whole numbers, whichever run is the larger; None
+    otherwise."""
+    if method != "logrank_bh":
+        return None
+    small, large = min(n_a, n_b), max(n_a, n_b)
+    if large >= 5 * small or (small <= 10 and large >= 2 * small):
+        return _APPROXIMATE_LEVEL
+    return None
 
 
 def _each_way(r: Mapping[str, Any], method: str) -> tuple[float, float]:
@@ -1140,6 +1162,8 @@ class MultiDiffResult:
     word: str | None = None
     verdict_limit: float | None = None
     n_flagged_only: int = 0
+    #: The cells, over every event, whose ``holm_one_sided_note`` is not null.
+    n_approximate_level: int = 0
     peeking: tuple[Mapping[str, Any], ...] = ()
     errors_differ: tuple[Mapping[str, Any], ...] = ()
     #: Each run's own horizon, set only when the two differ (None otherwise). ``horizon`` is then
@@ -1479,6 +1503,7 @@ class MultiDiffResult:
         out["flag_rule"] = "benjamini-hochberg"
         out["verdict_rule"] = "holm-one-sided"
         out["n_flagged_only"] = int(self.n_flagged_only)
+        out["n_approximate_level"] = int(self.n_approximate_level)
         out["verdict_limit"] = self.verdict_limit
         out["fragility"] = self.fragility
         out["fragility_flips"] = [dict(flip) for flip in self.fragility_flips]
@@ -2524,6 +2549,7 @@ def multi_diff(
         word=decided.word,
         verdict_limit=decided.verdict_limit,
         n_flagged_only=sum(1 for r in rows if r["q"] < q and not r["holm_one_sided"]),
+        n_approximate_level=sum(1 for r in rows if r["holm_one_sided_note"] is not None),
         peeking=tuple(_peeking(manifest_a, manifest_b)),
         errors_differ=tuple(errors_differ),
         horizon_a=float(horizon_a) if reached else None,

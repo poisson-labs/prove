@@ -1,0 +1,12 @@
+failed  fell: 1 worse, 0 safer in 1 conditions; fail on any; failed in cell c (paired test on shared seeds)
+  method  paired test on shared seeds (McNemar), named with --method
+  comparison  worse
+  before  lc-target 2026-10-20 a
+  after  lc-target 2026-10-20 b
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 2 one-sided tests, the one row's rise and its fall); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 1 tests
+  limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (the paired test (McNemar), q 0.05 over 1 tests)
+  intervals  on each condition's change: Tango at 95%, false coverage (Benjamini-Yekutieli) over the 1 flagged; an unflagged row's interval is at the same level with no adjusted promise of its own
+  fragility  1 outcome would change the word: 1 run of B in cell c that ended in fell made to end otherwise
+
+fell: 0 safer, 1 worse
+(aalen_johansen + mcnemar_bh, BH q<0.05 over 1 tests, paired)

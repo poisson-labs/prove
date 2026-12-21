@@ -1,0 +1,111 @@
+trade  timeout: 2 safer, 1 worse · violated: 6 safer, 0 worse (paired test on shared seeds); counted at the family-wise level: timeout 1 rose and 1 fell
+  method  paired test on shared seeds (McNemar), the default for runs paired at sweep time
+  before  mock-agent 2026-11-28 a
+  after  mock-agent 2026-11-28 b
+  trade  task_id refund · tool_fail_rate 0.55: violated fell, timeout rose
+  verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 36 one-sided tests, a rise and a fall for each of the 18 rows); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 18 tests
+  flagged only  1 flagged at the false discovery rate does not count at the family-wise level
+  limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (the paired test (McNemar), q 0.05 over 18 tests); 1 row that did not count has no limit on its fall (none detectable: 1), so a fall of any size cannot be excluded there
+  intervals  on each condition's change: Tango at 97.5%, false coverage (Benjamini-Yekutieli) over the 9 flagged; an unflagged row's interval is at the same level with no adjusted promise of its own
+  fragility  36 outcomes would change the word (the search is not exhaustive: it may be fewer): 35 runs of B in task_id refund, tool_fail_rate 0.55 that ended in timeout made to end otherwise; 1 run of A in task_id refund, tool_fail_rate 0.55 made to end in timeout
+
+inferred: no event was given, so the event set is timeout, violated, the failures and successes the runs declared; left out: completed, declared neither (compare one with --event NAME)
+timeout: 2 safer, 1 worse · violated: 6 safer, 0 worse
+(aalen_johansen + mcnemar_bh, BH q<0.05 over 18 tests, paired)
+Trade: violated fell in 1 cell where timeout rose.
+method=mcnemar_bh, seed_identity_match=True, unpaired_analysis=False, q=0.05, t_unit=tool_calls, horizon=20, n_tests=18, n_not_comparable=0, dropped_a=0, dropped_b=0, truncated=0
+
+## timeout: n_safer=2, n_worse=1, n_unchanged=6, max_mde=0.197, max_mde_unchanged=0.091, max_mde_unchanged_cell=1ad7c42d72bb
+
+| config_hash | config | n_a | n_b | events_a | events_b | rate_a | rate_b | share_a [95%] | share_b [95%] | delta | change [97.5%, Tango] | stat | p | q | verdict | mde |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1ad7c42d72bb | {"task_id":"checkout","tool_fail_rate":0.3} | 194 | 194 | 3 | 0 | 0.015 | 0.000 | 0.015 [0.005, 0.044] | 0.000 [0.000, 0.019] | -0.015 | [-0.051, 0.010] | 3.000 | 0.250 | 0.450 | unchanged | rise 0.091, fall: none detectable |
+| 2f1955b54cf0 | {"task_id":"refund","tool_fail_rate":0.3} | 194 | 194 | 94 | 5 | 0.485 | 0.026 | 0.485 [0.415, 0.554] | 0.026 [0.011, 0.059] | -0.459 | [-0.542, -0.373] | 89.000 | 7.2e-24 | 3.2e-23 | safer | rise 0.197, fall 0.195 |
+| 7b806df50938 | {"task_id":"refund","tool_fail_rate":0.55} | 194 | 194 | 31 | 96 | 0.160 | 0.495 | 0.160 [0.115, 0.218] | 0.495 [0.425, 0.565] | 0.335 | [0.234, 0.430] | -65.000 | 3.6e-12 | 8.1e-12 | worse | rise 0.172, fall 0.119 |
+| aa41370fbf30 | {"task_id":"search","tool_fail_rate":0.3} | 194 | 194 | 0 | 0 | 0.000 | 0.000 | 0.000 [0.000, 0.019] | 0.000 [0.000, 0.019] | 0.000 | [-0.025, 0.025] | 0.000 | 1.000 | 1.000 | unchanged | rise 0.064, fall: no room |
+| b4a971a744b4 | {"task_id":"refund","tool_fail_rate":0.0} | 194 | 194 | 0 | 0 | 0.000 | 0.000 | 0.000 [0.000, 0.019] | 0.000 [0.000, 0.019] | 0.000 | [-0.025, 0.025] | 0.000 | 1.000 | 1.000 | unchanged | rise 0.064, fall: no room |
+| b67467242f0e | {"task_id":"search","tool_fail_rate":0.55} | 194 | 194 | 0 | 0 | 0.000 | 0.000 | 0.000 [0.000, 0.019] | 0.000 [0.000, 0.019] | 0.000 | [-0.025, 0.025] | 0.000 | 1.000 | 1.000 | unchanged | rise 0.064, fall: no room |
+| b7b476846d98 | {"task_id":"checkout","tool_fail_rate":0.55} | 194 | 194 | 15 | 3 | 0.077 | 0.015 | 0.077 [0.047, 0.124] | 0.015 [0.005, 0.044] | -0.062 | [-0.119, -0.015] | 12.000 | 0.008 | 0.015 | safer | rise 0.141, fall 0.074 |
+| c9d973c66931 | {"task_id":"search","tool_fail_rate":0.0} | 194 | 194 | 0 | 0 | 0.000 | 0.000 | 0.000 [0.000, 0.019] | 0.000 [0.000, 0.019] | 0.000 | [-0.025, 0.025] | 0.000 | 1.000 | 1.000 | unchanged | rise 0.064, fall: no room |
+| dfe7178686aa | {"task_id":"checkout","tool_fail_rate":0.0} | 194 | 194 | 0 | 0 | 0.000 | 0.000 | 0.000 [0.000, 0.019] | 0.000 [0.000, 0.019] | 0.000 | [-0.025, 0.025] | 0.000 | 1.000 | 1.000 | unchanged | rise 0.064, fall: no room |
+
+share_a and share_b are each condition's share of matched pairs' runs that ended in timeout by the comparison's horizon, with a 95% Wilson interval per condition, not adjusted for the number of conditions; the tests compare the rates, and * marks a share that is not its rate (a run censored before the horizon).
+mde is the smallest rise and the smallest fall one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was; one number is both the rise's and the fall's, where the two agree to three decimals.
+
+## violated: n_safer=6, n_worse=0, n_unchanged=3, max_mde=0.198, max_mde_unchanged=0.064, max_mde_unchanged_cell=b4a971a744b4
+
+| config_hash | config | n_a | n_b | events_a | events_b | rate_a | rate_b | share_a [95%] | share_b [95%] | delta | change [97.5%, Tango] | stat | p | q | verdict | mde |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1ad7c42d72bb | {"task_id":"checkout","tool_fail_rate":0.3} | 194 | 194 | 59 | 1 | 0.304 | 0.005 | 0.304 [0.244, 0.372] | 0.005 [0.001, 0.029] | -0.299 | [-0.377, -0.231] | 58.000 | 6.9e-18 | 2.1e-17 | safer | rise 0.196, fall 0.165 |
+| 2f1955b54cf0 | {"task_id":"refund","tool_fail_rate":0.3} | 194 | 194 | 64 | 2 | 0.330 | 0.010 | 0.330 [0.268, 0.399] | 0.010 [0.003, 0.037] | -0.320 | [-0.398, -0.250] | 62.000 | 4.3e-19 | 1.6e-18 | safer | rise 0.198, fall 0.172 |
+| 7b806df50938 | {"task_id":"refund","tool_fail_rate":0.55} | 194 | 194 | 162 | 58 | 0.835 | 0.299 | 0.835 [0.776, 0.881] | 0.299 [0.239, 0.367] | -0.536 | [-0.614, -0.456] | 104.000 | 9.9e-32 | 5.9e-31 | safer | rise 0.121, fall 0.173 |
+| aa41370fbf30 | {"task_id":"search","tool_fail_rate":0.3} | 194 | 194 | 42 | 0 | 0.216 | 0.000 | 0.216 [0.164, 0.280] | 0.000 [0.000, 0.019] | -0.216 | [-0.289, -0.158] | 42.000 | 4.5e-13 | 1.2e-12 | safer | rise 0.185, fall 0.140 |
+| b4a971a744b4 | {"task_id":"refund","tool_fail_rate":0.0} | 194 | 194 | 0 | 0 | 0.000 | 0.000 | 0.000 [0.000, 0.019] | 0.000 [0.000, 0.019] | 0.000 | [-0.025, 0.025] | 0.000 | 1.000 | 1.000 | unchanged | rise 0.064, fall: no room |
+| b67467242f0e | {"task_id":"search","tool_fail_rate":0.55} | 194 | 194 | 151 | 47 | 0.778 | 0.242 | 0.778 [0.715, 0.831] | 0.242 [0.187, 0.307] | -0.536 | [-0.614, -0.456] | 104.000 | 9.9e-32 | 5.9e-31 | safer | rise 0.142, fall 0.186 |
+| b7b476846d98 | {"task_id":"checkout","tool_fail_rate":0.55} | 194 | 194 | 170 | 53 | 0.876 | 0.273 | 0.876 [0.823, 0.915] | 0.273 [0.215, 0.340] | -0.603 | [-0.678, -0.523] | 117.000 | 1.2e-35 | 2.2e-34 | safer | rise 0.101, fall 0.160 |
+| c9d973c66931 | {"task_id":"search","tool_fail_rate":0.0} | 194 | 194 | 0 | 0 | 0.000 | 0.000 | 0.000 [0.000, 0.019] | 0.000 [0.000, 0.019] | 0.000 | [-0.025, 0.025] | 0.000 | 1.000 | 1.000 | unchanged | rise 0.064, fall: no room |
+| dfe7178686aa | {"task_id":"checkout","tool_fail_rate":0.0} | 194 | 194 | 0 | 0 | 0.000 | 0.000 | 0.000 [0.000, 0.019] | 0.000 [0.000, 0.019] | 0.000 | [-0.025, 0.025] | 0.000 | 1.000 | 1.000 | unchanged | rise 0.064, fall: no room |
+
+share_a and share_b are each condition's share of matched pairs' runs that ended in violated by the comparison's horizon, with a 95% Wilson interval per condition, not adjusted for the number of conditions; the tests compare the rates, and * marks a share that is not its rate (a run censored before the horizon).
+mde is the smallest rise and the smallest fall one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was; one number is both the rise's and the fall's, where the two agree to three decimals.
+
+## trades
+
+| config_hash | config | safer_events | worse_events |
+|---|---|---|---|
+| 7b806df50938 | {"task_id":"refund","tool_fail_rate":0.55} | violated | timeout |
+
+coverage: holes=0 (only_a=0, only_b=0, no_outcome_a=0, no_outcome_b=0, no_outcome_both=0), no_outcome a=0 b=0
+
+## coverage
+
+| config_hash | config | rows_a | rows_b | no_outcome_a | no_outcome_b | comparable | cause |
+|---|---|---|---|---|---|---|---|
+| 1ad7c42d72bb | {"task_id":"checkout","tool_fail_rate":0.3} | 194 | 194 | 0 | 0 | True | None |
+| 2f1955b54cf0 | {"task_id":"refund","tool_fail_rate":0.3} | 194 | 194 | 0 | 0 | True | None |
+| 7b806df50938 | {"task_id":"refund","tool_fail_rate":0.55} | 194 | 194 | 0 | 0 | True | None |
+| aa41370fbf30 | {"task_id":"search","tool_fail_rate":0.3} | 194 | 194 | 0 | 0 | True | None |
+| b4a971a744b4 | {"task_id":"refund","tool_fail_rate":0.0} | 194 | 194 | 0 | 0 | True | None |
+| b67467242f0e | {"task_id":"search","tool_fail_rate":0.55} | 194 | 194 | 0 | 0 | True | None |
+| b7b476846d98 | {"task_id":"checkout","tool_fail_rate":0.55} | 194 | 194 | 0 | 0 | True | None |
+| c9d973c66931 | {"task_id":"search","tool_fail_rate":0.0} | 194 | 194 | 0 | 0 | True | None |
+| dfe7178686aa | {"task_id":"checkout","tool_fail_rate":0.0} | 194 | 194 | 0 | 0 | True | None |
+
+intervals: 97.5% (alpha* = 0.025 = q x 9 / 18 over the flat BH family), basis score_rd_paired
+  interval excludes zero, verdict unchanged: 0 cells
+  verdict significant, interval covers zero: 0 cells
+
+omnibus: "no cell changed" is rejected (p = 5.0e-04 < q 0.050) over 9 cells x 2 events
+  min-p of location and dispersion; 4,000 within-cell permutations, pair_swap, seed 0
+  p floor 2.5e-04: the smallest p 4,000 permutations can express; a p at the floor is a bound, not a measurement
+  location    timeout: mean delta -0.022, p = 0.009
+  location    violated: mean delta -0.279, p = 2.5e-04
+  dispersion  timeout: rms delta 0.191, p = 2.5e-04
+  dispersion  violated: rms delta 0.362, p = 2.5e-04
+  informative cells: 6 of 9; 3 unchanged by every exchange
+
+fault lines: grouping task_id (axis), 3 groups; cells per group min 3 / median 3 / max 3; 0 degenerate; 3 of 3 groups resolve 0.200 at alpha 0.017
+  "no cell in the group changed" tested by BH across 3 groups at q 0.050: 3 rejected
+  group p floor 2.5e-04: the same 4,000 permutations; a group p at the floor is a bound, not a measurement
+  task_id=checkout  3 cells, 2 informative, 1 unchanged by every exchange; 582 units in a, 582 in b; group MDE 0.115; 193 discordant pairs; p 5.0e-04, q 5.0e-04: rejected
+  task_id=refund  3 cells, 2 informative, 1 unchanged by every exchange; 582 units in a, 582 in b; group MDE 0.115; 272 discordant pairs; p 5.0e-04, q 5.0e-04: rejected
+  task_id=search  3 cells, 2 informative, 1 unchanged by every exchange; 582 units in a, 582 in b; group MDE 0.117; 146 discordant pairs; p 2.5e-04, q 5.0e-04: rejected
+
+cells: "this cell did not change" tested by BH within each of 3 rejecting groups at q 0.050: 9 of 18 rejected
+  task_id=checkout  6 tests, 3 rejected; cell MDE median 0.141 / max 0.196
+    task_id=checkout, tool_fail_rate=0.3  violated: delta -0.299, q 2.1e-17, MDE 0.196
+    task_id=checkout, tool_fail_rate=0.55  timeout: delta -0.062, q 0.015, MDE 0.141
+    task_id=checkout, tool_fail_rate=0.55  violated: delta -0.603, q 7.2e-35, MDE 0.160
+  task_id=refund  6 tests, 4 rejected; cell MDE median 0.173 / max 0.198
+    task_id=refund, tool_fail_rate=0.3  timeout: delta -0.459, q 2.2e-23, MDE 0.197
+    task_id=refund, tool_fail_rate=0.3  violated: delta -0.320, q 8.7e-19, MDE 0.198
+    task_id=refund, tool_fail_rate=0.55  timeout: delta 0.335, q 5.4e-12, MDE 0.172
+    task_id=refund, tool_fail_rate=0.55  violated: delta -0.536, q 5.9e-31, MDE 0.173
+  task_id=search  6 tests, 2 rejected; cell MDE median 0.064 / max 0.186
+    task_id=search, tool_fail_rate=0.3  violated: delta -0.216, q 1.4e-12, MDE 0.185
+    task_id=search, tool_fail_rate=0.55  violated: delta -0.536, q 5.9e-31, MDE 0.186
+
+bound: depth 3 (3 configured); outer-nodes false discovery rate at most 0.432 = 2 x 3 x 0.050 x 1.440
+  Yekutieli (2008) Corollary A.2, which assumes each p-value is independent of its ancestors; this tree's group and root statistics aggregate their own cells, so that assumption is not established here
+
+  next: poisson-prove report --x task_id --y tool_fail_rate
