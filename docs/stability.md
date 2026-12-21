@@ -429,7 +429,13 @@ before the lists were closed, and are not a `/2`.
 ## The exit codes
 
 These four commands end in no other code, and each code keeps its meaning within `/1`. With
-`--json` or without, the code is the same.
+`--json` or without, the code is the same, and it is the same whether or not anything reads the
+output: when the program reading stdout or stderr has gone (`poisson-prove check ... | head -1`),
+what would have been printed there is dropped, the command goes on to the end it would have had,
+and it exits with that ending's code, nothing said about the closed pipe. A failed check still
+exits 4 and a sweep whose reader has gone still runs every rollout. (0.7.3 and before exited 0
+into a closed pipe, whatever the result, unless the command was interrupted; and a sweep whose
+stderr reader had gone ended at its first line there, often before any rollout ran.)
 
 | Command | `0` | `1` | `2` | `3` | `4` | `130` |
 |---|---|---|---|---|---|---|
@@ -479,11 +485,14 @@ the exit code.
 | `interrupt` | `stopped` | 130 | a person or a program stopped it: Ctrl-C, SIGTERM or SIGHUP, with `signal` naming which | `partial` |
 
 For an error the one `error:` line is on stderr as before, and what the error says to run first
-is in the document's `next`, ahead of the command that resumes the run. For an error Prove names,
-that line ends with the run's id once the run was written. An unexpected failure, a target that
-ended the process among them, names the errors log there and not the run: the run's keys are in
-the document, under `--json` only and only once the run was written, and without `--json` nothing
-on stdout says `failed`. An unexpected failure of
+is in the document's `next`, ahead of the command that resumes the run. Once the run was written,
+that line ends with the run's id, for an error Prove names and for an unexpected failure, a target
+that ended the process among them, whose line also names the errors log, and without `--json`
+stdout's last lines are `failed  N of M rollouts kept in run "..." (partial)` and the `next:`
+command that resumes it, the document's `sentence` and `next`. Before the run is written an
+unexpected failure's line names the errors log and no run, and without `--json` nothing on stdout
+says `failed`. (0.7.3 and before named no run for an unexpected failure, and said `failed` for it
+under `--json` only.) An unexpected failure of
 `diff`, `check` or `runs` leaves stdout empty under `--json`; the reason is on stderr.
 
 On macOS and Linux a sweep that is sent SIGINT, SIGTERM or SIGHUP writes every conversation that

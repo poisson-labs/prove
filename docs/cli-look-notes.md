@@ -42,3 +42,8 @@ a rule in Prove's own commands, one dated line each.
   prints its document on stdout whatever the reason, and a `sweep` that exits 3 prints its document.
   Still without one: every other exit 1 of `sweep` but the two of 2026-12-08, every exit 1 of the
   other verbs, and their exit 3.
+- 2026-12-21: rule 4, an unexpected failure of a sweep. Once the sweep's run was written, the
+  `error:` line ends with the run's id after the log path, `the details are in <log path> (run
+  "<id>")`, as the line of an error Prove names after work started does, and stdout's `failed`
+  line and the `next:` line that resumes the run come before it
+  ([stability](stability.md#the-exit-codes)).

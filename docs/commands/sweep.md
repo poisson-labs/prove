@@ -990,9 +990,11 @@ do. A local sweep is not stopped this way.
   With `--json` each of these prints one document: its verdict is `stopped` for a stop and
   `failed` for an error after work started, `stopped_by` says which case it is (`max_rollouts`,
   `first_batch_errored`, `stop_cost`, `error`, or null when every rollout errored), and it names
-  the run and counts the rows kept once the run was written. Without `--json` the last line's
-  first word is the same, `failed` for an error Prove names and `stopped` for a stop; an unexpected
-  failure prints only its `error:` line, which names the errors log and not the run.
+  the run and counts the rows kept once the run was written. Without `--json` the verdict
+  line's first word is the same, `failed` for an error and `stopped` for a stop, followed by its
+  `next:` lines, the command that resumes a partial run among them. The one `error:` line on stderr ends with the run's id once the
+  run was written; for an unexpected failure it also names the errors log. An unexpected failure
+  before the run is written prints only its `error:` line, which names the errors log and no run.
 - `130`: interrupted; what ran is kept and the run is partial, to resume, and the run records
   that it was interrupted. On macOS and Linux a sweep takes three signals this way wherever it
   runs, on this machine, on Modal and on a cloud account: Ctrl-C (SIGINT), a `kill` (SIGTERM)
@@ -1004,6 +1006,11 @@ do. A local sweep is not stopped this way.
   `--json` the document says `stopped_by` `interrupt` and, in `signal`, which signal came first.
   The code is 130 even when the output pipe is closed, as when the sweep is piped into a program
   that has already exited.
+
+Every code is the one the sweep would have had with its output read. When the program reading
+stdout or stderr has gone (`| head`), what would have been printed there is dropped, the sweep
+runs to the end it would have had, every rollout included, and the code is that ending's: 0 for a
+complete run, 1 for a refusal, 3 for a stop or a failure. Nothing is said about the closed pipe.
 
 ## What it writes
 
