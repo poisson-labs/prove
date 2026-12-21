@@ -701,6 +701,10 @@ On an imported span, also:
   `poisson_prove.error_type`. On a span with an error status it is read into `error` as that row
   says.
 - `openinference.span.kind` of `GUARDRAIL`, in any case, sets `gate` to `emitted`.
+- `mlflow.chat.tokenUsage`, the JSON text MLflow's own span form writes a model call's token
+  counts in, is read into `tokens`: its `input_tokens` as `in` and its `output_tokens` as `out`,
+  each only where the span gives no `gen_ai.usage.*` count for it. Text that is not a JSON object,
+  or a count that is not a whole number of zero or more, gives no count. The key stays in `attrs`.
 - The import adds two attributes of its own: `otel.trace_id`, the span's trace id when it has
   one, and `otel.status_code`, `OK`, `ERROR` or `UNSET`.
 - With `[capture]`'s `content = false`, the default, the content keys are dropped before the
