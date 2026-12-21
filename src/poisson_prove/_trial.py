@@ -218,7 +218,7 @@ def _end(proc: subprocess.Popen[bytes]) -> None:
     except OSError:
         pass
     with contextlib.suppress(Exception):
-        proc.wait()
+        _session.reap(proc)
 
 
 def _pair(value: Any) -> tuple[str, int] | None:

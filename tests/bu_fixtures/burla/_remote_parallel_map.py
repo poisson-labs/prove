@@ -518,6 +518,7 @@ def _results(
             if script.get(key) is not None and count >= script[key]:
                 raise build()
         if script.get("hang_after") is not None and count >= script["hang_after"]:
+            _fake.record("holds.jsonl", {"after": count, "time": _fake.now()})
             if not cancel.wait(_fake.HANG_LIMIT_S):
                 raise JobStalled("fake burla: the scripted hang expired without a cancel")
             return

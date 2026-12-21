@@ -65,6 +65,7 @@ import sys
 import sysconfig
 import tarfile
 import tempfile
+import threading
 import time
 import tomllib
 import traceback
@@ -469,6 +470,57 @@ def assert_complete(outcome: Any, store: Store, p: Any) -> None:
     assert len(rows) == len(p.pairs), rows
     assert len({(r["config_hash"], r["replicate_index"]) for r in rows}) == len(rows)
     assert status(store, p.run_id) == "complete"
+
+
+#: How far after its ledger line opens a run that ``DueAfterFirstBatch`` watches is given its
+#: deadline: far enough that starting the cluster, the launcher and the first batch never reach it.
+FAR_S = 120.0
+
+
+class DueAfterFirstBatch:
+    """The clock the cloud backend (in this process) and its launcher (``launch.py``, through the
+    fake's ``clock-ahead`` file) read, moved forward once: when the stand-in cluster holds after
+    its first batch (``holds.jsonl``), the run's deadline, ``FAR_S`` after its ledger line opens, is
+    put ``window`` seconds away. However long the run takes to start on a loaded machine, its first
+    batch is in before the deadline, and the stop is timed from there. ``time()`` is that clock."""
+
+    def __init__(self, fake: Fake, monkeypatch: pytest.MonkeyPatch, ledger: Path, window: float) -> None:
+        self.fake, self.ledger, self.window = fake, ledger, window
+        self.ahead = 0.0
+        self.file = fake.state / "clock-ahead"
+        self.file.write_text("0", encoding="utf-8")
+        clock = self
+
+        class _Time:
+            def __getattr__(self, name: str) -> Any:
+                return getattr(time, name)
+
+            def time(self) -> float:
+                return clock.time()
+
+        monkeypatch.setattr(eb, "time", _Time())
+        self.done = threading.Event()
+        self.watcher = threading.Thread(target=self._watch, daemon=True)
+        self.watcher.start()
+
+    def time(self) -> float:
+        return time.time() + self.ahead
+
+    def _watch(self) -> None:
+        holds = self.fake.state / "holds.jsonl"
+        while not self.done.is_set():
+            if holds.exists():
+                opened = [e for e in ledger_lines(self.ledger) if e.get("event") == "open"][-1]
+                self.ahead = opened["start"] + FAR_S - self.window - time.time()
+                staged = self.file.with_name("clock-ahead.new")
+                staged.write_text(repr(self.ahead), encoding="utf-8")
+                os.replace(staged, self.file)
+                return
+            time.sleep(0.02)
+
+    def close(self) -> None:
+        self.done.set()
+        self.watcher.join()
 
 
 # ---------- running an arm in its own interpreter (chaos arms once per process) ----------
@@ -1634,23 +1686,32 @@ def test_dollar3_over_the_cap_is_refused_before_anything_starts(fake: Fake, tmp_
     assert_complete(eb.run_cloud(p, PLAIN, store, options=control, account=ACCOUNT), store, p)
 
 
-def test_dollar4_the_stop_fires_within_5_s_of_its_deadline_and_the_run_resumes(fake: Fake, tmp_path: Path) -> None:
-    """A prior run already charged $0.80 against the stop, so this run stops at its own charge two
-    seconds in, and the message's charge cannot be read off the stop. (0.2.1's $0.30 stop; with
-    §4.1's two idle minutes in every allowance the stop that puts the deadline there is higher.)
-    At $0.10 a second the run's own charge equals the stop only when the stop fires as many
-    seconds late as the prior charged dimes: 8 s, past the 5 s this test allows. The prior was
-    $0.10, and a stop 1 s late on a loaded runner read as the stop (nightly 43359938284, macOS 3.13)."""
+def test_dollar4_the_stop_fires_within_5_s_of_its_deadline_and_the_run_resumes(
+    fake: Fake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A prior run already charged $0.80 against the stop, so this run stops at its own charge, two
+    seconds after its first batch is in (``DueAfterFirstBatch``: on a loaded runner, starting the
+    launcher alone can take two seconds), and the message's charge cannot be read off the stop.
+    (0.2.1's $0.30 stop; with §4.1's two idle minutes in every allowance the stop that puts the
+    deadline there is higher.) At $0.10 a second the run's own charge equals the stop only when the
+    stop fires as many seconds late as the prior charged dimes: 8 s, past the 5 s this test allows.
+    The prior was $0.10, and a stop 1 s late on a loaded runner read as the stop (nightly
+    43359938284, macOS 3.13)."""
     fake.script(attempts=[{"hang_after": 1}])
-    _seed_ledger(tmp_path / "ledger.jsonl", [{**PRIOR[0], "run_id": "prior-0-80"},
-                                              {**PRIOR[1], "run_id": "prior-0-80", "charge": 0.80}])
-    stop = stop_at(2.0, usd_per_node_hour=360.0, before=0.80)
-    p, store, opts, outcome = cloud_run(fake, tmp_path, sweep={"replicates": 3}, usd_per_node_hour=360.0,
-                                        stop_cost=stop, max_cost=stop + 1.0)
-    raised_at = time.time()
+    ledger = tmp_path / "ledger.jsonl"
+    _seed_ledger(ledger, [{**PRIOR[0], "run_id": "prior-0-80"},
+                          {**PRIOR[1], "run_id": "prior-0-80", "charge": 0.80}])
+    stop = stop_at(FAR_S, usd_per_node_hour=360.0, before=0.80)
+    clock = DueAfterFirstBatch(fake, monkeypatch, ledger, 2.0)
+    try:
+        p, store, opts, outcome = cloud_run(fake, tmp_path, sweep={"replicates": 3}, usd_per_node_hour=360.0,
+                                            stop_cost=stop, max_cost=stop + 1.0)
+        raised_at = clock.time()
+    finally:
+        clock.close()
     assert isinstance(outcome, eb.CloudSpendStop), outcome
     start = open_of(opts.ledger, p.run_id)["start"]
-    deadline = start + 2.0
+    deadline = start + FAR_S
     assert deadline - 0.5 <= raised_at <= deadline + 5.0, (raised_at - start)
     closed = close_of(opts.ledger, p.run_id)
     assert closed["ended"] == "stopped"

@@ -10,7 +10,10 @@ as ``__main__`` with the mapper's own arguments, exactly as ``python -I <script>
 
 ``mode`` is ``fake`` (the fake is importable as ``burla``) or ``absent`` (``burla`` cannot be
 imported at all, even when the real client is installed in the venv). A snapshot of the ledger
-named in the state folder's ``ledger.path``, if any, is taken as the launcher starts ($6).
+named in the state folder's ``ledger.path``, if any, is taken as the launcher starts ($6). With a
+file ``clock-ahead`` in the state folder, this process's ``time.time`` runs as many seconds ahead
+as the file says, read again at every call, so a test can move the clock the launcher's stop
+watches forward while it runs.
 """
 
 import importlib.abc
@@ -68,6 +71,22 @@ def _snapshot_ledger(state):
         open(target, "wb").close()
 
 
+def _clock_ahead(state):
+    path = os.path.join(state, "clock-ahead")
+    if not os.path.exists(path):
+        return
+    real = time.time
+
+    def ahead():
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return real() + float(fh.read())
+        except (OSError, ValueError):
+            return real()
+
+    time.time = ahead
+
+
 def main():
     state, mode, submit = sys.argv[1], sys.argv[2], sys.argv[3]
     _arm_tripwire()
@@ -75,6 +94,7 @@ def main():
     with open(os.path.join(state, "launchers.txt"), "a", encoding="utf-8") as fh:
         fh.write(f"{os.getpid()} {os.getpgid(0)} {os.getsid(0)} {time.time():.6f}\n")
     _snapshot_ledger(state)
+    _clock_ahead(state)
     if mode == "fake":
         sys.path.insert(0, HERE)
     elif mode == "absent":
