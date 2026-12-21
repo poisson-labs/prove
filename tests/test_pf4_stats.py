@@ -1915,6 +1915,100 @@ def test_pf4_45_a_groups_limit_follows_its_own_conditions_baselines() -> None:
     assert abs(low - mid) > 0.01, (low, mid)
 
 
+def _ref_group_power(n_a: Sequence[int], n_b: Sequence[int], p_a: Sequence[float], members: Sequence[int], change: float,
+                     *, q: float, groups: int, events: int) -> float:
+    """The chance the tree flags a group, by the normal approximation its limit is defined on, written
+    here condition by condition: every condition of the group moved by ``change`` from its own
+    baseline (by its room, when that is less), nothing else moved. The group's mean change is read
+    two-sided at ``q / G``, the mean over every condition (the root's) two-sided at ``q / (2K)`` for
+    ``K`` events, each against its standard deviation at the moved shares, and the two chances are
+    multiplied. With no variance left a mean above zero is seen for certain."""
+    moved = {i: min(change, 1.0 - p_a[i]) for i in members}
+    variance = []
+    for i in range(len(p_a)):
+        p_b = p_a[i] + moved.get(i, 0.0)
+        variance.append(p_a[i] * (1.0 - p_a[i]) / n_a[i] + p_b * (1.0 - p_b) / n_b[i])
+    group_mean = sum(moved.values()) / len(members)
+    group_sd = math.sqrt(sum(variance[i] for i in members)) / len(members)
+    root_mean = sum(moved.values()) / len(p_a)
+    root_sd = math.sqrt(sum(variance)) / len(p_a)
+    z_group = sps.norm.isf((q / groups) / 2.0)
+    z_root = sps.norm.isf(q / (2.0 * events) / 2.0)
+    group = float(sps.norm.cdf(group_mean / group_sd - z_group)) if group_sd > 0 else float(group_mean > 0)
+    root = float(sps.norm.cdf(root_mean / root_sd - z_root)) if root_sd > 0 else float(root_mean > 0)
+    return group * root
+
+
+def _assert_group_limit(got: float, n_a: Sequence[int], n_b: Sequence[int], p_a: Sequence[float], members: Sequence[int],
+                        *, groups: int, events: int, what: Any) -> None:
+    """A group's limit against its definition: the smallest grid value, within the largest room of
+    the group's conditions, at which ``_ref_group_power`` reaches the target and stays there."""
+    def power(grid: np.ndarray) -> np.ndarray:
+        return np.array([_ref_group_power(n_a, n_b, p_a, members, float(g), q=Q, groups=groups, events=events) for g in grid])
+
+    assert_limit_is_the_definition(got, power, max(1.0 - p_a[i] for i in members), what)
+
+
+#: Small designs for the group limit: (arm A's sizes, arm B's sizes, A's events, the group's conditions,
+#: groups, events compared). 'capped' has a condition whose room (0.1) is under the limit, so its
+#: change stops at its room; 'one-of-many' is a lone condition among eleven, where the root is the
+#: harder half.
+GROUP_LIMIT_DESIGNS = {
+    "even": ([60] * 9, [60] * 9, [18] * 9, [0, 1, 2], 3, 1),
+    "capped-uneven-arms": ([60, 60, 60, 80, 80, 80, 40, 40], [40, 40, 40, 80, 80, 80, 60, 60], [3, 30, 54, 24, 24, 8, 12, 20], [0, 1, 2], 3, 1),
+    "one-of-many-two-events": ([100] * 12, [100] * 12, [5, 30, 30, 30, 50, 50, 50, 70, 70, 10, 10, 10], [0], 12, 2),
+}
+
+
+@pytest.mark.parametrize("design", list(GROUP_LIMIT_DESIGNS))
+def test_pf4_45_a_groups_limit_is_the_smallest_change_its_approximation_catches_at_the_power(design: str) -> None:
+    """``group_limit`` against the normal approximation written above: the group's chance times the
+    root's reaches the power at the limit and at every larger grid value, and one grid step below it
+    does not. A limit read at another power, scaled, or a grid step off fails."""
+    from poisson_prove._limits import group_limit
+
+    n_a, n_b, events_a, members, groups, events = GROUP_LIMIT_DESIGNS[design]
+    p_a = [k / n for k, n in zip(events_a, n_a, strict=True)]
+    got = group_limit(np.array(n_a, dtype=float), np.array(n_b, dtype=float), np.array(p_a), np.array(members, dtype=np.int64),
+                      alpha=Q / groups, groups=groups, events=events, power=POWER)
+    assert 0.0 < got < max(1.0 - p_a[i] for i in members), got  # a limit within the room, not the 1.0 of none
+    _assert_group_limit(got, n_a, n_b, p_a, members, groups=groups, events=events, what=design)
+    if design == "capped-uneven-arms":
+        assert got > 1.0 - p_a[2], (got, "the third condition's change stops at its room")
+
+
+@pytest.mark.parametrize("x_events", [3, 30])
+def test_pf4_45_the_limit_a_group_is_shown_with_is_that_definition_on_its_own_design(x_events: int) -> None:
+    """Through ``tree``: three groups of three conditions, 60 a side, group 'far' moved a long way so
+    the groups are formed. The limit group x carries is the definition's on the pair's own sizes and
+    arm A's shares, with three groups and one event."""
+    from poisson_prove import tree
+
+    cells = {**{("x", i): x_events for i in range(3)}, **{("mid", i): 18 for i in range(3)}, **{("far", i): 6 for i in range(3)}}
+
+    def frame(moved: dict[tuple[str, int], int]) -> pd.DataFrame:
+        rows = []
+        for (g, i), k in {**cells, **moved}.items():
+            for r in range(60):
+                rows.append({"config_hash": f"{g}{i}", "config": {"g": g, "i": i}, "replicate_index": r, "seed": r,
+                             "outcome": "fell" if r < k else "ok", "t": 1.0 if r < k else 10.0, "horizon": 10.0})
+        return pd.DataFrame(rows)
+
+    fa, fb = frame({}), frame({("far", i): 54 for i in range(3)})
+    manifests = [RunManifest(run_id=run, target_id="pf4", t_unit="steps", run_salt=salt, axis_types={"g": "categorical", "i": "categorical"},
+                             backend="local", environment={}) for run, salt in (("A", "s"), ("B", "t"))]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        multi = multi_diff(fa, fb, events=["fell"], method="fisher_bh", manifest_a=manifests[0], manifest_b=manifests[1])
+        result = tree.tree(fa, fb, multi, manifest_a=manifests[0], manifest_b=manifests[1], by="g", n_permutations=999, seed=3,
+                           max_group_mde=0.99)
+    assert result.grouping.key == "g" and result.fault_lines.mde_basis == "unconditional"
+    got = float({g.label: g for g in result.fault_lines.groups}["x"].mde)
+    order = list(cells)
+    p_a = [cells[c] / 60 for c in order]
+    _assert_group_limit(got, [60] * 9, [60] * 9, p_a, [order.index(("x", i)) for i in range(3)], groups=3, events=1, what=x_events)
+
+
 # ---------- PF4.46: errored episodes that differ between the runs ----------
 
 
