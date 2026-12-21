@@ -239,7 +239,9 @@ refused at its start ([#142](https://github.com/poisson-labs/prove/issues/142); 
 
 `reason` says what a refusal is about, which is where its fix is; the exact cause is in
 `sentence`. `underpowered`: the design, which the power gate refuses. `store`: the store cannot
-be opened or read. `spec`: the sweep file. `option`: an option on the command line, `--max-cost`
+be opened or read, or no run could be written into it: its path is a file or is under one, or
+the folder (or, for a store not made yet, the nearest folder above it) is one you may not create
+files in. `spec`: the sweep file. `option`: an option on the command line, `--max-cost`
 on this machine with no `[cost]` in the sweep file included. `run`: the run named by `--resume` or
 `--pair-with`. `target`: the rollout cannot be resolved, imported or called. `setup`: this machine
 or the account, such as an extra that is not installed or a missing sign-in. `cost`: the estimate
