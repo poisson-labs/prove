@@ -1517,21 +1517,54 @@ def _dead(pid: int) -> bool:
     return False
 
 
-_STAGING = re.compile(r"^\.ui-(?:new|old)-(\d+)")
+_STAGING = re.compile(r"^\.ui-(new|old)-(\d+)")
+
+#: The one folder under the UI that is another tool's: Trace writes its pages there, beside
+#: Prove's. A build never writes in it and carries it across unchanged.
+_NOT_OURS = "trace"
+
+
+def _carry_over(aside: Path, ui: Path) -> bool:
+    """Move the folder that is not Prove's from a set-aside UI into the one in place, by rename,
+    so its files stay as they were. Returns whether the set-aside tree can go: it holds no such
+    folder, or the folder is now in the UI. A UI that already has one keeps its own, which is the
+    later of the two."""
+    theirs = aside / _NOT_OURS
+    if not os.path.lexists(theirs) or os.path.lexists(ui / _NOT_OURS):
+        return True
+    try:
+        os.replace(theirs, ui / _NOT_OURS)
+    except OSError:
+        return False
+    return True
 
 
 def _clean_dead_builds(base: Path) -> None:
-    """Staging and set-aside trees a build that died left behind; a live build's are its own."""
-    for stale in base.glob(".ui-*"):
+    """Staging and set-aside trees a build that died left behind; a live build's are its own. A
+    set-aside tree is a whole earlier UI, so the folder in it that is not Prove's goes back into
+    the UI first, and a tree that still holds one stays for the next build."""
+    ui = base / "ui"
+    for stale in sorted(base.glob(".ui-*")):
         found = _STAGING.match(stale.name)
-        if stale.is_dir() and found and _dead(int(found.group(1))):
-            shutil.rmtree(stale, ignore_errors=True)
+        if not (stale.is_dir() and found):
+            continue
+        set_aside, pid = found.group(1) == "old", int(found.group(2))
+        # this process's own set-aside tree was left by an earlier build here that could not finish
+        if not (_dead(pid) or (set_aside and pid == os.getpid())):
+            continue
+        if set_aside and os.path.lexists(stale / _NOT_OURS):
+            ui.mkdir(exist_ok=True)
+            if not _carry_over(stale, ui):
+                continue
+        shutil.rmtree(stale, ignore_errors=True)
 
 
 def build_pages(root: Path) -> Path:
     """Build every page beside the UI and rename the new tree in last, so an interrupted build
     leaves the previous pages; the pages of a saved comparison the UI already holds are carried
-    over unchanged. Returns the index page."""
+    over unchanged. The folder of Trace's pages, ``trace/``, is not Prove's: it is moved from the
+    old tree into the new one as it is, and the old tree is removed only once it no longer holds
+    it, so a build stopped at any point loses none of it. Returns the index page."""
     base = root / ".poisson"
     ui = base / "ui"
     ctx = _Context(root)
@@ -1570,7 +1603,7 @@ def build_pages(root: Path) -> Path:
     finally:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
-        if aside is not None and aside.exists() and ui.exists():
+        if aside is not None and aside.exists() and ui.exists() and _carry_over(aside, ui):
             shutil.rmtree(aside, ignore_errors=True)
     return ui / "index.html"
 

@@ -636,8 +636,19 @@ words, the exit codes and the Python names.
 `.poisson/ui/` holds the static dashboard: fixed files copied from the package (`style.css`,
 `ui.js`) and pages built from the records and the artifacts.
 
-It is derived: deleting it loses nothing, `poisson-prove ui` builds it, and every command that
-writes a run or saves a comparison refreshes a dashboard the store already has.
+It is derived: deleting it loses nothing of Prove's, `poisson-prove ui` builds it, and every
+command that writes a run or saves a comparison refreshes a dashboard the store already has.
+
+One folder in it is not Prove's. `.poisson/ui/trace/` is where Trace (`poisson-trace`) writes
+its own pages, beside Prove's and linking to Prove's `index.html`. Prove never writes in
+`ui/trace/`, and a build or a refresh of the dashboard keeps it: the folder is carried across as
+it is, with the same files, bytes, permissions and modification times. A store with no
+`ui/trace/` gets none. A build that fails or is stopped part-way loses nothing in it: the folder
+stands as it was, or the next build puts it back. Deleting `.poisson/ui/` deletes Trace's pages
+with Prove's; Trace writes its own again.
+
+Only that one folder is kept. Any other file or folder under `ui/` that Prove did not build is
+gone after the next build.
 
 Each page's address is relative to `ui/` (`comparisons/<id>.html`), and a later local server
 serves the same addresses under its root.

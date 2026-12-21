@@ -93,4 +93,7 @@ prove-runs/.poisson/ui/
   ui.js
 ~~~
 
+A folder `trace/` here is not Prove's: Trace (`poisson-trace`) writes its pages in it, and a
+rebuild of the dashboard keeps it as it was. Deleting `.poisson/ui/` deletes it too.
+
 [The artifact format](artifact-format.md) describes the saved comparisons the pages are drawn from.
