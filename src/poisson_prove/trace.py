@@ -1506,6 +1506,34 @@ def _otel_error(raw: Mapping[str, Any], error_type: Any) -> tuple[str | None, st
     return "STATUS_CODE_ERROR", None
 
 
+#: MLflow's own span form carries a model call's token counts here, as JSON text:
+#: ``{"input_tokens": 67, "output_tokens": 18, "total_tokens": 85}``. It is read into ``tokens``
+#: and stays in ``attrs``: it is not one of ``_LIFTED_KEYS``.
+_MLFLOW_TOKEN_USAGE = "mlflow.chat.tokenUsage"
+
+
+def _mlflow_token_usage(raw: Any) -> dict[str, int]:
+    """The counts in MLflow's token usage text, under the keys ``Span.tokens`` uses.
+
+    Text that is not JSON, JSON that is not an object, and a count that is not a whole number of
+    zero or more all read as no count: a count that cannot be read is never an error.
+    """
+    if not isinstance(raw, str):
+        return {}
+    try:
+        usage = json.loads(raw)
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(usage, dict):
+        return {}
+    counts: dict[str, int] = {}
+    for source_key, token_key in (("input_tokens", "in"), ("output_tokens", "out")):
+        count = usage.get(source_key)
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+            counts[token_key] = count
+    return counts
+
+
 def _vendor_kind(lifted: Mapping[str, Any]) -> str | None:
     """The kind a non-OTel convention claims, or None. Never invents a kind for a value
     outside the tables -- an unknown one falls through to the rest of the ladder.
@@ -1564,6 +1592,8 @@ def _otel_span(raw: Mapping[str, Any], inherited: Mapping[str, Any]) -> Span:
         count = _as_int(lifted[field_name])
         if count is not None:
             tokens[token_key] = count
+    for token_key, count in _mlflow_token_usage(attrs.get(_MLFLOW_TOKEN_USAGE)).items():
+        tokens.setdefault(token_key, count)  # a gen_ai.usage.* count on the same span wins
 
     code: dict[str, Any] | None = None
     code_keys = ("code.file.path", "code.function.name", "code.line.number")
