@@ -304,7 +304,9 @@ SERVE_FORM = "serve A B --event NAME --x AXIS [...]  (two run ids, always: a dif
 MULTI_JSON_KEYS = [
     "alpha_star", "by_event", "comparison_verdict", "coverage", "dropped_a", "dropped_b", "errors_differ", "events",
     "flag_rule", "fragility", "fragility_exact", "fragility_flips", "fragility_note", "headline", "horizon",
-    "inferred", "interval_level", "interval_rule", "intervals", "method", "n_flagged_only", "n_interval_only",
+    # Amended 2026-12-21: the comparison also carries ``n_approximate_level``, the count of cells whose
+    # level is approximate under the log-rank test (0 under the other two tests).
+    "inferred", "interval_level", "interval_rule", "intervals", "method", "n_approximate_level", "n_flagged_only", "n_interval_only",
     "n_not_comparable", "n_rejected", "n_tests", "n_verdict_only", "non_event", "peeking", "q",
     "seed_identity_match", "t_unit", "threshold", "threshold_source", "trade_line", "trades", "truncated",
     "unpaired_analysis", "verdict_limit", "verdict_rule",

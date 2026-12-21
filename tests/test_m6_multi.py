@@ -122,6 +122,9 @@ CELLS_COLUMNS = [
     "q_holm_one_sided",
     "holm_one_sided",
     "holm_one_sided_direction",
+    # Amended 2026-12-21: each cell row also carries the caveat on the level a log-rank row was counted
+    # at when its two runs differ much in size, after ``holm_one_sided_direction``; null on every other row.
+    "holm_one_sided_note",
     "mde_rise",
     "mde_fall",
     "mde_rise_note",

@@ -476,6 +476,12 @@ def test_v1_without_the_option_the_document_is_0_5_0s_but_for_runs_run_names_and
     document = ran_ok(replayed(name), m1.COMMANDS[name]["exit"])
     old = m1.strict(m1.printed_by_050(name))
     assert BLOCK not in document
+    # Amended 2026-12-21: each cell row gains ``holm_one_sided_note`` after ``holm_one_sided_direction``
+    # and each comparison ``n_approximate_level`` after ``n_flagged_only``, the caveat on the level a
+    # log-rank row was counted at when its two runs differ much in size. No comparison of the corpus is
+    # one, so the first is null and the second 0 throughout; with those taken out the document is
+    # 0.5.0's, as before.
+    document = without_the_level_caveat(document)
     assert [key for key in document if key not in old] == list(NEW), [key for key in document if key not in old]
     rest = without(document, *NEW)
     # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-9): from 0.7.0 the verdict counts rows by
@@ -493,6 +499,22 @@ def test_v1_without_the_option_the_document_is_0_5_0s_but_for_runs_run_names_and
     assert not found, found[:10]
     if m1.same_install():
         assert m1.as_printed(now) == m1.as_printed(was)
+
+
+def without_the_level_caveat(document: Any) -> Any:
+    """``document`` without the two keys of the log-rank level's caveat, at any depth: every cell
+    row must carry ``holm_one_sided_note`` right after ``holm_one_sided_direction``, null, and every
+    comparison ``n_approximate_level`` right after ``n_flagged_only``, 0."""
+    if isinstance(document, list):
+        return [without_the_level_caveat(item) for item in document]
+    if not isinstance(document, dict):
+        return document
+    keys = list(document)
+    for before, key, value in (("holm_one_sided_direction", "holm_one_sided_note", None), ("n_flagged_only", "n_approximate_level", 0)):
+        if before in document:
+            assert keys[keys.index(before) + 1 : keys.index(before) + 2] == [key], keys
+            assert document[key] == value and type(document[key]) is type(value), (key, document[key])
+    return {key: without_the_level_caveat(value) for key, value in document.items() if key not in ("holm_one_sided_note", "n_approximate_level")}
 
 
 def without_the_unchanged_count(document: Any) -> Any:
