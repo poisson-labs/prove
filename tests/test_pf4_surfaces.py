@@ -62,7 +62,7 @@ from poisson_prove import cli
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 
 import lattice
-from test_pf4_stats import ref_fisher_limits
+from test_pf4_stats import assert_limit, ref_fisher_limits
 from conftest import writable_copy
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -620,7 +620,7 @@ def _assert_design(design: dict[str, Any], *, n: int, conditions: int, events: i
     base, way, limit = ref_gate(n, rows, threshold)
     assert design["base_rate"] == base, (design["base_rate"], base)
     assert design["direction"] == way, (design["direction"], way)
-    assert abs(design["mde"] - limit) <= 1e-4 + 1e-12, (design["mde"], limit)
+    assert_limit(design["mde"], limit, "the design's limit")
     assert (design["test"], design["family"], design["conditions"], design["events"]) == ("fisher", rows, conditions, events)
     assert abs(design["level"] - Q / rows) <= 1e-15 and design["q"] == Q and design["power"] == 0.8
     assert design["flaggable"] is True
@@ -672,7 +672,8 @@ def test_pf4_30_the_quickstarts_design_passes_the_gate_at_194_and_is_refused_at_
         plan = _json(result)
         design = plan["design_mde"]
         assert (design["family"], design["conditions"], design["events"], design["test"]) == (18, 9, 2, "fisher")
-        assert design["base_rate"] == 0.4 and abs(design["mde"] - 0.1991) <= 1e-4 + 1e-12, design
+        assert design["base_rate"] == 0.4, design
+        assert_limit(design["mde"], 0.1991, design)
     else:
         assert result.code == 1, (result.code, result.err)
         nexts = [line for line in result.err.splitlines() if line.startswith("  next:")]
@@ -696,7 +697,8 @@ def test_pf4_30_paired_with_an_earlier_run_the_gate_asks_the_paired_test_and_194
     plan = _json(_cli(root, "sweep", str(spec), "--target", "poisson_prove.examples.mock_agent:rollout_patched",
                       "--pair-with", earlier, "--dry-run", "--json"))
     design = plan["design_mde"]
-    assert design["test"] == "mcnemar" and design["base_rate"] == 0.4 and abs(design["mde"] - 0.1998) <= 1e-4 + 1e-12, design
+    assert design["test"] == "mcnemar" and design["base_rate"] == 0.4, design
+    assert_limit(design["mde"], 0.1998, design)
     lowered = tmp_path / "lowered.toml"
     lowered.write_text(re.sub(r"(?m)^replicates = \d+$", "replicates = 193", spec.read_text(encoding="utf-8")), encoding="utf-8")
     refused = _cli(root, "sweep", str(lowered), "--target", "poisson_prove.examples.mock_agent:rollout_patched",
@@ -1713,7 +1715,8 @@ def test_pf4_40_no_significant_change_prints_its_limit_on_the_same_line_everywhe
     s = _surfaces(root, tmp_path, "fell:failure")
     limit = s["diff --json"]["verdict_limit"]
     rise, fall = ref_fisher_limits(30, 60, 60, Q / 2)
-    assert rise is not None and fall is not None and abs(limit - max(rise, fall)) <= 1e-4 + 1e-12
+    assert rise is not None and fall is not None
+    assert_limit(limit, max(rise, fall), "verdict limit")
     assert s["diff --json"]["verdict"] == "no significant change"
     # Check's word is passed or failed, so its block names the comparison's word.
     (compared,) = _detail(s["check"].out, "comparison")

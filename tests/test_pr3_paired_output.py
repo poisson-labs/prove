@@ -1211,7 +1211,7 @@ def test_pr53_a_report_without_paired_writes_the_library_rendering_and_the_latti
     # PF4.22, PF4.27: the limits are Fisher's exact limits at q / M in both
     # directions and a 100% baseline enters with its fall, so the worst condition, its limit and
     # the way it goes are recomputed from the stats file's references.
-    from test_pf4_stats import ref_fisher_limits
+    from test_pf4_stats import assert_limit, ref_fisher_limits
 
     level = report_args[0].q / report_args[0].n_tests
     reference: dict[str, tuple[float, str]] = {}
@@ -1228,7 +1228,7 @@ def test_pr53_a_report_without_paired_writes_the_library_rendering_and_the_latti
             # room of the way the condition cannot catch (here the limit).
             reference[row.config_hash] = (rise, "rise")
     top = max(v for v, _ in reference.values())
-    assert abs(fell.max_mde_unchanged - top) <= 1e-4 + 1e-12, (fell.max_mde_unchanged, top)
+    assert_limit(fell.max_mde_unchanged, top, "the worst unchanged condition's limit")
     worst = cells.set_index("config_hash").loc[fell.max_mde_unchanged_cell]
     assert abs(reference[fell.max_mde_unchanged_cell][0] - top) <= 1e-12, worst
     way = reference[fell.max_mde_unchanged_cell][1]

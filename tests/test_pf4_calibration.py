@@ -685,6 +685,12 @@ def test_pf4_30_the_gates_limit_is_caught_four_times_in_five_at_its_worst_base_r
 
 
 # ---------- PF4.45: the group limit, the tree's own flag, unconditionally ----------
+#
+# These tests bound the rate from below only. The group limit is cautious by construction, and at the
+# printed limit the rate measures 0.992 to 0.997 in each of the three (1,000 draws at three sets of
+# seeds; about 0.8 at seven tenths of the limit), so a bound from above set from those rates could
+# not fail. That the limit is the smallest change its own approximation catches at the power, and
+# no larger, is held exactly in tests/test_pf4_stats.py.
 
 
 @pytest.mark.slow

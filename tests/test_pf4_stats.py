@@ -248,13 +248,53 @@ def ref_fisher_limits(events_a: int, n_a: int, n_b: int, level: float) -> tuple[
     return rise, fall
 
 
+#: How near the target a reference power may sit and still be read as on it. The build and the
+#: references here sum the same probabilities in different orders and agree to about 1e-13, so a power
+#: within this of the target may fall either side of it; one grid step moves a power by far more.
+TIE = 1e-9
+
+
 def assert_limit(got: Any, want: float | None, what: Any) -> None:
-    """The limit to the grid step: floating-point order
-    can move a power that sits on the target by one ulp."""
+    """A limit against a reference limit read off the same grid: the same grid value, not one a grid
+    step away. Where the power is at hand, ``assert_limit_is_the_definition`` holds the limit to the
+    definition itself, which also reads a power sitting on the target either way."""
+    if want is None:
+        assert _none(got), (what, got)
+    else:
+        assert not _none(got) and abs(float(got) - want) <= 1e-12, (what, got, want)
+
+
+def assert_limit_is_the_definition(got: Any, power: Callable[[np.ndarray], np.ndarray], room: float, what: Any) -> None:
+    """PF4.22, held as written: ``got`` is a value of the grid within the room, the reference power
+    reaches the target there and at every larger grid value, and one grid step below it does not (the
+    power there, or at some later grid value, is under the target). A limit one grid step under the
+    target power, or one step over the smallest that reaches it, fails. A power within ``TIE`` of the
+    target counts either way, since floating-point order can move a power that sits on the target."""
+    grid = _grid_within(room)
+    floor = np.minimum.accumulate(np.asarray(power(grid), dtype=float)[::-1])[::-1] if grid.size else np.empty(0)
+    hits = np.nonzero(floor >= POWER)[0]
+    want = float(grid[hits[0]]) if hits.size else None
     if want is None:
         assert _none(got), (what, got)
     else:
         assert not _none(got) and abs(float(got) - want) <= GRID + 1e-12, (what, got, want)
+    if _none(got):
+        return
+    index = int(round(float(got) / GRID)) - 1
+    assert 0 <= index < grid.size and abs(float(grid[index]) - float(got)) <= 1e-12, (what, got, "not a grid value within the room")
+    assert floor[index] >= POWER - TIE, (what, got, "the power at the limit, or at a larger change, is under the target", float(floor[index]))
+    assert index == 0 or floor[index - 1] < POWER + TIE, (what, got, "one grid step below already reaches the target", float(floor[index - 1]))
+
+
+def assert_fisher_limit(got: Any, events_a: int, n_a: int, n_b: int, level: float, rise: bool, what: Any) -> None:
+    """One direction's Fisher limit against the definition, from the enumeration above."""
+    p_a = events_a / n_a
+    assert_limit_is_the_definition(got, lambda g: ref_fisher_power(p_a, n_a, n_b, level, g, rise), 1.0 - p_a if rise else p_a, what)
+
+
+def assert_fisher_limits(got_rise: Any, got_fall: Any, events_a: int, n_a: int, n_b: int, level: float, what: Any) -> None:
+    assert_fisher_limit(got_rise, events_a, n_a, n_b, level, True, (what, "rise"))
+    assert_fisher_limit(got_fall, events_a, n_a, n_b, level, False, (what, "fall"))
 
 
 # ---------- PF4.1: the public Wilson interval states its level ----------
@@ -363,7 +403,6 @@ def test_pf4_23_fishers_limits_are_the_exact_power_definition_both_ways_on_any_a
     level = Q / rows
     result = _compare({"c": _counts(events_a, n_a)}, {"c": _counts(events_a, n_b)}, q=level)
     row = _cell(result, "fell", "c")
-    rise, fall = ref_fisher_limits(events_a, n_a, n_b, level)
     assert row["mde_test"] == "fisher" and row["mde_basis"] == "test"
     assert abs(row["mde_level"] - level) <= 1e-15 and row["mde_family"] == 1 and row["mde_power"] == POWER
     assert row["mde_anchor"] == "observed baseline"
@@ -373,8 +412,7 @@ def test_pf4_23_fishers_limits_are_the_exact_power_definition_both_ways_on_any_a
         assert row["mde_rise_note"] in ("cannot be flagged", "no room") and row["mde_fall_note"] in ("cannot be flagged", "no room")
         assert _none(row["mde_rise"]) and _none(row["mde_fall"])
         return
-    assert_limit(row["mde_rise"], rise, ("rise", n_a, n_b, events_a, rows))
-    assert_limit(row["mde_fall"], fall, ("fall", n_a, n_b, events_a, rows))
+    assert_fisher_limits(row["mde_rise"], row["mde_fall"], events_a, n_a, n_b, level, (n_a, n_b, events_a, rows))
     for value, room in ((row["mde_rise"], 1 - events_a / n_a), (row["mde_fall"], events_a / n_a)):
         if not _none(value):
             assert 0 < value <= room + 1e-15  # PF4.48: never past the room
@@ -392,9 +430,9 @@ def test_pf4_23_fishers_limits_are_the_exact_power_definition_both_ways_on_any_a
 def test_pf4_23_the_addendums_measured_limits_hold(n_a: int, n_b: int, events_a: int, rows: int, rise: float, fall: float | None) -> None:
     result = _compare({"c": _counts(events_a, n_a)}, {"c": _counts(events_a, n_b)}, q=Q / rows)
     row = _cell(result, "fell", "c")
-    assert abs(row["mde_rise"] - rise) <= GRID + 1e-12, row["mde_rise"]
+    assert_limit(row["mde_rise"], rise, "rise")
     if fall is not None:
-        assert abs(row["mde_fall"] - fall) <= GRID + 1e-12, row["mde_fall"]
+        assert_limit(row["mde_fall"], fall, "fall")
 
 
 def test_pf4_22_the_family_is_every_row_of_the_one_pass() -> None:
@@ -418,7 +456,8 @@ def test_pf4_48_a_fall_from_a_share_off_the_grid_never_steps_past_the_room() -> 
     room = 5 / 194
     assert _none(row["mde_fall"]) or row["mde_fall"] <= room + 1e-15, row["mde_fall"]
     want = ref_limit(lambda g: ref_paired_power(5 / 194, 194, Q / 18, g, False), room)
-    assert_limit(row["mde_fall"], want, "fall from 5 of 194")
+    assert_limit_is_the_definition(row["mde_fall"], lambda g: ref_paired_power(5 / 194, 194, Q / 18, g, False), room, "fall from 5 of 194")
+    assert _none(row["mde_fall"]) is (want is None)
     if want is None:
         assert row["mde_fall_note"] == "none detectable"
 
@@ -448,10 +487,8 @@ def test_pf4_24_the_paired_limits_are_the_independent_arms_enumeration_over_the_
     row = _cell(result, "fell", "c")
     assert row["pairs"] == pairs and row["mde_test"] == "mcnemar"
     p_a = k / pairs
-    rise = ref_limit(lambda g: ref_paired_power(p_a, pairs, Q / rows, g, True), 1 - p_a)
-    fall = ref_limit(lambda g: ref_paired_power(p_a, pairs, Q / rows, g, False), p_a)
-    assert_limit(row["mde_rise"], rise, "rise")
-    assert_limit(row["mde_fall"], fall, "fall")
+    assert_limit_is_the_definition(row["mde_rise"], lambda g: ref_paired_power(p_a, pairs, Q / rows, g, True), 1 - p_a, "rise")
+    assert_limit_is_the_definition(row["mde_fall"], lambda g: ref_paired_power(p_a, pairs, Q / rows, g, False), p_a, "fall")
     assert abs(row["p_min"] - min(1.0, 2 * 0.5**pairs)) <= 1e-15
     moved = _compare({"c": a}, {"c": _counts(pairs - k, pairs)}, method="mcnemar_bh", q=Q / rows)
     other = _cell(moved, "fell", "c")
@@ -460,7 +497,7 @@ def test_pf4_24_the_paired_limits_are_the_independent_arms_enumeration_over_the_
 
 def test_pf4_24_the_paired_limit_at_9_by_100_over_18_rows_is_e21s() -> None:
     result = _compare({"c": _counts(50, 100)}, {"c": _counts(50, 100)}, method="mcnemar_bh", q=Q / 18)
-    assert abs(_cell(result, "fell", "c")["mde_rise"] - 0.2698) <= GRID + 1e-12
+    assert_limit(_cell(result, "fell", "c")["mde_rise"], 0.2698, "rise")
 
 
 def test_pf4_27_a_paired_condition_with_no_matched_pair_has_no_limit() -> None:
@@ -653,8 +690,12 @@ def test_pf4_43_a_zero_baseline_uses_logranks_own_threshold_not_fishers(n_a: int
     r_b = int(math.floor(n_b * (n_a - other) / n_a + 0.5))
     kstar = _zero_baseline_kstar(n_a, other, n_b, r_b, level)
     assert kstar is not None
-    want = ref_limit(lambda g: sps.binom.sf(kstar - 1, r_b, np.clip(g * n_b / r_b, 0.0, 1.0)), r_b / n_b)
-    assert_limit(row["mde_rise"], want, ("zero baseline", n_a, other, n_b, rows))
+    def power(g: np.ndarray) -> np.ndarray:
+        return sps.binom.sf(kstar - 1, r_b, np.clip(g * n_b / r_b, 0.0, 1.0))
+
+    want = ref_limit(power, r_b / n_b)
+    assert_limit_is_the_definition(row["mde_rise"], power, r_b / n_b, ("zero baseline", n_a, other, n_b, rows))
+    assert _none(row["mde_rise"]) is (want is None)
     assert want is None or want <= r_b / n_b + 1e-12
 
 
@@ -703,8 +744,8 @@ def test_pf4_27_at_a_baseline_of_one_the_rise_has_no_room_and_the_fall_is_the_li
     top = _cell(result, "fell", "all_fell")
     assert top["events_a"] == top["n_a"] == 40
     assert _none(top["mde_rise"]) and top["mde_rise_note"] == "no room"
-    _, fall = ref_fisher_limits(40, 40, 40, Q / 2)
-    assert_limit(top["mde_fall"], fall, "fall from 40 of 40")
+    assert_fisher_limit(top["mde_fall"], 40, 40, 40, Q / 2, False, "fall from 40 of 40")
+    assert not _none(top["mde_fall"])
     assert top["mde"] == top["mde_fall"] and top["mde_note"] is None
     ev = result.by_event["fell"]
     numbers = [r["mde"] for r in ev.cells.to_dict(orient="records") if not _none(r["mde"])]
@@ -1293,7 +1334,7 @@ def test_pf4_34_the_nothing_moved_question_reads_the_rows_flagged_without_counti
     assert max(s_rise, s_fall) < 0.25 < rise < 0.32
     assert doc["n_flagged_only"] == 3 and doc["comparison_verdict"] == word
     if word == "no significant change":
-        assert abs(doc["verdict_limit"] - rise) <= GRID + 1e-12
+        assert_limit(doc["verdict_limit"], rise, "verdict limit")
 
 
 def _ref_question(rise: float | None, fall: float | None, p_a: float, threshold: float) -> tuple[bool, float | None]:
@@ -1331,7 +1372,7 @@ def test_pf4_40_the_verdict_limit_reads_the_verdict_level_limits_of_rows_that_mo
     assert max(flag_level) < 0.24 and all(tells) is (word == "no significant change")
     assert doc["comparison_verdict"] == word
     if word == "no significant change":
-        assert abs(doc["verdict_limit"] - max(reads)) <= GRID + 1e-12
+        assert_limit(doc["verdict_limit"], max(reads), "verdict limit")
     else:
         assert doc["verdict_limit"] is None
 
@@ -1874,6 +1915,100 @@ def test_pf4_45_a_groups_limit_follows_its_own_conditions_baselines() -> None:
     assert abs(low - mid) > 0.01, (low, mid)
 
 
+def _ref_group_power(n_a: Sequence[int], n_b: Sequence[int], p_a: Sequence[float], members: Sequence[int], change: float,
+                     *, q: float, groups: int, events: int) -> float:
+    """The chance the tree flags a group, by the normal approximation its limit is defined on, written
+    here condition by condition: every condition of the group moved by ``change`` from its own
+    baseline (by its room, when that is less), nothing else moved. The group's mean change is read
+    two-sided at ``q / G``, the mean over every condition (the root's) two-sided at ``q / (2K)`` for
+    ``K`` events, each against its standard deviation at the moved shares, and the two chances are
+    multiplied. With no variance left a mean above zero is seen for certain."""
+    moved = {i: min(change, 1.0 - p_a[i]) for i in members}
+    variance = []
+    for i in range(len(p_a)):
+        p_b = p_a[i] + moved.get(i, 0.0)
+        variance.append(p_a[i] * (1.0 - p_a[i]) / n_a[i] + p_b * (1.0 - p_b) / n_b[i])
+    group_mean = sum(moved.values()) / len(members)
+    group_sd = math.sqrt(sum(variance[i] for i in members)) / len(members)
+    root_mean = sum(moved.values()) / len(p_a)
+    root_sd = math.sqrt(sum(variance)) / len(p_a)
+    z_group = sps.norm.isf((q / groups) / 2.0)
+    z_root = sps.norm.isf(q / (2.0 * events) / 2.0)
+    group = float(sps.norm.cdf(group_mean / group_sd - z_group)) if group_sd > 0 else float(group_mean > 0)
+    root = float(sps.norm.cdf(root_mean / root_sd - z_root)) if root_sd > 0 else float(root_mean > 0)
+    return group * root
+
+
+def _assert_group_limit(got: float, n_a: Sequence[int], n_b: Sequence[int], p_a: Sequence[float], members: Sequence[int],
+                        *, groups: int, events: int, what: Any) -> None:
+    """A group's limit against its definition: the smallest grid value, within the largest room of
+    the group's conditions, at which ``_ref_group_power`` reaches the target and stays there."""
+    def power(grid: np.ndarray) -> np.ndarray:
+        return np.array([_ref_group_power(n_a, n_b, p_a, members, float(g), q=Q, groups=groups, events=events) for g in grid])
+
+    assert_limit_is_the_definition(got, power, max(1.0 - p_a[i] for i in members), what)
+
+
+#: Small designs for the group limit: (arm A's sizes, arm B's sizes, A's events, the group's conditions,
+#: groups, events compared). 'capped' has a condition whose room (0.1) is under the limit, so its
+#: change stops at its room; 'one-of-many' is a lone condition among eleven, where the root is the
+#: harder half.
+GROUP_LIMIT_DESIGNS = {
+    "even": ([60] * 9, [60] * 9, [18] * 9, [0, 1, 2], 3, 1),
+    "capped-uneven-arms": ([60, 60, 60, 80, 80, 80, 40, 40], [40, 40, 40, 80, 80, 80, 60, 60], [3, 30, 54, 24, 24, 8, 12, 20], [0, 1, 2], 3, 1),
+    "one-of-many-two-events": ([100] * 12, [100] * 12, [5, 30, 30, 30, 50, 50, 50, 70, 70, 10, 10, 10], [0], 12, 2),
+}
+
+
+@pytest.mark.parametrize("design", list(GROUP_LIMIT_DESIGNS))
+def test_pf4_45_a_groups_limit_is_the_smallest_change_its_approximation_catches_at_the_power(design: str) -> None:
+    """``group_limit`` against the normal approximation written above: the group's chance times the
+    root's reaches the power at the limit and at every larger grid value, and one grid step below it
+    does not. A limit read at another power, scaled, or a grid step off fails."""
+    from poisson_prove._limits import group_limit
+
+    n_a, n_b, events_a, members, groups, events = GROUP_LIMIT_DESIGNS[design]
+    p_a = [k / n for k, n in zip(events_a, n_a, strict=True)]
+    got = group_limit(np.array(n_a, dtype=float), np.array(n_b, dtype=float), np.array(p_a), np.array(members, dtype=np.int64),
+                      alpha=Q / groups, groups=groups, events=events, power=POWER)
+    assert 0.0 < got < max(1.0 - p_a[i] for i in members), got  # a limit within the room, not the 1.0 of none
+    _assert_group_limit(got, n_a, n_b, p_a, members, groups=groups, events=events, what=design)
+    if design == "capped-uneven-arms":
+        assert got > 1.0 - p_a[2], (got, "the third condition's change stops at its room")
+
+
+@pytest.mark.parametrize("x_events", [3, 30])
+def test_pf4_45_the_limit_a_group_is_shown_with_is_that_definition_on_its_own_design(x_events: int) -> None:
+    """Through ``tree``: three groups of three conditions, 60 a side, group 'far' moved a long way so
+    the groups are formed. The limit group x carries is the definition's on the pair's own sizes and
+    arm A's shares, with three groups and one event."""
+    from poisson_prove import tree
+
+    cells = {**{("x", i): x_events for i in range(3)}, **{("mid", i): 18 for i in range(3)}, **{("far", i): 6 for i in range(3)}}
+
+    def frame(moved: dict[tuple[str, int], int]) -> pd.DataFrame:
+        rows = []
+        for (g, i), k in {**cells, **moved}.items():
+            for r in range(60):
+                rows.append({"config_hash": f"{g}{i}", "config": {"g": g, "i": i}, "replicate_index": r, "seed": r,
+                             "outcome": "fell" if r < k else "ok", "t": 1.0 if r < k else 10.0, "horizon": 10.0})
+        return pd.DataFrame(rows)
+
+    fa, fb = frame({}), frame({("far", i): 54 for i in range(3)})
+    manifests = [RunManifest(run_id=run, target_id="pf4", t_unit="steps", run_salt=salt, axis_types={"g": "categorical", "i": "categorical"},
+                             backend="local", environment={}) for run, salt in (("A", "s"), ("B", "t"))]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        multi = multi_diff(fa, fb, events=["fell"], method="fisher_bh", manifest_a=manifests[0], manifest_b=manifests[1])
+        result = tree.tree(fa, fb, multi, manifest_a=manifests[0], manifest_b=manifests[1], by="g", n_permutations=999, seed=3,
+                           max_group_mde=0.99)
+    assert result.grouping.key == "g" and result.fault_lines.mde_basis == "unconditional"
+    got = float({g.label: g for g in result.fault_lines.groups}["x"].mde)
+    order = list(cells)
+    p_a = [cells[c] / 60 for c in order]
+    _assert_group_limit(got, [60] * 9, [60] * 9, p_a, [order.index(("x", i)) for i in range(3)], groups=3, events=1, what=x_events)
+
+
 # ---------- PF4.46: errored episodes that differ between the runs ----------
 
 
@@ -1906,12 +2041,8 @@ def test_pf4_47_exact_complements_are_flagged_together_and_their_limit_is_at_twi
         c = _cell(result, event, "c")
         assert c["mde_moves_with"] == other and abs(c["mde_level"] - 2 * Q / m) <= 1e-15
         k = 30 if event == "fell" else 70
-        rise, fall = ref_fisher_limits(k, 100, 100, 2 * Q / m)
-        assert_limit(c["mde_rise"], rise, (event, "rise"))
-        assert_limit(c["mde_fall"], fall, (event, "fall"))
-        vrise, vfall = ref_fisher_limits(k, 100, 100, Q / m)
-        assert_limit(c["mde_rise_verdict"], vrise, (event, "verdict rise"))
-        assert_limit(c["mde_fall_verdict"], vfall, (event, "verdict fall"))
+        assert_fisher_limits(c["mde_rise"], c["mde_fall"], k, 100, 100, 2 * Q / m, event)
+        assert_fisher_limits(c["mde_rise_verdict"], c["mde_fall_verdict"], k, 100, 100, Q / m, (event, "verdict"))
         d = _cell(result, event, "d")
         assert d["mde_moves_with"] is None and abs(d["mde_level"] - Q / m) <= 1e-15
         assert (d["mde_rise_verdict"], d["mde_fall_verdict"]) == (d["mde_rise"], d["mde_fall"])
@@ -1937,14 +2068,10 @@ def test_pf4_47_on_any_arms_rows_that_move_together_carry_both_levels_limits(na:
         c = _cell(result, event, "c")
         assert c["mde_moves_with"] == ("ok" if event == "fell" else "fell")
         for key, level in (("", 2 * Q / 4), ("_verdict", Q / 4)):
-            rise, fall = ref_fisher_limits(events_a, na, nb, level)
-            assert_limit(c[f"mde_rise{key}"], rise, (event, "rise", key))
-            assert_limit(c[f"mde_fall{key}"], fall, (event, "fall", key))
+            assert_fisher_limits(c[f"mde_rise{key}"], c[f"mde_fall{key}"], events_a, na, nb, level, (event, key))
         d = _cell(result, event, "d")
         assert d["mde_moves_with"] is None and abs(d["mde_level"] - Q / 4) <= 1e-15
-        rise, fall = ref_fisher_limits(events_a, na + 1, nb, Q / 4)
-        assert_limit(d["mde_rise"], rise, (event, "d rise"))
-        assert_limit(d["mde_fall"], fall, (event, "d fall"))
+        assert_fisher_limits(d["mde_rise"], d["mde_fall"], events_a, na + 1, nb, Q / 4, (event, "d"))
         assert (d["mde_rise_verdict"], d["mde_fall_verdict"]) == (d["mde_rise"], d["mde_fall"])
 
 
@@ -1975,7 +2102,8 @@ def test_pf4_47_on_rows_that_move_together_flaggable_and_the_notes_are_at_their_
         assert abs(c["p_min"] - p_min) <= 1e-12 and c["flaggable"] is True
         rise, fall = ref_fisher_limits(2, 4, 4, Q)
         for way, want in (("rise", rise), ("fall", fall)):
-            assert_limit(c[f"mde_{way}"], want, (event, way))
+            assert_fisher_limit(c[f"mde_{way}"], 2, 4, 4, Q, way == "rise", (event, way))
+            assert _none(c[f"mde_{way}"]) is (want is None)
             assert (c[f"mde_{way}_note"] == "none detectable") is (want is None)
         assert _none(c["mde_rise_verdict"]) and _none(c["mde_fall_verdict"])
     assert result.comparison_verdict() == "too small to tell"
