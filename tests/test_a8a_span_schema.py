@@ -8,7 +8,7 @@ through ``from_otel`` has none of its 21 keys aliased or lifted, ten of them are
 content, ``tokens`` and the model name do not reach the fields that exist for them, and none of
 A8a's eight carriers is present. No ``graph.node.*`` identity
 entries in ``ATTRIBUTE_ALIASES``. ``FAULT_KEY`` and ``FAULT_POSITION_KEY`` are not A8a's.
-``ALIAS_MAP_VERSION == "1"``. ``EVALUATOR`` is not a gate marker. An ``error.type`` on a span
+``ALIAS_MAP_VERSION == "2"``. ``EVALUATOR`` is not a gate marker. An ``error.type`` on a span
 that is not an error survives under ``poisson_prove.error_type``. ``inspect``'s four new columns
 come after ``error``.
 
@@ -68,7 +68,7 @@ NEW_FIELDS: tuple[str, ...] = SPAN_FIELDS_SPEC[13:]
 TRACE_KEYS_SPEC: tuple[str, ...] = ("schema", "source", "source_version", "dropped", "spans", "truncated", "alias_map_version")
 OUTCOME_BY_SPEC = ("code", "llm", "self", "human")
 GATE_SPEC = ("emitted", "declared")
-ALIAS_MAP_VERSION_SPEC = "1"  # the alias map's only version
+ALIAS_MAP_VERSION_SPEC = "2"  # moved from "1" when the vendor kind tables gained mlflow.spanType
 STATUS_CODES = frozenset({"OK", "UNSET", "ERROR"})
 OTLP_FIXTURES = ("otlp_agent_chat.json", "otlp_kinds.json", "otlp_aliases.json", "otlp_dropped.json")
 
@@ -447,7 +447,7 @@ def test_p8_6_declared_on_the_wire_is_dropped_with_one_warning_and_emitted_is_ta
 # ---------- P8-13: ALIAS_MAP_VERSION ----------
 
 
-def test_p8_13_alias_map_version_is_one() -> None:
+def test_p8_13_alias_map_version_is_two() -> None:
     from poisson_prove.trace import ALIAS_MAP_VERSION
 
     assert ALIAS_MAP_VERSION == ALIAS_MAP_VERSION_SPEC

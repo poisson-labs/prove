@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Any
 from poisson_prove.trace import (
     CONTENT_KEYS,
     OTEL_KIND_MAP,
+    _vendor_kind,
     from_otel,
     truncate_observations,
 )
@@ -495,28 +496,27 @@ def _is_content(key: str) -> bool:
     return key in CONTENT_KEYS
 
 
-#: OpenInference's prompt and answer on a span: content on a model call, and a
+#: OpenInference's prompt and answer on a span, and MLflow's: content on a model call, and a
 #: tool's arguments and result elsewhere, which ``content = false`` leaves alone.
-_MODEL_CALL_VALUES = ("input.value", "output.value")
+_MODEL_CALL_VALUES = ("input.value", "output.value", "mlflow.spanInputs", "mlflow.spanOutputs")
 
 
 def _is_model_call(attributes: Mapping[str, Any] | None) -> bool:
-    """Whether a span reads as an ``llm`` span by ``from_otel``'s ladder on its two model-call
-    keys: a recognized ``gen_ai.operation.name`` (or its old spelling) that maps to ``llm``, else
-    OpenInference's span kind. Looked up key by key, never iterated, so a live span's attributes
-    are safe to read here."""
+    """Whether ``from_otel`` stores a span as ``llm``, by the same ladder: a recognized
+    ``gen_ai.operation.name`` (or its old spelling) decides, else the first vendor kind that
+    claims one (OpenInference's, Traceloop's, MLflow's span type). Looked up key by key, never
+    iterated, so a live span's attributes are safe to read here."""
     if not attributes:
         return False
     operation = attributes.get("gen_ai.operation.name", attributes.get("llm.request.type"))
     if operation is not None and str(operation) in OTEL_KIND_MAP:
         return OTEL_KIND_MAP[str(operation)] == "llm"
-    vendor = attributes.get("openinference.span.kind")
-    return isinstance(vendor, str) and vendor.strip().lower() == "llm"
+    return _vendor_kind(attributes) == "llm"
 
 
 def _stripped(key: str, model_call: bool) -> bool:
     """Whether ``content = false`` drops this attribute: every content key, and on a model call
-    its OpenInference prompt and answer too."""
+    its prompt and answer as OpenInference and MLflow write them too."""
     return _is_content(key) or (model_call and key in _MODEL_CALL_VALUES)
 
 
