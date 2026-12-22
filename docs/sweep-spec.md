@@ -187,7 +187,8 @@ it share their seeds.
 How a sweep on Modal runs. A spec that holds this table runs there unless `--backend` says
 otherwise, and `poisson-prove where modal` writes it. Every key is optional; the command line's
 `--concurrency`, `--infra-retries`, `--max-cost`, `--est-seconds`, `--app-name`, `--batch-size`,
-`--episode-timeout` and `--max-rollouts` override it for one run.
+`--episode-timeout` and `--max-rollouts` override it for one run. A number that is not finite
+(`nan`, `inf`) is refused.
 [Backends](backends.md#modal) says what a Modal sweep needs.
 
 | key | type | default | what it is |

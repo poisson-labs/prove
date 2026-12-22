@@ -3739,7 +3739,7 @@ def _cmd_where(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
             "--yes goes with local, modal or cloud; bare where only says where sweeps run",
             [f"{_COMMAND} where --help"],
         )
-    if ns.max_cost is not None and not ns.max_cost > 0:
+    if ns.max_cost is not None and not (math.isfinite(ns.max_cost) and ns.max_cost > 0):
         raise _Usage(f"--max-cost takes an amount in dollars above 0, not {ns.max_cost:g}")
     if not spec.is_file():
         if ns.spec is None:

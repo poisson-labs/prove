@@ -84,7 +84,8 @@ examples:
 - `--stop-cost USD` is the spend at which Prove stops the sweep, $2 by default.
 - `--max-cost USD` is the estimate above which a sweep is refused, $3 by default on a cloud
   account. With `modal` it sets the Modal table's cap, which has no default, and the table then
-  also gets `est_seconds_per_episode = 1.0`.
+  also gets `est_seconds_per_episode = 1.0`. It is a finite number above 0: `inf` and `nan` are
+  refused (exit 2).
 - `--yes` takes the default for everything no option gives, and asks nothing.
 - `--json` prints the answer as one JSON document, `poisson-prove.where/1`.
 - `--store PATH` is the store folder. `where` reads it only to name the run of a cluster an
@@ -218,6 +219,11 @@ where  Modal; signed in, ready
   wrote  [modal] into prove.toml
   next: poisson-prove sweep --dry-run
 ```
+
+Without the `modal` extra installed, `where modal`, bare `where` and `where --json` say Modal is
+not ready (`"ready": false`): the check is `not ready`, with the reason that the extra is not
+installed, and `next:` is `pip install "poisson-prove[modal]"`. The table is still written, as it
+is for a cloud account whose check fails. A sweep there is refused for the same extra.
 
 With `--yes` and no `--max-cost`, the table holds no cap. With a cap, `where modal` also writes
 `est_seconds_per_episode = 1.0`, the seconds one rollout takes, because a cap is held against an

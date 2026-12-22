@@ -6,7 +6,7 @@
 - ``raises``: no outcome, ever: every rollout raises.
 - ``hold``: in the cell ``"hold"``, writes the file ``cfg["marker"]`` names and then sleeps, so a
   test knows the job is running before it signals; in any other cell, an outcome at once. Job 0
-  (the first cell's first replicate, which the plan rehearses twice on this machine) is never in
+  (the first cell's first replicate, which a confirmed sweep rehearses twice on this machine) is never in
   ``"hold"`` when the spec lists that cell last.
 """
 

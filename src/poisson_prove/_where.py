@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import math
 import os
 import re
 import shutil
@@ -234,6 +235,9 @@ def _toml(value: Any) -> str:
         return "[" + ", ".join(_toml(v) for v in value) + "]"
     if isinstance(value, Path):
         return json.dumps(str(value))
+    if isinstance(value, float) and not math.isfinite(value):
+        # TOML can spell these, and no where-to-run key can use them.
+        raise WhereError(f"{value!r} is not a finite number")
     if isinstance(value, float) and value == int(value):
         return f"{value:.1f}"
     return json.dumps(value)
@@ -607,7 +611,9 @@ def ready(choice: str, answers: Mapping[str, Any] | None = None) -> Readiness:
             _where_checks.check_modal()
         except CloudRefusal as exc:
             fix = exc.nexts[0] if exc.nexts else None
-            return Readiness((Check("signed in", str(exc), False, fix),))
+            signed_out = str(exc) == _where_checks.MODAL_NOT_SIGNED_IN
+            label = "signed in" if signed_out else "not ready"
+            return Readiness((Check(label, str(exc), False, fix),))
         checks = [Check("signed in", "Modal", True)]
         return Readiness(tuple(checks))
     try:
@@ -642,6 +648,6 @@ def sentence(choice: str, answers: Mapping[str, Any], checks: list[Check]) -> st
         return place(choice, answers)
     if not failed:
         return f"{place(choice, answers)}; signed in, ready"
-    if choice == "modal":
+    if choice == "modal" and failed[0].label == "signed in":
         return f"{place(choice, answers)}; this machine is not signed in"
     return f"{place(choice, answers)}; not ready: {failed[0].value}"

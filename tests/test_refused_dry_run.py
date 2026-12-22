@@ -560,8 +560,6 @@ CLOUD_SITES: tuple[CloudSite, ...] = (
     CloudSite("option-app-name-on-a-cloud-account", "option", argv=("--app-name", "mine"), early=True),
     CloudSite("target-cloud-job-does-not-run-there", "target", target="bu_targets.hostonly:rollout",
               before=lambda w, monkeypatch: monkeypatch.setenv("BU_HOST_ONLY", "1")),
-    CloudSite("target-cloud-job-differs-there", "target", target="bu_targets.drifting:rollout",
-              before=lambda w, monkeypatch: monkeypatch.setenv("BU_DRIFT_MARKER", "only-here")),
     CloudSite("setup-cloud-extra-missing-where-it-runs", "setup",
               before=lambda w, monkeypatch: (setattr(w, "mode", "absent"), w.patch_seams())[1]),
     CloudSite("setup-cloud-extra-hidden-here", "setup", before=hide_the_extra, early=True),

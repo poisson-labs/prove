@@ -455,15 +455,22 @@ prints `refused` with its `reason`. Every other exit 1 of `sweep` outside a dry 
 `diff`, `check` or `runs`, and every exit 2 leave stdout empty under `--json`; the reason is on
 stderr.
 
-In this release that `failed` ending is the one exit 1 that can follow a call of the rollout: the
-one call of `sweep --try` was made, and a target that charges per call has charged for it. `failed`
+Two endings of exit 1 can follow a call of the rollout. One is that `failed` ending: the
+one call of `sweep --try` was made, and a target that charges per call has charged for it. The
+other is a confirmed sweep on a cloud account whose first rollout differs between this machine
+and a worker's view: once the sweep is confirmed (`--yes`, or yes at its question), and before a
+node starts, the first rollout is called twice on this machine, and a sweep whose two results
+differ is refused with exit 1 and nothing on stdout. Planning a cloud sweep calls nothing: its
+dry run, any refusal before the confirmation and a no at the question leave the rollout
+uncalled. `failed`
 is also printed when the call's own process could not import the target (the import raised, ran out
 of time or ended the process), before the rollout was called. The target is imported once before
 that, to check it, and one whose import fails there is refused, with stdout empty. So a script must
 not retry `sweep --try` on exit 1 blindly. Under `--json` it can tell the cases apart first:
 `failed` with `call.during` `call` means the rollout was called, and with `call.during` `import`
 that it was not; `failed` with `call.ended` `exited` (its `during` null) does not say which.
-`refused`, or nothing on stdout, means the rollout was not called. `failed` with exit 3 is a sweep
+`refused`, or nothing on stdout, means the rollout was not called, but for that one refusal of
+a confirmed cloud sweep, whose `error:` line on stderr starts `job 0 differs`. `failed` with exit 3 is a sweep
 that failed after work started: it has `stopped_by` `error` and no `call`.
 
 Not calling the rollout is not the same as spending nothing. A sweep on this machine, without
@@ -480,7 +487,7 @@ the exit code.
 |---|---|---|---|---|
 | null | `done` | 0 | nothing stopped it | `complete` |
 | null | `stopped` | 3 | every rollout errored: the sweep ran everything and kept no outcome; `with_outcome` is 0 | `complete` |
-| `max_rollouts` | `stopped` | 3 | `--max-rollouts` was reached | `partial` |
+| `max_rollouts` | `stopped` | 3 | `--max-rollouts` was reached; on every backend the sweep ran that many rollouts and no more | `partial` |
 | `first_batch_errored` | `stopped` | 3 | on Modal or a cloud account, the first batch had no outcome in any rollout | `partial` |
 | `stop_cost` | `stopped` | 3 | on a cloud account, the spend reached the sweep file's `stop_cost`; the cluster was stopped | `partial` |
 | `error` | `failed` | 3 | the sweep failed after work started: an error Prove names on stderr, a target that ended the process, or an unexpected failure. `run_id` is there when the run was written. For now also a `sweep --resume` on Modal or a cloud account that is refused at its start, such as by another sweep running on the account: it adds `resumed`, `progress` and `interrupted` lines to the run's `events.jsonl` ([#142](https://github.com/poisson-labs/prove/issues/142)) | `partial`, or absent with no run |

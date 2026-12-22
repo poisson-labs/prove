@@ -9,6 +9,7 @@ in the account. The cloud is reached only through its own CLI's sign-in on this 
 from __future__ import annotations
 
 import configparser
+import importlib.util
 import json
 import os
 import re
@@ -22,6 +23,10 @@ from typing import Any
 from poisson_prove import _prices_cloud, _reason, _session
 
 INSTALL = 'pip install "poisson-prove[cloud]"'
+INSTALL_MODAL = 'pip install "poisson-prove[modal]"'
+#: What the Modal check says of a machine with no token; ``_where`` words that one finding as
+#: a sign-in and every other as not ready.
+MODAL_NOT_SIGNED_IN = "this machine is not signed in to Modal"
 _AWS_CLI_DOCS = "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
 _QUOTA_CODE = "L-1216C47A"
 #: How long one call of the cloud's CLI may take.
@@ -209,9 +214,22 @@ def check_cloud(options: Any) -> CloudReady:
 
 def check_modal() -> None:
     """Modal's sign-in, asked of Modal's own client: a token configured on this machine. The
-    token is never read into anything Prove prints, logs or stores."""
+    token is never read into anything Prove prints, logs or stores. A machine without the
+    client is not ready: a sweep there refuses for the missing extra, in these words."""
     try:
         from modal.config import config
+    except ModuleNotFoundError:
+        # Asked the way a sweep asks before it plans, so the two say the same.
+        try:
+            installed = importlib.util.find_spec("modal") is not None
+        except (ImportError, ValueError):
+            installed = False
+        if not installed:
+            raise _refuse(
+                'the modal backend needs the "modal" extra, which is not installed',
+                (INSTALL_MODAL,),
+            ) from None
+        return  # a client with no configuration to ask cannot be asked
     except Exception:  # noqa: BLE001 - a client with no configuration to ask cannot be asked
         return
     try:
@@ -219,4 +237,4 @@ def check_modal() -> None:
     except Exception:  # noqa: BLE001
         token = None
     if not token:
-        raise _refuse("this machine is not signed in to Modal", ("modal setup",))
+        raise _refuse(MODAL_NOT_SIGNED_IN, ("modal setup",))
