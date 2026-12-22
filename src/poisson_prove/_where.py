@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import math
 import os
 import re
 import shutil
@@ -234,6 +235,9 @@ def _toml(value: Any) -> str:
         return "[" + ", ".join(_toml(v) for v in value) + "]"
     if isinstance(value, Path):
         return json.dumps(str(value))
+    if isinstance(value, float) and not math.isfinite(value):
+        # TOML can spell these, and no where-to-run key can use them.
+        raise WhereError(f"{value!r} is not a finite number")
     if isinstance(value, float) and value == int(value):
         return f"{value:.1f}"
     return json.dumps(value)

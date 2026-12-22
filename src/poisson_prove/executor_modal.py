@@ -16,6 +16,8 @@ off to ``run_with_mapper``. Core ``poisson_prove`` imports and runs without ``mo
 from __future__ import annotations
 
 import importlib.metadata
+import math
+import numbers
 import os
 import re
 import time
@@ -272,10 +274,39 @@ def wrong_types(table: Mapping[str, Any]) -> str | None:
         fits = {"a whole number": whole, "a number": number, "text": isinstance(value, str)}[kind]
         if not fits:
             return f"{name} must be {kind}, got {value!r}"
+        if kind == "a number" and not math.isfinite(value):
+            return f"{name} must be a finite number, got {value!r}"
     return None
 
 
+#: The options read as whole numbers and as numbers, by ``ModalOptions`` field.
+_WHOLE_OPTIONS = ("concurrency", "batch_size", "infra_retries", "max_rollouts")
+_NUMBER_OPTIONS = ("episode_timeout", "max_cost", "est_seconds_per_episode")
+
+
+def _validate_kinds(options: ModalOptions) -> None:
+    """Each number is one, and finite. ``nan`` compares false with everything, so the range
+    checks below would let it through: an estimate of ``nan`` is over no cap and a cap of ``nan``
+    holds nothing. ``inf`` is a cap that holds nothing and a timeout that never ends. A boolean
+    is an ``int`` to Python and is refused with them."""
+    for name in _WHOLE_OPTIONS:
+        value = getattr(options, name)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+            raise ExecutorError(f"{name} must be a whole number, got {value!r}")
+    for name in _NUMBER_OPTIONS:
+        value = getattr(options, name)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, numbers.Real):
+            raise ExecutorError(f"{name} must be a number, got {value!r}")
+        if not math.isfinite(value):
+            raise ExecutorError(f"{name} must be a finite number, got {value!r}")
+
+
 def _validate_options(options: ModalOptions) -> None:
+    _validate_kinds(options)
     if options.concurrency < 1:
         raise ExecutorError(f"concurrency must be >= 1, got {options.concurrency}")
     if options.batch_size < 1:
@@ -428,6 +459,9 @@ def worker_batch(
     a refused injection raises out of the whole batch rather than producing N episodes that
     quietly measure the control arm twice.
     """
+    if episode_timeout is not None and not math.isfinite(episode_timeout):
+        # ``nan <= 0`` is false: without this a timeout of ``nan`` would run with none.
+        raise ValueError(f"episode_timeout must be a finite number, got {episode_timeout}")
     if episode_timeout is not None and episode_timeout <= 0:
         raise ValueError(f"episode_timeout must be > 0 when given, got {episode_timeout}")
     rollout = _resolve_rollout(import_path)
