@@ -1,0 +1,250 @@
+"""Planning a sweep on a cloud account does not call the rollout.
+
+The plan imports the target from the unpacked bundle in the worker's view (an interpreter of its
+own, the bundle and the venv's packages on its path, an empty environment, connections off this
+machine refused) and checks it takes ``(cfg, seed)``. Job 0 is run in both views, and the two
+compared, only once the sweep is confirmed, before a node is started or the ledger written.
+
+Each rollout here writes one file per call, so "not called" is counted, not inferred.
+
+- **n1** ``--dry-run`` calls nothing, and its ``Worker view:`` line does not say job 0 was run
+- **n2** a sweep refused at the cap calls nothing
+- **n3** a sweep the power check refuses calls nothing
+- **n4** a sweep declined at the question calls nothing
+- **n5** a confirmed sweep runs job 0 twice before anything is started, then the sweep
+- **n6** a confirmed sweep whose job 0 differs between the views is refused after those two calls,
+  with nothing started, written or stored
+- **n7** a target that does not import in the worker's view is refused at the plan, uncalled
+- **n8** a target that does not take ``(cfg, seed)`` in the worker's view is refused, uncalled
+- **n9** a target whose import connects off this machine is refused, and nothing is connected to
+"""
+
+from __future__ import annotations
+
+import io
+import itertools
+import textwrap
+from collections.abc import Iterator
+from pathlib import Path
+import pytest
+from rb_cloud_support import CloudWorld, Done, Pool, cloud_table, world
+
+import poisson_prove.executor_cloud as ec
+from poisson_prove import cli
+
+_N = itertools.count()
+
+HEAD = """
+import os, uuid
+from typing import Any
+
+from poisson_prove.episode import Episode
+
+MARKERS = {markers!r}
+
+
+def _mark() -> None:
+    with open(os.path.join(MARKERS, uuid.uuid4().hex), "w") as fh:
+        fh.write("called")
+"""
+
+PLAIN = """
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+DRIFTS = """
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    seen = os.environ.get("NC_DRIFT_MARKER", "absent-in-the-worker-view")
+    return Episode(outcome="survived", t=1.0, horizon=10.0, meta={"seen": seen})
+"""
+
+HOST_ONLY = """
+if "NC_HOST_ONLY" not in os.environ:
+    raise ImportError("imports only where NC_HOST_ONLY is set")
+
+
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+ONE_PARAMETER = """
+def rollout(cfg: dict[str, Any]) -> Episode:
+    _mark()
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+# 192.0.2.1 is TEST-NET-1 (RFC 5737), which routes nowhere; the plan refuses before a packet is sent.
+CONNECTS = """
+import socket
+
+socket.create_connection(("192.0.2.1", 9), timeout=1)
+
+
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+
+class Terminal(io.StringIO):
+    """Typed answers on a stdin that says it is a terminal, so the question after the plan is asked."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.fixture
+def w(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[CloudWorld]:
+    pool = Pool()
+    try:
+        with world(tmp_path, monkeypatch, pool) as made:
+            monkeypatch.syspath_prepend(str(tmp_path / "pkgs"))
+            yield made
+    finally:
+        pool.stop()
+
+
+def target(w: CloudWorld, body: str) -> tuple[Path, str]:
+    """A package under a name of its own: this process keeps an imported package, so a second
+    one under the same name would bundle the first."""
+    name = f"nc_target_{next(_N)}"
+    markers = w.root / "markers"
+    markers.mkdir(exist_ok=True)
+    package = w.root / "pkgs" / name
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(
+        textwrap.dedent(HEAD.format(markers=str(markers))) + textwrap.dedent(body), encoding="utf-8"
+    )
+    return markers, name
+
+
+def calls(markers: Path) -> int:
+    return len(list(markers.iterdir()))
+
+
+def nothing_started(w: CloudWorld) -> None:
+    assert w.heads() == [] and w.instances() == [], (w.heads(), w.instances())
+    assert "cluster start" not in w.timeline() and "job" not in w.timeline(), w.timeline()
+    assert w.ledger() == [] and w.runs() == [], (w.ledger(), w.runs())
+
+
+def test_n1_a_dry_run_calls_nothing(w: CloudWorld) -> None:
+    markers, name = target(w, PLAIN)
+    w.write_spec(table=cloud_table(packages=[name]))
+    done = w.sweep("--dry-run", target=f"{name}:rollout")
+    assert done.code == 0, done
+    assert calls(markers) == 0
+    line = next(
+        line.strip() for line in done.out.splitlines() if line.strip().startswith("Worker view:")
+    )
+    assert "imports" in line and "matches" not in line, line
+    nothing_started(w)
+
+
+def test_n2_a_sweep_refused_at_the_cap_calls_nothing(w: CloudWorld) -> None:
+    markers, name = target(w, PLAIN)
+    w.write_spec(table=cloud_table(packages=[name], stop_cost=0.001, max_cost=0.001))
+    done = w.sweep(target=f"{name}:rollout")
+    assert done.code == 1, done
+    assert calls(markers) == 0
+    nothing_started(w)
+
+
+def test_n3_a_sweep_the_power_check_refuses_calls_nothing(w: CloudWorld) -> None:
+    markers, name = target(w, PLAIN)
+    w.write_spec(table=cloud_table(packages=[name]))
+    done = w.run("sweep", w.spec.name, "--target", f"{name}:rollout", "--backend", "cloud", "--yes")
+    assert done.code == 1, done
+    assert calls(markers) == 0
+    nothing_started(w)
+
+
+def test_n4_a_sweep_declined_at_the_question_calls_nothing(w: CloudWorld) -> None:
+    markers, name = target(w, PLAIN)
+    w.write_spec(table=cloud_table(packages=[name]))
+    out, err = io.StringIO(), io.StringIO()
+    argv = w.argv(
+        "sweep", w.spec.name, "--target", f"{name}:rollout", "--backend", "cloud", "--max-mde", "1"
+    )
+    code = cli.main(argv, stdout=out, stderr=err, stdin=Terminal("n\n"))
+    assert code == 1, (out.getvalue(), err.getvalue())
+    assert "Proceed?" in err.getvalue() and "nothing was run" in err.getvalue(), err.getvalue()
+    assert calls(markers) == 0
+    nothing_started(w)
+
+
+def test_n5_a_confirmed_sweep_rehearses_job_0_and_then_runs(w: CloudWorld) -> None:
+    markers, name = target(w, PLAIN)
+    w.write_spec(table=cloud_table(packages=[name]))
+    done: Done = w.sweep(target=f"{name}:rollout")
+    assert done.code == 0, done
+    stored = sum(int(run["rows"]) for run in w.runs())
+    assert stored > 0
+    # Job 0 in each of the two views, then every rollout of the sweep.
+    assert calls(markers) == 2 + stored
+
+
+def test_n6_a_confirmed_sweep_whose_job_0_differs_is_refused_with_nothing_started(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NC_DRIFT_MARKER", "host-value-9d2a")
+    markers, name = target(w, DRIFTS)
+    w.write_spec(table=cloud_table(packages=[name]))
+    dry = w.sweep("--dry-run", target=f"{name}:rollout")
+    assert dry.code == 0 and calls(markers) == 0, dry
+    done = w.sweep(target=f"{name}:rollout")
+    assert done.code == 1, done
+    assert "host-value-9d2a" in done.err and "absent-in-the-worker-view" in done.err, done.err
+    assert calls(markers) == 2
+    nothing_started(w)
+
+
+def test_n7_a_target_that_does_not_import_in_the_workers_view_is_refused_at_the_plan(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NC_HOST_ONLY", "1")
+    markers, name = target(w, HOST_ONLY)
+    w.write_spec(table=cloud_table(packages=[name]))
+    for flag in (["--dry-run"], []):
+        done = w.sweep(*flag, target=f"{name}:rollout")
+        assert done.code == 1, (flag, done)
+        assert (
+            "worker's view" in done.err and "imports only where NC_HOST_ONLY is set" in done.err
+        ), done.err
+    assert calls(markers) == 0
+    nothing_started(w)
+
+
+def worker_view(w: CloudWorld, body: str) -> tuple[Path, str]:
+    markers, name = target(w, body)
+    return markers, name
+
+
+def test_n8_a_target_that_does_not_take_cfg_and_seed_in_the_workers_view_is_refused(
+    w: CloudWorld,
+) -> None:
+    markers, name = worker_view(w, ONE_PARAMETER)
+    bundle = ec._build_bundle((name,))
+    with pytest.raises(ec.CloudBackendError, match=r"takes \(cfg\).*\(cfg, seed\)"):
+        ec._worker_view_import(f"{name}:rollout", bundle)
+    assert calls(markers) == 0
+
+
+def test_n8_a_target_that_takes_cfg_and_seed_passes(w: CloudWorld) -> None:
+    markers, name = worker_view(w, PLAIN)
+    ec._worker_view_import(f"{name}:rollout", ec._build_bundle((name,)))
+    with pytest.raises(ec.CloudBackendError, match="no callable"):
+        ec._worker_view_import(f"{name}:missing", ec._build_bundle((name,)))
+    assert calls(markers) == 0
+
+
+def test_n9_a_target_whose_import_connects_off_this_machine_is_refused(w: CloudWorld) -> None:
+    markers, name = worker_view(w, CONNECTS)
+    bundle = ec._build_bundle((name,))
+    with pytest.raises(ec.CloudBackendError, match=r"tried to connect to 192\.0\.2\.1:9"):
+        ec._worker_view_import(f"{name}:rollout", bundle)
+    assert calls(markers) == 0
