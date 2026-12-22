@@ -29,8 +29,21 @@ one. If they carry data you will not store, do not instrument that span.
 
 `input.value` and `output.value` are OpenInference's prompt and answer on a model call, and its
 arguments and result on a tool call. Under `content = false` they are dropped from a span that is a
-model call (its `gen_ai.operation.name`, or OpenInference's span kind, says `llm`) and kept on
-every other span, like the tool attributes above.
+model call and kept on every other span, like the tool attributes above. A model call is a span
+stored with the kind `llm`: its `gen_ai.operation.name` says so, or else OpenInference's span kind
+does, or else MLflow's span type does ([the kind of an imported span](concepts/traces.md#the-kind-of-an-imported-span)).
+
+## MLflow's `mlflow.spanInputs` and `mlflow.spanOutputs`
+
+MLflow's tracing writes a span's input and output in `mlflow.spanInputs` and `mlflow.spanOutputs`:
+the prompt and answer on a model call, the arguments and result on a tool call. They follow the
+same rule. Under `content = false` they are dropped from a span that is a model call, one whose
+`mlflow.spanType` is `CHAT_MODEL` or `LLM`, and kept on every other span.
+
+A span MLflow marks as anything else keeps both keys, and that includes the span of a function you
+trace yourself: if that function takes the user's request and returns the answer, both are stored
+on its span. A model call's token counts (`mlflow.chat.tokenUsage`), its model's name and its tool
+definitions (`mlflow.chat.tools`) are not prompts or answers and are kept.
 
 ## One value's size: `max_observation_bytes`
 

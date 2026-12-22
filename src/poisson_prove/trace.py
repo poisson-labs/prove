@@ -111,7 +111,10 @@ OTEL_SEMCONV_VERSION = "1.42.0"
 #: binds from the first minted value forward: the split's observation keys, the lifted span
 #: fields and the OpenInference content keys are not bumps but the state this value is first
 #: minted against.
-ALIAS_MAP_VERSION: str = "1"
+#:
+#: ``"2"``: ``_VENDOR_KIND_MAPS`` gained MLflow's ``mlflow.spanType``. A trace stamped ``"1"``
+#: stored every span of MLflow's own form as ``other``.
+ALIAS_MAP_VERSION: str = "2"
 
 #: The logprobs surrogate field. An observation value like any other, and a member of
 #: ``OBSERVATION_KEYS``: written here so the name a sweep declares and the name the split routes
@@ -288,10 +291,12 @@ OTEL_KIND_MAP: Mapping[str, str] = MappingProxyType(
 )
 
 #: Conventions that are not OpenTelemetry's but carry most real agent instrumentation. They
-#: decide ``kind`` only when no recognized ``gen_ai.operation.name`` is present. Both keys are
-#: lifted -- the value lands in ``operation`` -- so the ladder reads them from the lifted values,
-#: never from ``attrs``. Values are matched lowercased because the two conventions disagree on
-#: case.
+#: decide ``kind`` only when no recognized ``gen_ai.operation.name`` is present, the first
+#: table that knows the span's value winning. The first two keys are lifted -- the value lands
+#: in ``operation`` -- so the ladder reads them from the lifted values, never from ``attrs``.
+#: MLflow's key is read into ``kind`` and ``operation`` and stays in ``attrs``, so a reader that
+#: saw it there before it was read still does. Values are matched lowercased because the
+#: conventions disagree on case, and MLflow's is JSON text (``"CHAT_MODEL"``).
 _VENDOR_KIND_MAPS: tuple[tuple[str, Mapping[str, str]], ...] = (
     (
         "openinference.span.kind",
@@ -311,7 +316,31 @@ _VENDOR_KIND_MAPS: tuple[tuple[str, Mapping[str, str]], ...] = (
         "traceloop.span.kind",
         MappingProxyType({"tool": "tool", "agent": "agent", "workflow": "agent", "task": "agent"}),
     ),
+    (
+        # Each of MLflow's span types under the kind the two tables above give the same word.
+        # The types with no row (UNKNOWN, PARSER, MEMORY, GUARDRAIL, EVALUATOR, an app's own)
+        # claim no kind.
+        "mlflow.spanType",
+        MappingProxyType(
+            {
+                "llm": "llm",
+                "chat_model": "llm",
+                "tool": "tool",
+                "retriever": "retrieval",
+                "embedding": "retrieval",
+                "reranker": "retrieval",
+                "agent": "agent",
+                "chain": "agent",
+                "workflow": "agent",
+                "task": "agent",
+            }
+        ),
+    ),
 )
+
+#: MLflow's own span form says what a span is here, as JSON text: ``"CHAT_MODEL"``, ``"TOOL"``,
+#: ``"UNKNOWN"``. Read into ``kind`` and ``operation``; not one of ``_LIFTED_KEYS``.
+_MLFLOW_SPAN_TYPE = "mlflow.spanType"
 
 _LOG = logging.getLogger(__name__)
 
@@ -1534,18 +1563,49 @@ def _mlflow_token_usage(raw: Any) -> dict[str, int]:
     return counts
 
 
-def _vendor_kind(lifted: Mapping[str, Any]) -> str | None:
-    """The kind a non-OTel convention claims, or None. Never invents a kind for a value
-    outside the tables -- an unknown one falls through to the rest of the ladder.
+def _mlflow_span_type(raw: Any) -> str | None:
+    """MLflow's span type as the word the tables hold: lower case, without its JSON quotes.
 
-    Reads the *lifted* values: both vendor keys are in ``_LIFTED_KEYS`` and have already left
-    ``attrs`` by the time the ladder runs, so passing ``attrs`` here would send every
-    OpenInference and Traceloop span to ``"other"`` with no error.
+    MLflow writes the type as JSON text; a type written bare is read as it stands. A value that
+    is not text, text that opens a JSON string and is not one, and an empty type all read as
+    None: a type that cannot be read is never an error.
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if text.startswith('"'):
+        try:
+            decoded = json.loads(text)
+        except ValueError:
+            return None
+        if not isinstance(decoded, str):
+            return None
+        text = decoded.strip()
+    return text.lower() or None
+
+
+def _vendor_word(key: str, value: Any) -> str | None:
+    """One vendor kind attribute's value as its table spells it, or None when it is not text."""
+    if key == _MLFLOW_SPAN_TYPE:
+        return _mlflow_span_type(value)
+    return value.strip().lower() if isinstance(value, str) else None
+
+
+def _vendor_kind(values: Mapping[str, Any]) -> str | None:
+    """The kind a non-OTel convention claims, or None. Never invents a kind for a value
+    outside the tables -- an unknown one falls through to the next table, and then to the rest
+    of the ladder.
+
+    ``values`` holds each vendor key's value under the key. For a span being read that is the
+    *lifted* values plus MLflow's type: the first two vendor keys are in ``_LIFTED_KEYS`` and
+    have already left ``attrs`` by the time the ladder runs, so passing ``attrs`` alone would
+    send every OpenInference and Traceloop span to ``"other"`` with no error. Looked up key by
+    key, never iterated, so a live span's attributes are safe to pass.
     """
     for key, table in _VENDOR_KIND_MAPS:
-        value = lifted.get(key)
-        if isinstance(value, str):
-            kind = table.get(value.strip().lower())
+        word = _vendor_word(key, values.get(key))
+        if word is not None:
+            kind = table.get(word)
             if kind is not None:
                 return kind
     return None
@@ -1572,6 +1632,8 @@ def _otel_span(raw: Mapping[str, Any], inherited: Mapping[str, Any]) -> Span:
             continue  # the source spelled the current prefix too; the retired one loses
         attrs[current] = value
     lifted = {key: attrs.pop(key, None) for key in _LIFTED_KEYS}
+    # Read for the kind and the operation beside the lifted values, and left in attrs.
+    lifted[_MLFLOW_SPAN_TYPE] = attrs.get(_MLFLOW_SPAN_TYPE)
     source_id = _first(raw, "spanId", "span_id")
     label = source_id if isinstance(source_id, str) and source_id else "<no id>"
 
@@ -1647,12 +1709,13 @@ def _carried_str(label: str, key: str, value: Any) -> str | None:
 
 def _operation(lifted: Mapping[str, Any]) -> str | None:
     """The source operation name, verbatim but for ``strip().lower()``: the GenAI key when
-    present, else OpenInference's span kind, else Traceloop's. Held to no vocabulary."""
+    present, else OpenInference's span kind, else Traceloop's, else MLflow's span type without
+    its JSON quotes. Held to no vocabulary."""
     for key in ("gen_ai.operation.name", "openinference.span.kind", "traceloop.span.kind"):
         value = lifted[key]
         if value is not None:
             return str(value).strip().lower()
-    return None
+    return _mlflow_span_type(lifted[_MLFLOW_SPAN_TYPE])
 
 
 def _step_name(label: str, lifted: Mapping[str, Any]) -> str | None:

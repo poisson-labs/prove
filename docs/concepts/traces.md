@@ -91,6 +91,28 @@ each episode. Every span is stamped with the run's id and the episode's (`poisso
 Nothing is sent anywhere: the spans go to the local store and nowhere else.
 [What capture stores](../what-capture-stores.md) has the exact rules.
 
+## The kind of an imported span
+
+A span you record has the kind you give it. A span that `[capture]` or `from_otel` reads gets one
+of the same seven kinds from what the span says of itself. Four attributes are tried in this
+order, and the first whose value names a kind decides:
+
+| Attribute | Written by | Values and the kind each names |
+|---|---|---|
+| `gen_ai.operation.name` | OpenTelemetry's GenAI conventions | `chat`, `text_completion`, `generate_content` and `fetch_response` are `llm`; `execute_tool` is `tool`; `retrieval` and `embeddings` are `retrieval`; `invoke_agent`, `create_agent`, `invoke_workflow`, `plan` and `execute_task` are `agent` |
+| `openinference.span.kind` | OpenInference | `LLM` is `llm`; `TOOL` is `tool`; `RETRIEVER`, `EMBEDDING` and `RERANKER` are `retrieval`; `AGENT` and `CHAIN` are `agent` |
+| `traceloop.span.kind` | OpenLLMetry | `tool` is `tool`; `agent`, `workflow` and `task` are `agent` |
+| `mlflow.spanType` | MLflow's tracing | `CHAT_MODEL` and `LLM` are `llm`; `TOOL` is `tool`; `RETRIEVER`, `EMBEDDING` and `RERANKER` are `retrieval`; `AGENT`, `CHAIN`, `WORKFLOW` and `TASK` are `agent` |
+
+The last three are read in any case, and MLflow's with or without the JSON quotes it writes
+(`"CHAT_MODEL"`). A value not listed names no kind, MLflow's `UNKNOWN`, `PARSER`, `MEMORY`,
+`GUARDRAIL` and `EVALUATOR` among them, and the next attribute is tried. A span that none of the
+four names is `db` when it carries `db.system`, `http` when it carries `http.request.method` or
+`url.full`, and `other` otherwise.
+
+The span's `operation` is the value of the first of the four it carries, in lower case (MLflow's
+without its quotes), whether or not that value names a kind. `mlflow.spanType` stays in the span's attributes as it was written.
+
 ## Where traces show
 
 `poisson-prove sweep --try` reads the trace the one call returned in `meta["trace"]` and counts
