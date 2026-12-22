@@ -2722,8 +2722,10 @@ def _cost_phrase(block: str, as_is: str = "") -> str:
 def _reprinted(line: str, as_is: str = "") -> str:
     """A plan line the look's way; an account number is given back as it is, and so is the
     agent's part of the ``Cost:`` line, ``as_is``, which ``_cost`` has already spelled: the
-    declared rate and the basis are the person's, printed as the spec writes them."""
-    if line.startswith("Account: "):
+    declared rate and the basis are the person's, printed as the spec writes them. The
+    ``Bundle:`` line is given back as built too: its commit ids and its digest are ids, and one
+    made of digits only is not a count to group with commas."""
+    if line.startswith(("Account: ", "Bundle: ")):
         return line
     if as_is and line.startswith("Cost: ") and line.endswith(as_is):
         return _look.reprint(line[: -len(as_is)]) + as_is

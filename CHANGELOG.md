@@ -120,6 +120,10 @@ All notable changes to Poisson Prove are written here. The format follows
   and answer: `mlflow.spanInputs` and `mlflow.spanOutputs` are dropped from a span stored as
   `llm`, as OpenInference's `input.value` and `output.value` are. Every other span keeps them.
   ([#167](https://github.com/poisson-labs/prove/issues/167))
+- The cloud plan's `Bundle:` line prints a commit id and the bundle's digest as they are. One
+  made of digits only was printed as a count, with thousands separators and without its leading
+  zeros (`sha256 923,490,847,653…`, `(1,234,567)`); about 1 line in 25 was affected, nearly all
+  through the commit id. The bundle and its recorded digest were never wrong.
 
 ## 0.7.3 — 2026-12-16
 
