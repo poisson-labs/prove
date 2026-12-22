@@ -85,6 +85,7 @@ from poisson_prove.executor_modal import (
     run_with_mapper,
 )
 from poisson_prove.store import Store
+from poisson_prove.trace import Trace
 
 __all__ = [
     "CloudBackendError",
@@ -743,12 +744,47 @@ reply.flush()
 """
 
 
+#: What two calls of one rollout never share in a span: its ids, its clock readings and, between
+#: this machine and the unpacked bundle, the file its code was loaded from.
+_SPAN_VARIES = frozenset({"span_id", "parent_id", "start_ns", "end_ns"})
+_ATTRS_VARY = frozenset({"otel.trace_id"})
+
+
+def _steady_trace(trace: Any) -> Any:
+    """A trace without what differs between any two calls. Each span keeps which span is its
+    parent, by position, and everything it recorded. Anything that is not a trace is returned
+    as it is."""
+    doc = trace.to_dict() if isinstance(trace, Trace) else trace
+    if not isinstance(doc, Mapping) or not isinstance(doc.get("spans"), list):
+        return trace
+    spans = [span for span in doc["spans"] if isinstance(span, Mapping)]
+    if len(spans) != len(doc["spans"]):
+        return trace
+    position = {span.get("span_id"): i for i, span in enumerate(spans)}
+    steady = []
+    for span in spans:
+        kept = {key: value for key, value in span.items() if key not in _SPAN_VARIES}
+        kept["parent"] = position.get(span.get("parent_id"))
+        if isinstance(span.get("code"), Mapping):
+            kept["code"] = {k: v for k, v in span["code"].items() if k != "filepath"}
+        if isinstance(span.get("attrs"), Mapping):
+            kept["attrs"] = {k: v for k, v in span["attrs"].items() if k not in _ATTRS_VARY}
+        steady.append(kept)
+    return {**doc, "spans": steady}
+
+
 def _comparable(result: Result) -> Any:
-    if isinstance(result, str):
-        return ("error", result.strip().splitlines()[-1] if result.strip() else "")
-    if "error" in result:
-        return ("error", str(result["error"]).strip().splitlines()[-1:])
-    return {key: value for key, value in result.items() if key != "wall_time"}
+    """What the two views of job 0 are compared by. An error is its last line, in either shape
+    it comes back in (bare text, or the dict that kept a trace). A result is everything but its
+    wall time and what no two calls share in a trace it kept."""
+    if isinstance(result, str) or "error" in result:
+        text = result if isinstance(result, str) else str(result["error"])
+        return ("error", text.strip().splitlines()[-1] if text.strip() else "")
+    kept = {key: value for key, value in result.items() if key != "wall_time"}
+    meta = kept.get("meta")
+    if isinstance(meta, Mapping) and "trace" in meta:
+        kept["meta"] = {**meta, "trace": _steady_trace(meta["trace"])}
+    return kept
 
 
 def _rehearse(p: Plan, import_path: str, bundle: _Bundle, options: CloudOptions) -> tuple[Any, Any]:
