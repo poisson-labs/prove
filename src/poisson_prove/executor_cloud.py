@@ -958,6 +958,10 @@ def _comparable(result: Result) -> Any:
     return kept
 
 
+#: How long one view's call of job 0 may take before the rehearsal is refused.
+_REHEARSAL_LIMIT_S = 600
+
+
 def _rehearse(p: Plan, import_path: str, bundle: _Bundle, options: CloudOptions) -> tuple[Any, Any]:
     """Job 0 twice: in this machine's view, and in the worker's. Each runs in an interpreter
     started for it, so nothing is armed in this process. This machine's view is a plain
@@ -999,9 +1003,19 @@ def _rehearsal_run(
 ) -> Result:
     # In a session of its own, as every other process the plan starts: a stop of the sweep
     # ends the rehearsal together with whatever the rollout started.
-    done = _session.run(
-        argv, input=pickle.dumps(dict(request)), capture_output=True, env=env, cwd=cwd, timeout=600
-    )
+    try:
+        done = _session.run(
+            argv,
+            input=pickle.dumps(dict(request)),
+            capture_output=True,
+            env=env,
+            cwd=cwd,
+            timeout=_REHEARSAL_LIMIT_S,
+        )
+    except subprocess.TimeoutExpired:
+        raise CloudBackendError(
+            f"the rehearsal of job 0 in {view} took over {_REHEARSAL_LIMIT_S} s"
+        ) from None
     if done.returncode != 0 or not done.stdout:
         raise CloudBackendError(
             f"the rehearsal of job 0 in {view} failed to run:\n"

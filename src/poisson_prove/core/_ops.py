@@ -3993,6 +3993,13 @@ def start(
     summary: RunSummary
     stopped_by_cancel = False
     cluster: dict[str, Any] = {}
+    if p.backend == "cloud" and p.resumed:
+        # A resumed run is already in the store, so a refusal below would be told as a run that
+        # stopped. The rehearsal comes before anything of the resume is written: a job 0 that
+        # differs is refused as it is on a new run, with the run and its log as they were.
+        assert plan.cloud is not None
+        with _folder_first(o.get("spec_folder") or os.getcwd()):
+            rehearse_cloud(p, plan.target, plan.cloud)
     try:
         if p.resumed:
             before = _resume_before(st, p)
@@ -4018,8 +4025,9 @@ def start(
                     on_event(Event("cluster", detail))
 
             with _folder_first(o.get("spec_folder") or os.getcwd()):
-                # The sweep is confirmed and nothing is started: job 0 in both views, compared.
-                rehearse_cloud(p, plan.target, plan.cloud)
+                if not p.resumed:
+                    # The sweep is confirmed and nothing is started: job 0 in both views, compared.
+                    rehearse_cloud(p, plan.target, plan.cloud)
                 summary = run_cloud(
                     p,
                     plan.target,

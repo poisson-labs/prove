@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import io
 import itertools
+import subprocess
 import textwrap
 from collections.abc import Iterator
 from pathlib import Path
@@ -200,6 +201,53 @@ def test_n6_a_confirmed_sweep_whose_job_0_differs_is_refused_with_nothing_starte
     assert done.code == 1, done
     assert "host-value-9d2a" in done.err and "absent-in-the-worker-view" in done.err, done.err
     assert calls(markers) == 2
+    nothing_started(w)
+
+
+def test_n6_a_resume_whose_job_0_differs_is_refused_with_nothing_of_the_resume_written(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A resumed run is already in the store. The rehearsal still comes before anything of the
+    resume is written, so a job 0 that differs is a refusal (exit 1, nothing on stdout) and not a
+    run that stopped (exit 3, a document, lines added to the run's log)."""
+    markers, name = target(w, DRIFTS)
+    w.write_spec(table=cloud_table(packages=[name]))
+    first = w.sweep("--max-rollouts", "1", target=f"{name}:rollout")
+    (run,) = w.runs()
+    assert int(run["rows"]) >= 1 and run["status"] == "partial", (first, run)
+    log = w.store / str(run["run_id"]) / "events.jsonl"
+    before, called, started = log.read_bytes(), calls(markers), w.timeline()
+    monkeypatch.setenv("NC_DRIFT_MARKER", "host-value-9d2a")
+    done = w.sweep("--resume", "--json", target=f"{name}:rollout")
+    assert done.code == 1, done
+    assert done.out == "", done.out
+    assert "job 0 differs" in done.err and "host-value-9d2a" in done.err, done.err
+    assert log.read_bytes() == before
+    assert calls(markers) == called + 2
+    assert w.timeline() == started, w.timeline()
+    assert [int(r["rows"]) for r in w.runs()] == [int(run["rows"])]
+
+
+def test_n6_a_rehearsal_that_runs_past_its_limit_is_refused(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Job 0 that does not come back in a view within the limit is a refusal Prove names (exit 1),
+    as an import that does not come back is, and not an unexpected failure (exit 3)."""
+    markers, name = target(w, PLAIN)
+    w.write_spec(table=cloud_table(packages=[name]))
+    real = ec._session.run
+
+    def slow(argv: list[str], **kwargs: object) -> object:
+        if ec._REHEARSAL in argv:
+            raise subprocess.TimeoutExpired(argv, 600)
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(ec._session, "run", slow)
+    done = w.sweep("--json", target=f"{name}:rollout")
+    assert done.code == 1, done
+    assert done.out == "", done.out
+    assert "the rehearsal of job 0 in this machine's view took over 600 s" in done.err, done.err
+    assert calls(markers) == 0
     nothing_started(w)
 
 
