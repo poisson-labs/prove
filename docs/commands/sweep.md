@@ -164,7 +164,10 @@ examples:
   when the sweep is stopped; a terminal's Ctrl-C reaches Prove and not the episode. One that ends
   without reporting (killed, or a crash in native code) is stored as one errored episode and the
   sweep goes on. With `--try` it is how long the one call may take, 300 s when it is not given.
-- `--max-rollouts N` stops after `N` rollouts and leaves the run partial, to resume later.
+- `--max-rollouts N` stops after `N` rollouts and leaves the run partial, to resume later. On
+  every backend the sweep runs `N` rollouts and no more: on Modal and a cloud account the last
+  batch is cut to what is left of `N`. The plan's cost is for those `N`: the compute estimate
+  and, with `[cost]`, your agent's calls.
 - `--batch-size N` is how many rows are written to the store at a time; a stopped run keeps every
   whole batch.
 - `--max-mde FRACTION` is the largest smallest-detectable-change you accept, 0.200 by default: the
@@ -181,7 +184,10 @@ examples:
 - `--dry-run` prints the plan and stops. It checks the spec, imports the rollout in a process of
   its own with the network blocked, and checks it takes `(cfg, seed)`, without calling it. On
   Modal the rollout's module is imported only in the container; the package it sits in is
-  imported here the same way, by the sweep as by its dry run.
+  imported here the same way, by the sweep as by its dry run. On a cloud account the plan also
+  imports the rollout from the bundle it would send, as a worker would (see
+  [Backends](../backends.md#what-is-checked-before-anything-starts)), and does not call it
+  either: a dry run, a sweep that is refused and a sweep declined at its question call nothing.
 - `--try` calls the rollout once, for real, on this machine, on the spec's first condition, and
   says how the call ended. It stores nothing. See [The trial call](#the-trial-call---try).
 - `--config JSON` and `--seed N`, with `--try`, name the one case to call: the condition, as a

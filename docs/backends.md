@@ -147,7 +147,13 @@ plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on modal, unknown (
 Episodes that hit an infrastructure failure after their retries are recorded as such, apart from
 your agent's own errors. When no rollout of the first batch to come back has an outcome, the sweep
 stops there, with exit 3, and does not pay for the rest. A sweep stopped part way by
-`--max-rollouts` or Ctrl-C is resumed with `sweep --resume`, as a local one is.
+`--max-rollouts` or Ctrl-C is resumed with `sweep --resume`, as a local one is. `--max-rollouts N`
+runs `N` rollouts and no more, here and on a cloud account: the last batch is cut to what is left
+of `N`, and the plan prices `N` rollouts.
+
+A number in the `[modal]` table, or given for it on the command line, must be finite: `max_cost`,
+`est_seconds_per_episode` and `episode_timeout` set to `nan` or `inf` are refused when the sweep
+is planned, as the `[cloud]` table's are. A cap that is not a number could not refuse anything.
 
 ## Your cloud account
 
@@ -230,6 +236,24 @@ Prove stores no cloud secret and asks for none: it reaches your account only thr
 CLI's own sign-in on this machine. An account's spend limit with its early controls on (such as
 "Stop new resource launches") can stop new launches after a heavy day of sweeps; Prove then says
 that a policy on the account, such as a spend limit, does not allow starting instances.
+
+The plan also builds the bundle a worker would get and imports your rollout from it the way a
+worker would: in an interpreter of its own, with the unpacked bundle and this environment's
+installed packages on its path, an empty environment, and connections that leave this machine
+refused. It checks the rollout takes `(cfg, seed)` and does not call it, so a dry run, a refused
+sweep and a sweep declined at its question call nothing. A module the bundle lacks, an import
+that needs a variable only this machine sets, and an import that tries to connect are refused
+there (exit 1, reason `target`).
+
+Once the sweep is confirmed, and before a node is started or the ledger written, Prove runs the
+first rollout twice on this machine: once as this machine sees it, with this machine's
+environment, and once as a worker would. If the two results differ the sweep is refused (exit 1)
+and both are printed. Those are two real calls of your rollout: an agent that charges per call
+charges for them, they are not stored, and neither `max_cost` nor `[cost]` counts them. The
+comparison leaves out the wall time and, in a trace the rollout kept, span ids, times and the
+file the code was loaded from; anything else that differs between two calls of the same rollout,
+such as a live model's reply kept in `meta`, is a difference. A worker gets none of this
+machine's environment, so a rollout that reads a key from it differs too.
 
 ### What Prove starts and stops
 
