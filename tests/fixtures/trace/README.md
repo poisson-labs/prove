@@ -47,4 +47,6 @@ reader maps each to `poisson_prove.` with the same name after it.
   change: the folder the capture ran in, which 150 source-file attributes name, is written `/srv/trace-fixture/`.
   The script that captured it is `capture.py` in that folder. 88 spans, 42 of them model calls that carry their token
   counts as JSON text in `mlflow.chat.tokenUsage` (6372 input and 666 output tokens in all) and none under
-  `gen_ai.usage.*`. Used by `tests/test_mlflow_token_usage.py`.
+  `gen_ai.usage.*`. Each span says what it is in `mlflow.spanType` alone (44 `"CHAT_MODEL"`, 28 `"TOOL"`,
+  16 `"UNKNOWN"`), and carries its input in `mlflow.spanInputs` (all 88) and its output in
+  `mlflow.spanOutputs` (74). Used by `tests/test_mlflow_token_usage.py` and `tests/test_mlflow_span_kinds.py`.
