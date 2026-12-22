@@ -4,6 +4,123 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.7.4 — 2026-12-22
+
+### Added
+
+- Under `--method logrank_bh`, a condition whose two runs differ much in size now says that the
+  level its verdict was counted at is approximate. The line: the larger run has 5 or more times
+  the smaller run's episodes with an outcome, or the smaller has 10 or fewer and the larger at
+  least twice as many. `diff` and `check` print a `log-rank level` line naming each such
+  condition; `report`, `serve` and a saved comparison carry the same line. In `diff --json` and
+  `check --json` each such condition's cells carry `holm_one_sided_note` with `approximate level`
+  (null on every other cell), and the comparison carries `n_approximate_level`, the count of those
+  cells. Both keys are new and optional within `poisson-prove.diff/1` and `poisson-prove.check/1`.
+  No number, verdict word or exit code changes.
+
+### Changed
+
+- `docs/concepts/what-the-statistics-claim.md` and the `check` page now say that the log-rank
+  verdict's level is approximate when the runs differ much in size, with the measured worst case:
+  with nothing changed, 18 conditions and q 0.05, at least one false alarm in up to 18% of
+  comparisons against the 5% stated. They name the sizes the measurement tried and those it did
+  not, and say that Fisher's printed promise held in every case tried and that the paired test
+  uses exact one-sided tails. No caveat is added to Fisher or paired rows.
+- A confirmed sweep on a cloud account runs the first rollout twice on this machine, once in each
+  view, after the confirmation and before a node starts; a difference is refused with exit 1. The
+  plan's `Worker view:` line says so. These two calls are real calls, are not stored, and are not
+  counted by `max_cost` or `[cost]`. ([#175](https://github.com/poisson-labs/prove/issues/175))
+- `ALIAS_MAP_VERSION` is `"2"`: the vendor kind tables gained `mlflow.spanType`. A trace stamped
+  `"1"` stored MLflow's spans as `other`. Runs already stored are not rewritten.
+- The docs say that a group's limit (`group MDE`, held against `--max-group-mde`) is an upper
+  bound, cautious by about 40% on the designs measured: a change of the printed size was counted
+  about 99% of the time, not 80%, and a change about 0.7 of it 80% of the time. No printed number,
+  label or code changes.
+- The README and the quickstart say before the install line that Prove needs Python 3.11 or
+  later, and to check with `python3 --version`.
+  ([#139](https://github.com/poisson-labs/prove/issues/139))
+- `docs/backends.md` says that Burla, the cluster software the `cloud` extra installs, is under
+  the Functional Source License, which is not an open source licence. `NOTICE` has said so since
+  0.7.2.
+
+### Fixed
+
+- `sweep --max-rollouts N` on Modal and a cloud account runs N rollouts and no more. It ran whole
+  batches past N (up to 63 on Modal's default batch, 255 on the cloud's), none of them in the
+  estimate or under `max_cost`, and ended complete when N fell inside the last batch. The run now
+  ends partial with `stopped_by` `max_rollouts` and exit 3, as on this machine, and the compute
+  estimate prices the rollouts that will run.
+  ([#173](https://github.com/poisson-labs/prove/issues/173))
+- A `[modal]` number that is not finite is refused when the sweep is planned: `max_cost`,
+  `est_seconds_per_episode` and `episode_timeout` set to `nan` or `inf`, in the spec or on the
+  command line. `--est-seconds nan` used to pass a `--max-cost` cap. `where --max-cost inf` exits 2
+  instead of crashing. ([#172](https://github.com/poisson-labs/prove/issues/172))
+- Planning a sweep on a cloud account no longer calls the rollout. The plan ran the first rollout
+  twice on this machine, with this machine's environment and network, under `--dry-run`, before
+  the cap and the power check, and before the question. It now imports the rollout from the
+  bundle as a worker would, with the network blocked, and checks it takes `(cfg, seed)`.
+  ([#175](https://github.com/poisson-labs/prove/issues/175))
+- A cloud sweep no longer refuses a rollout that keeps a trace: the comparison of the first
+  rollout between this machine and a worker's view leaves out span ids, times and the file the
+  code was loaded from. ([#175](https://github.com/poisson-labs/prove/issues/175))
+- `where` no longer says Modal is `signed in, ready` on a machine without the `modal` extra. It
+  says not ready and gives the install line.
+  ([#174](https://github.com/poisson-labs/prove/issues/174))
+- A command whose output pipe is closed, as in `poisson-prove check ... | head -1`, exits with the
+  code it would have had: a failed check 4, a refusal 1, a wrong command line 2, a stopped or
+  failed sweep 3. It exited 0 before, whatever the result, unless it was interrupted. What would
+  have been printed to the closed stream is dropped and the command runs to its end: a sweep whose
+  stderr reader had gone used to end at its first line, often before any rollout ran, and exit 0.
+  A `BrokenPipeError` from anywhere else is an unexpected failure, exit 3.
+  ([#144](https://github.com/poisson-labs/prove/issues/144))
+- A sweep that fails on an unexpected error, a target that calls `sys.exit` among them, prints
+  `failed  N of M rollouts kept in run "..." (partial)` and the `next:` command that resumes it
+  without `--json` too, once its run was written, and its `error:` line ends with the run's id
+  after the errors log, with `--json` or without. Before, only the `--json` document named the run
+  and what was kept. ([#145](https://github.com/poisson-labs/prove/issues/145))
+- `sweep --store PATH` with `PATH` an existing file, a path under a file, or a folder that cannot
+  be written (or, for a store not made yet, the nearest folder above it) is refused while the
+  sweep is planned: exit 1, nothing written, one `error:` line that names the path, reason `store`
+  in a dry run's document, from `--dry-run`, `--try` and the sweep alike. Before, the dry run
+  printed the plan and the sweep ended as an unexpected failure, exit 3 (`NotADirectoryError` or
+  `PermissionError`), before any rollout was called. The two permission checks read the folder's
+  mode and write nothing; on Windows and as root they pass.
+  ([#141](https://github.com/poisson-labs/prove/issues/141))
+- A stop signal (Ctrl-C, SIGTERM or SIGHUP) that came in the instant Prove was waiting on the
+  process of `sweep --dry-run`'s import check or of `sweep --try`'s call no longer hangs the
+  command. It printed nothing and did not exit, and a further signal was only noted; it now exits
+  130 with its stop document, as a stop at any other moment does.
+  ([#157](https://github.com/poisson-labs/prove/issues/157))
+- A dashboard rebuild keeps Trace's pages. `poisson-prove ui`, and the refresh `sweep`,
+  `diff --save` and `check --save` do, replaced `.poisson/ui/` whole, so pages Trace had written
+  into `.poisson/ui/trace/` on the same store were deleted. The folder is now left as it was, a
+  store without one gets none, and a build that fails or is stopped part-way loses nothing in it.
+  `docs/stability.md` and `docs/artifact-format.md` name the folder as kept and not Prove's to
+  write; nothing else under `ui/` that Prove did not build is kept.
+  ([#165](https://github.com/poisson-labs/prove/issues/165))
+- A span MLflow exports in its default form now keeps its token counts. MLflow writes a model
+  call's counts as JSON text in `mlflow.chat.tokenUsage` and no `gen_ai.usage.*` attribute, and
+  `from_otel` read only the latter, so those spans, and every span `[capture]` took from an app
+  traced with MLflow, were stored with no `tokens`. `from_otel` now reads `input_tokens` and
+  `output_tokens` from that text. A `gen_ai.usage.*` count on the same span is read first. Text
+  that is not a JSON object, or a count that is not a whole number of zero or more, gives no
+  count. The attribute stays in `attrs`.
+  ([#164](https://github.com/poisson-labs/prove/issues/164))
+- A span MLflow exports in its default form is now stored as what it is. MLflow says a span's
+  type in `mlflow.spanType` and writes no `gen_ai.operation.name`, and `from_otel` read a kind
+  from the latter and from OpenInference's and Traceloop's kind attributes only, so every such
+  span, and every span `[capture]` took from an app traced with MLflow, was stored as `other`:
+  `sweep --try` reported no model calls, and a reader that sums tokens over the `llm` spans of a
+  stored run read none. `from_otel` now reads `mlflow.spanType` after the other two: `CHAT_MODEL`
+  and `LLM` are `llm`, `TOOL` is `tool`, `RETRIEVER`, `EMBEDDING` and `RERANKER` are `retrieval`,
+  `AGENT`, `CHAIN`, `WORKFLOW` and `TASK` are `agent`, and any other type leaves the span as it
+  was. The type is also the span's `operation` when no other convention names one. The attribute
+  stays in `attrs`. ([#166](https://github.com/poisson-labs/prove/issues/166))
+- With `[capture]`'s `content = false`, a model call traced by MLflow no longer stores its prompt
+  and answer: `mlflow.spanInputs` and `mlflow.spanOutputs` are dropped from a span stored as
+  `llm`, as OpenInference's `input.value` and `output.value` are. Every other span keeps them.
+  ([#167](https://github.com/poisson-labs/prove/issues/167))
+
 ## 0.7.3 — 2026-12-16
 
 ### Fixed
