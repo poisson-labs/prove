@@ -433,11 +433,15 @@ before the lists were closed, and are not a `/2`.
 These four commands end in no other code, and each code keeps its meaning within `/1`. With
 `--json` or without, the code is the same, and it is the same whether or not anything reads the
 output: when the program reading stdout or stderr has gone (`poisson-prove check ... | head -1`),
-what would have been printed there is dropped, the command goes on to the end it would have had,
+what Prove would have printed there is dropped, the command goes on to the end it would have had,
 and it exits with that ending's code, nothing said about the closed pipe. A failed check still
 exits 4 and a sweep whose reader has gone still runs every rollout. (0.7.3 and before exited 0
 into a closed pipe, whatever the result, unless the command was interrupted; and a sweep whose
-stderr reader had gone ended at its first line there, often before any rollout ran.)
+stderr reader had gone ended at its first line there, often before any rollout ran.) This covers
+what Prove prints, not what the target prints: a target's own `print` to a stream whose reader
+has gone raises `BrokenPipeError` in the target. In a rollout that is an errored episode, and at
+import it is a target whose import failed, so a sweep of a target that prints can end otherwise
+than it would have with its output read.
 
 | Command | `0` | `1` | `2` | `3` | `4` | `130` |
 |---|---|---|---|---|---|---|
@@ -457,26 +461,34 @@ stderr.
 
 Two endings of exit 1 can follow a call of the rollout. One is that `failed` ending: the
 one call of `sweep --try` was made, and a target that charges per call has charged for it. The
-other is a confirmed sweep on a cloud account whose first rollout differs between this machine
-and a worker's view: once the sweep is confirmed (`--yes`, or yes at its question), and before a
-node starts, the first rollout is called twice on this machine, and a sweep whose two results
-differ is refused with exit 1 and nothing on stdout. Planning a cloud sweep calls nothing: its
-dry run, any refusal before the confirmation and a no at the question leave the rollout
-uncalled. `failed`
+other is a confirmed sweep on a cloud account that is refused at its rehearsal: once the sweep is
+confirmed (`--yes`, or yes at its question), and before a node starts, the first rollout is
+called twice on this machine, as this machine sees it and as a worker would. The sweep is
+refused with exit 1 and nothing on stdout when the two results differ (the `error:` line on
+stderr starts `job 0 differs`), when the call does not come back as a result in one of the views
+because it ended its process or ran past 600 seconds (`the rehearsal of job 0`), or when it could
+not be run there (`job 0 does not run in`). In each case the rollout may have been called once
+or twice. A resumed sweep is rehearsed and refused the same way, before anything of the resume
+is written. Planning a cloud sweep calls nothing: its dry run, any refusal before the
+confirmation and a no at the question leave the rollout uncalled. `failed`
 is also printed when the call's own process could not import the target (the import raised, ran out
 of time or ended the process), before the rollout was called. The target is imported once before
 that, to check it, and one whose import fails there is refused, with stdout empty. So a script must
 not retry `sweep --try` on exit 1 blindly. Under `--json` it can tell the cases apart first:
 `failed` with `call.during` `call` means the rollout was called, and with `call.during` `import`
 that it was not; `failed` with `call.ended` `exited` (its `during` null) does not say which.
-`refused`, or nothing on stdout, means the rollout was not called, but for that one refusal of
-a confirmed cloud sweep, whose `error:` line on stderr starts `job 0 differs`. `failed` with exit 3 is a sweep
-that failed after work started: it has `stopped_by` `error` and no `call`.
+`refused`, or nothing on stdout, means the rollout was not called, but for those refusals of a
+confirmed cloud sweep, whose `error:` line on stderr starts `job 0 differs`, `the rehearsal of
+job 0` or `job 0 does not run in`. `failed` with exit 3 is a sweep that failed after work
+started: it has `stopped_by` `error` and no `call`.
 
-Not calling the rollout is not the same as spending nothing. A sweep on this machine, without
-`--dry-run` or `--try` (which import the target with the network blocked), imports the target's
-module before the power gate, `--max-cost` and its question, so code the module runs
-when it is imported has run, and may have paid for a call, before any of them refuses.
+Not calling the rollout is not the same as spending nothing. A sweep on this machine or on a
+cloud account, without `--dry-run` or `--try` (which import the target with the network
+blocked), imports the target's module in Prove's own process, with this machine's environment
+and network, before the power gate, `--max-cost` and its question, so code the module runs
+when it is imported has run, and may have paid for a call, before any of them refuses. On a
+cloud account that import also comes before the import in a worker's view, which blocks the
+network.
 
 A sweep's exit 3 and its exit 130 after work started print one document under `--json`. Its
 verdict is `stopped` for a stop and `failed` for an error, and `stopped_by` says which case it

@@ -245,10 +245,18 @@ sweep and a sweep declined at its question call nothing. A module the bundle lac
 that needs a variable only this machine sets, and an import that tries to connect are refused
 there (exit 1, reason `target`).
 
+A sweep without `--dry-run` imports the target's module once before that check, in Prove's own
+process, as a sweep on this machine does: with this machine's environment and with the network
+open. Code the module runs when it is imported has run there before the check in a worker's
+view, the cap, the power check and the question. Under `--dry-run` that first import has the
+network blocked too.
+
 Once the sweep is confirmed, and before a node is started or the ledger written, Prove runs the
 first rollout twice on this machine: once as this machine sees it, with this machine's
 environment, and once as a worker would. If the two results differ the sweep is refused (exit 1)
-and both are printed. Those are two real calls of your rollout: an agent that charges per call
+and both are printed; it is refused the same way when the call ends its process, runs past 600
+seconds or cannot be run in one of the views. A `sweep --resume` is rehearsed before anything of
+the resume is written, so its refusal leaves the run and its log as they were. Those are two real calls of your rollout: an agent that charges per call
 charges for them, they are not stored, and neither `max_cost` nor `[cost]` counts them. The
 comparison leaves out the wall time and, in a trace the rollout kept, span ids, times and the
 file the code was loaded from; anything else that differs between two calls of the same rollout,
