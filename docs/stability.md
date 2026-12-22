@@ -710,6 +710,11 @@ On an imported span, also:
   `poisson_prove.error_type`. On a span with an error status it is read into `error` as that row
   says.
 - `openinference.span.kind` of `GUARDRAIL`, in any case, sets `gate` to `emitted`.
+- `mlflow.spanType`, the JSON text MLflow's own span form says a span's type in, is read into
+  `kind` and `operation` after `openinference.span.kind` and `traceloop.span.kind`: `CHAT_MODEL`
+  and `LLM` are `llm`, `TOOL` is `tool`, `RETRIEVER`, `EMBEDDING` and `RERANKER` are `retrieval`,
+  `AGENT`, `CHAIN`, `WORKFLOW` and `TASK` are `agent`; any other type names no kind. The key stays
+  in `attrs`.
 - `mlflow.chat.tokenUsage`, the JSON text MLflow's own span form writes a model call's token
   counts in, is read into `tokens`: its `input_tokens` as `in` and its `output_tokens` as `out`,
   each only where the span gives no `gen_ai.usage.*` count for it. Text that is not a JSON object,
@@ -721,7 +726,8 @@ On an imported span, also:
   `gen_ai.output.messages`, the bare keys `gen_ai.prompt`, `gen_ai.completion`,
   `traceloop.entity.input`, `traceloop.entity.output`, `llm.input_messages` and
   `llm.output_messages` with every key under each of them, and on a model call `input.value` and
-  `output.value` (`CONTENT_KEYS`; [What capture stores](what-capture-stores.md)).
+  `output.value`, `mlflow.spanInputs` and `mlflow.spanOutputs` (`CONTENT_KEYS`;
+  [What capture stores](what-capture-stores.md)).
 
 | Older spelling | Read as |
 |---|---|

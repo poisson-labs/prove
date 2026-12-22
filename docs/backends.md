@@ -333,7 +333,10 @@ the variable is unset), beside the cluster software's log.
 ### What leaves this machine
 
 The cluster software is Burla, and the extra pins it to the one version Prove runs
-(`burla==1.8.4`). On a cloud sweep:
+(`burla==1.8.4`). Burla's licence is not an open source licence: it is the Functional Source
+License, which does not permit a competing use, and each version becomes Apache-2.0 two years
+after it is made available. Prove's own licence, MIT, covers Prove and not the extra's packages;
+the `NOTICE` file quotes Burla's terms. On a cloud sweep:
 
 - Prove registers your cloud account with Burla's service by a proof that you own the account.
   There is no sign-in to that service, no password and no key.
