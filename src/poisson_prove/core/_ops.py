@@ -119,6 +119,7 @@ from poisson_prove.executor_cloud import (
     estimate_cloud_cost,
     plan_object,
     preflight_cloud,
+    rehearse_cloud,
     run_cloud,
 )
 from poisson_prove.paired import Declaration, PairedError, _artifact_text, _bundle, _cost_block
@@ -4015,6 +4016,8 @@ def start(
                     on_event(Event("cluster", detail))
 
             with _folder_first(o.get("spec_folder") or os.getcwd()):
+                # The sweep is confirmed and nothing is started: job 0 in both views, compared.
+                rehearse_cloud(p, plan.target, plan.cloud)
                 summary = run_cloud(
                     p,
                     plan.target,

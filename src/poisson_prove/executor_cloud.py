@@ -744,6 +744,177 @@ reply.flush()
 """
 
 
+#: The worker's view of the target without a call of it: the bundle is unpacked, the target's
+#: module imported from it and the rollout's parameters read. A connection that would leave
+#: this machine is refused and named. The reply is a pickle on a copy of the child's stdout, as
+#: the rehearsal's is.
+_WORKER_IMPORT = r"""
+import importlib, inspect, io, ipaddress, os, pickle, sys, tarfile
+reply = os.fdopen(os.dup(1), "wb")
+os.dup2(2, 1)
+request = pickle.load(sys.stdin.buffer)
+attempts = []
+
+
+class NetworkBlocked(OSError):
+    pass
+
+
+def _text(value):
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("ascii", "replace")
+    return value
+
+
+def _loopback(host):
+    if host is None:
+        return True
+    host = str(_text(host)).strip("[]")
+    if host == "" or host.lower().rstrip(".") == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return False
+    address = getattr(address, "ipv4_mapped", None) or address
+    return address.is_loopback or address.is_unspecified
+
+
+def _hook(event, args):
+    if not event.startswith("socket."):
+        return
+    if event == "socket.getaddrinfo":
+        host, port = args[0], args[1]
+    elif event in ("socket.gethostbyname", "socket.gethostbyaddr"):
+        host, port = args[0], None
+    elif event == "socket.getnameinfo":
+        host, port = args[0][0], args[0][1]
+    elif event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+        address = args[1]
+        if not isinstance(address, tuple) or not address:
+            return
+        host, port = address[0], address[1] if len(address) > 1 else None
+    else:
+        return
+    if _loopback(host):
+        return
+    where = str(_text(host)) if port is None else str(_text(host)) + ":" + str(_text(port))
+    attempts.append(where)
+    raise NetworkBlocked("the plan does not allow a connection to " + where)
+
+
+sys.addaudithook(_hook)
+root = request["root"]
+with tarfile.open(fileobj=io.BytesIO(request["bundle"]), mode="r:gz") as tar:
+    tar.extractall(root, filter="data")
+sys.path[:] = [root, *request["stdlib"], *request["site"]]
+try:
+    module = importlib.import_module(request["module"])
+    found = getattr(module, request["attr"], None)
+    if not callable(found):
+        out = ("no-callable",)
+    else:
+        try:
+            params = [
+                (p.name, p.kind.name, p.default is not p.empty)
+                for p in inspect.signature(found).parameters.values()
+            ]
+        except (TypeError, ValueError):
+            params = None
+        out = ("ok", params)
+except BaseException as exc:
+    name = exc.name if isinstance(exc, ModuleNotFoundError) else None
+    out = ("raised", f"{type(exc).__name__}: {exc}", name)
+reply.write(pickle.dumps((out, attempts)))
+reply.flush()
+"""
+
+#: How long the worker's view has to import the target.
+_WORKER_IMPORT_LIMIT_S = 600
+
+
+def _worker_paths() -> dict[str, list[str]]:
+    """What a worker's interpreter has on its path beside the bundle: the standard library and
+    the venv's ``site-packages`` (no ``.pth``). The standard library is the base interpreter's:
+    in a venv, ``platstdlib`` is the venv's own ``lib/pythonX.Y``, which holds ``site-packages``
+    and no ``lib-dynload``."""
+    base = sysconfig.get_paths(vars={"base": sys.base_prefix, "platbase": sys.base_exec_prefix})
+    paths = sysconfig.get_paths()
+    return {
+        "stdlib": [
+            base["stdlib"],
+            base["platstdlib"],
+            os.path.join(base["platstdlib"], "lib-dynload"),
+        ],
+        "site": sorted({paths["purelib"], paths["platlib"]}),
+    }
+
+
+def _takes_cfg_and_seed(params: Sequence[tuple[str, str, bool]]) -> bool:
+    """A rollout's first two parameters are ``cfg`` and ``seed``; any further one has a default."""
+    positional = [p for p in params if p[1] in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD")]
+    if [p[0] for p in positional[:2]] != ["cfg", "seed"]:
+        return False
+    rest = [*positional[2:], *(p for p in params if p[1] == "KEYWORD_ONLY")]
+    return all(p[2] for p in rest)
+
+
+def _worker_view_import(import_path: str, bundle: _Bundle) -> None:
+    """Import the target in the worker's view and check it takes ``(cfg, seed)``, without
+    calling it. The view is the rehearsal's: an interpreter started ``-I -S`` with the unpacked
+    bundle, the standard library and the venv's ``site-packages`` on its path, an empty
+    environment and a fresh working directory. A connection off this machine is refused."""
+    module_name, attr = split_import_path(import_path)
+    with tempfile.TemporaryDirectory(prefix="poisson-prove-worker-view-") as scratch:
+        request = {
+            "root": os.path.join(scratch, "bundle"),
+            "bundle": bundle.data,
+            "module": module_name,
+            "attr": attr,
+            **_worker_paths(),
+        }
+        try:
+            done = _session.run(
+                [sys.executable, "-I", "-S", "-c", _WORKER_IMPORT],
+                input=pickle.dumps(request),
+                capture_output=True,
+                env={},
+                cwd=scratch,
+                timeout=_WORKER_IMPORT_LIMIT_S,
+            )
+        except subprocess.TimeoutExpired:
+            raise CloudBackendError(
+                f"importing the target in the worker's view took over {_WORKER_IMPORT_LIMIT_S} s"
+            ) from None
+    if done.returncode != 0 or not done.stdout:
+        raise CloudBackendError(
+            "the import of the target in the worker's view failed to run:\n"
+            + done.stderr.decode("utf-8", "replace")[-4000:]
+        )
+    (kind, *rest), attempts = pickle.loads(done.stdout)
+    if attempts:
+        raise CloudBackendError(
+            f"importing the target in the worker's view tried to connect to {attempts[0]}; the "
+            f"plan does not allow it. Move the client's creation into the rollout, so importing "
+            f"{module_name} connects to nothing"
+        )
+    if kind == "raised":
+        missing = rest[1]
+        detail = f"; the bundle does not carry {missing!r}" if missing else ""
+        raise CloudBackendError(
+            f"the target does not import in the worker's view: {rest[0]}{detail}"
+        )
+    if kind == "no-callable":
+        raise CloudBackendError(f'"{module_name}" has no callable "{attr}" in the worker\'s view')
+    params = rest[0]
+    if params is not None and not _takes_cfg_and_seed(params):
+        stars = {"VAR_POSITIONAL": "*", "VAR_KEYWORD": "**"}
+        shown = ", ".join(stars.get(kind_, "") + name for name, kind_, _ in params)
+        raise CloudBackendError(
+            f"the target takes ({shown}) in the worker's view; a rollout takes (cfg, seed)"
+        )
+
+
 #: What two calls of one rollout never share in a span: its ids, its clock readings and, between
 #: this machine and the unpacked bundle, the file its code was loaded from.
 _SPAN_VARIES = frozenset({"span_id", "parent_id", "start_ns", "end_ns"})
@@ -800,10 +971,6 @@ def _rehearse(p: Plan, import_path: str, bundle: _Bundle, options: CloudOptions)
     capture = _capture_payload(p.spec.capture, p.run_id)
     chaos = _chaos_payload(p.spec.chaos)
     args = (job, import_path, options.episode_timeout, capture, chaos)
-    # The standard library is the base interpreter's: in a venv, ``platstdlib`` is the venv's own
-    # ``lib/pythonX.Y``, which holds ``site-packages`` and no ``lib-dynload``.
-    base = sysconfig.get_paths(vars={"base": sys.base_prefix, "platbase": sys.base_exec_prefix})
-    paths = sysconfig.get_paths()
     with tempfile.TemporaryDirectory(prefix="poisson-prove-rehearsal-") as scratch:
         here = _rehearsal_run(
             {"root": None, "paths": list(sys.path), "args": args},
@@ -816,12 +983,7 @@ def _rehearse(p: Plan, import_path: str, bundle: _Bundle, options: CloudOptions)
             {
                 "root": os.path.join(scratch, "bundle"),
                 "bundle": bundle.data,
-                "stdlib": [
-                    base["stdlib"],
-                    base["platstdlib"],
-                    os.path.join(base["platstdlib"], "lib-dynload"),
-                ],
-                "site": sorted({paths["purelib"], paths["platlib"]}),
+                **_worker_paths(),
                 "args": args,
             },
             argv=[sys.executable, "-I", "-S", "-c", _REHEARSAL],
@@ -871,8 +1033,9 @@ def _head_line(options: CloudOptions, bundle: _Bundle) -> str:
 
 
 def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked: str) -> str:
-    """Build the bundle, check it covers the target, rehearse job 0 in the worker's view, read
-    the ledger and estimate. Any refusal happens here; returns the block the caller prints. The cap
+    """Build the bundle, check it covers the target, import the target in the worker's view,
+    read the ledger and estimate. The rollout is not called: job 0 is rehearsed once the sweep
+    is confirmed (``rehearse_cloud``). Returns the block the caller prints. The cap
     refusal is raised last and carries the block as its ``plan`` attribute, so the command line
     can keep the plan on screen when it refuses."""
     spec = p.spec
@@ -898,12 +1061,7 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
                 "or install them from an index"
             )
     with _reason.about("target"):
-        here, there = _rehearse(p, import_path, bundle, options)
-        if here != there:
-            raise CloudBackendError(
-                f"job 0 differs between this machine and the worker's view:\n  here:   {here!r}\n"
-                f"  worker: {there!r}"
-            )
+        _worker_view_import(import_path, bundle)
     ledger = _Ledger(options.ledger)
     estimate = estimate_cloud_cost(p, options)
     agent = _cost.agent_of(spec, len(p.pairs), options.max_rollouts)
@@ -937,7 +1095,8 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
         f"{_bound_minutes(options.idle_minutes):g} min · this machine is kept from idle sleep "
         "while they run",
         _head_line(options, bundle),
-        "Worker view: job 0 matches this machine",
+        "Worker view: the target imports from the bundle · job 0 runs here in both views once "
+        "the sweep is confirmed, before a node starts",
         "Traffic: your code, its inputs and its results go between this machine and the nodes "
         "through Burla's relay (the cluster software Prove uses); the store stays on this machine",
         f"Cost: ~{_look.fmt_dollars(estimate)} this run ({source}) · "
@@ -958,6 +1117,22 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
         exc.plan = text  # type: ignore[attr-defined]
         raise _reason.tagged(exc, "cost") from None
     return text
+
+
+def rehearse_cloud(p: Plan, import_path: str, options: CloudOptions) -> None:
+    """Job 0 twice on this machine, in this machine's view and in the worker's, and the two
+    compared. For a confirmed sweep, before ``run_cloud``: nothing is started, recorded or
+    stored yet, so a rollout that differs between the views is refused with no node paid for.
+    The two calls are real calls of the rollout; neither is stored."""
+    with _reason.about("setup"):
+        bundle = _build_bundle(options.packages)
+    with _reason.about("target"):
+        here, there = _rehearse(p, import_path, bundle, options)
+        if here != there:
+            raise CloudBackendError(
+                f"job 0 differs between this machine and the worker's view:\n  here:   {here!r}\n"
+                f"  worker: {there!r}"
+            )
 
 
 def plan_object(options: CloudOptions, *, masked: str, estimate: float) -> dict[str, Any]:

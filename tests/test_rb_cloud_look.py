@@ -117,7 +117,8 @@ def test_v1_the_plan_is_the_specs_block_line_for_line(w: CloudWorld) -> None:
         "while they run"), by["Cluster:"]
     assert re.fullmatch(r"Bundle: poisson_prove \S+, bu_targets .+ · \d+\.\d MB · sha256 [0-9a-f]{12}…",
                         by["Bundle:"]), by["Bundle:"]
-    assert by["Worker view:"] == "Worker view: job 0 matches this machine"
+    assert by["Worker view:"] == ("Worker view: the target imports from the bundle · job 0 runs here in both views "
+                                  "once the sweep is confirmed, before a node starts"), by["Worker view:"]
     assert by["Traffic:"] == TRAFFIC, by["Traffic:"]
     assert by["Cost:"].startswith(f"Cost: {compute}"), by["Cost:"]
     more = by["Cost:"][len(f"Cost: {compute}"):]
