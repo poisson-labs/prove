@@ -837,8 +837,10 @@ def run_with_mapper(
     flushed the moment it arrives, in completion order. A batch whose mapper result is an
     exception is re-submitted with the same jobs up to ``infra_retries`` times; exhausted
     batches are stored one row per job with ``error="infra: <repr>"``. ``max_rollouts`` limits
-    submission to the batches up to the one holding the Nth episode; those are all drained and
-    stored, then the run is left partial with ``stopped_by="max_rollouts"``. Anything the
+    the run to the first N jobs of the plan, the last batch cut short at the Nth, as a sweep on
+    this machine stops at N: the plan and the cap price N rollouts, so no more than N are
+    submitted. With fewer than the plan holds asked for, they are all drained and stored and
+    the run is left partial with ``stopped_by="max_rollouts"``. Anything the
     mapper raises propagates after every batch that arrived has been stored. A batch of a
     ``[chaos]`` run whose ok rows lack ``backend_meta["chaos"]`` is refused before it is stored.
 
@@ -877,21 +879,18 @@ def run_with_mapper(
     )
 
     total = len(p.pairs)
-    jobs = _jobs(p)
+    # What the plan priced is what is submitted: the rollouts left, at most ``max_rollouts``.
+    asked = _cost.priced_rollouts(total, options.max_rollouts)
+    jobs = _jobs(p)[:asked]
     size = options.batch_size
-    batches = [jobs[k : k + size] for k in range(0, total, size)]
-    n_submit = len(batches)
-    if options.max_rollouts is not None:
-        n_submit = min(n_submit, (options.max_rollouts - 1) // size + 1)
+    batches = [jobs[k : k + size] for k in range(0, asked, size)]
 
     attempts = [0] * len(batches)
-    pending = list(range(n_submit))
+    pending = list(range(len(batches)))
     n_ok = n_errored = n_timeout = n_infra_retried = n_infra_failed = 0
     executed = 0
     t_run = time.perf_counter()
-    first = _FirstBatch(size, sum(len(batches[k]) for k in range(n_submit)))
-
-    asked = sum(len(batches[k]) for k in range(n_submit))
+    first = _FirstBatch(size, asked)
 
     def store_batch(records: list[EpisodeRecord]) -> None:
         nonlocal executed
@@ -978,9 +977,7 @@ def run_with_mapper(
 
     if first.stop:
         store.mark_stopped(p.run_id, FIRST_BATCH_ERRORED)
-    stopped_by = (
-        FIRST_BATCH_ERRORED if first.stop else "max_rollouts" if n_submit < len(batches) else None
-    )
+    stopped_by = FIRST_BATCH_ERRORED if first.stop else "max_rollouts" if asked < total else None
     complete = executed == total and stopped_by is None
     if complete:
         store.mark_complete(p.run_id)
@@ -1013,14 +1010,16 @@ def _rate_per_second(gpu: str | None) -> float | None:
 
 
 def estimate_cost(p: Plan, options: ModalOptions, image: ImageSpec) -> float | None:
-    """USD, best effort: ``jobs × est_seconds_per_episode × rate(gpu)``. ``None`` without an
+    """USD, best effort: ``jobs × est_seconds_per_episode × rate(gpu)``, the jobs being those
+    the run will submit: the rollouts left, at most ``max_rollouts``. ``None`` without an
     estimate or for a gpu that is not in the price table."""
     if options.est_seconds_per_episode is None:
         return None
     rate = _rate_per_second(image.gpu)
     if rate is None:
         return None
-    return len(p.pairs) * options.est_seconds_per_episode * rate
+    jobs = _cost.priced_rollouts(len(p.pairs), options.max_rollouts)
+    return jobs * options.est_seconds_per_episode * rate
 
 
 def _format_usd(amount: float) -> str:

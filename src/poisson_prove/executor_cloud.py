@@ -400,7 +400,9 @@ def _bound_minutes(idle_minutes: float) -> float:
 
 
 def _batches(p: Plan, options: CloudOptions) -> int:
-    return math.ceil(len(p.pairs) / options.batch_size) if p.pairs else 0
+    """The batches the run will submit: those of the rollouts left, at most ``max_rollouts``."""
+    rollouts = _cost.priced_rollouts(len(p.pairs), options.max_rollouts)
+    return math.ceil(rollouts / options.batch_size)
 
 
 def estimate_cloud_cost(p: Plan, options: CloudOptions) -> float:
