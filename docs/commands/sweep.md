@@ -1038,7 +1038,10 @@ That is what Prove itself prints. What the target prints to a stream whose reade
 (stdout without `--json`, stderr with it) may be dropped or may raise `BrokenPipeError` in the
 target, as in any program: once Prove has found the reader gone the target's prints are dropped
 too, and before that one that raises is an errored episode in a rollout and a failed import at
-import. The code stays one of those listed here, a target's exit hook that prints included.
+import. For everything Prove writes, the code stays one of those listed here. What the target
+writes to such a stream while Python shuts down (its exit hooks, logging handlers,
+multiprocessing finalizers) can end the process with Python's own code 120, as in any Python
+program.
 [The promise page](../stability.md#the-exit-codes) says what is not checked on Windows.
 
 ## What it writes

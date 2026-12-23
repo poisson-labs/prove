@@ -430,7 +430,8 @@ before the lists were closed, and are not a `/2`.
 
 ## The exit codes
 
-These four commands end in no other code, and each code keeps its meaning within `/1`. With
+These four commands end in no other code, but for the one case of Python's own 120 described
+below, and each code keeps its meaning within `/1`. With
 `--json` or without, the code is the same, and it is the same whether or not anything reads the
 output: when the program reading stdout or stderr has gone (`poisson-prove check ... | head -1`),
 what would have been printed there is dropped, the command goes on to the end it would have had,
@@ -446,9 +447,11 @@ target, as in any program. Once Prove has found the reader gone it points standa
 standard error at the null device wherever they were on that pipe, and from then on the
 target's prints are dropped too; before that, one that raises is an error of the target's, with
 the ending such an error has (in a rollout an errored episode, at import a target whose import
-failed). Either way the command ends in a code of the table below, and never in the
-interpreter's own code for a last flush that failed (120), a target's exit hook that prints
-included. Where the system has no `poll` (Windows), Prove does not ask whether a reader has
+failed). For everything Prove writes, the command ends in a code of the table below. One case
+is outside the table: what the target writes to a stream whose reader has gone while Python
+shuts down (its exit hooks, logging handlers, multiprocessing finalizers) can end the process
+with Python's own code for a last flush that failed, 120, as in any Python program. Where the
+system has no `poll` (Windows), Prove does not ask whether a reader has
 gone and learns it only when a write of its own fails, and standard output is not moved with
 standard error; closed pipes are tested on Linux and macOS only.
 

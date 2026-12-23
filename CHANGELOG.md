@@ -52,8 +52,9 @@ All notable changes to Poisson Prove are written here. The format follows
   0.2 s where it took 0.75 s, and a sweep reaches its first rollout about 0.2 s sooner. `diff`,
   `check` and a sweep's plan use scipy and still load it. No number, printed line, document or
   exit code changes. ([#182](https://github.com/poisson-labs/prove/issues/182))
-- `poisson-prove runs` no longer loads pandas: it reads the columns it counts without pyarrow's
-  dataset module. With the line above, `runs --json` takes about 0.2 s where it took 0.85 s on
+- `poisson-prove runs` and `runs --json` no longer load pandas: they read the columns they count
+  without pyarrow's dataset module. `runs --baseline` still reads the rows and loads pandas.
+  With the line above, `runs --json` takes about 0.2 s where it took 0.85 s on
   the same Mac. The listing prints the same document.
   ([#184](https://github.com/poisson-labs/prove/issues/184))
 
@@ -88,9 +89,10 @@ All notable changes to Poisson Prove are written here. The format follows
   have been printed to the closed stream is dropped and the command runs to its end: a sweep whose
   stderr reader had gone used to end at its first line, often before any rollout ran, and exit 0.
   That holds for what Prove prints. What a target prints to a stream whose reader has gone may
-  be dropped or may raise `BrokenPipeError` in the target, as in any program; either way the
-  command ends in one of its own codes and never in the interpreter's 120 for a last flush that
-  failed, a target's exit hook that prints included.
+  be dropped or may raise `BrokenPipeError` in the target, as in any program. The exit codes stay
+  in the closed list for everything Prove writes; what a target writes to a stream whose reader
+  has gone while Python shuts down (its exit hooks, logging handlers, multiprocessing
+  finalizers) can end the process with Python's own code 120, as in any Python program.
   A `BrokenPipeError` from anywhere else is an unexpected failure, exit 3.
   ([#144](https://github.com/poisson-labs/prove/issues/144))
 - A sweep that fails on an unexpected error, a target that calls `sys.exit` among them, prints
