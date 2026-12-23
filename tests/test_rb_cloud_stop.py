@@ -51,6 +51,7 @@ import importlib.util
 import os
 import re
 import signal
+import subprocess
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -182,6 +183,22 @@ def test_s1_s2_an_interrupt_while_the_coordinator_starts_stops_it_and_exits_130(
     assert timeline(held)[-len(DONE_ORDER):] == DONE_ORDER, timeline(held)
 
 
+def wait_for_the_first_part(w: CloudWorld, proc: subprocess.Popen[bytes]) -> None:
+    """The job holds in its second batch while the first batch's part may still be written. A
+    press during that write waits for the part and prints nothing, so a test that counts notes
+    presses only once the part is in place and its temporary file is gone."""
+
+    def written() -> bool:
+        episodes = [d / "episodes" for d in w.store.iterdir() if d.is_dir()] if w.store.exists() else []
+        parts = [p for d in episodes for p in d.glob("part-*.parquet")]
+        writing = [p for d in episodes for p in d.glob("append-*")]
+        return bool(parts) and not writing
+
+    wait_for(lambda: written() or proc.poll() is not None, 60, "the first batch's part to be written")
+    assert proc.poll() is None, finish(proc)
+    time.sleep(0.3)
+
+
 @pytest.mark.parametrize("second", ["sigint", "sigterm"])
 def test_s1_a_second_press_before_the_stop_begins_cannot_interrupt_the_way_to_it(held: CloudWorld, second: str) -> None:
     """The job takes two seconds to come back from its cancel. A second press in that time, after
@@ -190,6 +207,7 @@ def test_s1_a_second_press_before_the_stop_begins_cannot_interrupt_the_way_to_it
     them: a SIGTERM there ends the process with the nodes up.)"""
     held.script_job(default={"cancel_s": 2.0})
     proc = start_held(held, idle_minutes=5)
+    wait_for_the_first_part(held, proc)
     os.killpg(proc.pid, signal.SIGINT)
     time.sleep(0.6)
     assert count(held, "cluster stop") == 0, "the stop began before the second press; the job's cancel was not slow"
@@ -214,6 +232,7 @@ def test_s1_presses_through_the_whole_stop_leave_only_at_the_third(held: CloudWo
     held.script_job(default={"cancel_s": 2.0})
     held.script_cluster(stop_s=20)
     proc = start_held(held, idle_minutes=5)
+    wait_for_the_first_part(held, proc)
     os.killpg(proc.pid, signal.SIGINT)
     time.sleep(0.6)
     os.killpg(proc.pid, signal.SIGINT)
