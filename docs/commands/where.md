@@ -337,10 +337,12 @@ change the spec only.
   written or taken out.
 - `1`: refused, and nothing was written. The causes are: no spec in this folder; a spec that holds
   both tables, for bare `where`; a cloud that is not offered; a region or machine type outside the
-  price table; a number out of its range; a value that is missing with no terminal to ask on and
-  no `--yes`; a table holding a key Prove does not know, which is never dropped; your cloud
-  account chosen on Windows; another sweep running on the account from this machine.
-- `2`: the command line is wrong.
+  price table; a `--stop-cost`, `--nodes` or `--max-vcpus` out of its range; a value that is
+  missing with no terminal to ask on and no `--yes`; a table holding a key Prove does not know,
+  which is never dropped; a table given in a form `where` does not change (see
+  [What it writes](#what-it-writes)); your cloud account chosen on Windows; another sweep running
+  on the account from this machine.
+- `2`: the command line is wrong, or `--max-cost` is not a finite amount above 0.
 - `3`: Prove could not confirm that what an earlier cloud sweep left has stopped; or an unexpected
   failure, whose traceback `--debug` prints.
 - `130`: interrupted with Ctrl-C.
@@ -354,6 +356,12 @@ For `local` it takes the table out. Every other byte of the file stays as it was
 replaced in one step, so a write that is cut short leaves the spec you had.
 
 `where` never stores a cloud secret and never asks for one. Your cloud is reached only through
+`where` finds a table by its header, `[modal]` or `[cloud]`. One given another way, as an inline
+table (`modal = { max_cost = 5.0 }`), a dotted key (`modal.max_cost = 5.0`) or a quoted header
+(`["cloud"]`), it does not change: the command is refused, exit 1, names the line, and leaves the
+file as it was. Write the table under a plain header and run the command again. The same holds for
+an image table inside `[modal]` (`image = { … }`) under `where modal`, which would lose it.
+
 its own sign-in on this machine, and the checks are read-only: they write no cloud configuration,
 sign in to nothing and create nothing in the account.
 
