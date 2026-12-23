@@ -38,8 +38,10 @@ import json
 import math
 import os
 import re
+import select
 import shlex
 import shutil
+import stat
 import sys
 import tempfile
 import traceback
@@ -141,11 +143,13 @@ _ERRORS_LOG = "~/.cache/poisson-prove/errors.log"
 
 class _Pipe:
     """One of the command's output streams, whose reader may leave before the command ends
-    (``| head``). The first write or flush that finds the reader gone points the stream's file
-    descriptor at the null device, so nothing at exit fails on it either, and from then on every
-    write to it is dropped. Nothing is said about it, and the command goes on to the end it would
-    have had: what it does and the exit code it ends in never depend on whether its output was
-    read. Everything else is the stream's own."""
+    (``| head``). The first write, flush or ``probe`` that finds the reader gone points the
+    stream's file descriptor at the null device, and with it every standard descriptor on the
+    same pipe (under ``--json`` descriptor 1 is a copy of stderr's), so nothing at exit fails on
+    it either, and from then on every write to it is dropped, Prove's and the target's alike.
+    Nothing is said about it, and the command goes on to the end it would have had: what it does
+    and the exit code it ends in never depend on whether its output was read. Everything else is
+    the stream's own."""
 
     def __init__(self, stream: TextIO) -> None:
         self._stream = stream
@@ -167,6 +171,12 @@ class _Pipe:
             except BrokenPipeError:
                 self._reader_gone()
 
+    def probe(self) -> None:
+        """Ask whether the reader has gone, without writing: a target that prints to this pipe
+        before Prove next writes to it would otherwise be the one to find out."""
+        if not self.closed_pipe and _reader_has_gone(self._stream):
+            self._reader_gone()
+
     def _reader_gone(self) -> None:
         self.closed_pipe = True
         _to_null_device(self._stream)
@@ -175,18 +185,75 @@ class _Pipe:
         return getattr(self._stream, name)
 
 
+def _pipe_of(fd: int) -> tuple[int, int] | None:
+    """Which pipe ``fd`` is on, or None when it is not on one that can be told from another."""
+    try:
+        status = os.fstat(fd)
+    except OSError:
+        return None
+    if not stat.S_ISFIFO(status.st_mode) or not status.st_ino:
+        return None
+    return status.st_dev, status.st_ino
+
+
+def _reader_has_gone(stream: Any) -> bool:
+    """True when ``stream`` is on a pipe whose reading end is closed. Asked of the system, with
+    nothing written; False wherever that cannot be asked."""
+    if not hasattr(select, "poll"):
+        return False
+    try:
+        fd = stream.fileno()
+    except (OSError, ValueError, AttributeError):
+        return False
+    if _pipe_of(fd) is None:
+        return False
+    try:
+        asked = select.poll()
+        asked.register(fd, select.POLLOUT)
+        events = asked.poll(0)
+    except (OSError, ValueError):
+        return False
+    return any(event & (select.POLLERR | select.POLLHUP) for _, event in events)
+
+
 def _to_null_device(stream: Any) -> None:
-    """Point ``stream``'s file descriptor at the null device; one with none is left as it is."""
+    """Point ``stream``'s file descriptor at the null device, and with it standard output and
+    standard error where they are on the same pipe: a reader that left one has left them all, and
+    whatever a target prints to either is dropped as Prove's own lines are. A stream with no
+    descriptor is left as it is."""
     try:
         fd = stream.fileno()
     except (OSError, ValueError, AttributeError):
         return
+    pipe = _pipe_of(fd)
+    same = [
+        other for other in (1, 2) if other != fd and pipe is not None and _pipe_of(other) == pipe
+    ]
     try:
         devnull = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(devnull, fd)
-        os.close(devnull)
+    except OSError:
+        return
+    try:
+        for each in (fd, *same):
+            os.dup2(devnull, each)
     except OSError:
         pass
+    finally:
+        os.close(devnull)
+
+
+def _settle_at_exit(stream: Any) -> None:
+    """Flush one of the process's own streams before the interpreter does. Text a target left
+    in its buffer for a reader that has gone is dropped here; left there, the interpreter's last
+    flush would fail on it and end the process with a code of its own (120)."""
+    for _ in range(2):
+        try:
+            stream.flush()
+            return
+        except BrokenPipeError:
+            _to_null_device(stream)
+        except (OSError, ValueError, AttributeError):
+            return
 
 
 @dataclass
@@ -283,6 +350,13 @@ class _IO:
         for row in rows:
             cells = (c.ljust(w) for c, w in zip(row, widths, strict=True))
             self.out.write("  ".join(cells).rstrip() + "\n")
+
+    def probe(self) -> None:
+        """Ask of both streams whether their reader has gone (see ``_Pipe.probe``)."""
+        for stream in (self.out, self.err):
+            probe = getattr(stream, "probe", None)
+            if callable(probe):
+                probe()
 
     def err_write(self, text: str) -> None:
         """A write to stderr, after stdout is flushed: when the two streams share a pipe, what
@@ -1360,6 +1434,9 @@ def main(
         inp=sys.stdin if stdin is None else stdin,
     )
     io.ascii = not _look.can_encode(getattr(io.out, "encoding", None))
+    # A reader that has already gone is found before the target is imported, so what the target
+    # prints there is dropped from its first line.
+    io.probe()
     store = _app_store(args)
     if store is not None and _app_wanted(io):
         return _open_app(io, store or None)
@@ -1369,6 +1446,10 @@ def main(
     code = _run(args, io)
     io.flush()
     io.err.flush()
+    if stdout is None:
+        _settle_at_exit(sys.stdout)
+    if stderr is None:
+        _settle_at_exit(sys.stderr)
     return code
 
 
@@ -2168,6 +2249,9 @@ class _Progress:
             return
         if doc["kind"] != "progress":
             return
+        # Between two printed lines a reader may leave; the next rollout's own print should not
+        # be what finds out.
+        self.io.probe()
         done, total = int(doc["detail"]["done"]), int(doc["detail"]["total"])
         text = f"{_look.fmt_count(done)}/{_look.fmt_count(total)}"
         if self.live:

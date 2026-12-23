@@ -178,6 +178,120 @@ def test_a_sweep_whose_reader_has_gone_runs_every_rollout_and_exits_0(tmp_path: 
     assert manifest["status"] == "complete", manifest
 
 
+#: A target that prints where a target's text goes: once when it is imported, once a rollout.
+PRINTS = """from poisson_prove.episode import Episode
+
+print("at import")
+
+
+def rollout(cfg, seed):
+    print("in the rollout")
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+#: Where a target's print goes (stdout, which ``--json`` points at stderr), with that stream's
+#: reader gone: alone, and with the other stream's gone too.
+PRINTED_TO_NOBODY = {
+    "json, stderr closed": (True, ("stderr",)),
+    "json, both closed": (True, ("stdout", "stderr")),
+    "text, stdout closed": (False, ("stdout",)),
+    "text, both closed": (False, ("stdout", "stderr")),
+}
+
+
+@pytest.mark.parametrize("case", list(PRINTED_TO_NOBODY), ids=list(PRINTED_TO_NOBODY))
+def test_a_targets_print_to_a_reader_that_has_gone_is_dropped_and_the_sweep_ends_as_it_would(
+    tmp_path: Path, case: str
+) -> None:
+    """What the target prints is dropped as Prove's own lines are: its import does not fail, no
+    rollout is errored by it, the run is complete and the code is the one the sweep has with its
+    output read. In particular the process never ends with the interpreter's own code for a
+    failed last flush (120), which text left in a buffer for the closed pipe would give."""
+    json_doc, closed = PRINTED_TO_NOBODY[case]
+    (tmp_path / "home").mkdir()
+    (tmp_path / "prove.toml").write_text(SPEC, encoding="utf-8")
+    (tmp_path / "printing_target.py").write_text(PRINTS, encoding="utf-8")
+    argv = ["sweep", "prove.toml", "--target", "printing_target:rollout", "--max-mde", "1", "--yes",
+            *(["--json"] if json_doc else [])]
+    assert read_whole(tmp_path, argv, store="control") == 0, "the control: the code with the output read"
+    out = _closed_pipe() if "stdout" in closed else subprocess.PIPE
+    err = _closed_pipe() if "stderr" in closed else subprocess.PIPE
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "poisson_prove", "--store", "store", *argv], cwd=tmp_path, env=_env(tmp_path),
+            stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=300, check=False,
+        )
+    finally:
+        for end in (out, err):
+            if isinstance(end, int) and end >= 0:
+                os.close(end)
+    assert done.returncode == 0, (case, done.returncode, done.stdout, done.stderr)
+    assert_quiet((done.stderr or b"").decode("utf-8", "replace"))
+    listed = subprocess.run(
+        [sys.executable, "-m", "poisson_prove", "--store", "store", "runs", "--json"], cwd=tmp_path,
+        env=_env(tmp_path), stdin=subprocess.DEVNULL, capture_output=True, timeout=300, check=True,
+    )
+    (stored,) = json.loads(listed.stdout)["runs"]
+    assert stored["status"] == "complete", stored
+    assert stored["tally"] == {"rows": 8, "with_outcome": 8, "no_outcome": 0, "timed_out": 0, "infra": 0,
+                               "other": 0}, stored["tally"]
+    if json_doc and "stdout" not in closed:
+        # The document still arrives where it is read.
+        assert json.loads(done.stdout)["verdict"] == "done", done.stdout
+
+
+@pytest.mark.skipif(not hasattr(os, "fork") or sys.platform == "win32", reason="pipes told apart by inode")
+def test_a_reader_gone_from_stderr_takes_stdout_with_it_when_both_are_on_that_pipe() -> None:
+    """Under ``--json`` descriptor 1 is a copy of stderr's. Once stderr's reader is found gone,
+    both go to the null device; a descriptor on another pipe is left alone."""
+    code = (
+        "import os, sys\n"
+        "from poisson_prove import cli\n"
+        "other_r, other_w = os.pipe()\n"
+        "os.dup2(2, 1)\n"
+        "pipe = cli._Pipe(sys.stderr)\n"
+        "pipe.probe()\n"
+        "assert pipe.closed_pipe\n"
+        "null = os.stat(os.devnull)\n"
+        "same = lambda fd: (os.fstat(fd).st_dev, os.fstat(fd).st_ino) == (null.st_dev, null.st_ino)\n"
+        "assert same(1) and same(2) and not same(other_w)\n"
+        "print('dropped')\n"
+    )
+    err = _closed_pipe()
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": str(SRC)},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, timeout=120, check=False,
+        )
+    finally:
+        os.close(err)
+    assert done.returncode == 0, done
+
+
+def test_text_left_in_a_buffer_for_a_reader_that_has_gone_does_not_end_the_process_with_120() -> None:
+    """A print that reached stdout's buffer before anyone found the reader gone is dropped when
+    the command ends, so the interpreter's own last flush has nothing to fail on."""
+    code = (
+        "import sys\n"
+        "from poisson_prove import cli\n"
+        "sys.stdout.write('left in the buffer')\n"
+        "{settle}\n"
+        "sys.exit(4)\n"
+    )
+    codes = []
+    for settle in ("cli._settle_at_exit(sys.stdout)", "pass"):
+        out = _closed_pipe()
+        try:
+            done = subprocess.run(
+                [sys.executable, "-c", code.format(settle=settle)], env={**os.environ, "PYTHONPATH": str(SRC)},
+                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE, timeout=120, check=False,
+            )
+        finally:
+            os.close(out)
+        codes.append(done.returncode)
+    # The second run is the control: without the settling, the interpreter replaces the code.
+    assert codes == [4, 120], codes
+
+
 # ---------- every verb, every code, in-process ----------
 
 
