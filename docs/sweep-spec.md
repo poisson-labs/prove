@@ -231,7 +231,7 @@ cap or a cluster. [Backends](backends.md#your-cloud-account) says what it needs.
 | `machine_type` | string | no default, required | the nodes' machine type, from Prove's price table |
 | `nodes` | integer | no default, required | how many nodes Prove starts |
 | `ledger` | path | no default, required | the spend ledger, checked before the run starts and written as it goes |
-| `stop_cost` | dollars | no default, required | the spend at which the sweep is stopped, while its nodes start or while the job runs |
+| `stop_cost` | dollars | no default, required | the spend at which the job is stopped |
 | `max_cost` | dollars, at least `stop_cost` | no default, required | the estimate above which the sweep is refused before it starts: the ledger so far plus this run's compute estimate, plus your agent's calls when `[cost]` declares them; without `[cost]` the plan says `compute only` beside it |
 | `est_seconds_per_episode` | seconds | no default, required | the time one episode takes, for the estimate |
 | `max_vcpus` | integer | `nodes` × the machine's vCPUs | the ceiling: a plan whose nodes need more is refused |
@@ -249,6 +249,9 @@ cap or a cluster. [Backends](backends.md#your-cloud-account) says what it needs.
 | `episode_timeout` | seconds, or none | no limit | the limit on one episode |
 | `infra_retries` | integer | `2` | retries of a batch that failed for an infrastructure reason |
 | `max_rollouts` | integer, or none | no limit | stop after this many and leave the run partial |
+
+`stop_cost` holds while the nodes start as it does while the job runs: a sweep whose spend reaches it
+then is stopped there, with no rollout run, and can be resumed once the stop is raised.
 
 ### The price table
 

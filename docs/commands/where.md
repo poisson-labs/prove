@@ -342,9 +342,9 @@ file is mended, then closes the run's line if it is still open. `where cloud`, `
   no `--yes`; a table holding a key Prove does not know, which is never dropped; your cloud
   account chosen on Windows; another sweep running on the account from this machine.
 - `2`: the command line is wrong.
-- `3`: Prove could not confirm that what an earlier cloud sweep left has stopped; or it stopped it
-  and the spend ledger could not be read or written; or an unexpected failure, whose traceback
-  `--debug` prints.
+- `3`: Prove could not confirm that what an earlier cloud sweep left has stopped; or an unexpected
+  failure, whose traceback `--debug` prints. Also when it stopped what was left and the spend
+  ledger could not be read or written.
 - `130`: interrupted with Ctrl-C.
 
 ## What it writes
