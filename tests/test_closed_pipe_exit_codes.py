@@ -23,9 +23,11 @@ from __future__ import annotations
 import io
 import json
 import os
+import select
 import shutil
 import subprocess
 import sys
+import time
 import types
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -198,6 +200,7 @@ PRINTED_TO_NOBODY = {
 }
 
 
+@pytest.mark.skipif(not hasattr(select, "poll"), reason="a reader that has gone is asked for with poll")
 @pytest.mark.parametrize("case", list(PRINTED_TO_NOBODY), ids=list(PRINTED_TO_NOBODY))
 def test_a_targets_print_to_a_reader_that_has_gone_is_dropped_and_the_sweep_ends_as_it_would(
     tmp_path: Path, case: str
@@ -290,6 +293,76 @@ def test_text_left_in_a_buffer_for_a_reader_that_has_gone_does_not_end_the_proce
         codes.append(done.returncode)
     # The second run is the control: without the settling, the interpreter replaces the code.
     assert codes == [4, 120], codes
+
+
+#: A target with an exit hook that prints once its reader has left. The hook says it has started
+#: and waits to be told the reader is gone, so the print comes after the command's own last line.
+PRINTS_AT_EXIT = """import atexit
+import os
+import time
+from pathlib import Path
+
+from poisson_prove.episode import Episode
+
+HANDSHAKE = Path(os.environ["CP_HANDSHAKE"])
+
+
+def _bye():
+    (HANDSHAKE / "at-exit").write_text("", encoding="utf-8")
+    deadline = time.monotonic() + 60
+    while not (HANDSHAKE / "reader-gone").exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    print("bye")
+
+
+atexit.register(_bye)
+
+
+def rollout(cfg, seed):
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+
+@pytest.mark.parametrize("json_doc", [False, True], ids=["text", "json"])
+def test_a_targets_exit_hook_that_prints_after_the_reader_left_does_not_end_the_process_with_120(
+    tmp_path: Path, json_doc: bool
+) -> None:
+    """The reader of the stream a target prints to (stdout, or stderr under ``--json``) leaves
+    after the command's last line and before the target's exit hook prints. The sweep was
+    complete: the code is 0, not the interpreter's 120 for a last flush that failed."""
+    (tmp_path / "home").mkdir()
+    handshake = tmp_path / "handshake"
+    handshake.mkdir()
+    (tmp_path / "prove.toml").write_text(SPEC, encoding="utf-8")
+    (tmp_path / "exit_hook_target.py").write_text(PRINTS_AT_EXIT, encoding="utf-8")
+    argv = ["sweep", "prove.toml", "--target", "exit_hook_target:rollout", "--max-mde", "1", "--yes",
+            *(["--json"] if json_doc else [])]
+    read, write = os.pipe()
+    streams = {"stdout": subprocess.DEVNULL, "stderr": write} if json_doc else {
+        "stdout": write, "stderr": subprocess.DEVNULL}
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "poisson_prove", "--store", "store", *argv], cwd=tmp_path,
+            env={**_env(tmp_path), "CP_HANDSHAKE": str(handshake)}, stdin=subprocess.DEVNULL, **streams,
+        )
+    finally:
+        os.close(write)
+    try:
+        deadline = time.monotonic() + 240
+        while not (handshake / "at-exit").exists():
+            assert proc.poll() is None, f"the command ended before its exit hook ran: {proc.returncode}"
+            assert time.monotonic() < deadline, "the exit hook never started"
+            time.sleep(0.02)
+        os.close(read)
+        read = -1
+        (handshake / "reader-gone").write_text("", encoding="utf-8")
+        assert proc.wait(timeout=120) == 0, proc.returncode
+    finally:
+        if read >= 0:
+            os.close(read)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
 
 
 # ---------- every verb, every code, in-process ----------

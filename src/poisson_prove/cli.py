@@ -32,6 +32,7 @@ exit codes in exactly one place, ``_dispatch``.
 from __future__ import annotations
 
 import argparse
+import atexit
 import dataclasses
 import html
 import json
@@ -254,6 +255,25 @@ def _settle_at_exit(stream: Any) -> None:
             _to_null_device(stream)
         except (OSError, ValueError, AttributeError):
             return
+
+
+_SETTLED_LAST = {"registered": False}
+
+
+def _settle_streams_last() -> None:
+    """Have the process's own stdout and stderr settled as the last thing the interpreter runs
+    before its own last flush. Exit hooks run newest first, so this one is registered before the
+    target is imported and runs after every hook the target registers: a hook that prints to a
+    reader that has gone leaves nothing for that last flush to fail on."""
+    if _SETTLED_LAST["registered"]:
+        return
+    _SETTLED_LAST["registered"] = True
+
+    def settle() -> None:
+        _settle_at_exit(sys.stdout)
+        _settle_at_exit(sys.stderr)
+
+    atexit.register(settle)
 
 
 @dataclass
@@ -1437,6 +1457,8 @@ def main(
     # A reader that has already gone is found before the target is imported, so what the target
     # prints there is dropped from its first line.
     io.probe()
+    if stdout is None or stderr is None:
+        _settle_streams_last()
     store = _app_store(args)
     if store is not None and _app_wanted(io):
         return _open_app(io, store or None)
