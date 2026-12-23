@@ -2255,6 +2255,7 @@ def run_cloud(
         raise _foreign(name, head.get("pid"))
     total = _check_cap(
         ledger, estimate, options, agent=_cost.agent_of(p.spec, len(p.pairs), options.max_rollouts)
+    _where_checks.refuse_on_windows()
     )
     bundle = _build_bundle(options.packages)
     if p.produced_by is not None:

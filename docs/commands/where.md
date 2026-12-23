@@ -186,7 +186,8 @@ where  your AWS account, us-east-2, 4 × m7i.2xlarge; signed in, ready
 
 A check that fails does not stop the table being written: you can fix it later. `where` still
 exits 0, the sentence says what is not ready, and `next:`, when one command fixes it, is that
-command. A sweep is refused until the check passes. On a machine that has not signed in:
+command. A sweep is refused until the check passes. On Windows, where no cloud sweep runs, a spec
+that holds `[cloud]` is never ready. On a machine that has not signed in:
 
 <!-- docs-check: skip: shows a machine that is not yet signed in to AWS -->
 ```console

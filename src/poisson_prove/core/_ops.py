@@ -2876,6 +2876,8 @@ def _planned(
             "agent's keys must be set here for it"
         )
         backend = "local"
+    if backend == "cloud":
+        _where_checks.refuse_on_windows()
     if trying and o.get("max_cost") is not None:
         # The cap holds a sweep's estimate. The trial call is one call of the rollout, so it is
         # made whatever the cap is, and says so.

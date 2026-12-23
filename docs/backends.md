@@ -160,8 +160,8 @@ is planned, as the `[cloud]` table's are. A cap that is not a number could not r
 `--backend cloud` runs the rollouts on a cluster in your own cloud account. Prove starts the nodes,
 runs the sweep on them, and stops them when the sweep ends, however it ends: done, failed, stopped
 early, or interrupted. This release offers AWS. Google Cloud and Azure are shown as not yet
-supported, and a spec that names one is refused. It is not available on Windows: there it is
-refused before anything else.
+supported, and a spec that names one is refused. It is not available on Windows: there a cloud
+sweep is refused before anything else, whether `--backend` or the spec chooses the cloud.
 
 <!-- docs-check: skip: needs your own AWS account -->
 ```bash
