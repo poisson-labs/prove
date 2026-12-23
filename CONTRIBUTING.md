@@ -118,7 +118,9 @@ a release run: report a failed job, and go on only with a new run of the tag or 
    Then `testpypi` uploads the two files to TestPyPI, with no approval to wait for, and
    `testpypi-check` checks that TestPyPI serves them byte for byte and that the wheel it serves
    passes the same clean install. TestPyPI can list a new version late, so the job keeps asking for
-   up to twelve minutes before it fails. The run ends there.
+   up to twelve minutes before it fails. The run ends there. An upload TestPyPI refuses before
+   anything is uploaded means its trusted publisher does not name the job's environment,
+   `testpypi`: name it there, then start a new run of the tag.
 5. **Check the candidate in the lab.** Install the wheel TestPyPI serves beside the newest
    `poisson-labs` in a fresh environment; `pip check`, `poisson doctor` and the lab's own tests that
    read Prove must pass.
@@ -126,7 +128,7 @@ a release run: report a failed job, and go on only with a new run of the tag or 
 
    <!-- docs-check: skip: publishes a release -->
    ```bash
-   gh workflow run release.yml --ref vX.Y.Z -f version=X.Y.Z
+   gh workflow run release.yml -R poisson-labs/prove --ref vX.Y.Z -f version=X.Y.Z
    ```
 
    `pypi-ready` fails unless the run is on the tag `vX.Y.Z`, the newest run of that tag's push

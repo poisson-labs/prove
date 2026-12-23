@@ -261,10 +261,15 @@ _SETTLED_LAST = {"registered": False}
 
 
 def _settle_streams_last() -> None:
-    """Have the process's own stdout and stderr settled as the last thing the interpreter runs
-    before its own last flush. Exit hooks run newest first, so this one is registered before the
-    target is imported and runs after every hook the target registers: a hook that prints to a
-    reader that has gone leaves nothing for that last flush to fail on."""
+    """Have the process's own stdout and stderr settled after every exit hook the target
+    registers. Exit hooks run newest first, so this one is registered before the target is
+    imported: what a target's hook prints to a reader that has gone is dropped here, and leaves
+    nothing for the interpreter's own last flush to fail on.
+
+    It is not the last hook to run. Those registered before ``main`` runs come after it:
+    ``logging.shutdown`` and ``multiprocessing``'s finalizers, whose modules this one imports, and
+    a caller's own. What one of them writes to a gone reader is met by that last flush, which can
+    end the process with exit 120."""
     if _SETTLED_LAST["registered"]:
         return
     _SETTLED_LAST["registered"] = True
