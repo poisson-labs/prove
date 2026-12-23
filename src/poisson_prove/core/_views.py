@@ -18,9 +18,8 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import pandas as pd
 import pyarrow as pa
 
 from poisson_prove import __version__, _facts, _look, _render_charts, _render_ui, stats
@@ -54,6 +53,9 @@ from poisson_prove.core._results import (
 from poisson_prove.executor import _recorded_design
 from poisson_prove.store import Store
 from poisson_prove.survival import aalen_johansen, competing_set
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 VIEW_SCHEMA = f"{A.TOOL}.view/1"
 INTERVAL_WORDS = {"tango": "Tango", "miettinen-nurminen": "Miettinen-Nurminen"}
@@ -833,6 +835,8 @@ def _home_next(
 def run_view(ctx: _Context, run: str) -> View:
     """View 2: one run's manifest facts, its outcomes per condition with their intervals, its
     design limit and its event log."""
+    import pandas as pd
+
     m = ctx.manifest(run)
     frame = ctx.frame(run)
     outcomes = sorted({str(o) for o in frame["outcome"].dropna()})

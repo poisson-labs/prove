@@ -25,8 +25,6 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 from xml.sax.saxutils import escape as _xml_escape
 
-import pandas as pd
-
 from poisson_prove import __version__, _facts, _look
 from poisson_prove._compat import RETIRED_NAME
 from poisson_prove.diff import (
@@ -42,6 +40,8 @@ from poisson_prove.store import RunManifest
 from poisson_prove.survival import CIFCurve, KMCurve
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from poisson_prove.steps import DeclarationCheck
     from poisson_prove.tree import Bound, Leaves, RootResult, TreeResult
 

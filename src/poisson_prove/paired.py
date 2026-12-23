@@ -45,16 +45,17 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
-import pandas as pd
 from numpy.typing import NDArray
-from scipy.stats import beta as _beta
 
 from poisson_prove.diff import _discordant, _mcnemar
 from poisson_prove.store import Store
 from poisson_prove.trace import Trace, TraceValidationError
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 class PairedError(Exception):
@@ -623,6 +624,8 @@ def assert_pairs(store: Store, declaration: Declaration) -> PairAssertion:
     eligible pair the set stays on ``pairs`` with ``None`` for every value and stamp of arms
     ``3..k``, so the pair analysis counts it and ``replicates`` does not.
     """
+    import pandas as pd
+
     arm_labels = _arm_labels(declaration)
     arms = {
         (sweep.name, label): _read_arm(store, run_id, sweep.name, label, declaration)
@@ -752,6 +755,8 @@ def _stamp(value: Any) -> int | None:
 
 
 def _frame(rows: list[dict[str, Any]], columns: Sequence[str]) -> pd.DataFrame:
+    import pandas as pd
+
     frame = pd.DataFrame(rows, columns=list(columns))
     return frame.reset_index(drop=True)
 
@@ -1467,6 +1472,8 @@ def _sweep_block(rows: pd.DataFrame, sweep: str) -> dict[str, Any]:
     The discordant counts and the binomial are ``diff``'s own ``_discordant`` and ``_mcnemar``,
     reused rather than re-derived, so the module adds no second binomial.
     """
+    import pandas as pd
+
     sub = rows[rows["sweep"] == sweep]
     act_a = sub["act_a"].to_numpy(dtype=int)
     act_b = sub["act_b"].to_numpy(dtype=int)
@@ -1508,6 +1515,8 @@ def _sweep_block(rows: pd.DataFrame, sweep: str) -> dict[str, Any]:
 
 def _exact_two_sided(k: int, n: int) -> tuple[float, float]:
     """The two-sided 95% Clopper-Pearson interval on ``k`` of ``n``. ``[0, 1]`` at ``n = 0``."""
+    from scipy.stats import beta as _beta
+
     if n == 0:
         return 0.0, 1.0
     lo = 0.0 if k == 0 else float(_beta.ppf(0.025, k, n - k + 1))
@@ -1521,6 +1530,8 @@ def _pooled(
     """The cut over every sweep: ``n`` as items and sweeps and never their product, the
     flip rate and the net swing with the item-clustered interval or the declared fallback,
     and the ineligibility rate read off the assertion's own counts."""
+    from scipy.stats import beta as _beta
+
     groups_flip = _clusters(rows, "flip")
     groups_d = _clusters(rows, "d")
     g_count = len(groups_flip)
@@ -2022,6 +2033,8 @@ def _replicate_cut(
 def _whole_sets(rows: pd.DataFrame, value_columns: Sequence[str]) -> pd.DataFrame:
     """All ``k``, or none: the rows of ``pairs`` that are whole replicate sets. A row
     kept for its declared pair alone carries ``None`` in arms ``3..k`` and is not read here."""
+    import pandas as pd
+
     whole = [
         all(not pd.isna(v) for v in values)
         for values in zip(*(rows[column] for column in value_columns), strict=True)
@@ -2060,6 +2073,9 @@ def _metric_block(
     disagreement it is the one-sided exact 95% lower bound on the item-level agreement
     probability, with the upper bound one by observation. ``m_bar`` is observations per
     item for this metric."""
+    import pandas as pd
+    from scipy.stats import beta as _beta
+
     frame = pd.DataFrame({"cluster": list(clusters), "flip": list(indicators)})
     if len(frame) == 0:
         return {
@@ -2101,6 +2117,8 @@ def _step_block(
     on its own per-set differences -- the same resample indices as every other draw from this
     seed -- and never two intervals compared by overlap. Not estimated when either endpoint is
     under the fallback."""
+    import pandas as pd
+
     estimate = float(np.mean(d)) if len(d) else None
     if not both:
         return {"estimate": estimate, "lo": None, "hi": None, "basis": "not_estimated"}

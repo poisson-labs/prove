@@ -41,10 +41,9 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import pandas as pd
 from numpy.typing import NDArray
 
 from poisson_prove import stats
@@ -59,6 +58,9 @@ from poisson_prove.diff import (
 )
 from poisson_prove.executor import DEFAULT_MAX_MDE, _offered_override
 from poisson_prove.store import RunManifest
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 Scheme = Literal["pair_swap", "arm_label"]
 
@@ -395,6 +397,8 @@ def _matched(
     exchanges are the pairs ``mcnemar_bh`` tested: an unmatched replicate is dropped rather
     than mispaired, and a duplicate index is refused rather than silently fanned out.
     """
+    import pandas as pd
+
     for label, cell in (("a", cell_a), ("b", cell_b)):
         if cell["replicate_index"].duplicated().any():
             raise TreeError(
@@ -957,6 +961,8 @@ def _units(
     hold the condition, no replicate in common) has ``n_a = n_b = 0`` and ``delta`` 0.0, as its
     cell under the paired test does.
     """
+    import pandas as pd
+
     events_a, events_b = counts
     rows: list[dict[str, Any]] = []
     for index, event in enumerate(events):
