@@ -5,13 +5,12 @@ command many times pays it on every start. Prove's own modules import them insid
 that use them, so:
 
 - ``import poisson_prove.cli`` loads neither, and so does a command refused before it reads a run;
-- ``runs --json`` loads no ``scipy.stats``: a listing works out no statistic;
-- ``sweep --dry-run`` loads no ``pandas``: a plan reads no rows.
-
-The two cases stop there for a reason outside Prove's imports. A listing counts each run's rows
-through ``pyarrow.parquet.read_table``, and pyarrow's dataset module imports pandas itself when
-pandas is installed. A plan prints the smallest change the design could flag, which is worked out
-with ``scipy.stats``.
+- ``runs --json`` loads neither: a listing works out no statistic and reads no rows into a frame.
+  It reads the columns it counts through ``pyarrow.parquet.ParquetFile``, because
+  ``pyarrow.parquet.read_table`` goes through pyarrow's dataset module, which imports pandas itself
+  when pandas is installed;
+- ``sweep --dry-run`` loads no ``pandas``: a plan reads no rows. It does load ``scipy.stats``: a
+  plan prints the smallest change the design could flag, which is worked out with it.
 
 Every case runs in an interpreter of its own, because the test process has both modules loaded
 already. The probe runs the command through the installed entry point's function and then writes the
@@ -101,11 +100,12 @@ def test_importing_the_command_module_loads_neither(tmp_path: Path) -> None:
     assert ran.heavy == []
 
 
-def test_listing_the_runs_loads_no_scipy(world: Path) -> None:
+def test_listing_the_runs_loads_neither(world: Path) -> None:
     ran = run(world, "runs", "--json")
     assert ran.code == 0, ran.stderr
     assert [row["rows"] for row in json.loads(ran.stdout)["runs"]] == [1746, 1746]
-    assert "scipy.stats" not in ran.modules
+    assert ran.heavy == []
+    assert "pyarrow.dataset" not in ran.modules
 
 
 def test_a_refused_listing_loads_neither(tmp_path: Path) -> None:
