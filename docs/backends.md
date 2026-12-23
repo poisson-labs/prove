@@ -254,8 +254,9 @@ network blocked too.
 Once the sweep is confirmed, and before a node is started or the ledger written, Prove runs the
 first rollout twice on this machine: once as this machine sees it, with this machine's
 environment, and once as a worker would. If the two results differ the sweep is refused (exit 1)
-and both are printed; it is refused the same way when the call ends its process, runs past 600
-seconds or cannot be run in one of the views. A `sweep --resume` is rehearsed before anything of
+and both are printed; it is refused the same way when the call raises out of the rollout in one
+of the views (a `sys.exit`, or a module the bundle lacks), when the process running it ends
+without a reply, and when the call runs past 600 seconds. A `sweep --resume` is rehearsed before anything of
 the resume is written, so its refusal leaves the run and its log as they were. Those are two real calls of your rollout: an agent that charges per call
 charges for them, they are not stored, and neither `max_cost` nor `[cost]` counts them. The
 comparison leaves out the wall time and, in a trace the rollout kept, span ids, times and the

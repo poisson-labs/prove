@@ -900,9 +900,9 @@ With `--json`, stdout holds the one document and nothing else, whatever the targ
 Everything the target writes to stdout goes to stderr instead, once, as it is written: a `print`
 in the rollout or at import, a write to `sys.stdout.buffer`, `os.write(1, ...)`, the C library, a
 program the target starts, an `atexit` hook, and all of these under `--episode-timeout` too.
-Nothing is dropped, and the exit code is the one the sweep would have had without `--json`,
-while stderr is read. When stderr's reader has gone, a `print` in the target raises
-`BrokenPipeError` there: see [the exit codes](#exit-codes).
+Nothing is dropped while stderr is read, and the exit code is the one the sweep would have had
+without `--json`. When stderr's reader has gone, the target's text is dropped with Prove's own
+lines: see [the exit codes](#exit-codes).
 Two refusals print a document, with verdict `refused` and exit 1: the power gate's (see [the
 refusal's document](#the-refusals-document-with---json)) and, from 0.7.2, any refusal of a
 `--dry-run`; any other leaves stdout empty. A `--try` whose call was made and failed prints the
@@ -939,8 +939,8 @@ where it runs:
   imported here, so its dry run passes. On a cloud account a confirmed sweep whose first rollout
   calls it is refused too, exit 1: the plan runs nothing, but once the sweep is confirmed, and
   before a node starts, Prove runs that rollout twice on this machine, as this machine sees it
-  and as a worker would, and a call that ends its process there is a rehearsal that failed to
-  run; with an episode timeout (`--episode-timeout`, or `episode_timeout` in `[cloud]`) that
+  and as a worker would, and a `sys.exit` there is a first rollout that does not run (the
+  `error:` line starts `job 0 does not run in`); with an episode timeout (`--episode-timeout`, or `episode_timeout` in `[cloud]`) that
   rollout runs in a process of its own in both views, the call is an errored episode in each,
   and the sweep is not refused. With `--try`, a call that calls it was made and failed, exit 1.
 
@@ -980,8 +980,10 @@ do. A local sweep is not stopped this way.
   question cannot be asked (piped, without `--yes`). Declining the question also writes
   nothing. On a cloud account one refusal comes after two calls of the rollout: once the sweep
   is confirmed, and before a node starts, the first rollout is run twice on this machine, and
-  the sweep is refused when the two results differ, or when the call ends its process, runs past
-  600 seconds or cannot be run in one of the two views. Nothing is written, and on `--resume`
+  the sweep is refused when the two results differ (`job 0 differs`), when the call raises out
+  of the rollout in one of the two views, as `sys.exit` does (`job 0 does not run in`), and when
+  the process running it ends without a reply or the call runs past 600 seconds (`the rehearsal
+  of job 0`). Nothing is written, and on `--resume`
   nothing is added to the run. With `--try`, also a call that was made and did not end in an Episode the sweep could
   store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
   not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints
@@ -1029,13 +1031,16 @@ do. A local sweep is not stopped this way.
   that has already exited.
 
 Every code is the one the sweep would have had with its output read. When the program reading
-stdout or stderr has gone (`| head`), what Prove would have printed there is dropped, the sweep
+stdout or stderr has gone (`| head`), what would have been printed there is dropped, the sweep
 runs to the end it would have had, every rollout included, and the code is that ending's: 0 for a
 complete run, 1 for a refusal, 3 for a stop or a failure. Nothing is said about the closed pipe.
-What the target prints is not dropped: its own `print` to a stream whose reader has gone (stdout
-without `--json`, stderr with it) raises `BrokenPipeError` in the target, which is an errored
-episode in a rollout and a failed import at import, so a target that prints can end the sweep
-otherwise than it would have with its output read.
+What the target prints there is dropped too (stdout without `--json`, stderr with it): its
+import does not fail and no rollout is errored by a `print`. Prove asks whether the reader has
+gone before it imports the target and as each rollout is stored. A reader that leaves while a
+rollout is running is found after it: under `--json` a `print` in that one rollout raises
+`BrokenPipeError` in the target and it is stored as an errored episode; without `--json` the text
+is dropped. A rollout in a process of its own (`--episode-timeout`) that was started before the
+reader left is in the same case.
 
 ## What it writes
 

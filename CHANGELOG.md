@@ -29,8 +29,9 @@ All notable changes to Poisson Prove are written here. The format follows
 - A confirmed sweep on a cloud account runs the first rollout twice on this machine, once in each
   view, after the confirmation and before a node starts; a difference is refused with exit 1. The
   plan's `Worker view:` line says so. These two calls are real calls, are not stored, and are not
-  counted by `max_cost` or `[cost]`. A call that ends its process, runs past 600 seconds or
-  cannot be run in one of the views is refused the same way, exit 1. On `sweep --resume` the two
+  counted by `max_cost` or `[cost]`. A call that raises out of the rollout in one of the views
+  (a `sys.exit` among them), whose process ends without a reply, or that runs past 600 seconds
+  is refused the same way, exit 1. On `sweep --resume` the two
   calls come before anything of the resume is written, so a refusal there adds nothing to the
   run or its log. ([#175](https://github.com/poisson-labs/prove/issues/175))
 - `ALIAS_MAP_VERSION` is `"2"`: the vendor kind tables gained `mlflow.spanType`. A trace stamped
@@ -73,11 +74,13 @@ All notable changes to Poisson Prove are written here. The format follows
   ([#174](https://github.com/poisson-labs/prove/issues/174))
 - A command whose output pipe is closed, as in `poisson-prove check ... | head -1`, exits with the
   code it would have had: a failed check 4, a refusal 1, a wrong command line 2, a stopped or
-  failed sweep 3. It exited 0 before, whatever the result, unless it was interrupted. What Prove
-  would have printed to the closed stream is dropped and the command runs to its end: a sweep whose
+  failed sweep 3. It exited 0 before, whatever the result, unless it was interrupted. What would
+  have been printed to the closed stream is dropped and the command runs to its end: a sweep whose
   stderr reader had gone used to end at its first line, often before any rollout ran, and exit 0.
-  A target's own `print` to a stream whose reader has gone is not dropped: it raises
-  `BrokenPipeError` in the target, which fails that rollout.
+  What the target prints there is dropped too, with `--json` as without, and never ends the
+  process with a code of the interpreter's own (120). One case is left: under `--json`, a `print`
+  in the rollout that is running when the reader leaves raises `BrokenPipeError` in the target,
+  and that rollout is stored as an errored episode.
   A `BrokenPipeError` from anywhere else is an unexpected failure, exit 3.
   ([#144](https://github.com/poisson-labs/prove/issues/144))
 - A sweep that fails on an unexpected error, a target that calls `sys.exit` among them, prints

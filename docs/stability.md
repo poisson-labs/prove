@@ -433,15 +433,21 @@ before the lists were closed, and are not a `/2`.
 These four commands end in no other code, and each code keeps its meaning within `/1`. With
 `--json` or without, the code is the same, and it is the same whether or not anything reads the
 output: when the program reading stdout or stderr has gone (`poisson-prove check ... | head -1`),
-what Prove would have printed there is dropped, the command goes on to the end it would have had,
+what would have been printed there is dropped, the command goes on to the end it would have had,
 and it exits with that ending's code, nothing said about the closed pipe. A failed check still
 exits 4 and a sweep whose reader has gone still runs every rollout. (0.7.3 and before exited 0
 into a closed pipe, whatever the result, unless the command was interrupted; and a sweep whose
-stderr reader had gone ended at its first line there, often before any rollout ran.) This covers
-what Prove prints, not what the target prints: a target's own `print` to a stream whose reader
-has gone raises `BrokenPipeError` in the target. In a rollout that is an errored episode, and at
-import it is a target whose import failed, so a sweep of a target that prints can end otherwise
-than it would have with its output read.
+stderr reader had gone ended at its first line there, often before any rollout ran.) What the
+target prints is dropped as Prove's own lines are: once Prove finds a reader gone, standard
+output and standard error go to the null device wherever they were on that pipe (with `--json`
+the target's stdout is stderr's pipe), and a `print` at import or in a rollout neither fails
+nor changes the ending. Prove asks whether the reader has gone before it imports the target and
+again as each rollout is stored, as well as whenever it prints. One case is left: a reader that
+leaves while a rollout is running. Under `--json` a `print` in that rollout, before Prove next
+asks, raises `BrokenPipeError` in the target and that rollout is an errored episode; without
+`--json` it is dropped. The same holds for a rollout that runs in a process of its own
+(`--episode-timeout`) and was started before the reader left. No ending has a code outside the
+table below.
 
 | Command | `0` | `1` | `2` | `3` | `4` | `130` |
 |---|---|---|---|---|---|---|
@@ -464,11 +470,14 @@ one call of `sweep --try` was made, and a target that charges per call has charg
 other is a confirmed sweep on a cloud account that is refused at its rehearsal: once the sweep is
 confirmed (`--yes`, or yes at its question), and before a node starts, the first rollout is
 called twice on this machine, as this machine sees it and as a worker would. The sweep is
-refused with exit 1 and nothing on stdout when the two results differ (the `error:` line on
-stderr starts `job 0 differs`), when the call does not come back as a result in one of the views
-because it ended its process or ran past 600 seconds (`the rehearsal of job 0`), or when it could
-not be run there (`job 0 does not run in`). In each case the rollout may have been called once
-or twice. A resumed sweep is rehearsed and refused the same way, before anything of the resume
+refused with exit 1 and nothing on stdout in three cases, told apart by how the `error:` line on
+stderr starts. `job 0 differs`: the two results differ. `job 0 does not run in`: the call
+raised out of the rollout in one of the views instead of returning a result, which a `sys.exit`
+in the first rollout does without an episode timeout, as does a module the bundle lacks. `the
+rehearsal of job 0`: the process that ran the call in one of the views ended without a reply
+(`os._exit`, or a signal that killed it; the line goes on `failed to run`), or the call ran past
+600 seconds (the line goes on `took over 600 s`). In each case the rollout may have been called
+once or twice. A resumed sweep is rehearsed and refused the same way, before anything of the resume
 is written. Planning a cloud sweep calls nothing: its dry run, any refusal before the
 confirmation and a no at the question leave the rollout uncalled. `failed`
 is also printed when the call's own process could not import the target (the import raised, ran out

@@ -251,6 +251,43 @@ def test_n6_a_rehearsal_that_runs_past_its_limit_is_refused(
     nothing_started(w)
 
 
+EXITS = """
+import sys
+
+
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    sys.exit(1)
+"""
+
+ENDS_ITS_PROCESS = """
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    os._exit(7)
+"""
+
+
+@pytest.mark.parametrize(
+    ("body", "opening"),
+    [(EXITS, "job 0 does not run in this machine's view"),
+     (ENDS_ITS_PROCESS, "the rehearsal of job 0 in this machine's view failed to run")],
+    ids=["sys.exit", "os._exit"],
+)
+def test_n6_each_way_the_first_rollout_ends_the_rehearsal_has_its_own_refusal(
+    w: CloudWorld, body: str, opening: str
+) -> None:
+    """How the ``error:`` line starts says what happened: a ``sys.exit`` in the first rollout is
+    a call that raised out of the rollout; a process that ended without a reply failed to run."""
+    markers, name = target(w, body)
+    w.write_spec(table=cloud_table(packages=[name]))
+    done = w.sweep("--json", target=f"{name}:rollout")
+    assert done.code == 1, done
+    assert done.out == "", done.out
+    assert any(line.startswith(f"error: {opening}") for line in done.errors), done.err
+    assert calls(markers) == 1
+    nothing_started(w)
+
+
 def test_n7_a_target_that_does_not_import_in_the_workers_view_is_refused_at_the_plan(
     w: CloudWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
