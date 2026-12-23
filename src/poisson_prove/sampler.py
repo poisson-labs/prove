@@ -25,8 +25,6 @@ from itertools import product
 from pathlib import Path
 from typing import Any, Literal
 
-from scipy.stats import qmc
-
 from poisson_prove._names import note_unfit
 from poisson_prove.capture import CaptureSpec
 from poisson_prove.chaos import ChaosSpec
@@ -129,6 +127,8 @@ def grid(axes: Mapping[str, Sequence[Any]]) -> list[dict[str, Any]]:
 
 def sobol(bounds: Mapping[str, tuple[float, float]], n: int, *, seed: int) -> list[dict[str, Any]]:
     """n scrambled Sobol points scaled into bounds. n must be a power of 2."""
+    from scipy.stats import qmc
+
     if isinstance(n, bool) or not isinstance(n, int) or n < 1 or (n & (n - 1)) != 0:
         raise SamplerError(f"sobol needs n to be a power of 2 (1, 2, 4, 8, ...), got {n!r}")
     if len(bounds) == 0:

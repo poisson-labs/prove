@@ -15,17 +15,17 @@ import warnings
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import pandas as pd
 from numpy.typing import NDArray
-from scipy import stats
-from scipy.optimize import brentq
 
 from poisson_prove import _limits, _verdict
 from poisson_prove.store import RunManifest
 from poisson_prove.survival import aalen_johansen, competing_set
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 Method = Literal["fisher_bh", "mcnemar_bh", "logrank_bh"]
 
@@ -305,6 +305,8 @@ def _power_two_proportion(delta: float, p_a: float, n_a: int, n_b: int, alpha: f
     ``p_a + delta``, is paired with ``n_b`` and the baseline with ``n_a``, matching
     statsmodels' ``power_proportions_2indep`` read the way its documentation says.
     """
+    from scipy import stats
+
     p_alt = p_a + delta
     pooled = (p_a * n_a + p_alt * n_b) / (n_a + n_b)
     se_null = math.sqrt(pooled * (1.0 - pooled) * (1.0 / n_a + 1.0 / n_b))
@@ -420,6 +422,8 @@ def _direction_of_record(record: Mapping[str, Any], kind: str | None) -> str:
 
 def _objects(cells: pd.DataFrame, records: Sequence[Mapping[str, Any]]) -> None:
     """Set the object columns from the records, so an absent value stays None."""
+    import pandas as pd
+
     for col in _OBJECT_COLUMNS:
         values = [_none_if_nan(r.get(col)) for r in records]
         cells[col] = pd.Series(values, index=cells.index, dtype=object)
@@ -491,6 +495,8 @@ def _each_way(r: Mapping[str, Any], method: str) -> tuple[float, float]:
 
 
 def _cells_frame(records: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
+    import pandas as pd
+
     cells = pd.DataFrame.from_records(
         [{c: r.get(c) for c in CELLS_COLUMNS} for r in records], columns=list(CELLS_COLUMNS)
     )
@@ -502,6 +508,8 @@ def _cells_frame(records: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
 
 
 def _fisher(ea: int, na: int, eb: int, nb: int) -> tuple[float, float]:
+    from scipy import stats
+
     res = stats.fisher_exact([[ea, na - ea], [eb, nb - eb]], alternative="two-sided")
     return float(res[0]), float(res[1])
 
@@ -516,6 +524,8 @@ def _discordant(
     than mispaired, and the duplicate guard is here because it is a fact about pairing, not about
     the binomial that follows.
     """
+    import pandas as pd
+
     for label, cell in (("a", cell_a), ("b", cell_b)):
         if cell["replicate_index"].duplicated().any():
             raise NotPairable(
@@ -534,6 +544,8 @@ def _discordant(
 
 
 def _mcnemar(cell_a: pd.DataFrame, cell_b: pd.DataFrame, config_hash: str) -> tuple[float, float]:
+    from scipy import stats
+
     b, c, _ = _discordant(cell_a, cell_b, config_hash)
     if b + c == 0:
         return float(b - c), 1.0
@@ -548,6 +560,8 @@ def _logrank(
     o_b: NDArray[np.bool_],
 ) -> tuple[float, float]:
     """Two-sample log-rank: (chi-square statistic with 1 df, p-value)."""
+    from scipy import stats
+
     times = np.unique(np.concatenate([t_a[o_a], t_b[o_b]]))
     observed = 0.0
     expected = 0.0
@@ -1552,6 +1566,8 @@ class MultiDiffResult:
 
 
 def _outcome_counts(a: pd.DataFrame, b: pd.DataFrame) -> dict[str, int]:
+    import pandas as pd
+
     pooled = pd.concat([a["outcome"], b["outcome"]], ignore_index=True).dropna()
     return {str(k): int(v) for k, v in pooled.astype(str).value_counts().items()}
 
@@ -1767,6 +1783,8 @@ def _coverage(a: pd.DataFrame, b: pd.DataFrame, common: Sequence[str]) -> pd.Dat
     ``rows_a > 0 and rows_b > 0``: a wholly-errored cell has rows in both arms and is not
     comparable. ``config`` comes from A when A has a row for the hash, else from B.
     """
+    import pandas as pd
+
     groups_a = {str(k): g for k, g in a.groupby("config_hash", sort=False)}
     groups_b = {str(k): g for k, g in b.groupby("config_hash", sort=False)}
     comparable = set(common)
@@ -1798,6 +1816,8 @@ def _coverage(a: pd.DataFrame, b: pd.DataFrame, common: Sequence[str]) -> pd.Dat
 
 
 def _indicator_frame(cell: pd.DataFrame, observed: NDArray[np.bool_]) -> pd.DataFrame:
+    import pandas as pd
+
     return pd.DataFrame(
         {"replicate_index": cell["replicate_index"].to_numpy(), "observed": observed}
     )
@@ -1824,6 +1844,8 @@ def _build_intervals(
     false-coverage level when anything is flagged, the simultaneous (Bonferroni) level when
     nothing is. Only a comparison of no rows has none.
     """
+    import pandas as pd
+
     if n_tests == 0:
         return None, None, None, 0, 0
     alpha_star = q * max(n_rejected, 1) / n_tests
@@ -2196,6 +2218,8 @@ def _trades(
     (or, with kinds, a change for the better) in the first slot, a rise (for the worse) in the
     second. With no kind such a condition is still recorded, and the comparison reads it as
     ``mixed``, not a trade."""
+    import pandas as pd
+
     verdicts = {
         k: dict(zip(by_event[k].cells["config_hash"], by_event[k].cells["verdict"], strict=True))
         for k in event_set
@@ -2678,6 +2702,8 @@ def _maximise(slope: Callable[[float], float], lo: float, hi: float) -> float:
     root is unique -- which is what makes a bracketed root find correct here rather than merely
     convergent, and why no cubic needs transcribing.
     """
+    from scipy.optimize import brentq
+
     if hi - lo <= 1e-15:
         return lo
     inset = min(1e-12, (hi - lo) / 4.0)
@@ -2697,6 +2723,8 @@ def score_p_rd(events_a: int, n_a: int, events_b: int, n_b: int, *, delta: float
     ``delta == p_b_hat - p_a_hat``, where the constrained MLEs coincide with the unconstrained
     ones and the numerator is zero.
     """
+    from scipy import stats
+
     _require_arm(events_a, n_a, "a")
     _require_arm(events_b, n_b, "b")
     rate_a = _maximise(
@@ -2731,6 +2759,8 @@ def score_p_rd_paired(b: int, c: int, n: int, *, delta: float = 0.0) -> float:
     The discordant counts and the concordant remainder are a trinomial; the constrained MLE
     maximises its log-likelihood along ``p_01 - p_10 == delta``.
     """
+    from scipy import stats
+
     _require_pairs(b, c, n)
     concordant = n - b - c
     discordance = _maximise(

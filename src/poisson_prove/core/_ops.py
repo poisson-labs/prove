@@ -29,9 +29,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import Any, Protocol, cast
-
-import pandas as pd
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from poisson_prove import (
     _cost,
@@ -139,6 +137,9 @@ from poisson_prove.tree import (
     tree,
 )
 from poisson_prove.viewer import ViewerError
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 COMMAND = "poisson-prove"
 ENV_STORE = "POISSON_PROVE_STORE"
@@ -645,6 +646,8 @@ _PAIR_KEY = ("config_hash", "replicate_index")
 
 def _stored(value: Any) -> Any:
     """A stored cell as JSON holds it: None for a null (pandas reads one as NaN or NA)."""
+    import pandas as pd
+
     return None if value is None or pd.isna(value) else value
 
 

@@ -45,14 +45,16 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import pandas as pd
 
 from poisson_prove import _limits, stats
 from poisson_prove import diff as _diff
 from poisson_prove.store import RunManifest, Store
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 __all__ = [
     "Attributed",

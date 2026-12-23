@@ -26,7 +26,6 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import special, stats
 
 #: The step of every grid of changes in a share or an incidence.
 GRID_STEP = 1e-4
@@ -170,6 +169,8 @@ def _fisher_table(n_a: int, n_b: int) -> NDArray[np.float64]:
     than through ``scipy.stats.hypergeom`` (15 ms a call at 5,000 a side, 10,001 calls). With equal
     arms a table and its mirror sum the same two terms, so their probabilities are equal to the
     bit and the tie rule reads them as scipy does."""
+    from scipy import special
+
     table = np.empty((n_a + 1, n_b + 1), dtype=np.float64)
     total = n_a + n_b
     log_factorial = special.gammaln(np.arange(total + 1) + 1.0)
@@ -214,6 +215,8 @@ def _fisher_weights(
 ) -> NDArray[np.float64]:
     """For each count of events in B, the chance over A ~ Binomial(n_a, p_a) that the table is in
     the rejection region; summed in blocks of A's counts so a large arm stays small in memory."""
+    from scipy import stats
+
     region = _fisher_region(n_a, n_b, level, rise)
     pmf_a = stats.binom.pmf(np.arange(n_a + 1), n_a, p_a)
     weights = np.zeros(n_b + 1, dtype=np.float64)
@@ -227,6 +230,8 @@ def _binomial_mean(
     weights: NDArray[np.float64], n: int, rates: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     """``E[weights[X]]`` for ``X ~ Binomial(n, rate)`` at each rate, in blocks of the rates."""
+    from scipy import stats
+
     counts = np.arange(n + 1)
     out = np.empty(rates.size, dtype=np.float64)
     block = max(1, _BLOCK // (n + 1))
@@ -305,6 +310,8 @@ def fisher_limits(events_a: int, n_a: int, n_b: int, level: float, power: float)
 def paired_p(only_a: int, only_b: int) -> float:
     """The exact paired p ``diff`` computes: a two-sided binomial test of the smaller discordant
     count at one half (twice its lower tail, at most 1)."""
+    from scipy import stats
+
     discordant = only_a + only_b
     if discordant == 0:
         return 1.0
@@ -320,6 +327,8 @@ def paired_p_min(pairs: int) -> float:
 def _paired_critical(pairs: int, level: float) -> NDArray[np.int64]:
     """For each count of discordant pairs ``d``, the smallest larger count whose paired p is
     below the level (``d + 1`` when none is)."""
+    from scipy import stats
+
     critical = np.empty(pairs + 1, dtype=np.int64)
     for d in range(pairs + 1):
         larger = np.arange((d // 2) + 1, d + 1)
@@ -335,6 +344,8 @@ def paired_power(
     """The two arms independent within a pair at A's share, B's moved by the change; the
     chance that the paired p is below the level and the larger discordant count is the
     direction's. The pairs' multinomial is enumerated through the discordant total."""
+    from scipy import stats
+
     changes = np.asarray(changes, dtype=np.float64)
     if rise:
         only_b = (1.0 - p_a) * (p_a + changes)
@@ -373,6 +384,8 @@ def _paired_power_quick(
     chance at ``d`` plus the share times the chance of being one short, and moving the critical
     value adds or takes one probability. Returns the power and where it may be read (both
     shares strictly between 0 and 1, and finite); elsewhere only ``paired_power`` decides."""
+    from scipy import special
+
     changes = np.asarray(changes, dtype=np.float64)
     if rise:
         only_b = (1.0 - p_a) * (p_a + changes)
@@ -480,6 +493,8 @@ def _rise_from(pairs: int, level: float) -> NDArray[np.int64]:
     count ``n01`` the other way at which the one-sided paired p for a rise is below half the
     level, which is the two-sided p below the level with the larger count the rise's.
     ``pairs + 1`` where no count within the pairs does it."""
+    from scipy import stats
+
     first = np.full(pairs + 1, pairs + 1, dtype=np.int64)
     for n10 in range(pairs + 1):
         n01 = np.arange(n10 + 1, pairs - n10 + 1)
@@ -508,6 +523,8 @@ def _named_rise(
     their chances multiply there; the sum is over ``n0``, binomial at ``1 - p_a``. Within a
     comparison the pairs gaining the event are binomial among the ``n0`` at the moved share, and
     the pairs losing it binomial among the rest."""
+    from scipy import stats
+
     without = np.arange(pairs + 1)
     weight = stats.binom.pmf(without, pairs, 1.0 - p_a)
     keep = weight > _NAMING_NEGLIGIBLE
@@ -680,6 +697,8 @@ def _logrank_moments(
     take A's share of other endings among the runs that did not have the event, and the expected
     counts at risk follow. The power is Lakatos's expected moments for A's observed minus
     expected events with Prove's log-rank variance at the expected counts."""
+    from scipy import stats
+
     z = float(stats.norm.isf(level / 2.0))
     at_risk_b = np.full(theta.shape, float(n_b))
     mean = np.zeros_like(at_risk_b)
@@ -816,6 +835,8 @@ def _zero_baseline_limits(
     k*)`` with ``K ~ Binomial(r_b, change n_b / r_b)`` up to the rise's room ``r_b / n_b``. No
     ``k*`` means no rise (its power is 0 under the model), though an earlier event could still be
     flagged."""
+    from scipy import stats
+
     n_a = int(t_a.size)
     at_risk_a = int(np.sum(t_a >= horizon))
     at_risk_b = int(math.floor(n_b * at_risk_a / n_a + 0.5))
@@ -1077,6 +1098,8 @@ def group_limit(
     is read at ``alpha`` (``q / G``), the root's mean over every condition at ``q / (2K)`` over its
     ``2K`` statistics, and the two are treated as independent, so the power is
     their product. 1.0 when the group has no room or nothing within it reaches the target."""
+    from scipy import stats
+
     rooms = 1.0 - p_a[members]
     if rooms.size == 0 or float(np.max(rooms)) <= 0.0:
         return 1.0

@@ -15,10 +15,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -27,6 +26,9 @@ from poisson_prove._compat import retired_manifest_version
 from poisson_prove._names import stored_note
 from poisson_prove.episode import Episode
 from poisson_prove.trace import Declaration, Span, Trace, TraceValidationError, assemble, split
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 __all__ = [
     "EpisodeRecord",
@@ -995,6 +997,8 @@ class Store:
         supports: ``pyarrow`` gives a ``str`` column with ``NaN`` from pandas 3 on, and the
         nullable ones are rebuilt as ``object`` below.
         """
+        import pandas as pd
+
         manifest = self.manifest(run_id)
         if manifest.schema_version != _SCHEMA_VERSION:
             raise SchemaMismatch(
@@ -1104,6 +1108,8 @@ class Store:
     def _envelopes(self, df: pd.DataFrame) -> pd.Series:
         """Each row's envelope: decoded from the ``trace`` column where the part has one, and
         split out of ``meta`` at read time where it does not."""
+        import pandas as pd
+
         metas: Any = df["meta"] if "meta" in df.columns else [None] * len(df)
         out = [
             json.loads(envelope_json) if envelope_json is not None else _legacy_envelope(value)
