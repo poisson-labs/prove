@@ -242,7 +242,7 @@ cap or a cluster. [Backends](backends.md#your-cloud-account) says what it needs.
 | `usd_per_node_hour` | dollars | Prove's price table | the price of a node for an hour, given with `price_asof` |
 | `price_asof` | string | Prove's price table | where and when that price was read, given with `usd_per_node_hour` |
 | `disk_gb` | integer, 10 to 2,000 | `20` | each node's disk, to which the cluster software adds the machine's RAM; priced at that size |
-| `packages` | list of package names | none | local packages shipped to the workers, beside Prove itself |
+| `packages` | list of package names | none | local packages shipped to the workers, beside Prove itself; each is a package folder, so a single `.py` file goes into a folder with an `__init__.py` first |
 | `func_cpu` | integer | `1` | CPUs per worker |
 | `func_ram` | gigabytes | `4` | memory per worker |
 | `batch_size` | integer | `256` | episodes per worker call |

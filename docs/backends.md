@@ -251,6 +251,11 @@ open. Code the module runs when it is imported has run there before the check in
 view, the cap, the power check and the question. Under `--dry-run` that first import has the
 network blocked too.
 
+The bundle carries package folders. An agent kept in a single `.py` file, or in a few beside each
+other, cannot go as it is: put the files in one folder with an `__init__.py`, import them by the
+folder's name (`my_agent.support_bot`), and list the folder in `packages`. A plan that needs a
+single file is refused and names it (exit 1).
+
 Once the sweep is confirmed, and before a node is started or the ledger written, Prove runs the
 first rollout twice on this machine: once as this machine sees it, with this machine's
 environment, and once as a worker would. If the two results differ the sweep is refused (exit 1)
