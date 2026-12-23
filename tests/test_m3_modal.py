@@ -42,6 +42,7 @@ Conventions the frozen tests fix:
   ``N <= rows <= N + batch_size - 1`` and ``ceil(rows / batch_size)`` parts are asserted.
 """
 
+import copy
 import dataclasses
 import importlib
 import json
@@ -80,6 +81,8 @@ from poisson_prove.store import Store
 
 HORIZON = 10.0
 CELLS = ({"x": 0.1}, {"x": 0.2}, {"x": 0.3})
+#: ``CELLS`` with a list and a table in each condition.
+NESTED_CELLS = tuple({**c, "messages": ["hi"], "limits": {"calls": [1, 2]}} for c in CELLS)
 REPLICATES = 4
 TOTAL = len(CELLS) * REPLICATES
 BATCH = 5
@@ -136,9 +139,14 @@ def sleeping_rollout(cfg: dict[str, Any], seed: int) -> Episode:
 
 
 def mutating_rollout(cfg: dict[str, Any], seed: int) -> Episode:
-    episode = deterministic_rollout(cfg, seed)
+    """Changes its config at the top level and inside its list and its table; ``meta`` says what it
+    was handed."""
+    episode = dataclasses.replace(deterministic_rollout(cfg, seed), meta={"started": copy.deepcopy(cfg)})
     cfg["x"] = 999.0
     cfg["injected"] = True
+    cfg["messages"].append("injected")
+    cfg["limits"]["calls"].clear()
+    cfg["limits"]["injected"] = True
     return episode
 
 
@@ -456,13 +464,14 @@ def test_i4_import_path_resolved_once_per_call(tmp_path: Path) -> None:
 
 
 def test_i4_rollout_gets_a_fresh_dict_per_job(tmp_path: Path) -> None:
-    jobs = _jobs(_modal_plan(_spec(), _store(tmp_path)))
-    originals = [dict(job[0]) for job in jobs]
+    jobs = _jobs(_modal_plan(_spec(cells=NESTED_CELLS), _store(tmp_path)))
+    originals = [copy.deepcopy(job[0]) for job in jobs]
     results = worker_batch(jobs, MUTATE_PATH, None)
     assert [dict(job[0]) for job in jobs] == originals
     for original, job, result in zip(originals, jobs, results, strict=True):
         assert isinstance(result, dict), result
         assert result["outcome"] == _outcome(original, job[1])
+        assert result["meta"]["started"] == original
         assert "injected" not in job[0] and job[0]["x"] != 999.0
 
 

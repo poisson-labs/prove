@@ -15,6 +15,7 @@ off to ``run_with_mapper``. Core ``poisson_prove`` imports and runs without ``mo
 
 from __future__ import annotations
 
+import copy
 import importlib.metadata
 import math
 import numbers
@@ -438,9 +439,10 @@ def worker_batch(
 ) -> list[Result]:
     """Run one batch. This is the code inside the container: pure Python, no modal import.
 
-    ``import_path`` is resolved once per call; the rollout is called once per job with a fresh
-    ``dict(config)``. One ``Result`` per job, in job order: the episode dict, the traceback text
-    of a raising rollout, ``"rollout returned <type>, expected Episode"``, or ``"timeout"``
+    ``import_path`` is resolved once per call; the rollout is called once per job with a full
+    copy of its config, so what it changes in place reaches no other job. One ``Result`` per
+    job, in job order: the episode dict, the traceback text of a raising rollout,
+    ``"rollout returned <type>, expected Episode"``, or ``"timeout"``
     (a fork-and-join per episode, the local backend's mechanics). An error rides as
     ``{"error": <text>, "meta": {"trace": ...}}`` when the episode kept a trace, which only an
     episode with capture does: the terminated child drained the snapshot of its spans, or the
@@ -478,7 +480,7 @@ def worker_batch(
         status = _capture_probe(capture_spec) if ctx is not None else install(capture_spec)
     results: list[Result] = []
     for config, seed, i, config_hash, replicate_index in jobs:
-        fresh = dict(config)
+        fresh = copy.deepcopy(config)
         call = (
             None
             if capture_spec is None
@@ -531,6 +533,8 @@ def worker_batch(
 
 
 def _jobs(p: Plan) -> list[Job]:
+    """The jobs of a condition share the lists and tables inside it, so a pickled batch carries them
+    once; ``worker_batch`` copies them for each rollout."""
     return [
         (dict(pair.config), pair.seed, i, pair.config_hash, pair.replicate_index)
         for i, pair in enumerate(p.pairs)
