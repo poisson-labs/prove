@@ -914,6 +914,30 @@ class Store:
             [pq.read_table(p, schema=_SCHEMA, columns=columns, filters=filters) for p in parts]
         )
 
+    def _read_columns(self, run_id: str, columns: Sequence[str]) -> pa.Table:
+        """Every part's ``columns`` concatenated, as ``_read_table`` gives them, read through
+        ``pyarrow.parquet.ParquetFile``.
+
+        ``pyarrow.parquet.read_table`` goes through pyarrow's dataset module, which imports
+        pandas when pandas is installed. A caller that reads a few columns into Python lists,
+        and no frame, reads them here and loads neither. A column a part was written before
+        reads as nulls, and each column comes back in the schema's type, as there.
+        """
+        target = pa.schema([_SCHEMA.field(name) for name in columns])
+        tables = []
+        for part in self._parts(run_id):
+            file = pq.ParquetFile(part)
+            held = set(file.schema_arrow.names)
+            table = file.read(columns=[name for name in columns if name in held])
+            arrays = [
+                table.column(field.name).cast(field.type)
+                if field.name in held
+                else pa.nulls(file.metadata.num_rows, field.type)
+                for field in target
+            ]
+            tables.append(pa.Table.from_arrays(arrays, schema=target))
+        return pa.concat_tables(tables) if tables else target.empty_table()
+
     def _keys_on_disk(self, run_id: str) -> tuple[set[tuple[str, int]], str | None]:
         """The ``(config_hash, replicate_index)`` of every row the run holds on disk now, whoever
         wrote it, and the name of its last part (None for a run with no part).
@@ -1147,7 +1171,7 @@ class Store:
                 f"run {run_id!r} has schema_version {manifest.schema_version}, "
                 f"this build reads {_SCHEMA_VERSION}"
             )
-        table = self._read_table(run_id, columns=["outcome", "error"])
+        table = self._read_columns(run_id, ["outcome", "error"])
         outcomes = table.column("outcome").to_pylist()
         errors = table.column("error").to_pylist()
         with_outcome = timed_out = infra = 0

@@ -531,7 +531,7 @@ def _run_facts(st: Store, m: RunManifest, *, baseline: bool) -> dict[str, Any]:
         ended: Sequence[Any] = frame["outcome"].tolist()
         figure = baseline_figure(frame, m, q=DEFAULT_Q, power=stats.POWER)
     else:
-        ended = st._read_table(m.run_id, columns=["outcome"]).column("outcome").to_pylist()  # noqa: SLF001
+        ended = st._read_columns(m.run_id, ["outcome"]).column("outcome").to_pylist()  # noqa: SLF001
     price = _price(m, tally.rows)
     return {
         "tally": tally.to_dict(),
