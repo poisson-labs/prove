@@ -15,7 +15,6 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import stats as _scipy_stats
 
 from poisson_prove import _look
 from poisson_prove import survival as _survival
@@ -89,6 +88,8 @@ def wilson(k: int, n: int, *, level: float | None = None) -> WilsonInterval:
     >>> round(wilson(3, 20).hi, 3)
     0.36
     """
+    from scipy import stats as _scipy_stats
+
     chosen = WILSON_LEVEL if level is None else float(level)
     if not 0.0 < chosen < 1.0:
         raise ValueError(f"level must be between 0 and 1, got {level!r}")
@@ -107,6 +108,8 @@ def mcnemar_test(only_a: int, only_b: int) -> tuple[float, float]:
     """The paired test on matched pairs (McNemar's, exact): ``only_a`` pairs had the event in the
     first run only and ``only_b`` in the second only. The difference ``only_a - only_b`` and the
     two-sided p-value, 1 when no pair differs."""
+    from scipy import stats as _scipy_stats
+
     if only_a < 0 or only_b < 0:
         raise ValueError(f"the counts must not be negative, got {only_a} and {only_b}")
     if only_a + only_b == 0:
@@ -122,6 +125,8 @@ def one_sided_p(n01: int, n10: int) -> tuple[float, float]:
     pairs fall that way when each falls either way at one half. The second is against "the share
     did not fall": the chance of ``n01`` or fewer. Both are 1 when no pair differs, and twice the
     smaller, at most 1, is the two-sided p of ``mcnemar_test``."""
+    from scipy import stats as _scipy_stats
+
     if n01 < 0 or n10 < 0:
         raise ValueError(f"the counts must not be negative, got {n01} and {n10}")
     differing = n01 + n10

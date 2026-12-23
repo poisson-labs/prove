@@ -1159,7 +1159,11 @@ def _from_before_the_check(exc: BaseException) -> bool:
 def _cap_blas_threads() -> None:
     """One BLAS thread in this process, unless its environment names a count. threadpoolctl sets
     ``KMP_DUPLICATE_LIB_OK`` when imported; it is taken out again, so the rollout's environment
-    holds nothing Prove put there."""
+    holds nothing Prove put there.
+
+    The cap reaches the BLAS libraries the process has loaded, and SciPy ships one of its own, so
+    SciPy's is loaded first: a rollout that imports scipy after the cap would otherwise start that
+    pool on every core."""
     if (
         "OPENBLAS_NUM_THREADS" in os.environ
         or "OMP_NUM_THREADS" in os.environ
@@ -1168,6 +1172,7 @@ def _cap_blas_threads() -> None:
     ):
         return
     had = "KMP_DUPLICATE_LIB_OK" in os.environ
+    import scipy.linalg  # noqa: F401
     from threadpoolctl import threadpool_limits
 
     if not had and "KMP_DUPLICATE_LIB_OK" in os.environ:

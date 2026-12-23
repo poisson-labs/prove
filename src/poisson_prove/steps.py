@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-
-import pandas as pd
+from typing import TYPE_CHECKING
 
 from poisson_prove.store import RunManifest
 from poisson_prove.trace import Declaration
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 __all__ = ["DeclarationCheck", "declaration_check"]
 

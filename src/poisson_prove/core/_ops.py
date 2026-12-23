@@ -29,9 +29,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import Any, Protocol, cast
-
-import pandas as pd
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from poisson_prove import (
     _cost,
@@ -139,6 +137,9 @@ from poisson_prove.tree import (
     tree,
 )
 from poisson_prove.viewer import ViewerError
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 COMMAND = "poisson-prove"
 ENV_STORE = "POISSON_PROVE_STORE"
@@ -530,7 +531,7 @@ def _run_facts(st: Store, m: RunManifest, *, baseline: bool) -> dict[str, Any]:
         ended: Sequence[Any] = frame["outcome"].tolist()
         figure = baseline_figure(frame, m, q=DEFAULT_Q, power=stats.POWER)
     else:
-        ended = st._read_table(m.run_id, columns=["outcome"]).column("outcome").to_pylist()  # noqa: SLF001
+        ended = st._read_columns(m.run_id, ["outcome"]).column("outcome").to_pylist()  # noqa: SLF001
     price = _price(m, tally.rows)
     return {
         "tally": tally.to_dict(),
@@ -645,6 +646,8 @@ _PAIR_KEY = ("config_hash", "replicate_index")
 
 def _stored(value: Any) -> Any:
     """A stored cell as JSON holds it: None for a null (pandas reads one as NaN or NA)."""
+    import pandas as pd
+
     return None if value is None or pd.isna(value) else value
 
 

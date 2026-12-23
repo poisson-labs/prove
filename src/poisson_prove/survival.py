@@ -12,11 +12,13 @@ import math
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import pandas as pd
 from numpy.typing import NDArray
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
@@ -216,6 +218,8 @@ def cell_table(
     events: Sequence[str] | None = None,
 ) -> pd.DataFrame:
     """One row per config_hash, sorted, with the columns in CELL_TABLE_COLUMNS."""
+    import pandas as pd
+
     if method not in ("km", "aj"):
         raise SurvivalError(f"method must be 'km' or 'aj', got {method!r}")
     h = _single_horizon(df, horizon)

@@ -51,7 +51,6 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import stats
 
 from poisson_prove import _limits
 
@@ -345,6 +344,8 @@ class FisherRow:
 @lru_cache(maxsize=256)
 def _paired_table(max_only_a: int, max_only_b: int) -> NDArray[np.float64]:
     """The paired p of every pair of discordant counts up to these."""
+    from scipy import stats
+
     only_a = np.arange(max_only_a + 1)[:, None]
     only_b = np.arange(max_only_b + 1)[None, :]
     total = only_a + only_b
@@ -622,6 +623,8 @@ class _GreedyPath:
         return tuple(run for _, _, run in self.taken[:k])
 
     def _grow(self) -> None:
+        from scipy import stats
+
         best: tuple[float, int, int, int, float, float] | None = None
         for arm in (0, 1):
             for way in (1, -1):
