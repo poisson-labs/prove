@@ -83,6 +83,7 @@ from poisson_prove.executor_modal import (
     _chaos_payload,
     _jobs,
     run_with_mapper,
+    _refused_fault,
 )
 from poisson_prove.store import Store
 from poisson_prove.trace import Trace
@@ -1384,6 +1385,7 @@ class _CloudMapper:
                         f"run {self.p.run_id!r}: the launcher did not report after the stop and "
                         "was killed with its process group; the cluster is stopped next "
                         f"(ledger {self.options.ledger})"
+                            _refused_fault(failure)
                     )
         finally:
             if done is None and not forwarded and proc.poll() is None:
