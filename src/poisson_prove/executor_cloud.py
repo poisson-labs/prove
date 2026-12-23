@@ -495,10 +495,6 @@ class _Ledger:
         self._append({"event": "close", **entry})
 
 
-def _usd(amount: float) -> str:
-    return f"${amount:.2f}"
-
-
 def _check_cap(
     ledger: _Ledger,
     estimate: float,
@@ -513,17 +509,17 @@ def _check_cap(
     total = ledger.total(exclude=exclude)
     if agent is not None and agent.declared and not agent.free:
         if _cost.over(agent, options.max_cost, compute_usd=total + estimate):
-            raise CloudCostGuard(
-                f"refused before anything starts: estimate {_usd(estimate)} plus "
-                f"{agent.phrase(basis=False)} plus ledger total {_usd(total)} is over the cap "
-                f"{_usd(options.max_cost)} (ledger {ledger.path})"
-            )
+    priced = f"refused before anything starts: estimate {_look.fmt_dollars(estimate)}"
+    over = (
+        f"ledger total {_look.fmt_dollars(total)} is over the cap "
+        f"{_look.fmt_dollars(options.max_cost)} (ledger {ledger.path})"
+    )
+    if agent is not None and agent.declared and not agent.free:
+        if _cost.over(agent, options.max_cost, compute_usd=total + estimate):
+            raise CloudCostGuard(f"{priced} plus {agent.phrase(basis=False)} plus {over}")
         return total
     if total + estimate > options.max_cost:
-        raise CloudCostGuard(
-            f"refused before anything starts: estimate {_usd(estimate)} plus ledger total "
-            f"{_usd(total)} is over the cap {_usd(options.max_cost)} (ledger {ledger.path})"
-        )
+        raise CloudCostGuard(f"{priced} plus {over}")
     return total
 
 
@@ -1413,7 +1409,8 @@ class _CloudMapper:
             return
         if how == "stopped":
             raise CloudSpendStop(
-                f"run {self.p.run_id!r}: the stop fired at {_usd(self.options.stop_cost)}"
+                f"run {self.p.run_id!r}: the stop fired at "
+                f"{_look.fmt_dollars(self.options.stop_cost)}"
             )
         if how == "canceled":
             if forwarded:
@@ -2491,9 +2488,10 @@ def run_cloud(
     if stop is not None:
         charge = _charge(options, (stopped_at or time.time()) - start)
         raise CloudSpendStop(
-            f"run {p.run_id!r} stopped at {_usd(charge)} against the stop "
-            f"{_usd(options.stop_cost)} (ledger {options.ledger}); the stored batches stay, and "
-            f"--resume {p.run_id} continues it once the stop is raised in the sweep file. {stop}"
+            f"run {p.run_id!r} stopped at {_look.fmt_dollars(charge)} against the stop "
+            f"{_look.fmt_dollars(options.stop_cost)} (ledger {options.ledger}); the stored "
+            f"batches stay, and --resume {p.run_id} continues it once the stop is raised in the "
+            f"sweep file. {stop}"
         ) from stop
     assert summary is not None
     return summary

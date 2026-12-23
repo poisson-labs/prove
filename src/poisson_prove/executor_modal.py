@@ -814,8 +814,8 @@ def _check_cost(p: Plan, options: ModalOptions, image: ImageSpec) -> None:
         return
     if estimate > options.max_cost:
         raise CostGuard(
-            f"estimated cost ~${estimate:.2f} exceeds max_cost ${options.max_cost:.2f} "
-            f"(best-effort, {_PRICES_ASOF} prices)"
+            f"estimated cost ~{_look.fmt_dollars(estimate)} exceeds max_cost "
+            f"{_look.fmt_dollars(options.max_cost)} (best-effort, {_PRICES_ASOF} prices)"
         )
 
 
@@ -1022,10 +1022,6 @@ def estimate_cost(p: Plan, options: ModalOptions, image: ImageSpec) -> float | N
     return jobs * options.est_seconds_per_episode * rate
 
 
-def _format_usd(amount: float) -> str:
-    return f"{amount:,.2f}" if amount >= 0.1 else f"{amount:.4f}"
-
-
 def preflight_modal(p: Plan, target: ModalTarget, options: ModalOptions) -> str:
     """Text block describing the run. Non-interactive; the caller prints it and asks."""
     spec = p.spec
@@ -1042,7 +1038,7 @@ def preflight_modal(p: Plan, target: ModalTarget, options: ModalOptions) -> str:
     )
     covers = f"Modal's {_PRICES_ASOF} prices, which cover compute, not model tokens"
     if estimate is not None:
-        cost = f"Cost: ~${_format_usd(estimate)} (best-effort, {covers})"
+        cost = f"Cost: ~{_look.fmt_dollars(estimate)} (best-effort, {covers})"
     elif options.est_seconds_per_episode is None:
         cost = f"Cost: unknown (no estimate; {covers})"
     else:
