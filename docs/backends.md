@@ -206,8 +206,14 @@ no `[cost]` the cost line says `compute only` beside the cap and that your agent
 not priced. `stop_cost` and the ledger are compute only either way: Prove cannot see your agent's
 spend as it happens. The price comes from Prove's own AWS price
 table unless `usd_per_node_hour` and `price_asof` are given together.
-[The sweep spec](sweep-spec.md#cloud) has the optional keys and the price table. This is the table
-`poisson-prove where cloud --yes` writes:
+[The sweep spec](sweep-spec.md#cloud) has the optional keys and the price table.
+
+A sweep writes a second file beside the ledger: the launcher's log, the ledger's name with its last
+suffix changed to `.launcher.log`, so `cloud-ledger.launcher.log` beside `cloud-ledger.jsonl`. It
+holds what the cluster software printed while the jobs ran. Prove only adds to it, and you can
+delete it between sweeps. Two ledgers whose names differ only after the last dot share one log.
+
+This is the table `poisson-prove where cloud --yes` writes:
 
 <!-- docs-check: run -->
 ```toml
@@ -245,16 +251,16 @@ sweep and a sweep declined at its question call nothing. A module the bundle lac
 that needs a variable only this machine sets, and an import that tries to connect are refused
 there (exit 1, reason `target`).
 
+The bundle carries package folders. An agent kept in a single `.py` file, or in a few beside each
+other, cannot go as it is: put the files in one folder with an `__init__.py`, import them by the
+folder's name (`my_agent.support_bot`), and list the folder in `packages`. A plan that needs a
+single file is refused and names it (exit 1).
+
 A sweep without `--dry-run` imports the target's module once before that check, in Prove's own
 process, as a sweep on this machine does: with this machine's environment and with the network
 open. Code the module runs when it is imported has run there before the check in a worker's
 view, the cap, the power check and the question. Under `--dry-run` that first import has the
 network blocked too.
-
-The bundle carries package folders. An agent kept in a single `.py` file, or in a few beside each
-other, cannot go as it is: put the files in one folder with an `__init__.py`, import them by the
-folder's name (`my_agent.support_bot`), and list the folder in `packages`. A plan that needs a
-single file is refused and names it (exit 1).
 
 Once the sweep is confirmed, and before a node is started or the ledger written, Prove runs the
 first rollout twice on this machine: once as this machine sees it, with this machine's

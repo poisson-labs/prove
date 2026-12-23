@@ -198,7 +198,8 @@ where  your AWS account, us-east-2, 4 × m7i.2xlarge; not ready: this machine is
 
 A value Prove cannot use on any machine is refused, and nothing is written. That covers a cloud
 this release does not offer, a region or machine type outside the price table, and a number out
-of its range:
+of its range. They exit 1, except a `--max-cost` that is not a finite amount above 0, which is a
+wrong command line and exits 2:
 
 <!-- docs-check: skip: needs your own AWS account -->
 ```console
@@ -355,13 +356,13 @@ the new one where the old one stood. It appends the table after a blank line whe
 For `local` it takes the table out. Every other byte of the file stays as it was, and the file is
 replaced in one step, so a write that is cut short leaves the spec you had.
 
-`where` never stores a cloud secret and never asks for one. Your cloud is reached only through
 `where` finds a table by its header, `[modal]` or `[cloud]`. One given another way, as an inline
 table (`modal = { max_cost = 5.0 }`), a dotted key (`modal.max_cost = 5.0`) or a quoted header
 (`["cloud"]`), it does not change: the command is refused, exit 1, names the line, and leaves the
 file as it was. Write the table under a plain header and run the command again. The same holds for
 an image table inside `[modal]` (`image = { … }`) under `where modal`, which would lose it.
 
+`where` never stores a cloud secret and never asks for one. Your cloud is reached only through
 its own sign-in on this machine, and the checks are read-only: they write no cloud configuration,
 sign in to nothing and create nothing in the account.
 

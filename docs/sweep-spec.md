@@ -230,7 +230,7 @@ cap or a cluster. [Backends](backends.md#your-cloud-account) says what it needs.
 | `region` | string | no default, required | where the nodes start, from Prove's price table |
 | `machine_type` | string | no default, required | the nodes' machine type, from Prove's price table |
 | `nodes` | integer | no default, required | how many nodes Prove starts |
-| `ledger` | path | no default, required | the spend ledger, checked before the run starts and written as it goes |
+| `ledger` | path | no default, required | the spend ledger, checked before the run starts and written as it goes; the launcher's log goes beside it (`cloud-ledger.launcher.log` for `cloud-ledger.jsonl`), and can be deleted between sweeps |
 | `stop_cost` | dollars | no default, required | the spend at which the job is stopped |
 | `max_cost` | dollars, at least `stop_cost` | no default, required | the estimate above which the sweep is refused before it starts: the ledger so far plus this run's compute estimate, plus your agent's calls when `[cost]` declares them; without `[cost]` the plan says `compute only` beside it |
 | `est_seconds_per_episode` | seconds | no default, required | the time one episode takes, for the estimate |
