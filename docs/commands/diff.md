@@ -145,7 +145,8 @@ examples:
   (4,000, seed 0); `--by KEY` chooses the grouping the fault lines test (an axis both runs declare,
   `task_family`, `task_id`, `task`, or `grid` for the whole grid); `--max-group-mde FRACTION` is
   the largest group-level detectable change you accept (0.200 by default, the same constant
-  `--max-mde` of `sweep` uses); `--depth N` stops at the fault lines (2) or goes on to the
+  `--max-mde` of `sweep` uses), held against each group's limit, which is an upper bound, cautious
+  by about 40% on the designs measured; `--depth N` stops at the fault lines (2) or goes on to the
   conditions under each rejecting group (3, the default).
   [The layered report](../concepts/the-layered-report.md) explains the four layers.
 - `--store PATH` is the store folder; `--plain` prints plain text on a terminal too; `--debug`

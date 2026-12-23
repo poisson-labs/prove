@@ -127,6 +127,35 @@ def test_v1_the_plan_is_the_specs_block_line_for_line(w: CloudWorld) -> None:
     assert by["Chaos:"] == "Chaos: none"
 
 
+def test_v1_a_digest_and_a_commit_id_of_digits_only_are_printed_as_ids(
+        w: CloudWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An id that happens to hold no letter is still an id: the ``Bundle:`` line prints the
+    commit's seven characters and the digest's twelve as they are, leading zero and all, and
+    never as a count with thousands separators."""
+    from dataclasses import replace
+
+    from poisson_prove import executor_cloud
+
+    digest = "009234908476" + "5" * 52
+    built = executor_cloud._build_bundle
+
+    def planted(packages: Any) -> Any:
+        bundle = built(packages)
+        named = {name: ({**info, "commit": "1234567" + "0" * 33, "dirty": False} if "commit" in info else info)
+                 for name, info in bundle.packages.items()}
+        assert any("commit" in info for info in named.values()), named
+        return replace(bundle, sha256=digest, packages=named)
+
+    monkeypatch.setattr(executor_cloud, "_build_bundle", planted)
+    spec_like_the_example(w)
+    done = w.sweep("--dry-run")
+    assert done.code == 0, done
+    (line,) = [line.strip() for line in plan_lines(done.out) if line.strip().startswith("Bundle:")]
+    assert re.fullmatch(r"Bundle: poisson_prove \S+, bu_targets \S+ \(1234567\) · \d+\.\d MB · sha256 009234908476…",
+                        line), line
+    assert "," not in line.split("bu_targets", 1)[1], line
+
+
 def test_v1_the_bound_is_the_larger_of_the_idle_stop_and_the_orphan_rule(w: CloudWorld) -> None:
     w.write_spec(table=cloud_table(idle_minutes=2))
     done = w.sweep("--dry-run")

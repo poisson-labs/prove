@@ -6,7 +6,7 @@ Did your change to the agent really change how often it fails?
 
 ![The terminal app as it opens, drawn in a terminal: the poisson labs prove banner between the header and the keys enter home, ? help and q quit](https://raw.githubusercontent.com/poisson-labs/prove/main/docs/images/opening-screen.png)
 
-Prove replays the same cases before and after a change, on the same seeds, and tells you per condition whether failures went up, went down, or showed no change it could count, with stated error bounds and detection limits. Every condition comes with its detection limit: the smallest change Prove would have counted 4 times in 5 had that condition alone changed. A smaller change, or a missed one, can still be there.
+Prove replays the same cases before and after a change, on the same seeds, and tells you per condition whether failures went up, went down, or showed no change it could count, with stated error bounds and detection limits. Every condition comes with its detection limit: the smallest change Prove would have counted 4 times in 5 had that condition alone changed. A smaller change, or a missed one, can still be there. Prove needs Python 3.11 or later: check `python3 --version` before you install.
 
 <!-- docs-check: run -->
 

@@ -6,6 +6,9 @@ rollout of your own.
 
 ## Install
 
+Prove needs Python 3.11 or later, on macOS or Linux. Check yours with `python3 --version` before
+you install: the `python3` that macOS ships is 3.9, which is too old.
+
 Make a virtual environment first: Homebrew's Python and current Debian and Ubuntu refuse a
 `pip install` into the system Python.
 
@@ -14,8 +17,6 @@ Make a virtual environment first: Homebrew's Python and current Debian and Ubunt
 python3 -m venv .venv && source .venv/bin/activate
 pip install poisson-prove
 ```
-
-Prove needs Python 3.11 or later, on macOS or Linux.
 
 The `[cloud]` and `[all]` extras cannot share an environment with `poisson-labs` today: the
 cluster software they pin requires `requests==2.32.4`, below the version `poisson-labs` needs.

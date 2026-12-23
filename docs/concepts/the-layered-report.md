@@ -53,6 +53,12 @@ grid as one group. A grouping is passed over for the next when the other run doe
 its groups cannot resolve the largest group-level change you accept (`--max-group-mde`, 0.20 by
 default), and each group's own limit is printed as its `group MDE`.
 
+A group's limit is an upper bound, not an exact figure: it is cautious by about 40% on the
+designs measured (four groups of three conditions, 80 episodes a side). A change of the printed
+size was counted about 99% of the time there, not 80%, and a change about 0.7 of the printed size
+was counted 80% of the time. So a group can resolve a smaller change than its `group MDE` says,
+and a grouping passed over by `--max-group-mde` may have been able to resolve that change.
+
 Here the grouping is `task_id`: the line says, per task, how many conditions it holds, how many
 moved, and whether the group as a whole changed.
 

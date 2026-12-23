@@ -430,7 +430,8 @@ before the lists were closed, and are not a `/2`.
 
 ## The exit codes
 
-These four commands end in no other code, and each code keeps its meaning within `/1`. With
+These four commands end in no other code, but for the one case of Python's own 120 described
+below, and each code keeps its meaning within `/1`. With
 `--json` or without, the code is the same, and it is the same whether or not anything reads the
 output: when the program reading stdout or stderr has gone (`poisson-prove check ... | head -1`),
 what would have been printed there is dropped, the command goes on to the end it would have had,
@@ -438,6 +439,21 @@ and it exits with that ending's code, nothing said about the closed pipe. A fail
 exits 4 and a sweep whose reader has gone still runs every rollout. (0.7.3 and before exited 0
 into a closed pipe, whatever the result, unless the command was interrupted; and a sweep whose
 stderr reader had gone ended at its first line there, often before any rollout ran.)
+
+That promise is about what Prove itself prints: it is dropped, and it never changes the ending
+or its code. What the target prints is the target's own: a `print` to a stream whose reader
+has gone (stdout, or stderr with `--json`) may be dropped or may raise `BrokenPipeError` in the
+target, as in any program. Once Prove has found the reader gone it points standard output and
+standard error at the null device wherever they were on that pipe, and from then on the
+target's prints are dropped too; before that, one that raises is an error of the target's, with
+the ending such an error has (in a rollout an errored episode, at import a target whose import
+failed). For everything Prove writes, the command ends in a code of the table below. One case
+is outside the table: what the target writes to a stream whose reader has gone while Python
+shuts down (its exit hooks, logging handlers, multiprocessing finalizers) can end the process
+with Python's own code for a last flush that failed, 120, as in any Python program. Where the
+system has no `poll` (Windows), Prove does not ask whether a reader has
+gone and learns it only when a write of its own fails, and standard output is not moved with
+standard error; closed pipes are tested on Linux and macOS only.
 
 | Command | `0` | `1` | `2` | `3` | `4` | `130` |
 |---|---|---|---|---|---|---|
@@ -457,26 +473,38 @@ stderr.
 
 Two endings of exit 1 can follow a call of the rollout. One is that `failed` ending: the
 one call of `sweep --try` was made, and a target that charges per call has charged for it. The
-other is a confirmed sweep on a cloud account whose first rollout differs between this machine
-and a worker's view: once the sweep is confirmed (`--yes`, or yes at its question), and before a
-node starts, the first rollout is called twice on this machine, and a sweep whose two results
-differ is refused with exit 1 and nothing on stdout. Planning a cloud sweep calls nothing: its
-dry run, any refusal before the confirmation and a no at the question leave the rollout
-uncalled. `failed`
+other is a confirmed sweep on a cloud account that is refused at its rehearsal: once the sweep is
+confirmed (`--yes`, or yes at its question), and before a node starts, the first rollout is
+called twice on this machine, as this machine sees it and as a worker would. The sweep is
+refused with exit 1 and nothing on stdout in three cases, told apart by how the `error:` line on
+stderr starts. The rehearsal compares the first rollout's result in the two views, and an error
+the rollout raises counts as a result: the same error in both views passes. `job 0 differs`:
+the two results differ, an Episode in one view and an error in the other among them. `job 0
+does not run in`: in one of the views the call could not be made or ended the code that makes
+it instead of giving a result, as a `sys.exit` in the first rollout does without an episode
+timeout. `the rehearsal of job 0`: the process that ran the call in one of the views ended
+without a reply (the line goes on `failed to run`), or the call ran past 600 seconds (the line
+goes on `took over 600 s`). In each case the rollout may have been called once or twice. A resumed sweep is rehearsed and refused the same way, before anything of the resume
+is written. Planning a cloud sweep calls nothing: its dry run, any refusal before the
+confirmation and a no at the question leave the rollout uncalled. `failed`
 is also printed when the call's own process could not import the target (the import raised, ran out
 of time or ended the process), before the rollout was called. The target is imported once before
 that, to check it, and one whose import fails there is refused, with stdout empty. So a script must
 not retry `sweep --try` on exit 1 blindly. Under `--json` it can tell the cases apart first:
 `failed` with `call.during` `call` means the rollout was called, and with `call.during` `import`
 that it was not; `failed` with `call.ended` `exited` (its `during` null) does not say which.
-`refused`, or nothing on stdout, means the rollout was not called, but for that one refusal of
-a confirmed cloud sweep, whose `error:` line on stderr starts `job 0 differs`. `failed` with exit 3 is a sweep
-that failed after work started: it has `stopped_by` `error` and no `call`.
+`refused`, or nothing on stdout, means the rollout was not called, but for those refusals of a
+confirmed cloud sweep, whose `error:` line on stderr starts `job 0 differs`, `the rehearsal of
+job 0` or `job 0 does not run in`. `failed` with exit 3 is a sweep that failed after work
+started: it has `stopped_by` `error` and no `call`.
 
-Not calling the rollout is not the same as spending nothing. A sweep on this machine, without
-`--dry-run` or `--try` (which import the target with the network blocked), imports the target's
-module before the power gate, `--max-cost` and its question, so code the module runs
-when it is imported has run, and may have paid for a call, before any of them refuses.
+Not calling the rollout is not the same as spending nothing. A sweep on this machine or on a
+cloud account, without `--dry-run` or `--try` (which import the target with the network
+blocked), imports the target's module in Prove's own process, with this machine's environment
+and network, before the power gate, `--max-cost` and its question, so code the module runs
+when it is imported has run, and may have paid for a call, before any of them refuses. On a
+cloud account that import also comes before the import in a worker's view, which blocks the
+network.
 
 A sweep's exit 3 and its exit 130 after work started print one document under `--json`. Its
 verdict is `stopped` for a stop and `failed` for an error, and `stopped_by` says which case it
@@ -710,6 +738,11 @@ On an imported span, also:
   `poisson_prove.error_type`. On a span with an error status it is read into `error` as that row
   says.
 - `openinference.span.kind` of `GUARDRAIL`, in any case, sets `gate` to `emitted`.
+- `mlflow.spanType`, the JSON text MLflow's own span form says a span's type in, is read into
+  `kind` and `operation` after `openinference.span.kind` and `traceloop.span.kind`: `CHAT_MODEL`
+  and `LLM` are `llm`, `TOOL` is `tool`, `RETRIEVER`, `EMBEDDING` and `RERANKER` are `retrieval`,
+  `AGENT`, `CHAIN`, `WORKFLOW` and `TASK` are `agent`; any other type names no kind. The key stays
+  in `attrs`.
 - `mlflow.chat.tokenUsage`, the JSON text MLflow's own span form writes a model call's token
   counts in, is read into `tokens`: its `input_tokens` as `in` and its `output_tokens` as `out`,
   each only where the span gives no `gen_ai.usage.*` count for it. Text that is not a JSON object,
@@ -721,7 +754,8 @@ On an imported span, also:
   `gen_ai.output.messages`, the bare keys `gen_ai.prompt`, `gen_ai.completion`,
   `traceloop.entity.input`, `traceloop.entity.output`, `llm.input_messages` and
   `llm.output_messages` with every key under each of them, and on a model call `input.value` and
-  `output.value` (`CONTENT_KEYS`; [What capture stores](what-capture-stores.md)).
+  `output.value`, `mlflow.spanInputs` and `mlflow.spanOutputs` (`CONTENT_KEYS`;
+  [What capture stores](what-capture-stores.md)).
 
 | Older spelling | Read as |
 |---|---|

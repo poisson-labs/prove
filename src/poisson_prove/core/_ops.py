@@ -2725,8 +2725,10 @@ def _cost_phrase(block: str, as_is: str = "") -> str:
 def _reprinted(line: str, as_is: str = "") -> str:
     """A plan line the look's way; an account number is given back as it is, and so is the
     agent's part of the ``Cost:`` line, ``as_is``, which ``_cost`` has already spelled: the
-    declared rate and the basis are the person's, printed as the spec writes them."""
-    if line.startswith("Account: "):
+    declared rate and the basis are the person's, printed as the spec writes them. The
+    ``Bundle:`` line is given back as built too: its commit ids and its digest are ids, and one
+    made of digits only is not a count to group with commas."""
+    if line.startswith(("Account: ", "Bundle: ")):
         return line
     if as_is and line.startswith("Cost: ") and line.endswith(as_is):
         return _look.reprint(line[: -len(as_is)]) + as_is
@@ -3994,6 +3996,13 @@ def start(
     summary: RunSummary
     stopped_by_cancel = False
     cluster: dict[str, Any] = {}
+    if p.backend == "cloud" and p.resumed:
+        # A resumed run is already in the store, so a refusal below would be told as a run that
+        # stopped. The rehearsal comes before anything of the resume is written: a job 0 that
+        # differs is refused as it is on a new run, with the run and its log as they were.
+        assert plan.cloud is not None
+        with _folder_first(o.get("spec_folder") or os.getcwd()):
+            rehearse_cloud(p, plan.target, plan.cloud)
     try:
         if p.resumed:
             before = _resume_before(st, p)
@@ -4019,8 +4028,9 @@ def start(
                     on_event(Event("cluster", detail))
 
             with _folder_first(o.get("spec_folder") or os.getcwd()):
-                # The sweep is confirmed and nothing is started: job 0 in both views, compared.
-                rehearse_cloud(p, plan.target, plan.cloud)
+                if not p.resumed:
+                    # The sweep is confirmed and nothing is started: job 0 in both views, compared.
+                    rehearse_cloud(p, plan.target, plan.cloud)
                 summary = run_cloud(
                     p,
                     plan.target,
