@@ -160,6 +160,7 @@ def _vcpu_limit(have: int, need: int, quota: int) -> str:
 def _start() -> dict[str, Any]:
     _cluster.seed_preexisting()
     script = _cluster.script()
+    time.sleep(float(script.get("launch_s", 0) or 0))
     fails = script.get("start_fails_after")
     with _cluster.locked() as state:
         wanted = int(state["settings"].get("quantity", 0) or 0)
