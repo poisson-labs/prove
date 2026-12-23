@@ -90,6 +90,8 @@ class ProveApp(App[int], Screens):
         #: What the app leaves to print once it has left the terminal, as the command prints it:
         #: a verdict word, its sentence and the next commands (a sweep stopped by Ctrl-C).
         self.after: tuple[str, str, list[str]] | None = None
+        #: The lines printed under that sentence: a cloud sweep's ``cluster`` line.
+        self.after_details: tuple[tuple[str, str], ...] = ()
         self.cancel = threading.Event()
         self.sweeping = False
         #: For a sweep on a cloud account: how long its nodes take to stop themselves when
@@ -503,14 +505,14 @@ class ProveApp(App[int], Screens):
             try:
                 result = core.start(plan, on_event=on_event, cancel=self.cancel)
             except core.Interrupted as exc:
-                self.from_worker(self._stopped, str(exc.sentence), list(exc.next))
+                self.from_worker(self._stopped, str(exc.sentence), list(exc.next), exc.details)
                 return
             except core.Refusal as exc:
                 self.from_worker(self._failed, page, lines, str(exc), list(exc.next))
                 return
             except KeyboardInterrupt:
-                # Stopped before a rollout was stored (a cloud sweep interrupted while its
-                # cluster started): the command line's words for it, and its exit.
+                # Stopped before a rollout was stored and before a node was started: the command
+                # line's words for it, and its exit.
                 self.from_worker(self._stopped, "interrupted; nothing was written", [])
                 return
             except Exception as exc:  # noqa: BLE001 - the command's unexpected failure, said its way
@@ -606,11 +608,14 @@ class ProveApp(App[int], Screens):
         page.keys, page.on_key = [BACK], None
         self.redraw()
 
-    def _stopped(self, sentence: str, nexts: list[str]) -> None:
+    def _stopped(
+        self, sentence: str, nexts: list[str], details: tuple[tuple[str, str], ...] = ()
+    ) -> None:
         """Ctrl-C during the sweep: the run is partial and resumable; once the app has left
         the terminal, ``sweep``'s stopped line and its next command; exit 130."""
         if self.after is None:  # not already left, on a third Ctrl-C
             self.after = ("stopped", sentence, nexts)
+            self.after_details = details
         self._watch_signals(False)
         self.exit(return_code=130)
 

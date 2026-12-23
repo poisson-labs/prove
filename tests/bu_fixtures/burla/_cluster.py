@@ -22,6 +22,7 @@ The script's keys:
   ``BOOTING`` though the cloud refused their launch and holds no instance for them (1.8.4 on EC2's
   ``UnauthorizedOperation``, the AWS rerun of 2026-11-12); the software's stop deletes them.
 - ``start_hangs``: cluster start boots nothing and blocks until it is killed.
+- ``status_hangs``: while a node is ``BOOTING``, cluster status blocks until it is killed.
 - ``status_fails``, ``settings_fails``, ``stop_fails``: that call answers an error envelope
   (``{"code", "message"}``), every time, or only the first ``"times"`` calls.
 - ``stop_leaves``: cluster stop answers ok and leaves this many nodes listed.

@@ -67,15 +67,19 @@ def test_ctrl_c_in_the_app_during_the_boot_stops_the_booting_nodes_at_once(w: Cl
     _cloud_spec(w)
     w.script_cluster(boot_s=60)
 
-    async def scenario(s: Session) -> float:
+    async def scenario(s: Session) -> tuple[float, Any, Any]:
         await _start(s)
         await s.wait(lambda g: says(g.text(), "of 1 ready"), 120, "the starting line")
         pressed = time.monotonic()
         await s.press("ctrl+c")
         await gone(s, 45)
-        return time.monotonic() - pressed
+        return time.monotonic() - pressed, s.app.after, s.app.after_details
 
-    rc, took = in_app(w, scenario)
+    rc, (took, after, details) = in_app(w, scenario)
+    # What the terminal is left with: the command line's words, and what the nodes cost.
+    assert after == ("stopped", "interrupted; nothing was written", []), after
+    ((label, line),) = details
+    assert label == "cluster" and line.startswith("1 × ") and " · ledger $" in line, details
     assert rc == 130 and took < 45, (rc, took)
     assert count(w, "cluster stop") == 1 and ended_clean(w) == [], timeline(w)
     ledger = w.ledger()

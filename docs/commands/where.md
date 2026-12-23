@@ -327,8 +327,10 @@ CLI, in one more `note:` line: a node whose launch was on its way when the sweep
 listed by the cluster software. The next cloud sweep does both.
 
 When `where` cannot confirm that the nodes stopped, it says they may still be running, leaves the
-record as it is, and exits 3. `where cloud`, `where modal` and `where local` do not look: they
-change the spec only.
+record as it is, and exits 3. When it stopped the nodes but the spend ledger cannot be read or
+written, it names the file and what is wrong with it, and exits 3. It does so each time until the
+file is mended, then closes the run's line if it is still open. `where cloud`, `where modal` and
+`where local` do not look: they change the spec only.
 
 ## Exit codes
 
@@ -340,8 +342,9 @@ change the spec only.
   no `--yes`; a table holding a key Prove does not know, which is never dropped; your cloud
   account chosen on Windows; another sweep running on the account from this machine.
 - `2`: the command line is wrong.
-- `3`: Prove could not confirm that what an earlier cloud sweep left has stopped; or an unexpected
-  failure, whose traceback `--debug` prints.
+- `3`: Prove could not confirm that what an earlier cloud sweep left has stopped; or it stopped it
+  and the spend ledger could not be read or written; or an unexpected failure, whose traceback
+  `--debug` prints.
 - `130`: interrupted with Ctrl-C.
 
 ## What it writes

@@ -109,6 +109,9 @@ def _scripted_error(key: str) -> None:
 def _status() -> dict[str, Any]:
     _cluster.seed_preexisting()
     _scripted_error("status_fails")
+    if _cluster.script().get("status_hangs"):
+        while any(node["status"] == "BOOTING" for node in _cluster.snapshot()["nodes"]):
+            time.sleep(0.1)
     with _cluster.locked() as state:
         return _cluster.status_document(state)
 

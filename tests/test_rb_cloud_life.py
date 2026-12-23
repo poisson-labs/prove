@@ -247,8 +247,10 @@ def _set_up_ending(w: CloudWorld, ending: str) -> tuple[str, dict[str, Any], int
         target = "bu_targets.cloud:raises"
         code = 3
     elif ending in ("spend-stop", "backstop"):
-        target = "bu_targets.cloud:slow"
-        table.update(stop_cost=0.01575, max_cost=0.02, est_seconds_per_episode=0.01)
+        # The stop comes 12 s after the start (its 2 min allowance aside), with the nodes up and
+        # the job, 8 rollouts of 4 s two at a time, not yet done: it is the job's own stop, not the boot's.
+        target = "bu_targets.cloud:slower"
+        table.update(stop_cost=132 * PRICE / 3600, max_cost=1.0, est_seconds_per_episode=0.01)
         code = 3
         if ending == "backstop":
             w.set_constant("_BACKSTOP_S", 0.5)
@@ -265,6 +267,10 @@ def test_l2_every_ending_leaves_no_node_no_coordinator_and_the_record_stopped(w:
     done = w.sweep(target=target)
     assert done.code == code, done
     assert ended_clean(w) == [], (ending, done)
+    if ending in ("spend-stop", "backstop"):
+        names = timeline(w)
+        assert count(w, "cluster start") == 1 and names.index("status", names.index("cluster start")), names
+        assert (count(w, "job") == 1) == (ending == "spend-stop"), names
     if ending != "step-5":
         assert count(w, "coordinator start") == 1 and count(w, "coordinator stop") == 1, timeline(w)
     if ending not in ("step-5", "refused-after-start"):

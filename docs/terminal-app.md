@@ -131,7 +131,9 @@ Prove cannot use is refused on the message line and asked again.
 The table is written into `prove.toml` by the same code
 [`poisson-prove where`](commands/where.md) uses, and the page then shows the spec as it now is.
 With no `prove.toml` in the folder the page says this machine and writes nothing. The page does
-not stop a cluster an earlier sweep left: `poisson-prove where` and the next cloud sweep do.
+not stop a cluster an earlier sweep left: `poisson-prove where` and the next cloud sweep do. When
+the spend ledger cannot be read the app only says so, and `poisson-prove where` is what stops the
+nodes.
 
 ## A sweep on your cloud account
 
@@ -145,7 +147,8 @@ such as one about what an earlier sweep left, stays on the message line.
 
 - It cancels the job in flight at once, stops the cluster, keeps what is done, and leaves with
   exit `130`. The ledger's line closes `cancelled`. While the nodes are still starting, it stops
-  the ones that started and leaves the same way, with no run stored.
+  the ones that started and leaves the same way, with no run stored. Either way the `cluster` line
+  is printed once the app has left the terminal.
 - A second `Ctrl-C` while the cluster is stopping does not leave. The message line says that the
   cluster is stopping and how soon the nodes stop themselves if you leave.
 - A third leaves at once. The nodes then stop themselves within that time, and
