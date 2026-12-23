@@ -24,6 +24,7 @@ Conventions the frozen tests fix:
   the power gate's.
 """
 
+import copy
 import dataclasses
 import hashlib
 import math
@@ -60,6 +61,8 @@ from poisson_prove.store import Store, config_hash
 
 HORIZON = 10.0
 CELLS = ({"x": 0.1}, {"x": 0.2}, {"x": 0.3})
+#: ``CELLS`` with a list and a table in each condition.
+NESTED_CELLS = tuple({**c, "messages": ["hi"], "limits": {"calls": [1, 2]}} for c in CELLS)
 REPLICATES = 4
 TOTAL = len(CELLS) * REPLICATES
 SALT_A = "salt-a"
@@ -102,9 +105,14 @@ def sleeping_rollout(cfg: dict[str, Any], seed: int) -> Episode:
 
 
 def mutating_rollout(cfg: dict[str, Any], seed: int) -> Episode:
-    episode = deterministic_rollout(cfg, seed)
+    """Changes its config at the top level and inside its list and its table; ``meta`` says what it
+    was handed."""
+    episode = dataclasses.replace(deterministic_rollout(cfg, seed), meta={"started": copy.deepcopy(cfg)})
     cfg["x"] = 999.0
     cfg["injected"] = True
+    cfg["messages"].append("injected")
+    cfg["limits"]["calls"].clear()
+    cfg["limits"]["injected"] = True
     return episode
 
 
@@ -560,17 +568,19 @@ def test_i12_preflight_cost_estimate_and_resume_line(tmp_path: Path) -> None:
 
 def test_i13_rollout_gets_a_fresh_dict_each_call(tmp_path: Path) -> None:
     store = _store(tmp_path)
-    spec = _spec()
+    spec = _spec(cells=NESTED_CELLS)
     p = plan(spec, store)
-    originals = [dict(q.config) for q in p.pairs]
+    originals = [copy.deepcopy(q.config) for q in p.pairs]
     run_local(p, mutating_rollout, store)
     assert [dict(q.config) for q in p.pairs] == originals
-    assert [dict(c) for c in spec.configs] == [dict(c) for c in CELLS]
+    assert [dict(c) for c in spec.configs] == [dict(c) for c in NESTED_CELLS]
     keyed = _keyed(store.read(p.run_id))
-    for q in p.pairs:
+    for q, original in zip(p.pairs, originals, strict=True):
         stored = keyed.loc[(q.config_hash, q.replicate_index), "config"]
         assert stored == q.config
         assert "injected" not in stored and stored["x"] != 999.0
+        assert stored["messages"] == ["hi"] and stored["limits"] == {"calls": [1, 2]}
+        assert keyed.loc[(q.config_hash, q.replicate_index), "meta"]["started"] == original
 
 
 # ---------- I14: manifest ----------
