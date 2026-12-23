@@ -29,9 +29,10 @@ All notable changes to Poisson Prove are written here. The format follows
 - A confirmed sweep on a cloud account runs the first rollout twice on this machine, once in each
   view, after the confirmation and before a node starts; a difference is refused with exit 1. The
   plan's `Worker view:` line says so. These two calls are real calls, are not stored, and are not
-  counted by `max_cost` or `[cost]`. A call that raises out of the rollout in one of the views
-  (a `sys.exit` among them), whose process ends without a reply, or that runs past 600 seconds
-  is refused the same way, exit 1. On `sweep --resume` the two
+  counted by `max_cost` or `[cost]`. An error the rollout raises counts as a result. A call that
+  cannot be made in one of the views or ends the code that makes it (a `sys.exit` without an
+  episode timeout), whose process ends without a reply, or that runs past 600 seconds is
+  refused the same way, exit 1. On `sweep --resume` the two
   calls come before anything of the resume is written, so a refusal there adds nothing to the
   run or its log. ([#175](https://github.com/poisson-labs/prove/issues/175))
 - `ALIAS_MAP_VERSION` is `"2"`: the vendor kind tables gained `mlflow.spanType`. A trace stamped
@@ -46,6 +47,15 @@ All notable changes to Poisson Prove are written here. The format follows
 - `docs/backends.md` says that Burla, the cluster software the `cloud` extra installs, is under
   the Functional Source License, which is not an open source licence. `NOTICE` has said so since
   0.7.2.
+- Commands start faster. `scipy.stats` and `pandas` are imported where a command uses them, not at
+  the start of every command: on an Apple silicon Mac importing the command's module takes about
+  0.2 s where it took 0.75 s, and a sweep reaches its first rollout about 0.2 s sooner. `diff`,
+  `check` and a sweep's plan use scipy and still load it. No number, printed line, document or
+  exit code changes. ([#182](https://github.com/poisson-labs/prove/issues/182))
+- `poisson-prove runs` no longer loads pandas: it reads the columns it counts without pyarrow's
+  dataset module. With the line above, `runs --json` takes about 0.2 s where it took 0.85 s on
+  the same Mac. The listing prints the same document.
+  ([#184](https://github.com/poisson-labs/prove/issues/184))
 
 ### Fixed
 
@@ -77,10 +87,10 @@ All notable changes to Poisson Prove are written here. The format follows
   failed sweep 3. It exited 0 before, whatever the result, unless it was interrupted. What would
   have been printed to the closed stream is dropped and the command runs to its end: a sweep whose
   stderr reader had gone used to end at its first line, often before any rollout ran, and exit 0.
-  What the target prints there is dropped too, with `--json` as without, and never ends the
-  process with a code of the interpreter's own (120). One case is left: under `--json`, a `print`
-  in the rollout that is running when the reader leaves raises `BrokenPipeError` in the target,
-  and that rollout is stored as an errored episode.
+  That holds for what Prove prints. What a target prints to a stream whose reader has gone may
+  be dropped or may raise `BrokenPipeError` in the target, as in any program; either way the
+  command ends in one of its own codes and never in the interpreter's 120 for a last flush that
+  failed, a target's exit hook that prints included.
   A `BrokenPipeError` from anywhere else is an unexpected failure, exit 3.
   ([#144](https://github.com/poisson-labs/prove/issues/144))
 - A sweep that fails on an unexpected error, a target that calls `sys.exit` among them, prints

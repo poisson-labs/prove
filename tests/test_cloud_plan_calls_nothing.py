@@ -288,6 +288,95 @@ def test_n6_each_way_the_first_rollout_ends_the_rehearsal_has_its_own_refusal(
     nothing_started(w)
 
 
+RAISES = """
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    raise RuntimeError("boom")
+"""
+
+NEEDS_A_MODULE_THE_BUNDLE_LACKS = """
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    import {extra}
+
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+RAISES_IN_THE_WORKERS_VIEW = """
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    if "NC_HOST_ONLY" not in os.environ:
+        raise RuntimeError("only where NC_HOST_ONLY is set")
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+EXITS_IN_THE_WORKERS_VIEW = """
+import sys
+
+
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    if "NC_HOST_ONLY" not in os.environ:
+        sys.exit(1)
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+
+def test_n6_the_same_error_in_both_views_is_a_result_and_the_sweep_is_not_refused(w: CloudWorld) -> None:
+    """An error the rollout raises is a result like any other: the same one in both views is no
+    difference, so the rehearsal passes and the sweep goes on to its nodes."""
+    markers, name = target(w, RAISES)
+    w.write_spec(table=cloud_table(packages=[name]))
+    done = w.sweep(target=f"{name}:rollout")
+    assert not any(line.startswith(("error: job 0", "error: the rehearsal")) for line in done.errors), done.err
+    assert "cluster start" in w.timeline(), w.timeline()
+    assert calls(markers) > 2
+
+
+def test_n6_an_error_in_one_view_only_is_a_difference(w: CloudWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An Episode here and an error in the worker's view are two results that differ."""
+    monkeypatch.setenv("NC_HOST_ONLY", "1")
+    markers, name = target(w, RAISES_IN_THE_WORKERS_VIEW)
+    w.write_spec(table=cloud_table(packages=[name]))
+    done = w.sweep(target=f"{name}:rollout")
+    assert done.code == 1, done
+    assert any(line.startswith("error: job 0 differs between this machine and the worker's view")
+               for line in done.errors), done.err
+    assert calls(markers) == 2
+    nothing_started(w)
+
+
+def test_n6_a_module_the_bundle_lacks_is_refused_before_any_call(w: CloudWorld) -> None:
+    """A module this machine has and the bundle lacks, imported inside the rollout, is found
+    by reading the target, before the sweep is confirmed: no call, no rehearsal."""
+    extra = f"nc_extra_{next(_N)}"
+    (w.root / "pkgs" / extra).mkdir(parents=True)
+    (w.root / "pkgs" / extra / "__init__.py").write_text("", encoding="utf-8")
+    markers, name = target(w, NEEDS_A_MODULE_THE_BUNDLE_LACKS.format(extra=extra))
+    w.write_spec(table=cloud_table(packages=[name]))
+    done = w.sweep(target=f"{name}:rollout")
+    assert done.code == 1, done
+    assert any(line.startswith(f"error: the bundle does not carry {extra}") for line in done.errors), done.err
+    assert calls(markers) == 0
+    nothing_started(w)
+
+
+def test_n6_a_first_rollout_that_exits_in_the_workers_view_only_does_not_run_there(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both calls were made, stdout is empty and the line does not start ``job 0 differs``: the
+    refusal after two calls that names the view the call did not run in."""
+    monkeypatch.setenv("NC_HOST_ONLY", "1")
+    markers, name = target(w, EXITS_IN_THE_WORKERS_VIEW)
+    w.write_spec(table=cloud_table(packages=[name]))
+    done = w.sweep("--json", target=f"{name}:rollout")
+    assert done.code == 1, done
+    assert done.out == "", done.out
+    assert any(line.startswith("error: job 0 does not run in the worker's view") for line in done.errors), done.err
+    assert calls(markers) == 2
+    nothing_started(w)
+
+
 def test_n7_a_target_that_does_not_import_in_the_workers_view_is_refused_at_the_plan(
     w: CloudWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:

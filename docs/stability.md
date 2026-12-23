@@ -437,17 +437,20 @@ what would have been printed there is dropped, the command goes on to the end it
 and it exits with that ending's code, nothing said about the closed pipe. A failed check still
 exits 4 and a sweep whose reader has gone still runs every rollout. (0.7.3 and before exited 0
 into a closed pipe, whatever the result, unless the command was interrupted; and a sweep whose
-stderr reader had gone ended at its first line there, often before any rollout ran.) What the
-target prints is dropped as Prove's own lines are: once Prove finds a reader gone, standard
-output and standard error go to the null device wherever they were on that pipe (with `--json`
-the target's stdout is stderr's pipe), and a `print` at import or in a rollout neither fails
-nor changes the ending. Prove asks whether the reader has gone before it imports the target and
-again as each rollout is stored, as well as whenever it prints. One case is left: a reader that
-leaves while a rollout is running. Under `--json` a `print` in that rollout, before Prove next
-asks, raises `BrokenPipeError` in the target and that rollout is an errored episode; without
-`--json` it is dropped. The same holds for a rollout that runs in a process of its own
-(`--episode-timeout`) and was started before the reader left. No ending has a code outside the
-table below.
+stderr reader had gone ended at its first line there, often before any rollout ran.)
+
+That promise is about what Prove itself prints: it is dropped, and it never changes the ending
+or its code. What the target prints is the target's own: a `print` to a stream whose reader
+has gone (stdout, or stderr with `--json`) may be dropped or may raise `BrokenPipeError` in the
+target, as in any program. Once Prove has found the reader gone it points standard output and
+standard error at the null device wherever they were on that pipe, and from then on the
+target's prints are dropped too; before that, one that raises is an error of the target's, with
+the ending such an error has (in a rollout an errored episode, at import a target whose import
+failed). Either way the command ends in a code of the table below, and never in the
+interpreter's own code for a last flush that failed (120), a target's exit hook that prints
+included. Where the system has no `poll` (Windows), Prove does not ask whether a reader has
+gone and learns it only when a write of its own fails, and standard output is not moved with
+standard error; closed pipes are tested on Linux and macOS only.
 
 | Command | `0` | `1` | `2` | `3` | `4` | `130` |
 |---|---|---|---|---|---|---|
@@ -471,13 +474,14 @@ other is a confirmed sweep on a cloud account that is refused at its rehearsal: 
 confirmed (`--yes`, or yes at its question), and before a node starts, the first rollout is
 called twice on this machine, as this machine sees it and as a worker would. The sweep is
 refused with exit 1 and nothing on stdout in three cases, told apart by how the `error:` line on
-stderr starts. `job 0 differs`: the two results differ. `job 0 does not run in`: the call
-raised out of the rollout in one of the views instead of returning a result, which a `sys.exit`
-in the first rollout does without an episode timeout, as does a module the bundle lacks. `the
-rehearsal of job 0`: the process that ran the call in one of the views ended without a reply
-(`os._exit`, or a signal that killed it; the line goes on `failed to run`), or the call ran past
-600 seconds (the line goes on `took over 600 s`). In each case the rollout may have been called
-once or twice. A resumed sweep is rehearsed and refused the same way, before anything of the resume
+stderr starts. The rehearsal compares the first rollout's result in the two views, and an error
+the rollout raises counts as a result: the same error in both views passes. `job 0 differs`:
+the two results differ, an Episode in one view and an error in the other among them. `job 0
+does not run in`: in one of the views the call could not be made or ended the code that makes
+it instead of giving a result, as a `sys.exit` in the first rollout does without an episode
+timeout. `the rehearsal of job 0`: the process that ran the call in one of the views ended
+without a reply (the line goes on `failed to run`), or the call ran past 600 seconds (the line
+goes on `took over 600 s`). In each case the rollout may have been called once or twice. A resumed sweep is rehearsed and refused the same way, before anything of the resume
 is written. Planning a cloud sweep calls nothing: its dry run, any refusal before the
 confirmation and a no at the question leave the rollout uncalled. `failed`
 is also printed when the call's own process could not import the target (the import raised, ran out

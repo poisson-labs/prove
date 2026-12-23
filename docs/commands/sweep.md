@@ -901,8 +901,7 @@ Everything the target writes to stdout goes to stderr instead, once, as it is wr
 in the rollout or at import, a write to `sys.stdout.buffer`, `os.write(1, ...)`, the C library, a
 program the target starts, an `atexit` hook, and all of these under `--episode-timeout` too.
 Nothing is dropped while stderr is read, and the exit code is the one the sweep would have had
-without `--json`. When stderr's reader has gone, the target's text is dropped with Prove's own
-lines: see [the exit codes](#exit-codes).
+without `--json`. When stderr's reader has gone, see [the exit codes](#exit-codes).
 Two refusals print a document, with verdict `refused` and exit 1: the power gate's (see [the
 refusal's document](#the-refusals-document-with---json)) and, from 0.7.2, any refusal of a
 `--dry-run`; any other leaves stdout empty. A `--try` whose call was made and failed prints the
@@ -980,10 +979,11 @@ do. A local sweep is not stopped this way.
   question cannot be asked (piped, without `--yes`). Declining the question also writes
   nothing. On a cloud account one refusal comes after two calls of the rollout: once the sweep
   is confirmed, and before a node starts, the first rollout is run twice on this machine, and
-  the sweep is refused when the two results differ (`job 0 differs`), when the call raises out
-  of the rollout in one of the two views, as `sys.exit` does (`job 0 does not run in`), and when
-  the process running it ends without a reply or the call runs past 600 seconds (`the rehearsal
-  of job 0`). Nothing is written, and on `--resume`
+  the sweep is refused when the two results differ, an error the rollout raises counting as a
+  result (`job 0 differs`), when the call cannot be made in one of the two views or ends the
+  code that makes it, as `sys.exit` does without an episode timeout (`job 0 does not run in`),
+  and when the process running it ends without a reply or the call runs past 600 seconds (`the
+  rehearsal of job 0`). Nothing is written, and on `--resume`
   nothing is added to the run. With `--try`, also a call that was made and did not end in an Episode the sweep could
   store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
   not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints
@@ -1034,13 +1034,12 @@ Every code is the one the sweep would have had with its output read. When the pr
 stdout or stderr has gone (`| head`), what would have been printed there is dropped, the sweep
 runs to the end it would have had, every rollout included, and the code is that ending's: 0 for a
 complete run, 1 for a refusal, 3 for a stop or a failure. Nothing is said about the closed pipe.
-What the target prints there is dropped too (stdout without `--json`, stderr with it): its
-import does not fail and no rollout is errored by a `print`. Prove asks whether the reader has
-gone before it imports the target and as each rollout is stored. A reader that leaves while a
-rollout is running is found after it: under `--json` a `print` in that one rollout raises
-`BrokenPipeError` in the target and it is stored as an errored episode; without `--json` the text
-is dropped. A rollout in a process of its own (`--episode-timeout`) that was started before the
-reader left is in the same case.
+That is what Prove itself prints. What the target prints to a stream whose reader has gone
+(stdout without `--json`, stderr with it) may be dropped or may raise `BrokenPipeError` in the
+target, as in any program: once Prove has found the reader gone the target's prints are dropped
+too, and before that one that raises is an errored episode in a rollout and a failed import at
+import. The code stays one of those listed here, a target's exit hook that prints included.
+[The promise page](../stability.md#the-exit-codes) says what is not checked on Windows.
 
 ## What it writes
 
