@@ -994,7 +994,7 @@ do. A local sweep is not stopped this way.
   `target`, `setup`, `cost`, or `underpowered` for the power gate. The same refusal of a sweep
   that is not a dry run prints nothing on stdout, the power gate's excepted.
 - `2`: the command line is wrong, such as `--pair-with` and `--resume` together, `--replicates`
-  below 1, or on this machine a `--max-cost` below 0. With `--try`,
+  below 1, or on this machine a `--max-cost` below 0 or not finite. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal
   without `--yes`. With a named case, also a `--config` that is not one strict JSON object or a
   file that cannot be read, a `--seed` that is not a whole number from 0 to 2^63 - 1, `--seed`
