@@ -502,6 +502,9 @@ def test_v1_without_the_option_the_document_is_0_5_0s_but_for_runs_run_names_and
     # holds both, and with them taken out the document is 0.5.0's, as before.
     now = without_the_unchanged_count(now)
     was, now = m1.apart_from_the_unchanged_limit(was, now, document)
+    # From 0.7.5 a check's sentence counts what the gate read: ``m1.apart_from_the_gates_counts``
+    # holds the counts and puts back 0.5.0's.
+    now = m1.apart_from_the_gates_counts(now, document)
     found = m1.differences(was, now)
     assert not found, found[:10]
     if m1.same_install():

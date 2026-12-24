@@ -153,6 +153,13 @@ def _rest_label(config: Mapping[str, Any], rest: Sequence[str]) -> Any:
     return _look.condition_words({k: config.get(k) for k in rest})
 
 
+def _share_of(cell: Mapping[str, Any], arm: str) -> dict[str, Any]:
+    """One run's share in a condition, every part of it None but its level and method when the
+    condition has none: under the paired test, when no replicate has an outcome in both runs."""
+    share = cell[f"share_{arm}"] or {"level": stats.WILSON_LEVEL, "method": "wilson"}
+    return {k: share.get(k) for k in ("value", "lo", "hi", "level", "method")}
+
+
 def comparison_charts(
     doc: Mapping[str, Any], frames: Sequence[pd.DataFrame] | None
 ) -> list[tuple[str, str, dict[str, Any]]]:
@@ -197,8 +204,8 @@ def comparison_charts(
                 "condition": _look.condition_words(c["config"]),
                 "x": c["config"].get(x_axis),
                 "y": _rest_label(c["config"], rest),
-                "before": c["share_a"]["value"],
-                "after": c["share_b"]["value"],
+                "before": _share_of(c, "a")["value"],
+                "after": _share_of(c, "b")["value"],
                 "delta": c["delta"],
                 "q": c.get("q"),
                 "verdict": c["verdict"],
@@ -1014,25 +1021,26 @@ def comparison_view(ctx: _Context, cid: str) -> View:
         else None
     )
     wilson = (
-        _look.level_label(cells[0]["share_a"]["level"])
+        _look.level_label(_share_of(cells[0], "a")["level"])
         if cells
         else _look.level_label(stats.WILSON_LEVEL)
     )
     rows = []
     for event, entry in result["by_event"].items():
         for c in entry["cells"]:
+            before, after = _share_of(c, "a"), _share_of(c, "b")
             rows.append(
                 _without_empty_notes(
                     {
                         "event": event,
                         "config": dict(c["config"]),
                         "config_hash": str(c["config_hash"]),
-                        "share_a": c["share_a"]["value"],
-                        "share_a_lo": c["share_a"]["lo"],
-                        "share_a_hi": c["share_a"]["hi"],
-                        "share_b": c["share_b"]["value"],
-                        "share_b_lo": c["share_b"]["lo"],
-                        "share_b_hi": c["share_b"]["hi"],
+                        "share_a": before["value"],
+                        "share_a_lo": before["lo"],
+                        "share_a_hi": before["hi"],
+                        "share_b": after["value"],
+                        "share_b_lo": after["lo"],
+                        "share_b_hi": after["hi"],
                         "rate_a": c.get("rate_a"),
                         "rate_b": c.get("rate_b"),
                         "delta": c["delta"],
@@ -1086,6 +1094,12 @@ def comparison_view(ctx: _Context, cid: str) -> View:
         for event in result["by_event"]
     ]
     test = _test_words(method)
+    paired = method == "mcnemar_bh"
+    arms = (
+        "each run's share of the condition's matched pairs ending in the event"
+        if paired
+        else "each run's share of episodes ending in the event"
+    )
     facts = [f for f in ctx.detail(descriptor) if f["label"] not in _SHOWN_ELSEWHERE]
     fields: dict[str, Any] = {
         "verdict": result["verdict"],
@@ -1128,8 +1142,10 @@ def comparison_view(ctx: _Context, cid: str) -> View:
         "events": events,
         "trades": trades,
         "rows_rule": (
-            f"before and after: each run's share of episodes ending in the event, with a {wilson} "
-            "Wilson interval per condition, not adjusted for the number of conditions; change: "
+            f"before and after: {arms}, with a {wilson} "
+            "Wilson interval per condition, not adjusted for the number of conditions; "
+            + ("rates: over every episode with an outcome, paired or not; " if paired else "")
+            + "change: "
             f"after minus before, with its {level or 'no'} interval; p is {test}'s, q its "
             f"Benjamini-Hochberg adjustment at the false discovery rate q {q:g} over {m} tests; "
             "rise and fall: the smallest rise and the smallest fall one condition alone would be "
@@ -1165,14 +1181,17 @@ def condition_view(ctx: _Context, cid: str, h: str) -> View:
             shifted = list(c.get("competing_shift") or [])
             k_a, k_b = c.get("events_a"), c.get("events_b")
             delta = _number(c.get("delta"))
-            if k_a == 0 and k_b == 0:
+            before, after = _share_of(c, "a"), _share_of(c, "b")
+            if before["value"] is None or after["value"] is None:
+                sentence = f"{event}: not compared, since no replicate has an outcome in both runs"
+            elif k_a == 0 and k_b == 0:
                 sentence = f"{event}: no episode ended in {event} in either run"
             else:
                 moved = "rose" if (delta or 0) > 0 else "fell" if (delta or 0) < 0 else "stayed"
                 q_words = _look.fmt_p(c["q"]) if c.get("q") is not None else "none"
                 sentence = (
-                    f"{event} {moved} from {_look.fmt_rate(c['share_a']['value'])} to "
-                    f"{_look.fmt_rate(c['share_b']['value'])} ({_look.fmt_signed(delta)}) "
+                    f"{event} {moved} from {_look.fmt_rate(before['value'])} to "
+                    f"{_look.fmt_rate(after['value'])} ({_look.fmt_signed(delta)}) "
                     f"({test}, q {q_words})"
                 )
             block: dict[str, Any] = {
@@ -1180,8 +1199,8 @@ def condition_view(ctx: _Context, cid: str, h: str) -> View:
                 "kind": entry.get("kind"),
                 "verdict": c["verdict"],
                 "sentence": sentence,
-                "share_a": {k: c["share_a"][k] for k in ("value", "lo", "hi", "level", "method")},
-                "share_b": {k: c["share_b"][k] for k in ("value", "lo", "hi", "level", "method")},
+                "share_a": before,
+                "share_b": after,
                 "k": {"a": k_a, "b": k_b},
                 "n": {"a": c.get("n_a"), "b": c.get("n_b")},
                 "delta": c["delta"],
@@ -1240,8 +1259,9 @@ def condition_view(ctx: _Context, cid: str, h: str) -> View:
     wanted: tuple[str, ...] = ("verdict rule", "flagged only", "test", "competing", "limits")
     wanted += ("intervals", "log-rank level") if approximate else ("intervals",)
     rules = [f["text"] for f in ctx.detail(descriptor) if f["label"] in wanted]
+    of = " of the matched pairs" if method == "mcnemar_bh" else ""
     rules.append(
-        f"before and after: each run's share with its {_look.level_label(stats.WILSON_LEVEL)} "
+        f"before and after: each run's share{of} with its {_look.level_label(stats.WILSON_LEVEL)} "
         "Wilson interval, per condition, not adjusted; the rise and the fall are each direction's "
         "limit"
     )
@@ -1281,7 +1301,7 @@ def could_not_detect_view(ctx: _Context, cid: str) -> View:
                         "config": dict(c["config"]),
                         "config_hash": str(c["config_hash"]),
                         "event": event,
-                        "share_a": c["share_a"]["value"],
+                        "share_a": _share_of(c, "a")["value"],
                         "mde_rise": _number(c.get("mde_rise")),
                         "mde_rise_note": c.get("mde_rise_note"),
                         "mde_fall": _number(c.get("mde_fall")),

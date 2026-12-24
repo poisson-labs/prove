@@ -80,4 +80,4 @@ compare the two. Every condition can now catch a change of 0.20, so the word is
 That nothing changed. `no significant change` says a change as large as the threshold would have been
 caught 4 times in 5 in each condition, and none was; a smaller change can still be there. And accepting a larger change with
 `--max-mde` lets a small design pass the plan without letting it see more: the quick check above
-could not have caught a change smaller than about 0.66 in its worst condition.
+would catch a change of about 0.66 in its worst condition 4 times in 5, and a smaller one less often.

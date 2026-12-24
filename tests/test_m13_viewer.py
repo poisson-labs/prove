@@ -1155,7 +1155,7 @@ def test_v19_honesty_appears_unescaped_above_the_svg_and_uncollapsed(lattice_bui
         no_rise = "could see no rise" in library
         assert no_rise == (event == lattice.OTHER), (event, library)
         assert no_rise or f'"{ev.n_higher} higher"' in library
-        assert f'"{ev.n_higher} worse"' not in library and not (no_rise and "honest claim" in library)
+        assert f'"{ev.n_higher} worse"' not in library and not (no_rise and "it missed" in library)
         honesty = library
         assert panel["honesty"] == honesty
         lines = honesty.splitlines()

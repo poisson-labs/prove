@@ -125,7 +125,7 @@ find hardest to believe.
 | how many rows were stored with **no** outcome (`rows without an outcome`) | whether a stored outcome was the right one |
 | which cells are holes, and why (`unsampled`, `no_outcome_a`, …) | whether a *populated* cell is populated with garbage |
 | that a paired method is only run on pairable runs | that two pairable runs were run under the same conditions |
-| what size of change each condition could have detected (the detection limit) | whether the change it detected is a change in your system |
+| what size of change each condition would catch 4 times in 5 (the detection limit) | whether the change it detected is a change in your system |
 
 Every row on the left is a real guard and each is worth having. None of them
 would have caught the dead arm, and none of them is meant to.

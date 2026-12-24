@@ -1,7 +1,7 @@
 # What the statistics claim
 
 Prove compares two runs of the same sweep and says, per condition, whether a failure became more
-or less common, and how large a change it could have seen where it saw none. This page says in
+or less common, and how large a change it would have caught where it saw none. This page says in
 plain words what each number and each verdict word means, and what Prove never claims.
 
 ## The pieces
@@ -92,6 +92,12 @@ direction, a rise and a fall, for every condition, and on every line that says n
 condition whose rate was 0 has no room to fall, and one with too few episodes may have no limit at
 all; both are said in words.
 
+The limit is not a wall. A change of exactly that size is missed 1 time in 5, and a smaller one is
+still caught, less often the smaller it is. In the designs measured, half the limit was caught 16 to
+30 times in 100: 100 and 194 replicates, a true rate of 0.10 before the change, 1, 9 and 18 tests,
+under the paired test and under the one for two separate samples; other designs were not measured.
+So a condition with no flag may still have changed.
+
 Before any comparison, `runs --json --baseline` gives a finished run's `baseline`: per condition,
 the smallest rise and fall a comparison paired with it, and of the same size, would catch there.
 It is a detection limit known before the second run, not a measure of how a rate varies between
@@ -136,9 +142,9 @@ The first word of `diff`, `report`, `serve` and the dashboard is one of these.
   did not count could have caught a change of the threshold you accepted, 4 times in 5. The line
   says the largest limit it read. A condition flagged only at the false discovery rate can still be
   there; the `flagged only` line says so.
-- `too small to tell`: no change counted at the family-wise level, and at least one condition could
-  not have caught a change of the threshold. It is not a pass: nothing was seen because not enough
-  could be.
+- `too small to tell`: no change counted at the family-wise level, and at least one condition would
+  have caught a change of the threshold less than 4 times in 5. It is not a pass: a change that
+  matters to you could well have been missed.
   [When it says too small to tell](../recipes/when-it-says-too-small-to-tell.md) says what to
   change.
 
@@ -149,8 +155,9 @@ When an event's kind is not declared, the words say only which way the rates wen
 - `mixed`: some rose and some fell.
 
 `check` adds its own two words, `passed` and `failed`, from the rule `--fail-on` gives; it also
-fails when a condition's episodes all errored in one of the runs, or when the second run lacks a
-condition of the first. The comparison's word is on its `comparison` line.
+fails when a condition's episodes all errored in one of the runs, when the second run lacks a
+condition of the first, or when the paired test finds no replicate of a condition with an outcome in
+both runs. The comparison's word is on its `comparison` line.
 
 ## What Prove never claims
 

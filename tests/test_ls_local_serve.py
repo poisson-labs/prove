@@ -267,8 +267,8 @@ WRAPPED_HONESTY = True
 COUNTS_LINE = "{event}: {n_worse} of {n_present} conditions got worse, {n_safer} got safer, and {n_unchanged} were not flagged at q = {q}."
 ROW_LINE = "{where}: {event} was {before}% of trials and is now {after}%, a rise of {change} percentage points. How sure: {label} (q = {q})."
 ROW_LINE_UNLABELLED = "{where}: {event} was {before}% of trials and is now {after}%, a rise of {change} percentage points. How sure: no label (q = {q}; the labels start at 0.05)."
-LIMIT_LINE_LABELLED = "Too small to tell: the least sensitive condition among those this run did not call a change ({where}, n = {n_a}/{n_b}) could only have seen a rise of {mde}pp or more. Below that, this run cannot tell a change from none."
-LIMIT_LINE = "The least sensitive condition among those this run did not call a change ({where}, n = {n_a}/{n_b}) could only have seen a rise of {mde}pp or more."
+LIMIT_LINE_LABELLED = "Too small to tell: the least sensitive condition among those this run did not call a change ({where}, n = {n_a}/{n_b}) would have caught a rise of {mde}pp or more at least 4 times in 5, and a smaller one less often. A change this run did not flag may still be there."
+LIMIT_LINE = "The least sensitive condition among those this run did not call a change ({where}, n = {n_a}/{n_b}) would have caught a rise of {mde}pp or more at least 4 times in 5, and a smaller one less often."
 LIMIT_LINE_NONE = "Every condition moved significantly, so there is no condition left to state a detection limit from."
 PARTIAL_LINE = 'Run {run_id} ({role}) recorded status "partial": it stopped before everything it planned had run. What is below compares the conditions both runs have.'
 #: LS21: the one plain line beside the word
@@ -283,7 +283,7 @@ TRADE_LINE = "Trade: {safer} fell in {n} {cells} where {worse} rose."
 HOLES_SUMMARY = "{n} holes: {g} on the grid, {o} off it (a condition whose axis value no comparable condition has, so it is on no heatmap)."
 HONESTY_NONE = "No unchanged cells; every cell moved significantly."
 # PF4.27, PF4.32: the limit named is the condition's own, a rise or a fall.
-HONESTY_RE = re.compile(r"can only detect a (\d+)pp (?:rise|fall)")
+HONESTY_RE = re.compile(r"would catch a (\d+)pp (?:rise|fall) 4 times in 5, (?:and )?a smaller one less often[.,]")
 #: PF4.27: the closed list of reasons a limit is null, printed in words.
 NOTES = ("no room", "none detectable", "cannot be flagged", "no matched pairs")
 NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
@@ -1777,7 +1777,7 @@ def synthetic_panel(cells: list[dict[str, Any]], mde_unchanged: float | None, wh
         honesty = HONESTY_NONE + "\nWorst-powered cell overall: 20pp (gain=0, load=30)."
         block = {"value": None, "text": None, "where": None}
     else:
-        honesty = f'Worst-powered unchanged cell ({where}, n=32/32) can only detect a {m7_form(mde_unchanged, "pp0")}pp rise. "{worse} worse" is an honest claim only above that.\nWorst-powered cell overall: 20pp (gain=0, load=30).'
+        honesty = f'Worst-powered unchanged cell ({where}, n=32/32) would catch a {m7_form(mde_unchanged, "pp0")}pp rise 4 times in 5, and a smaller one less often. "{worse} worse" does not count a rise it missed.\nWorst-powered cell overall: 20pp (gain=0, load=30).'
         block = {"value": mde_unchanged, "text": m7_form(mde_unchanged, "pp0"), "where": where}
     # PF4 (PF4.20): the hand-built panel declares its event a failure, so its counts and rows keep
     # the safer/worse words these tests are about; a panel carries its kind and the direction
@@ -1952,9 +1952,10 @@ def test_ls11_the_panels_mde_unchanged_is_the_honesty_number_character_for_chara
                 # From 0.7.2: a condition with a limit on a fall only can hold the number; the
                 # line says which way it could see, and that it could see no rise.
                 assert cell["mde_fall"] == block["value"], (p.name, cell)
-                rise = f"could only have seen a rise of {block['text']}pp or more"
+                rise = f"would have caught a rise of {block['text']}pp or more"
                 assert rise in line
-                line = line.replace(rise, f"could only have seen a fall of {block['text']}pp or more, and no rise: {cell['mde_note']}")
+                line = line.replace(rise, f"would have caught a fall of {block['text']}pp or more", 1)
+                line = line.replace("and a smaller one less often.", f"a smaller one less often, and no rise: {cell['mde_note']}.")
             assert entry["limit"] == {"label": "too small to tell" if labelled else None, "mde": block["text"], "where": block["where"], "line": line}, (p.name, entry["limit"])
             seen.add("labelled" if labelled else "bare")
     # PF4.27: the fixtures reach the no-limit case too.

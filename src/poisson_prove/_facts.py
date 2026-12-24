@@ -71,6 +71,55 @@ def condition_text(config: Any) -> str:
         return str(config)
 
 
+#: How a condition with nothing to compare is named, by the cause ``coverage`` gives it.
+_LOST = {
+    "only_a": "only the first run has",
+    "only_b": "only the second run has while the first run is partial",
+    "no_outcome_a": "with no outcome in the first run",
+    "no_outcome_b": "with no outcome in the second run",
+    "no_outcome_both": "with no outcome in either run",
+}
+
+
+def _named_conditions(rows: Sequence[Mapping[str, Any]], words: str) -> str:
+    named = ", ".join(condition_text(row["config"]) for row in rows)
+    return f"{_look.fmt_count(len(rows))} condition{'' if len(rows) == 1 else 's'} {words}: {named}"
+
+
+def lost_clauses(multi: MultiDiffResult) -> list[str]:
+    """Every condition a gate fails on for having nothing to compare, named under its cause.
+    One the second run adds and never finishes is named for that, not for being new."""
+    by_cause: dict[str, list[Mapping[str, Any]]] = {}
+    for row in multi.lost_conditions():
+        crashed = row["cause"] == "only_b" and row["no_outcome_b"] == row["rows_b"]
+        by_cause.setdefault("no_outcome_b" if crashed else str(row["cause"]), []).append(row)
+    return [
+        _named_conditions(by_cause[cause], words)
+        for cause, words in _LOST.items()
+        if cause in by_cause
+    ]
+
+
+def no_pairs_clauses(multi: MultiDiffResult) -> list[str]:
+    """The conditions the paired test had no pair to read in, named."""
+    rows = multi.conditions_without_pairs()
+    words = "with no replicate that has an outcome in both runs"
+    return [_named_conditions(rows, words)] if rows else []
+
+
+def new_clauses(multi: MultiDiffResult) -> list[str]:
+    """The conditions the second run adds, named."""
+    rows = multi.new_conditions()
+    return [_named_conditions(rows, "only the second run has")] if rows else []
+
+
+def not_compared(multi: MultiDiffResult) -> str | None:
+    """Every condition the comparison left out, counted and named under its reason, in the words
+    ``check`` fails on them with; None when it left out none."""
+    clauses = [*lost_clauses(multi), *no_pairs_clauses(multi), *new_clauses(multi)]
+    return "; ".join(clauses) or None
+
+
 def _number(value: Any) -> float | None:
     """A limit as a float, or None when it has none."""
     if value is None or (isinstance(value, float) and math.isnan(value)):
@@ -373,6 +422,9 @@ def markdown(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> 
     out = ["## What the verdict rests on", ""]
     for label, text in lines(multi, names):
         out += [f"{label}: {text}", ""]
+    left_out = not_compared(multi)
+    if left_out is not None:
+        out += [f"not compared: {left_out}", ""]
     return tuple(out)
 
 

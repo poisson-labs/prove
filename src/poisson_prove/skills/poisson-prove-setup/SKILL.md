@@ -137,4 +137,4 @@ What the person must confirm:
 - `worse` and `safer`: a failure rose or fell (or a success fell or rose) in a condition, beyond what chance explains.
 - `trade`: some conditions got worse and others safer.
 - `higher`, `lower` and `mixed`: the same, for an outcome declared neither a failure nor a success.
-- `no significant change` and `too small to tell`: nothing moved that the design could have seen, or the design was too small to see it.
+- `no significant change` and `too small to tell`: nothing counted as a change. Under the first, every condition would have caught a change of the size asked about 4 times in 5; under the second, at least one would not. Neither says nothing changed: a smaller change is caught less often.

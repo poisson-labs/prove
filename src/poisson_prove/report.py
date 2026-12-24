@@ -54,7 +54,8 @@ SATURATED_FILL: dict[Theme, str] = {"dark": "#2A2A2E", "light": "#E3E3DF"}
 _EPISTEMIC_FENCE = (
     "This is empirical evidence under a stated test envelope, not formal verification. "
     "Cells outside the envelope were not tested; cells inside it were tested at the stated "
-    "replicate count and can only detect effects at or above the reported MDE."
+    "replicate count, which catches an effect as large as the reported MDE most of the time and a "
+    "smaller one less often."
 )
 
 _SURVIVED = "#3ECF8E"
@@ -319,6 +320,10 @@ class Cell:
     #: single-event report.
     mde_rise: float | None = None
     mde_fall: float | None = None
+    #: The matched pairs' two shares when the paired test's are not the rates
+    #: (``EventDiff.tested_shares``), each None where the condition has no matched pair; None
+    #: when the rates are the ones the test compared.
+    tested: tuple[float | None, float | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -695,6 +700,7 @@ def _honesty(
     max_mde_unchanged_cell: str | None,
     compared: int | None = None,
     not_compared: int = 0,
+    power: float | None = None,
 ) -> str:
     """Two lines: the worst-powered *unchanged* cell (what "0 worse" rests on), then the
     worst-powered cell overall. Both values are fields of the comparison; the report only names a
@@ -728,15 +734,16 @@ def _honesty(
             named = [max(unchanged, key=_mde_key)]
         cell = named[0]
         way, room = cell.mde_way or "rise", False
+        often = _facts.power_words(power)
         if math.isnan(cell.mde) and (cell.mde_rise is not None or cell.mde_fall is not None):
             # A limit one way and none the other: the number is that limit or, when it is larger,
             # the room of the way the cell cannot catch.
             way, room = _one_way(cell, max_mde_unchanged)
         first = (
             f"Worst-powered unchanged cell ({_coord_text(spec, cell)}, n={_fmt(cell.n_a, 'int')}/"
-            f"{_fmt(cell.n_b, 'int')}) can only detect a "
-            f"{_fmt(max_mde_unchanged, 'pp0')}{_pp()} {way}. "
-            f'"{n_worse} worse" is an honest claim only above that.'
+            f"{_fmt(cell.n_b, 'int')}) would catch a "
+            f"{_fmt(max_mde_unchanged, 'pp0')}{_pp()} {way} {often}, and a smaller one less often. "
+            f'"{n_worse} worse" does not count a {way} it missed.'
         )
         if room or (math.isnan(cell.mde) and way == "fall"):
             # The claim is about rises, and this cell could catch none: say what it could see and
@@ -745,7 +752,8 @@ def _honesty(
             reach = (
                 f"could have hidden a {way} of up to {points}: {cell.mde_note}"
                 if room
-                else f"can only detect a {points} fall and could see no rise: {cell.mde_note}"
+                else f"would catch a {points} fall {often}, a smaller one less often, and could "
+                f"see no rise: {cell.mde_note}"
             )
             first = (
                 f"Least sensitive unchanged condition ({_coord_text(spec, cell)}, "
@@ -941,11 +949,12 @@ def _interval_index(multi: MultiDiffResult, event: str) -> dict[str, tuple[Any, 
 
 def _interval_cell(
     index: Mapping[str, tuple[Any, Any, str]],
+    tested: Mapping[str, tuple[float | None, float | None]],
 ) -> Callable[[tuple[object, ...], dict[str, Any]], Cell]:
-    """``_diff_cell`` with this event's interval attached, for ``_grid``."""
+    """``_diff_cell`` with this event's interval and its tested shares attached, for ``_grid``."""
 
     def make(coords: tuple[object, ...], r: dict[str, Any]) -> Cell:
-        cell = _diff_cell(coords, r)
+        cell = replace(_diff_cell(coords, r), tested=tested.get(str(r["config_hash"])))
         found = index.get(str(r["config_hash"]))
         if found is None:
             return cell
@@ -1010,6 +1019,7 @@ def _diff_honesty(
     unchanged_limit: Callable[[Collection[str]], tuple[float, str | None]],
     compared: int | None = None,
     not_compared: int = 0,
+    power: float | None = None,
 ) -> Callable[[Sequence[Cell], int], str]:
     """The honesty block of a panel. ``max_mde``, ``max_mde_unchanged`` and its cell are the
     comparison's, over its ``conditions``. A panel that shows fewer, a ``--fix`` slice, states the
@@ -1033,6 +1043,7 @@ def _diff_honesty(
             max_mde_unchanged_cell=cell,
             compared=count,
             not_compared=not_compared,
+            power=power,
         )
 
     return honesty
@@ -1357,7 +1368,12 @@ def build_multi_report(
     # The join is by ``(event, config_hash)``, one index per event, because two events'
     # intervals on the same cell are different numbers.
     grids = {
-        e: _grid(rows_by_event[e], spec, _interval_cell(_interval_index(multi, e)), holes)
+        e: _grid(
+            rows_by_event[e],
+            spec,
+            _interval_cell(_interval_index(multi, e), multi.by_event[e].tested_shares()),
+            holes,
+        )
         for e in order
     }
     all_cells = [c for e in order for c in grids[e][0]]
@@ -1418,7 +1434,8 @@ def build_multi_report(
                 conditions=len(ev.cells),
                 unchanged_limit=ev.unchanged_limit,
                 compared=len(ev.cells),
-                not_compared=multi.n_not_comparable,
+                not_compared=multi.n_left_out(),
+                power=_facts.power_of(multi),
             ),
             provenance=provenance,
             trades=trades,
@@ -1482,6 +1499,7 @@ def _shares_md(multi: MultiDiffResult, spec: ReportSpec, order: Sequence[str]) -
     """Each condition's two shares with their Wilson intervals, the change with
     its interval at the comparison's level, and the condition's limits, one table per event."""
     label = _look.level_label(WILSON_LEVEL)
+    over = "matched pairs' runs" if multi.method == "mcnemar_bh" else "runs"
     out = ["## Shares", ""]
     for e in order:
         rows = []
@@ -1491,6 +1509,9 @@ def _shares_md(multi: MultiDiffResult, spec: ReportSpec, order: Sequence[str]) -
             shares = []
             for arm in ("a", "b"):
                 share = r[f"share_{arm}"]
+                if share is None:
+                    shares.append("none")
+                    continue
                 label = _look.level_label(share["level"])
                 shares.append(f"{share['value']:.3f} [{share['lo']:.3f}, {share['hi']:.3f}]")
             lo, hi = r.get("ci_lo"), r.get("ci_hi")
@@ -1500,7 +1521,7 @@ def _shares_md(multi: MultiDiffResult, spec: ReportSpec, order: Sequence[str]) -
             coord = _fmt(json.dumps(r["config"], sort_keys=True), "coord")
             rows.append([coord, *shares, change, _facts.limit_text(r)])
         out += [
-            f"{e}: share of runs that ended in {e}, {label} Wilson interval",
+            f"{e}: share of {over} that ended in {e}, {label} Wilson interval",
             "",
             _md_table(
                 ["config", f"share A [{label}]", f"share B [{label}]", _change_head(multi), "MDE"],
@@ -1776,6 +1797,16 @@ def _limit_pp(value: float) -> str:
     return "none" if math.isnan(value) else f"{_fmt(value, 'pp0')}{_pp()}"
 
 
+def _compared(rep: Report) -> str:
+    """What a panel's change is the difference of, as its tables name it: ``rate``, or ``share``
+    where the paired test compared matched pairs whose shares are not the rates."""
+    return "share" if any(c.tested is not None for c in rep.cells) else "rate"
+
+
+def _compared_text(value: float | None) -> str:
+    return "none" if value is None else _fmt(value, "pp1")
+
+
 def _legend_caption(rep: Report) -> str:
     if rep._mode == "rate":
         return (
@@ -1785,15 +1816,15 @@ def _legend_caption(rep: Report) -> str:
     if rep._words == ("lower", "higher"):
         # An event of unknown kind is read in direction words, never judged.
         caption = (
-            f"delta = rate_b - rate_a {_in_pp()}; event={rep._event}; negative means the event's "
-            "rate fell; corner square = significant; blank = no data"
+            f"delta = {_compared(rep)}_b - {_compared(rep)}_a {_in_pp()}; event={rep._event}; "
+            "negative means the event's rate fell; corner square = significant; blank = no data"
         )
         if rep._trades:
             caption += "; corner notches = mixed (one event fell where another rose)"
         return caption
     caption = (
-        f"delta = rate_b - rate_a {_in_pp()}; event={rep._event}; negative is safer only if the "
-        f"event "
+        f"delta = {_compared(rep)}_b - {_compared(rep)}_a {_in_pp()}; event={rep._event}; "
+        f"negative is safer only if the event "
         f"is a failure; corner square = significant; blank = no data"
     )
     if rep._trades:
@@ -1988,7 +2019,8 @@ def _forest_body(rep: Report) -> tuple[list[str], int, int]:
 
     def caption_text() -> str:
         text = (
-            f"point = delta (rate_b - rate_a, {_unit()}) on the shared scale; bracket = ±MDE, "
+            f"point = delta ({_compared(rep)}_b - {_compared(rep)}_a, {_unit()}) on the shared "
+            f"scale; bracket = ±MDE, "
             f"the minimum detectable effect, not an interval estimate; "
             f"event={rep._event}; corner square = significant"
         )
@@ -2156,12 +2188,13 @@ def _worst_table_rows(rep: Report) -> list[list[str]]:
         if rep._mode == "rate":
             rows.append([*_coords_text(c), _fmt(c.n_a, "int"), _fmt(c.rate_a, "pp1")])
             continue
+        before, after = (c.rate_a, c.rate_b) if c.tested is None else c.tested
         rows.append(
             [
                 *_coords_text(c),
                 f"{_fmt(c.n_a, 'int')}/{_fmt(c.n_b, 'int')}",
-                _fmt(c.rate_a, "pp1"),
-                _fmt(c.rate_b, "pp1"),
+                _compared_text(before),
+                _compared_text(after),
                 _fmt(c.delta, "pp1"),
                 _fmt(c.p, "sig3"),
                 _fmt(c.q, "sig3"),
@@ -2187,8 +2220,11 @@ _WORST_HEADER_TAIL = [
 _RATE_HEADER_TAIL = ["n", "F at horizon (pp)"]
 
 
-def _worst_header_tail() -> list[str]:
-    return ["n (a/b)", _h("rate_a"), _h("rate_b"), _h("delta"), "p", "q", "verdict", "MDE"]
+def _worst_header_tail(compared: str = "rate") -> list[str]:
+    """The table's columns, the two before the change named for what the change is of
+    (``_compared``)."""
+    arms = [_h(f"{compared}_{arm}") for arm in ("a", "b")]
+    return ["n (a/b)", *arms, _h("delta"), "p", "q", "verdict", "MDE"]
 
 
 def _rate_header_tail() -> list[str]:
@@ -2208,8 +2244,8 @@ def _worst_header(rep: Report) -> list[str]:
         return _axes_of(rep.spec) + _rate_header_tail()
     # When ``R == 0`` the comparison built no intervals and there is no column: a column that
     # does not exist cannot be read (the fault-lines table's rule, one table over).
-    tail = [*_worst_header_tail(), _interval_column()] if rep._intervals else _worst_header_tail()
-    return _axes_of(rep.spec) + tail
+    tail = _worst_header_tail(_compared(rep))
+    return _axes_of(rep.spec) + tail + ([_interval_column()] if rep._intervals else [])
 
 
 def _method_row(d: DiffResult) -> list[str]:

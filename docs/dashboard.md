@@ -38,8 +38,8 @@ a comparison's page.
 ## Run
 
 One run: its status and how many of its rollouts ran, its target and backend, its outcomes and
-which are failures or successes, the design it was swept with (the smallest change it could
-detect, at which base rate), and each condition's share of each outcome with a 95% interval. Each
+which are failures or successes, the design it was swept with (the smallest change it would
+catch 4 times in 5, at which base rate), and each condition's share of each outcome with a 95% interval. Each
 share links to the episodes behind it.
 
 ## Comparison
@@ -53,9 +53,9 @@ own page and the could-not-detect page are linked from it.
 
 ## Condition
 
-One condition of a comparison: each run's share of the event with its interval and its counts,
-the change with its interval, the test with its p-value and q, the smallest rise and fall it could
-have detected, and links to the episodes of each run and to the condition's incidence chart.
+One condition of a comparison: each run's share of the event with its interval (under the paired
+test, over the matched pairs) and its counts over every episode, the change with its interval, the test with its p-value and q, the smallest rise and fall it would
+catch 4 times in 5, and links to the episodes of each run and to the condition's incidence chart.
 
 ## Episodes
 

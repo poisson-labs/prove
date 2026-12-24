@@ -786,6 +786,35 @@ def apart_from_the_unchanged_limit(old: Any, cut: Any, printed: Any) -> tuple[An
     return old, cut
 
 
+NOT_COUNTED = "; flagged at the false discovery rate but not counted at the family-wise level, which does not fail the gate: "
+
+
+def apart_from_the_gates_counts(cut: Any, printed: Any) -> Any:
+    """From 0.7.5 a check's sentence counts the changes the gate read, those that hold at the
+    family-wise level, and says after them how many more were flagged; 0.5.0's counted every flag.
+    The sentence of ``cut`` with the counts put back as 0.5.0 gave them: each count printed must be
+    the number of ``printed``'s rows that count, the clause must name exactly the rest, and every
+    other word is held."""
+    if not isinstance(printed, dict) or printed.get("schema") != CHECK:
+        return cut
+    sentence, apart = cut["sentence"], []
+    for name, event in printed["by_event"].items():
+        ways, key = (("worse", "safer"), "verdict") if event["kind"] else (("higher", "lower"), "direction")
+        flagged = {way: [c for c in event["cells"] if c[key] == way] for way in ways}
+        counted = {way: sum(bool(c["holm_one_sided"]) for c in rows) for way, rows in flagged.items()}
+        now, was = (
+            f"{name}: " + ", ".join(f"{n[way]} {way}" for way in ways) + f" in {len(event['cells'])} conditions"
+            for n in (counted, {way: len(rows) for way, rows in flagged.items()})
+        )
+        assert sentence.count(now) == 1, (now, sentence)
+        sentence = sentence.replace(now, was)
+        rest = [f"{len(rows) - counted[way]} {way}" for way, rows in flagged.items() if len(rows) > counted[way]]
+        apart += [f"{name} {' and '.join(rest)}"] if rest else []
+    clause = NOT_COUNTED + ", ".join(apart) if apart else ""
+    assert sentence.count(NOT_COUNTED) == bool(apart) and clause in sentence, sentence
+    return {**cut, "sentence": sentence.replace(clause, "")}
+
+
 def same_install() -> bool:
     """Whether the bytes can be held to 0.5.0's: the machine's kind and the numeric libraries
     are the ones the corpus was printed with (reading (f))."""
@@ -1187,6 +1216,8 @@ def test_s11_this_builds_document_cut_to_0_5_0s_keys_is_0_5_0s_document(name: st
     was, now = apart_from_the_verdicts_rule(strict(old), VERDICT_RULE_0_5_0), apart_from_the_verdicts_rule(cut, VERDICT_RULE)
     # From 0.7.2 the limit of the unchanged conditions reads those with a limit one way only too.
     was, now = apart_from_the_unchanged_limit(was, now, ran.doc)
+    # From 0.7.5 a check's sentence counts what the gate read.
+    now = apart_from_the_gates_counts(now, ran.doc)
     found = differences(was, now)
     assert not found, found[:20]
     if same_install():

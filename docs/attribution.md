@@ -160,7 +160,7 @@ for entry in decision.candidates:
 ```
 
 Here the gate moved (`worse`), `pricing` is named `worse`, and `cache` reads `too small to tell`:
-at 24 pairs its rows could not have caught a change of 0.2.
+at 24 pairs its rows would have caught a change of 0.2 less than 4 times in 5.
 
 ## What an attribution does not say
 

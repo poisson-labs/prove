@@ -1448,6 +1448,8 @@ class Screens:
                 else "its discordant pairs are not in the saved comparison"
             )
             lines = [verdict_line(str(b["verdict"]), str(b["sentence"]))]
+            paired = str(test.get("name", "")).startswith("the paired")
+            over = " over the matched pairs" if paired else ""
             kind = (
                 f"declared a {b['kind']}"
                 if b.get("kind")
@@ -1459,13 +1461,13 @@ class Screens:
                 [
                     Detail(
                         "before",
-                        f"{interval(sa['value'], sa['lo'], sa['hi'])}, {count(k.get('a'))} of "
-                        f"{count(n.get('a'))} episodes",
+                        f"{interval(sa['value'], sa['lo'], sa['hi'])}{over}, "
+                        f"{count(k.get('a'))} of {count(n.get('a'))} episodes",
                     ),
                     Detail(
                         "after",
-                        f"{interval(sb['value'], sb['lo'], sb['hi'])}, {count(k.get('b'))} of "
-                        f"{count(n.get('b'))} episodes",
+                        f"{interval(sb['value'], sb['lo'], sb['hi'])}{over}, "
+                        f"{count(k.get('b'))} of {count(n.get('b'))} episodes",
                     ),
                     Detail(
                         "",

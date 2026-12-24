@@ -73,7 +73,7 @@ task_id --y tool_fail_rate
 - **conditions** (`t`): every condition and event with its shares before and after, its change,
   q, verdict and limit.
 - **condition**: one condition: each run's share with its interval, the change and its
-  interval, the test, the rise and fall it could have detected, and its episodes.
+  interval, the test, the rise and fall it would catch 4 times in 5, and its episodes.
 - **episodes**: the episodes behind an event in one condition, with the snippet that reproduces
   one; `e` moves to the condition's next event.
 - **could not detect** (`d`): the question the nothing-moved words answer, and each unchanged

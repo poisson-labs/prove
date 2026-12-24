@@ -921,11 +921,11 @@ def assert_honesty_facts(built: Built, panel: Mapping[str, Any]) -> None:
         n_not = built.multi.n_not_comparable
         stated = [int(n) for n in re.findall(r"\d+", first)]
         assert stated == ([panel["n_present"], n_not] if n_not else [panel["n_present"]]), (built.name, first)
-        assert "pp" not in first and "honest claim" not in first, (built.name, first)
+        assert "pp" not in first and "would catch" not in first and "it missed" not in first, (built.name, first)
     elif len(numbers) == len(unchanged):
         worst = max(numbers.values())
-        found = re.fullmatch(r'Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) can only detect a (\d+)pp (rise|fall)\. '
-                             r'"(\d+) higher" is an honest claim only above that\.', first)
+        found = re.fullmatch(r'Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) would catch a (\d+)pp (rise|fall) 4 times in 5, and a smaller one less often\. '
+                             r'"(\d+) higher" does not count a \5 it missed\.', first)
         assert found, (built.name, first)
         named = [h for h, text in texts.items() if text == found.group(1) and h in numbers]
         assert named and all(abs(numbers[h] - worst) <= 1e-12 for h in named), (built.name, first, worst)

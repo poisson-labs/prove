@@ -2,9 +2,9 @@
 
 Compares two runs condition by condition, for each outcome that counts as an event: which
 conditions got worse, which got safer, and for every condition that did not move, the smallest
-change it could have detected. The first line is the verdict word; the lines under it say how it
+change it would catch 4 times in 5. The first line is the verdict word; the lines under it say how it
 was reached; then comes one table of the conditions, each with its change and the smallest rise
-and fall it could have detected. `--full` adds the per-event tables by hash and the layered
+and fall it would catch 4 times in 5. `--full` adds the per-event tables by hash and the layered
 report.
 
 <!-- docs-check: setup quickstart -->
@@ -23,7 +23,7 @@ usage: poisson-prove diff [-h] [--event NAME]
                           [RUN ...]
 
 Compare two stored runs condition by condition: which conditions got worse, which
-got safer, and what the comparison could not have seen.
+got safer, and how large a change the comparison would catch.
 
 positional arguments:
   RUN                   the baseline and the candidate (default: previous and
@@ -176,8 +176,10 @@ names them:
   change of that size could have been flagged at the condition's size, `no room` when the rate
   cannot move that way (a rate of 0 cannot fall).
 
-Under the table, only when there is any: the conditions one run lacks or that had no outcome in
-one, the episodes that ended with no outcome, and the episodes cut at the comparison's horizon
+Under the table, only when there is any: the conditions that were not compared, each named under its
+reason in the words [`check`](check.md) uses (one run lacks it, every episode of it errored in one
+run or in both, or, under the paired test, no replicate has an outcome in both runs), the episodes
+that ended with no outcome, and the episodes cut at the comparison's horizon
 (those that ran past it, and those that reached it when the two runs' horizons differ: see
 [censoring](../concepts/censoring-and-competing-risks.md)).
 Then the line naming `--full`. Each number is in the comparison's JSON, where a tool reads it.

@@ -12,7 +12,8 @@ The answer in plain words. First the verdict word, the same one `diff` prints (`
 intervals are computed, and how many outcomes would change the word. Then whether either run
 stopped early, whether two named outcomes are exact complements of each other, and per outcome how
 many conditions got worse, how many got safer and how many were not flagged; the conditions that
-got worse, before and after; and the least sensitive condition the run did not call a change,
+got worse, before and after (under the paired test, the shares of the matched pairs, whose difference
+is the change); and the least sensitive condition the run did not call a change,
 which is the detection limit "0 worse" rests on (with `--fix`, the least sensitive of the
 conditions the page shows). When the runs errored at different rates in a
 condition, or a run was resumed after a comparison was read, a line says so. Whether a change
@@ -35,8 +36,8 @@ complements the line says so; when one outcome fell where another rose, the line
 
 ## Honesty
 
-What the run could not have seen: the worst-powered condition it called unchanged, the worst-powered
-overall, the intervals, and the bound the whole procedure controls at. It cannot say a condition is
+How large a change the run would catch, and how often: the worst-powered condition it called
+unchanged, the worst-powered overall, the intervals, and the bound the whole procedure controls at. It cannot say a condition is
 safe.
 
 ## Not verified
@@ -61,7 +62,9 @@ the figure is not a click target.
 
 ## Cell
 
-One condition's own numbers, chosen from the picker or by clicking. Every value is a field.
+One condition's own numbers, chosen from the picker or by clicking. Every value is a field. `rate_a`
+and `rate_b` are over every episode with an outcome; where the paired test compared other shares,
+those of the matched pairs, `share_a` and `share_b` are under them.
 
 ## Holes
 
@@ -69,7 +72,9 @@ The conditions the two runs do not share, how many of each cause, and where each
 
 ## Worst cells
 
-The largest rises per outcome, as a table.
+The largest rises per outcome, as a table. Its two columns before the change are the shares the test
+compared: `rate_a` and `rate_b`, or `share_a` and `share_b` where the matched pairs' are not the
+rates.
 
 ## Run pair
 

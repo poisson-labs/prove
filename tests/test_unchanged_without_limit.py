@@ -195,8 +195,8 @@ def test_the_reports_line_gives_the_number_and_its_direction_for_a_one_way_condi
     report = build_multi_report(multi, ReportSpec(title="t", x_axis="cell"), manifests=(_manifest("a"), _manifest("b")))
     first = report.panels["failed"].honesty.splitlines()[0]
     points = round(100 * multi.by_event["failed"].max_mde_unchanged)
-    assert first.startswith("Worst-powered unchanged cell (cell=rare, n=100/100) can only detect a "), first
-    assert f"can only detect a {points}pp rise." in first, first
+    assert first.startswith("Worst-powered unchanged cell (cell=rare, n=100/100) would catch a "), first
+    assert f"would catch a {points}pp rise 4 times in 5, and a smaller one less often." in first, first
 
 
 def test_the_reports_line_makes_no_claim_about_rises_for_a_condition_that_could_catch_none() -> None:
@@ -213,6 +213,6 @@ def test_the_reports_line_makes_no_claim_about_rises_for_a_condition_that_could_
     first = report.panels["failed"].honesty.splitlines()[0]
     points = round(100 * ev.max_mde_unchanged)
     assert first == (
-        f"Least sensitive unchanged condition (cell=nearly_all, n=100/100) can only detect a {points}pp fall "
-        "and could see no rise: none detectable."
+        f"Least sensitive unchanged condition (cell=nearly_all, n=100/100) would catch a {points}pp fall "
+        "4 times in 5, a smaller one less often, and could see no rise: none detectable."
     ), first

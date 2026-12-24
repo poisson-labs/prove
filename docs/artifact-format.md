@@ -306,7 +306,7 @@ is `next`, the commands to run next. A check carries `passed`,
 | `t_unit`, `horizon` | the time unit, and the horizon the comparison was read at |
 | `horizon_a`, `horizon_b` | each run's own horizon, only when the two differ: `horizon` is then the smaller, and an episode that reached it counts as still running there in both runs (from 0.7.2) |
 | `n_tests` | the size of the family: every (condition, event) tested |
-| `n_not_comparable`, `dropped_a`, `dropped_b` | conditions that could not be compared, and those only one run had |
+| `n_not_comparable`, `dropped_a`, `dropped_b` | conditions one run has no outcome in and the other has, and those counted by the run that has it. A condition whose episodes all errored in both runs is in none of the three; `coverage` has every one, with its cause |
 | `truncated` | rows cut at the horizon: those past it, and those on it when the two runs' horizons differ |
 | `note_a`, `note_b` | each run's note, what `sweep --note` recorded for it (the format's 1.2); each is absent for a run with no note |
 | `inferred`, `non_event`, `events` | whether the events were defaulted (to the failures and successes the runs declare, else to every outcome but the most frequent), that most frequent outcome when it was used (null otherwise), and the events compared |
@@ -352,10 +352,10 @@ saves what `diff --save` saves.
 | key | meaning |
 |---|---|
 | `config`, `config_hash` | the condition's axis values and their 16-hex digest |
-| `n_a`, `n_b`, `events_a`, `events_b`, `rate_a`, `rate_b` | each run's episodes, those that ended in the event, and the rates the test compared |
+| `n_a`, `n_b`, `events_a`, `events_b`, `rate_a`, `rate_b` | each run's episodes with an outcome, those that ended in the event, and its rate over all of them. `fisher_bh` and `logrank_bh` compare these; `mcnemar_bh` compares the matched pairs, whose shares are `share_a` and `share_b`, and the two differ when an episode errored in one run only |
 | `share_a`, `share_b` | each run's share of episodes ending in the event (under `mcnemar_bh`, of the condition's matched pairs, as `delta` is) with its Wilson interval: `value`, `lo`, `hi`, `level`, `method`; `share_a_differs`, `share_b_differs` mark a share that is not its rate (a run censored before the horizon) |
 | `delta` | the change, after minus before |
-| `pairs`, `n01`, `n10` | the pairs a paired test read, and the discordant ones among them: `n01` where only the after run had the event, `n10` where only the before run had it (null under the other tests) |
+| `pairs`, `n01`, `n10` | the pairs a paired test read (0 when no replicate has an outcome in both runs: nothing was compared there, and the shares are null), and the discordant ones among them: `n01` where only the after run had the event, `n10` where only the before run had it (null under the other tests) |
 | `stat`, `p`, `q`, `q_holm`, `holm` | the test statistic, its p, the Benjamini-Hochberg q, Holm's adjusted p over the family's two-sided p-values, and whether that value is below `q`. Through 0.6.0 the verdict counted the conditions with `holm` true |
 | `q_holm_one_sided`, `holm_one_sided`, `holm_one_sided_direction`, `holm_one_sided_note` | what the verdict reads, from 0.7.0. Each condition has a p for a rise and a p for a fall: the paired test's own two, and under `fisher_bh` and `logrank_bh` half the two-sided p the way the condition moved and one minus that half the other way. `q_holm_one_sided` is Holm's adjusted value of the smaller of the two, over both directions of every condition and event of the family; `holm_one_sided` is whether the condition counts for the verdict (that value is below `q`); `holm_one_sided_direction` is the direction it counts in, `higher` or `lower`, and null when it does not count; `holm_one_sided_note` is a caveat on that level, from 0.7.4: `approximate level` on a log-rank condition whose runs differ much in size, else null. A comparison saved by 0.6.0 or earlier has none of the four, and one saved by 0.7.0 to 0.7.3 has the first three |
 | `direction`, `direction_note`, `verdict` | which way the rate moved, why no direction is given, and the condition's word (`worse`, `safer`, `higher`, `lower`, `unchanged`) |

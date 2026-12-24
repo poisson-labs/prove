@@ -184,7 +184,7 @@ _CAUSES = ("only_a", "only_b", "no_outcome_both", "no_outcome_a", "no_outcome_b"
 _ONLY_A, _ONLY_B, _NO_OUTCOME_BOTH, _NO_OUTCOME_A, _NO_OUTCOME_B = _CAUSES
 
 #: Why a gate failed, the words of a check's ``failed_for``.
-FAILED_CHANGE, FAILED_NO_OUTCOME = "change", "no_outcome"
+FAILED_CHANGE, FAILED_NO_OUTCOME, FAILED_NO_PAIRS = "change", "no_outcome", "no_pairs"
 
 SUMMARY_FIELDS = (
     "method",
@@ -421,6 +421,16 @@ def _direction_of_record(record: Mapping[str, Any], kind: str | None) -> str:
         return verdict
     rise = "safer" if kind == "success" else "worse"
     return _verdict.HIGHER if verdict == rise else _verdict.LOWER
+
+
+def _counted_direction(record: Mapping[str, Any], kind: str | None) -> str:
+    """A cell's direction when it counts for the verdict, else ``unchanged``: a row flagged at the
+    false discovery rate only does not count. A frame built by hand carries no Holm column; its
+    flagged rows count."""
+    counted = record.get("holm_one_sided", record.get("holm"))
+    if counted is not None and not counted:
+        return _verdict.UNCHANGED
+    return _direction_of_record(record, kind)
 
 
 def _objects(cells: pd.DataFrame, records: Sequence[Mapping[str, Any]]) -> None:
@@ -1069,6 +1079,41 @@ class EventDiff:
             return (_verdict.HIGHER, higher), (_verdict.LOWER, lower)
         return ("worse", int(self.n_worse or 0)), ("safer", int(self.n_safer or 0))
 
+    def tested_shares(self) -> dict[str, tuple[float | None, float | None]]:
+        """Under the paired test, the two shares of the matched pairs for each condition whose
+        rates, which are over every episode, are not those: ``config_hash`` to the pair's shares,
+        None where no replicate has an outcome in both runs. A page that names the test shows
+        these beside the change, which is their difference. Empty when every rate is its pairs'
+        share, and under the tests that compare the rates themselves."""
+        out: dict[str, tuple[float | None, float | None]] = {}
+        for record in self.records():
+            if record.get("pairs") is None:
+                continue
+            a, b = (
+                None if share is None else float(share["value"])
+                for share in (record["share_a"], record["share_b"])
+            )
+            if (
+                a is None
+                or b is None
+                or abs(a - float(record["rate_a"])) > _CIF_EQUALITY_TOLERANCE
+                or abs(b - float(record["rate_b"])) > _CIF_EQUALITY_TOLERANCE
+            ):
+                out[str(record["config_hash"])] = (a, b)
+        return out
+
+    def counted(self) -> tuple[tuple[str, int], tuple[str, int]]:
+        """``counts`` over the rows that count for the verdict only: the ones a gate reads."""
+        directions = [
+            _counted_direction(r, self.kind) for r in self.cells.to_dict(orient="records")
+        ]
+        found = {
+            word: directions.count(way)
+            for way, word in zip((_verdict.HIGHER, _verdict.LOWER), self.words(), strict=True)
+        }
+        (first, _), (second, _) = self.counts()
+        return (first, found[first]), (second, found[second])
+
     def records(self) -> list[dict[str, Any]]:
         """The cells as JSON-ready records: every number native, every NaN None, the direction
         filled in, each arm's share with its Wilson interval at its level (under the paired test,
@@ -1553,6 +1598,11 @@ class MultiDiffResult:
         rows = [r for r in self.coverage.to_dict(orient="records") if not r["comparable"]]
         return sorted(rows, key=lambda r: (_look.axis_order(r["config"]), str(r["config_hash"])))
 
+    def n_left_out(self) -> int:
+        """How many conditions had nothing to compare, those errored in both runs included, which
+        ``n_not_comparable`` does not count."""
+        return self.n_not_comparable if self.coverage is None else len(self._not_compared())
+
     def _added(self, row: Mapping[str, Any]) -> bool:
         return (
             row["cause"] == _ONLY_B and row["no_outcome_b"] < row["rows_b"] and not self.partial_a
@@ -1569,9 +1619,26 @@ class MultiDiffResult:
         them when no episode of it has an outcome, or when the first run is partial."""
         return [row for row in self._not_compared() if not self._added(row)]
 
+    def conditions_without_pairs(self) -> list[dict[str, Any]]:
+        """The conditions the paired test could not read, each as its ``config_hash`` and
+        ``config``: both runs have an outcome in them, and no replicate has one in both. Empty
+        under the tests that compare the runs as two samples."""
+        from poisson_prove import _look
+
+        found = {
+            str(r["config_hash"]): {"config_hash": r["config_hash"], "config": r["config"]}
+            for ev in self.by_event.values()
+            for r in ev.cells.to_dict(orient="records")
+            if _none_if_nan(r.get("pairs")) == 0
+        }
+        return sorted(
+            found.values(), key=lambda r: (_look.axis_order(r["config"]), str(r["config_hash"]))
+        )
+
     def check(self, fail_on: str = "worse") -> bool:
         """True if the diff passes: no row that counts for the verdict changed the way
-        ``fail_on`` names, and there is no ``lost_conditions``.
+        ``fail_on`` names, and there is no ``lost_conditions`` and no
+        ``conditions_without_pairs``.
         'worse': no condition worse in any event, which needs every event's kind (refused with
         ``DiffError`` otherwise, as the command line refuses it); 'any': nothing either way;
         'higher' / 'lower': no event's rate rose / fell."""
@@ -1579,11 +1646,14 @@ class MultiDiffResult:
 
     def failed_for(self, fail_on: str = "worse") -> tuple[str, ...]:
         """Why ``check`` fails, empty when it passes: ``change`` when a row that counts changed
-        the way ``fail_on`` names, ``no_outcome`` when there are ``lost_conditions``, which no
-        ``fail_on`` turns off."""
-        changed = self._changed(fail_on)
-        lost = bool(self.lost_conditions())
-        return (*((FAILED_CHANGE,) if changed else ()), *((FAILED_NO_OUTCOME,) if lost else ()))
+        the way ``fail_on`` names, ``no_outcome`` when there are ``lost_conditions``, ``no_pairs``
+        when there are ``conditions_without_pairs``. No ``fail_on`` turns the last two off."""
+        reasons = (
+            (FAILED_CHANGE, self._changed(fail_on)),
+            (FAILED_NO_OUTCOME, bool(self.lost_conditions())),
+            (FAILED_NO_PAIRS, bool(self.conditions_without_pairs())),
+        )
+        return tuple(word for word, found in reasons if found)
 
     def _changed(self, fail_on: str) -> bool:
         if fail_on not in ("worse", "any", "higher", "lower"):
@@ -1596,10 +1666,8 @@ class MultiDiffResult:
             )
         for ev in self.by_event.values():
             for record in ev.cells.to_dict(orient="records"):
-                direction = _direction_of_record(record, ev.kind)
-                counted = record.get("holm_one_sided", record.get("holm"))
-                # A frame built by hand carries no Holm column; its flagged rows count.
-                if direction == _verdict.UNCHANGED or (counted is not None and not counted):
+                direction = _counted_direction(record, ev.kind)
+                if direction == _verdict.UNCHANGED:
                     continue
                 if fail_on == "any" or fail_on == direction:
                     return True

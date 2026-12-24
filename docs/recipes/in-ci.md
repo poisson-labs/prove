@@ -3,7 +3,8 @@
 Make a change to the agent fail the build when it makes the agent fail more often. `check` is the
 gate: it compares the baseline run with the candidate over the events you name and exits 4 when a
 condition counted as worse, or when a condition of the baseline is lost, as when the change makes
-the agent crash in all its episodes; otherwise it exits 0. This page gives every file a GitHub
+the agent crash in all its episodes, or when no episode of a condition can be paired; otherwise it
+exits 0. This page gives every file a GitHub
 repository needs to gate its pull requests: a comment script and two workflows.
 
 <!-- docs-check: setup quickstart -->
@@ -31,7 +32,8 @@ unexpected failure.
 `--json` prints the same result as one document, with `passed`, the verdict, its sentence and
 every condition. Write it to a file; `make_comment.py`, at the root of your repository, turns the
 file it is given into the comment: the verdict, its sentence, and a table of the conditions that
-counted for the verdict with each run's rate of the event. A refused check writes nothing to the
+counted for the verdict with the share of each run's episodes that ended in the event (under the paired
+test, of the matched pairs, which are what it compares). A refused check writes nothing to the
 file, and its comment says so:
 
 <!-- docs-check: file make_comment.py -->
@@ -45,6 +47,13 @@ text = Path(path).read_text(encoding="utf-8")
 if not text.strip():
     print(f"**Prove: refused**\n\nThe check compared nothing, so {path} is empty. The job's log says why.")
     sys.exit()
+
+
+def shares(cell):
+    """Before and after as the test compared them: the change is their difference."""
+    return [share and share["value"] for share in (cell["share_a"], cell["share_b"])]
+
+
 result = json.loads(text)
 print(f"**Prove: {result['verdict']}**\n\n{result['sentence']}")
 counted = [(event, cell) for event, e in result["by_event"].items() for cell in e["cells"] if cell.get("holm_one_sided", cell["holm"])]
@@ -52,7 +61,7 @@ if counted:
     print("\n| event | condition | before | after | change |\n|---|---|---|---|---|")
 for event, cell in counted:
     condition = " · ".join(f"{axis} {value}" for axis, value in cell["config"].items())
-    before, after = ("–" if r is None else f"{r:.0%}" for r in (cell["rate_a"], cell["rate_b"]))
+    before, after = ("–" if r is None else f"{r:.0%}" for r in shares(cell))
     print(f"| {event} | {condition} | {before} | {after} | {cell['verdict']} |")
 ```
 

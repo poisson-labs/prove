@@ -32,8 +32,9 @@ Structural pins these frozen tests add where nothing else fixes the SVG (as S8's
 - **Survival panel headings.** A survival panel has no safer/worse caption; its Markdown
   section starts at the first heading line (``#``-prefixed) naming the event, and worst-cells
   rows lead with the coordinate cells in axis order, as S8's table does.
-- **Honesty lines.** Line 1 matches ``Worst-powered unchanged cell (<coords>, n=a/b) can only
-  detect a Npp rise. "<n_worse> worse" is an honest claim only above that.`` or is the fixed
+- **Honesty lines.** Line 1 matches ``Worst-powered unchanged cell (<coords>, n=a/b) would
+  catch a Npp rise 4 times in 5, and a smaller one less often. "<n_worse> worse" does not count a
+  rise it missed.`` or is the fixed
   sentence; line 2 matches ``Worst-powered cell overall: Npp (<coords>).``
 
 Deliberately not asserted: an SVG/HTML clause in B1 (the fixture's saturated cells change their
@@ -109,8 +110,8 @@ M4_COLUMNS = [
 ]
 STRIP = ("fill", "stroke", "style", "class")
 HONESTY_FIRST_RE = re.compile(
-    r'^Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) can only detect a (\d+)pp rise\. '
-    r'"(\d+) worse" is an honest claim only above that\.$'
+    r'^Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) would catch a (\d+)pp rise 4 times in 5, and a smaller one less often\. '
+    r'"(\d+) worse" does not count a rise it missed\.$'
 )
 HONESTY_NONE = "No unchanged cells; every cell moved significantly."
 HONESTY_OVERALL_RE = re.compile(r"^Worst-powered cell overall: (\d+)pp \((.*)\)\.$")
@@ -807,8 +808,8 @@ LATTICE_NONE_DETECTABLE = {(0.2, 10.0)}
 #: B1. The epistemic fence, as S8 printed it.
 FENCE = (
     "> This is empirical evidence under a stated test envelope, not formal verification. Cells outside "
-    "the envelope were not tested; cells inside it were tested at the stated replicate count and can only "
-    "detect effects at or above the reported MDE."
+    "the envelope were not tested; cells inside it were tested at the stated replicate count, which "
+    "catches an effect as large as the reported MDE most of the time and a smaller one less often."
 )
 
 
@@ -1970,10 +1971,13 @@ def test_b19b_all_zero_multi_prints_only_zeros_in_tables_captions_and_honesty() 
         assert len(rows) == 4
         for row in rows:
             assert all(v == 0.0 for v in numbers_in(row)), row
-        for line in honesty_lines(rep.panels[e]):
-            assert all(v == 0.0 for v in numbers_in(line)), line
+        # "4 times in 5" is the limit's power, a setting: the one number here that is not the event's.
+        first, second = honesty_lines(rep.panels[e])
+        assert first.count("4 times in 5") == 1 and "4 times in 5" not in second, (first, second)
+        for line in (first, second):
+            assert all(v == 0.0 for v in numbers_in(line.replace("4 times in 5", ""))), line
         assert all(v == 0.0 for v in numbers_in(caption(rep, e)))
         honesty_in_md = [line for line in sections[e].splitlines() if _is_honesty_line(line)]
         assert honesty_in_md
         for line in honesty_in_md:
-            assert all(v == 0.0 for v in numbers_in(line)), line
+            assert all(v == 0.0 for v in numbers_in(line.replace("4 times in 5", ""))), line

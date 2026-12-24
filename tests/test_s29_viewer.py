@@ -2224,7 +2224,7 @@ def assert_e14_facts(multi: Any, ma: RunManifest, mb: RunManifest) -> None:
     for line in multi.headline().splitlines():
         assert line in md_lines and line in html, line
     assert f"## {caption}" in md_lines and caption in html and caption in svg_texts, caption
-    assert any(f'"{ev.n_higher} higher" is an honest claim' in line for line in md_lines), md
+    assert any(f'"{ev.n_higher} higher" does not count a rise it missed' in line for line in md_lines), md
     for text in (md, html, "\n".join(svg_texts)):
         assert not JUDGEMENT_RE.search(text), JUDGEMENT_RE.search(text)
     start = md_lines.index(f"## {caption}") + 1
