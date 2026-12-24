@@ -19,7 +19,10 @@ across jobs lives in a small module in ``sys.modules``, which Burla's per-job re
 
 The parent sends the request on stdin and reads length-prefixed pickles on a pipe of its own.
 A watchdog stops the job when the round's deadline passes or the parent's end of the watch pipe
-closes, by signalling this process, which is Burla's own cancel.
+closes, by signalling this process with SIGINT, which is Burla's own cancel. A shell without job
+control starts ``command &`` with SIGINT ignored, and this process inherits that, so it takes
+SIGINT back before anything else: ignored, a stop that came before Burla's call had its own
+handler in place was dropped, and the job ran on past it.
 """
 
 from __future__ import annotations
@@ -234,6 +237,7 @@ def _watch(watch_fd: int, deadline: float, fired: threading.Event, why: list[str
 
 
 def main() -> int:
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     out: IO[bytes] = os.fdopen(int(sys.argv[1]), "wb")
     watch_fd = int(sys.argv[2])
     request = pickle.load(sys.stdin.buffer)
