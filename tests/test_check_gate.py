@@ -349,9 +349,10 @@ def test_a_declared_outcome_that_is_neither_a_failure_nor_a_success_is_known(tmp
 @pytest.mark.parametrize("verb", ["check", "diff", "report", "serve"])
 def test_a_name_no_run_declares_or_holds_is_still_refused(verb: str, declared: Any, tmp_path: Path) -> None:
     root = _pair(tmp_path / "store", CLEAN, CLEAN, declared)
-    axis: Sequence[str] = ("--x", "case") if verb in ("report", "serve") else ()
-    ran = prove(root, verb, A, B, "--event", "fial", *axis, "--json")
-    assert (ran.code, ran.out) == (1, ""), ran
+    out = tmp_path / "report"
+    more: dict[str, Sequence[str]] = {"report": ("--x", "case", "--out", str(out)), "serve": ("--x", "case")}
+    ran = prove(root, verb, A, B, "--event", "fial", *more.get(verb, ()), "--json")
+    assert (ran.code, ran.out, out.exists()) == (1, "", False), ran
     assert f'{verb}: event "fial" does not appear in either run' in ran.err
 
 
