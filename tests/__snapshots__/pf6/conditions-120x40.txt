@@ -24,7 +24,7 @@ poisson-prove · conditions  mock-agent@v0 2026-10-14 a → b                   
   search · 0      timeout  0.000 [0.000, 0.037] 0.000  0.000   1.000   1.000 unchanged 0.123           no room          
   checkout · 0    timeout  0.000 [0.000, 0.037] 0.000  0.000   1.000   1.000 unchanged 0.123           no room          
                                                                                                                         
-  before and after: each run's share of episodes ending in the event, with a 95% Wilson interval per condition, not     
+  before and after: each run's share of matched pairs ending in the event, with a 95% Wilson interval per condition, not
     adjusted for the number of conditions; change: after minus before, with its 97.778% interval; p is the paired test  
     (McNemar)'s, q its Benjamini-Hochberg adjustment at the false discovery rate q 0.05 over 18 tests; rise and fall:   
     the smallest rise and the smallest fall one condition alone would be flagged for, 4 times in 5, if it alone changed,

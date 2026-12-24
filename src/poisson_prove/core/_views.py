@@ -1094,12 +1094,8 @@ def comparison_view(ctx: _Context, cid: str) -> View:
         for event in result["by_event"]
     ]
     test = _test_words(method)
-    paired = method == "mcnemar_bh"
-    arms = (
-        "each run's share of the condition's matched pairs ending in the event"
-        if paired
-        else "each run's share of episodes ending in the event"
-    )
+    of = "matched pairs" if method == "mcnemar_bh" else "episodes"
+    arms = f"each run's share of {of} ending in the event"
     facts = [f for f in ctx.detail(descriptor) if f["label"] not in _SHOWN_ELSEWHERE]
     fields: dict[str, Any] = {
         "verdict": result["verdict"],
@@ -1143,9 +1139,7 @@ def comparison_view(ctx: _Context, cid: str) -> View:
         "trades": trades,
         "rows_rule": (
             f"before and after: {arms}, with a {wilson} "
-            "Wilson interval per condition, not adjusted for the number of conditions; "
-            + ("rates: over every episode with an outcome, paired or not; " if paired else "")
-            + "change: "
+            "Wilson interval per condition, not adjusted for the number of conditions; change: "
             f"after minus before, with its {level or 'no'} interval; p is {test}'s, q its "
             f"Benjamini-Hochberg adjustment at the false discovery rate q {q:g} over {m} tests; "
             "rise and fall: the smallest rise and the smallest fall one condition alone would be "
