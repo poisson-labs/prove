@@ -25,6 +25,7 @@ from itertools import product
 from pathlib import Path
 from typing import Any, Literal
 
+from poisson_prove import _look
 from poisson_prove._names import note_unfit
 from poisson_prove.capture import CaptureSpec
 from poisson_prove.chaos import ChaosSpec
@@ -213,7 +214,7 @@ _CAP_REQUIRED = (
     "a system prompt and tool schemas needs tens of thousands of bytes, and a target whose "
     'observations are scalars is served by "max_observation_bytes = 1024". Releases before '
     '0.1.0 stored "max_observation_bytes = 8192" for a spec without this line. See '
-    "docs/what-capture-stores.md."
+    f"{_look.DOCS}/what-capture-stores/"
 )
 
 #: The spelling of *store whole*, and exactly this one: a string that says what it means, where a
@@ -497,7 +498,10 @@ def _strict(file: Path, text: str, data: Mapping[str, Any]) -> None:
             "table, delete head_url, and add provider and region (Prove now starts the cluster on "
             "your cloud account and stops it after)"
         )
-        moved.nexts = ["poisson-prove where cloud"]  # type: ignore[attr-defined]
+        spec = [] if file == Path("prove.toml") else ["--spec", str(file)]
+        moved.nexts = [  # type: ignore[attr-defined]
+            _look.command("poisson-prove", "where", "cloud", *spec)
+        ]
         raise moved
     cloud = data.get("cloud")
     if isinstance(cloud, Mapping) and "head_url" in cloud:
@@ -626,6 +630,16 @@ class SweepSpec:
             declare=declare,
         )
 
+    @staticmethod
+    def unreadable(file: Path | str, exc: Exception) -> str:
+        """Why a sweep file could not be read, in the words every command gives: ``exc`` is what
+        reading it as UTF-8, or parsing it as TOML, raised."""
+        if isinstance(exc, UnicodeDecodeError):
+            return f"cannot read sweep file {file}: it is not UTF-8 text"
+        if isinstance(exc, tomllib.TOMLDecodeError):
+            return f"invalid TOML in {file}: {exc}"
+        return f"cannot read sweep file {file}: {exc}"
+
     @classmethod
     def load(cls, path: Path | str) -> SweepSpec:
         """Load a TOML sweep file.
@@ -636,12 +650,8 @@ class SweepSpec:
         try:
             text = file.read_text(encoding="utf-8")
             data = tomllib.loads(text)
-        except UnicodeDecodeError as exc:
-            raise SamplerError(f"cannot read sweep file {file}: it is not UTF-8 text") from exc
-        except OSError as exc:
-            raise SamplerError(f"cannot read sweep file {file}: {exc}") from exc
-        except tomllib.TOMLDecodeError as exc:
-            raise SamplerError(f"invalid TOML in {file}: {exc}") from exc
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise SamplerError(cls.unreadable(file, exc)) from exc
 
         if "name" in data:
             raise SamplerError(

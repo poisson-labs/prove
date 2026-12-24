@@ -64,6 +64,7 @@ from poisson_prove import (
     _prices_cloud,
     _reason,
     _session,
+    _signature,
     _stop,
     _where_checks,
 )
@@ -864,14 +865,15 @@ try:
     if not callable(found):
         out = ("no-callable",)
     else:
-        try:
-            params = [
-                (p.name, p.kind.name, p.default is not p.empty)
-                for p in inspect.signature(found).parameters.values()
-            ]
-        except (TypeError, ValueError):
-            params = None
-        out = ("ok", params)
+        # Of a decorated function, what it wraps and what is called: ``_signature`` picks.
+        read = []
+        for follow in (True, False):
+            try:
+                params = inspect.signature(found, follow_wrapped=follow).parameters.values()
+                read.append([(p.name, p.kind.name, p.default is not p.empty) for p in params])
+            except (TypeError, ValueError):
+                read.append(None)
+        out = ("ok", *read)
 except BaseException as exc:
     name = exc.name if isinstance(exc, ModuleNotFoundError) else None
     out = ("raised", f"{type(exc).__name__}: {exc}", name)
@@ -900,17 +902,8 @@ def _worker_paths() -> dict[str, list[str]]:
     }
 
 
-def _takes_cfg_and_seed(params: Sequence[tuple[str, str, bool]]) -> bool:
-    """A rollout's first two parameters are ``cfg`` and ``seed``; any further one has a default."""
-    positional = [p for p in params if p[1] in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD")]
-    if [p[0] for p in positional[:2]] != ["cfg", "seed"]:
-        return False
-    rest = [*positional[2:], *(p for p in params if p[1] == "KEYWORD_ONLY")]
-    return all(p[2] for p in rest)
-
-
 def _worker_view_import(import_path: str, bundle: _Bundle) -> None:
-    """Import the target in the worker's view and check it takes ``(cfg, seed)``, without
+    """Import the target in the worker's view and check a rollout's call fits it, without
     calling it. The view is the rehearsal's: an interpreter started ``-I -S`` with the unpacked
     bundle, the standard library and the venv's ``site-packages`` on its path, an empty
     environment and a fresh working directory. A connection off this machine is refused."""
@@ -956,12 +949,14 @@ def _worker_view_import(import_path: str, bundle: _Bundle) -> None:
         )
     if kind == "no-callable":
         raise CloudBackendError(f'"{module_name}" has no callable "{attr}" in the worker\'s view')
-    params = rest[0]
-    if params is not None and not _takes_cfg_and_seed(params):
-        stars = {"VAR_POSITIONAL": "*", "VAR_KEYWORD": "**"}
-        shown = ", ".join(stars.get(kind_, "") + name for name, kind_, _ in params)
+    wrapped, called = (
+        None if read is None else [_signature.Param(*param) for param in read] for read in rest
+    )
+    params = _signature.seen(wrapped, called)
+    if params is not None and not _signature.takes_cfg_and_seed(params):
         raise CloudBackendError(
-            f"the target takes ({shown}) in the worker's view; a rollout takes (cfg, seed)"
+            f"the target takes {_signature.shown(params)} in the worker's view; a rollout takes "
+            "(cfg, seed)"
         )
 
 
@@ -1350,21 +1345,30 @@ class _CloudMapper:
                 "max_parallelism": self.options.nodes * self.resolved.slots_per_node,
             },
         }
-        msg_r, msg_w = os.pipe()
-        watch_r, watch_w = os.pipe()
         env = dict(os.environ)
         env["DISABLE_BURLA_TELEMETRY"] = "True"
         env["BURLA_CLUSTER_DASHBOARD_URL"] = self.head_url
-        self.log.parent.mkdir(parents=True, exist_ok=True)
-        with self.log.open("ab") as log:
-            proc = _session.start(
-                [*_launcher_argv(), str(msg_w), str(watch_r)],
-                stdin=subprocess.PIPE,
-                stdout=log,
-                stderr=log,
-                pass_fds=(msg_w, watch_r),
-                env=env,
-            )
+        ends: list[int] = []
+        try:
+            msg_r, msg_w = os.pipe()
+            ends += [msg_r, msg_w]
+            watch_r, watch_w = os.pipe()
+            ends += [watch_r, watch_w]
+            self.log.parent.mkdir(parents=True, exist_ok=True)
+            with self.log.open("ab") as log:
+                proc = _session.start(
+                    [*_launcher_argv(), str(msg_w), str(watch_r)],
+                    stdin=subprocess.PIPE,
+                    stdout=log,
+                    stderr=log,
+                    pass_fds=(msg_w, watch_r),
+                    env=env,
+                )
+        except BaseException:
+            # No launcher was started, so nothing else holds or closes the two pipes.
+            for end in ends:
+                os.close(end)
+            raise
         os.close(msg_w)
         os.close(watch_r)
 

@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from poisson_prove import _look
@@ -134,6 +136,11 @@ class Detail:
     value: str
     link: str | None = None
     code: bool = False
+
+
+def _refusal_line(exc: Exception) -> str:
+    """The message line of a refusal, in the words the command prints it in."""
+    return f"error: {_look.reprint(_look.one_line(_look.plain_words(str(exc))))}"
 
 
 def block(details: Sequence[Detail | None]) -> list[Line]:
@@ -442,7 +449,28 @@ class Screens:
     """The builders; the app gives them its store and its moves (open a screen, go back)."""
 
     store: Any
+    #: The ``--store`` value as typed, None when none was.
+    store_arg: str | None
     shown: str
+
+    def store_words(self) -> list[str]:
+        """``--store PATH`` when the app was opened with it."""
+        return [] if self.store_arg is None else ["--store", str(self.store_arg)]
+
+    def on_store(self, command: str) -> str:
+        """A command to type, acting on the store the app shows. ``init`` and ``where`` read and
+        write no run."""
+        try:
+            words = shlex.split(command)
+        except ValueError:
+            return command
+        if self.store_arg is None or words[:1] != [COMMAND] or words[1:2] in (["init"], ["where"]):
+            return command
+        return command if _look.typed_store(words) else _look.command(*words, *self.store_words())
+
+    def nexts(self, commands: Iterable[str]) -> list[Detail]:
+        """The ``next`` lines of ``commands``."""
+        return [Detail("next", self.on_store(command), code=True) for command in commands]
 
     # what the app provides
     def push(self, page: Page) -> None:  # pragma: no cover - the app's
@@ -525,7 +553,7 @@ class Screens:
                 )
             if not doc.get("n_runs"):
                 details.append(Detail("where", self.where_words()))
-            details += [Detail("next", c, code=True) for c in doc.get("next", [])]
+            details += self.nexts(doc.get("next", []))
             if doc.get("n_runs") and self.ui_page(str(doc.get("ui", "index.html"))):
                 details.append(Detail("dashboard", str(doc["ui"]), link=str(doc["ui"])))
             page.top += block(details)
@@ -588,7 +616,9 @@ class Screens:
 
         try:
             kind, answers = _where.current(SPEC)
-        except (OSError, ValueError):
+        except _where.WhereError:
+            if Path(SPEC).is_file():
+                return f"not said: {SPEC} cannot be read"
             kind, answers = "local", {}
         if kind in ("cloud", "modal"):
             return f"{_where.place(kind, answers)} (press w to change it)"
@@ -623,14 +653,16 @@ class Screens:
             turn["n"] += 1
             mine = turn["n"]
             held.update(kind="local", answers={}, ready=_where.Readiness(()), both=False)
-            held["spec"] = os.path.isfile(SPEC)
+            held.update(spec=os.path.isfile(SPEC), unread=False)
             if not held["spec"]:
                 return
             try:
                 tables = _where.tables(SPEC)
                 kind, answers = _where.current(SPEC)
-            except (OSError, ValueError):
-                return  # a spec that does not parse says so where it is swept
+            except _where.WhereError as exc:
+                held["unread"] = True
+                page.message = _refusal_line(exc)
+                return
             held.update(kind=kind, answers=answers, both="modal" in tables and len(tables) > 1)
             if held["both"] or kind not in ("cloud", "modal"):
                 return
@@ -654,6 +686,8 @@ class Screens:
             if not held["spec"]:
                 sentence = f"this machine; no {SPEC} in this folder yet"
                 details.append(Detail("next", f"{COMMAND} init", code=True))
+            elif held["unread"]:
+                sentence = f"not said: {SPEC} cannot be read"
             elif held["both"]:
                 sentence = "not said: the spec holds both [cloud] and [modal]; enter keeps one"
             elif kind == _where.OLD_TABLE:
@@ -665,9 +699,9 @@ class Screens:
                 details += [Detail(c.label, c.value) for c in found.shown]
                 details += [Detail("note", note) for note in found.notes]
                 if found.failed:
-                    details += [Detail("next", c, code=True) for c in found.nexts]
+                    details += self.nexts(found.nexts)
                 elif kind != "local":
-                    details.append(Detail("next", f"{COMMAND} sweep --dry-run", code=True))
+                    details += self.nexts([f"{COMMAND} sweep --dry-run"])
             page.top = [verdict_line("where", sentence), *block(details)]
             if asking["lines"]:
                 page.top.append(BLANK)
@@ -695,7 +729,7 @@ class Screens:
                     made = {}
                 _where.write(SPEC, _where.table(choice, made))
             except _where.WhereError as exc:
-                page.message = f"error: {exc}"
+                page.message = _refusal_line(exc)
             show()
             read()
 
@@ -792,7 +826,7 @@ class Screens:
             page.top = [verdict_line(doc["verdict"], doc["sentence"]), BLANK]
             if not runs:
                 first = str(doc.get("first_run", "")).splitlines()
-                page.top += block([Detail("next", c, code=True) for c in first])
+                page.top += block(self.nexts(first))
             cells = [_run_cells(r, with_outcome=True) for r in runs]
             page.header, page.rows = lay_table(_RUN_COLUMNS, cells, width) if runs else (None, [])
             for line, r in zip(page.rows, runs, strict=True):
@@ -849,7 +883,7 @@ class Screens:
             page.top = block([Detail("note", str(n)) for n in notes])
             if len(page.message) > width:
                 page.top += [*block([Detail("error", sentence)]), BLANK]
-            page.top += block([Detail("next", c, code=True) for c in nexts])
+            page.top += block(self.nexts(nexts))
             page.header, page.rows, page.bottom = None, [], []
 
         page.layout = layout
@@ -1163,7 +1197,7 @@ class Screens:
                 page.top += block(
                     [
                         Detail("compare", "a comparison takes two complete runs"),
-                        Detail("next", f"{COMMAND} sweep", code=True),
+                        *self.nexts([f"{COMMAND} sweep"]),
                     ]
                 )
             page.top.append(BLANK)
@@ -1711,7 +1745,7 @@ class Screens:
             lines.append(
                 text_line(
                     "every screen is a page of the dashboard too, except home, sweep and compare: "
-                    f"{COMMAND} ui --open"
+                    + self.on_store(f"{COMMAND} ui --open")
                 )
             )
             page.rows = [row for line in lines for row, _ in wrap_line(line, width, False)]

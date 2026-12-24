@@ -59,7 +59,8 @@ _FAMILY = {"cloud": ("cloud", "burla"), "modal": ("modal",)}
 
 
 class WhereError(Exception):
-    """The step refuses: a value Prove cannot use, a key it will not drop."""
+    """The step refuses: a spec it cannot read, a value Prove cannot use, a key it will not
+    drop."""
 
 
 @dataclass(frozen=True)
@@ -467,6 +468,18 @@ def _check_reads_back(
     )
 
 
+def _read(spec_path: str | Path) -> tuple[str, dict[str, Any]]:
+    """The spec's text, every byte of it, and what it says. One that cannot be read is refused in
+    the words ``sweep`` refuses it with."""
+    from poisson_prove.sampler import SweepSpec
+
+    try:
+        text = Path(spec_path).read_bytes().decode("utf-8")
+        return text, tomllib.loads(text)
+    except (OSError, ValueError) as exc:
+        raise WhereError(SweepSpec.unreadable(spec_path, exc)) from exc
+
+
 def write(spec_path: str | Path, table_text: str) -> None:
     """Replace the spec's where-to-run table with ``table_text`` (take it out when the text is
     empty), keeping every other byte of the file as it is; a spec with none gets it appended
@@ -481,8 +494,7 @@ def write(spec_path: str | Path, table_text: str) -> None:
     changed (a table given as an inline table, a dotted key or a quoted header is not found), the
     write is refused, naming the line, and the spec is left as it was."""
     path = Path(spec_path)
-    text = path.read_bytes().decode("utf-8")
-    doc = tomllib.loads(text)
+    text, doc = _read(path)
     new_doc = tomllib.loads(table_text) if table_text.strip() else {}
     new = next(iter(new_doc), None)
     carried: Mapping[str, Any] = new_doc.get(new, {}) if new else {}
@@ -549,7 +561,7 @@ def _edited(text: str, table_text: str, new: str | None, carried: Mapping[str, A
 
 def tables(spec_path: str | Path) -> list[str]:
     """The where-to-run tables the spec holds, of ``cloud``, ``burla`` and ``modal``."""
-    doc = tomllib.loads(Path(spec_path).read_bytes().decode("utf-8"))
+    _, doc = _read(spec_path)
     return [name for name in ("cloud", "burla", "modal") if isinstance(doc.get(name), Mapping)]
 
 
@@ -591,7 +603,7 @@ def carried(choice: str, kind: str, existing: Mapping[str, Any]) -> dict[str, An
 def current(spec_path: str | Path) -> tuple[str, dict[str, Any]]:
     """Which answer the spec holds and its table: ``cloud``, ``modal`` or ``local``; ``burla``
     for a 0.2 table not yet moved. For a spec holding two, the first of those."""
-    doc = tomllib.loads(Path(spec_path).read_bytes().decode("utf-8"))
+    _, doc = _read(spec_path)
     for name in ("cloud", "burla", "modal"):
         if isinstance(doc.get(name), Mapping):
             return name, dict(doc[name])

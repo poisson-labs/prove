@@ -444,6 +444,17 @@ def typed_store(argv: Sequence[str]) -> list[str]:
     return []
 
 
+def dashboard_note(why: str, store: Sequence[str] = ()) -> str:
+    """The one line a face prints when a write could not refresh the dashboard's pages. ``store``
+    is ``--store PATH`` when the command was typed with it."""
+    ui = command("poisson-prove", "ui", *store)
+    return f"the dashboard's pages were not refreshed ({why}); run {ui}"
+
+
+#: The docs on the site: where a message sends a reader, whose install has no ``docs`` folder.
+DOCS = "https://poissonlabs.ai/docs/prove"
+
+
 # ---------- the shared words for levels, powers and table cells ----------
 
 

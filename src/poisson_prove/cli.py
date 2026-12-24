@@ -1685,7 +1685,7 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
                 raise _Usage(
                     "--backend burla is now --backend cloud, and Prove starts and stops the "
                     "cluster itself",
-                    [f"{_COMMAND} where cloud"],
+                    [_where_command(Path(ns.spec or _DEFAULT_SPEC), "cloud")],
                 )
             if ns.verb == "sweep" and ns.backend == "cloud" and os.name == "nt":
                 # Before the store is opened or the spec read; a spec that chooses the cloud is
@@ -1794,9 +1794,15 @@ def _unexpected(io: _IO, state: _State, exc: BaseException) -> int:
             io.detail(label, value)
         for command in failure.next:
             io.next(command)
-    run_id = failure.payload.get("run_id") if failure is not None else None
-    io.error(sentence if run_id is None else f'{sentence} (run "{run_id}")')
+    io.error(_failure_line(sentence, failure))
     return 3
+
+
+def _failure_line(sentence: str, failure: core.Failure | None) -> str:
+    """The error line of an unexpected failure: ``sentence``, which names the log, and the id of
+    the run when the sweep had written one."""
+    run_id = failure.payload.get("run_id") if failure is not None else None
+    return sentence if run_id is None else f'{sentence} (run "{run_id}")'
 
 
 #: The plan's keys of a sweep's document.
@@ -1938,9 +1944,11 @@ def _verdict_block(io: _IO, result: core.Comparison, saved: core.ArtifactRef | N
     io.line()
 
 
-def _save(io: _IO, store: Any, result: core.Comparison) -> core.ArtifactRef | None:
+def _save(
+    io: _IO, store: Any, result: core.Comparison, argv: Sequence[str]
+) -> core.ArtifactRef | None:
     """Save the result the verb computed; a store that cannot be written to gets one note and
-    the command goes on."""
+    the command goes on. ``argv`` is the command as typed."""
     try:
         saved: core.ArtifactRef = core.save(store, result)
     except core.Unsaved as exc:
@@ -1948,9 +1956,7 @@ def _save(io: _IO, store: Any, result: core.Comparison) -> core.ArtifactRef | No
         return None
     if saved.unrefreshed is not None:
         # The pages are derived and the previous ones stand; the one line says so and names ui.
-        io.note(
-            f"the dashboard's pages were not refreshed ({saved.unrefreshed}); run {_COMMAND} ui"
-        )
+        io.note(_look.dashboard_note(saved.unrefreshed, _look.typed_store(argv)))
     return saved
 
 
@@ -2475,6 +2481,16 @@ def _named_case(ns: argparse.Namespace) -> dict[str, Any]:
     return named
 
 
+def _plain_trial(ns: argparse.Namespace, state: _State) -> str:
+    """The trial as typed, without the options ``--try`` does not take."""
+    from poisson_prove.core._ops import drop_option
+
+    words = drop_option(state.argv, "--pair-with")
+    if ns.resume not in (None, _LATEST_PARTIAL):
+        words = drop_option(words, "--resume")
+    return _look.command(_COMMAND, *(w for w in words if w not in ("--dry-run", "--resume")))
+
+
 def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
     """``sweep --try``: check the setup as ``--dry-run`` does, say what the one call is, ask, make
     the call in a process of its own and say how it ended. Nothing is stored. What the rollout
@@ -2494,7 +2510,7 @@ def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
     if given:
         raise _Usage(
             f"--try calls the rollout once and stores nothing; it takes no {', '.join(given)}",
-            [f"{_COMMAND} sweep --try", f"{_COMMAND} sweep --help"],
+            [_plain_trial(ns, state), f"{_COMMAND} sweep --help"],
         )
     named = _named_case(ns)
     planned = core.plan(None, store=store, overrides={**_sweep_overrides(ns, state), **named})
@@ -2634,7 +2650,9 @@ def _stop_left_behind_ledger(io: _IO, store: Any, spec: Path, refused: core.Refu
     try:
         _stop_what_was_left(io, store, answers, account)
     except (executor_cloud.CloudLedgerError, executor_cloud.CloudStopUnconfirmed) as exc:
-        raise _Refusal(str(exc), getattr(exc, "nexts", ())) from None
+        where = _where_command(spec)
+        nexts = [where if c == f"{_COMMAND} where" else c for c in getattr(exc, "nexts", ())]
+        raise _Refusal(str(exc), nexts) from None
     except executor_cloud.CloudRefusal:
         return  # another sweep's or a stranger's cluster is not touched; the refusal stands
 
@@ -2725,7 +2743,7 @@ def _cmd_init(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
         return 0
     io.verdict("ok", written.sentence)
     ask = ns.runs_on is None and _tty(io.inp) and _tty(io.err)
-    choice = ns.runs_on or (_ask_where(io) if ask else "local")
+    choice = ns.runs_on or (_ask_where(io, spec) if ask else "local")
     if choice == "local":
         for command in written.next:
             io.next(command)
@@ -2931,7 +2949,7 @@ def _cmd_diff(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
         conversations=ns.conversations,
     )
     _notes_of(io, result)
-    saved = _save(io, store, result) if ns.save else None
+    saved = _save(io, store, result, state.argv) if ns.save else None
     if ns.json:
         doc = _with_saved(result.to_json(), saved)
         _write_json(io, "diff", doc["verdict"], doc["sentence"], doc, doc["next"])
@@ -3178,7 +3196,7 @@ def _report_pair(
     written = _write_report_files(
         io, out_dir, report, receipt, result.bundle, _method_of(result), pair
     )
-    saved = _save(io, store, result)
+    saved = _save(io, store, result, state.argv)
     if ns.json:
         doc = result.to_json()
         payload = {"out": str(out_dir), "wrote": [str(p) for p in written]}
@@ -3337,7 +3355,7 @@ def _cmd_check(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
     )
     _notes_of(io, result)
     code = 0 if result.passed else 4
-    saved = _save(io, store, result) if ns.save else None
+    saved = _save(io, store, result, state.argv) if ns.save else None
     if ns.json:
         doc = _with_saved(result.to_json(), saved)
         _write_json(io, "check", doc["verdict"], doc["sentence"], doc, doc["next"])
@@ -3420,7 +3438,7 @@ def _cmd_serve(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
     b_name = result.names.get(result.run_b, result.run_b)
     # The comparison the page shows is saved before anything binds; the page structure keeps
     # its keys, so the save shows in the store and, once bound, on the line after the address.
-    saved = _save(io, store, result)
+    saved = _save(io, store, result, state.argv)
     state.saved = saved is not None
     if ns.json:
         sentence = f'the page comparing "{a_name}" with "{b_name}", bound nowhere'
@@ -3597,9 +3615,13 @@ def _python_literal(value: Any) -> str:
 
 def _cmd_runs(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
     if ns.baseline and not ns.json:
+        typed_store = _look.typed_store(state.argv)
         raise _Usage(
             "--baseline goes with --json",
-            [f"{_COMMAND} runs --json --baseline", f"{_COMMAND} runs --help"],
+            [
+                _look.command(_COMMAND, "runs", "--json", "--baseline", *typed_store),
+                f"{_COMMAND} runs --help",
+            ],
         )
     listed = core.runs(store, baseline=ns.baseline)
     if ns.json:
@@ -3723,7 +3745,7 @@ def _ask(io: _IO, prompt: str) -> str:
     return io.inp.readline().strip()
 
 
-def _ask_where(io: _IO) -> str:
+def _ask_where(io: _IO, spec: Path) -> str:
     """The one question, on stderr; Enter keeps this machine, and so does anything that is not
     one of the answers offered, with a note."""
     from poisson_prove import _where
@@ -3736,7 +3758,7 @@ def _ask_where(io: _IO) -> str:
     if choice is None:
         io.note(
             f'"{typed}" is not one of the answers, so sweeps run on this machine; '
-            f"{_COMMAND} where changes it"
+            f"{_where_command(spec)} changes it"
         )
         return "local"
     return choice
@@ -3889,6 +3911,11 @@ def _cmd_where(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         raise _Refusal(
             f"no sweep spec at {spec}", [_look.command(_COMMAND, "init", "--out", str(spec))]
         )
+    try:
+        held = _where.tables(spec)
+        kind, answers = _where.current(spec)
+    except _where.WhereError as exc:  # not a spec sweep could read either
+        raise _Refusal(str(exc)) from None
     if ns.choice is not None:
         given = {
             "provider": ns.cloud,
@@ -3910,10 +3937,8 @@ def _cmd_where(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         else:
             _print_placed(io, placed, verdict=True)
         return 0
-    held = _where.tables(spec)
     if "modal" in held and len(held) > 1:
         raise _Refusal(_where.both(spec))
-    kind, answers = _where.current(spec)
     if kind == _where.OLD_TABLE:
         sentence = _where.moved()
         move = _where_command(spec, "cloud")

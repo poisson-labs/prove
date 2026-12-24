@@ -51,7 +51,7 @@ from poisson_prove._cli_app_pages import (
     verdict_line,
     wrap_line,
 )
-from poisson_prove.cli import _cluster_words, _record_failure
+from poisson_prove.cli import _cluster_words, _failure_line, _record_failure
 
 __all__ = ["ProveApp"]
 
@@ -343,10 +343,7 @@ class ProveApp(App[int], Screens):
             doc = dict(core.view(self.store, f"comparisons/{ref.id}.html").to_json())
             page = self.verdict_page(doc, saved=True)
             if ref.unrefreshed is not None:
-                note = (
-                    f"note: the dashboard's pages were not refreshed ({ref.unrefreshed}); "
-                    f"run {COMMAND} ui"
-                )
+                note = f"note: {_look.dashboard_note(ref.unrefreshed, self.store_words())}"
         except core.Unsaved as exc:
             doc = dict(result.to_json())
             doc["_detail"] = list(result.detail)
@@ -377,7 +374,8 @@ class ProveApp(App[int], Screens):
         """The plan ``sweep`` shows for ``./prove.toml`` as it is, and its question;
         the latest partial run is resumed when it is the store's newest run."""
         page = Page("sweep", "prove.toml", keys=[BACK])
-        o: dict[str, Any] = {"typed": ["sweep"], "spec_typed": None, **overrides}
+        typed = ["sweep", *self.store_words()]
+        o: dict[str, Any] = {"typed": typed, "spec_typed": None, **overrides}
         try:
             if self.store is not None and Path(self.store.root).is_dir():
                 newest = core.runs(self.store)
@@ -386,6 +384,10 @@ class ProveApp(App[int], Screens):
             plan = core.plan(None, store=self.store, overrides=o)
         except core.Refusal as exc:
             return self._plan_refused(page, exc, overrides)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 - said as the command says it
+            # The plan imports the target, which may end the process that imports it.
+            page.keys = [BACK]
+            return self.refused(page, _record_failure([COMMAND, *typed], exc))
         lines = self.plan_lines(plan)
         # The question, and after it the answer's own lines (not run, the progress, a failure),
         # are the lines below the plan and keep their rows: where the window has no room for the
@@ -418,7 +420,7 @@ class ProveApp(App[int], Screens):
             page.top = [*plan_lines, BLANK] if plan_lines else []
             if len(refused.message) > width:
                 page.top += [*block([Detail("error", str(exc))]), BLANK]
-            page.top += block([Detail("next", c, code=True) for c in nexts])
+            page.top += block(self.nexts(nexts))
             page.header, page.rows, page.bottom = None, [], []
 
         page.layout = layout
@@ -519,9 +521,21 @@ class ProveApp(App[int], Screens):
                 # line's words for it, and its exit.
                 self.from_worker(self._stopped, "interrupted; nothing was written", [])
                 return
-            except Exception as exc:  # noqa: BLE001 - the command's unexpected failure, said its way
+            except (Exception, SystemExit) as exc:  # noqa: BLE001 - said as the command says it
+                # Also a target that calls ``sys.exit``: it ends its sweep, not the app.
                 sentence = _record_failure([COMMAND, "sweep", "--yes"], exc)
-                self.from_worker(self._failed, page, lines, sentence, [])
+                failure = getattr(exc, "sweep_failure", None)
+                if not isinstance(failure, core.Failure) or failure.sentence is None:
+                    self.from_worker(self._failed, page, lines, sentence, [])
+                    return
+                kept = core.Stopped(
+                    failure.sentence,
+                    failure.next,
+                    _failure_line(sentence, failure),
+                    payload=failure.payload,
+                    details=failure.details,
+                )
+                self.from_worker(self._stopped_short, page, lines, kept)
                 return
             if self.cancel.is_set() and result.verdict != "done":
                 self.from_worker(self._stopped, str(result.sentence), list(result.next))
@@ -582,7 +596,7 @@ class ProveApp(App[int], Screens):
         self._sweep_ended()
         details = [Detail(str(label), str(value)) for label, value in result.details]
         details += [Detail("note", str(note)) for note in getattr(result, "notes", ())]
-        details += [Detail("next", c, code=True) for c in result.next]
+        details += self.nexts(result.next)
         page.top = [
             verdict_line(result.verdict, result.sentence),
             *block(details),
@@ -609,7 +623,7 @@ class ProveApp(App[int], Screens):
         self._sweep_ended()
         page.message, page.keep_message = f"error: {exc.error}", True
         details = [Detail(label, value) for label, value in exc.details]
-        details += [Detail("next", c, code=True) for c in exc.next]
+        details += self.nexts(exc.next)
         if len(page.message) > self.width():
             details.append(Detail("error", exc.error))
         page.top = [verdict_line(exc.verdict, exc.sentence), *block(details), BLANK, *lines[2:]]
@@ -622,7 +636,7 @@ class ProveApp(App[int], Screens):
         page.message, page.keep_message = f"error: {sentence}", True
         whole = block([Detail("error", sentence)]) if len(page.message) > self.width() else []
         page.top = list(lines)
-        page.bottom = [BLANK, *whole, *block([Detail("next", c, code=True) for c in nexts])]
+        page.bottom = [BLANK, *whole, *block(self.nexts(nexts))]
         page.keys, page.on_key = [BACK], None
         self.redraw()
 
