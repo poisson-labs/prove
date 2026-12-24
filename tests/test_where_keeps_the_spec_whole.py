@@ -7,7 +7,8 @@ inline table, a dotted key, a quoted header). ``where`` used to say it had writt
 0, and leave a file that did not parse, or one that still held the table it said it took out.
 
 One case for each form, under each answer, plus what an ordinary spec keeps. On the fakes of
-``rb_cloud_support.py``; no account is touched.
+``rb_cloud_support.py`` and a stand-in ``modal`` client; no account is touched, and Modal's own
+client is never loaded into the test process, where a later test would find it.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import pytest
 
 from poisson_prove import _where
 from rb_cloud_support import CloudWorld, Pool, world
+from test_rb_cloud_readiness import install_modal
 
 HEAD = """target_id = "t@v0"
 t_unit = "steps"
@@ -73,6 +75,7 @@ region = "us-east-2"
 
 @pytest.fixture
 def w(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[CloudWorld]:
+    install_modal(monkeypatch, "ak-test-token-id")
     pool = Pool()
     try:
         with world(tmp_path, monkeypatch, pool) as made:
