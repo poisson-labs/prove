@@ -2,11 +2,15 @@
 outcome that no episode ended in.
 
 **Conditions with no outcome.** ``check`` compares the conditions that have an outcome in both
-runs. When a condition has none in one of the runs, or in both, the gate fails: exit 4, ``passed``
-false, whatever ``--fail-on`` says. Its first line, which is the document's ``sentence``, names
-every such condition under the reason it was not compared; ``failed_for`` in
-``poisson-prove.check/1`` holds the reasons the gate failed, ``change`` and ``no_outcome``, and is
-empty when it passed. The document's ``coverage`` has each condition's ``cause``, as before.
+runs. The gate fails, exit 4 and ``passed`` false whatever ``--fail-on`` says, when a condition of
+the first run has none in one of the runs or in both, or when a condition the second run adds has
+none. Its first line, which is the document's ``sentence``, names every such condition under the
+reason it was not compared; ``failed_for`` in ``poisson-prove.check/1`` holds the reasons the gate
+failed, ``change`` and ``no_outcome``, and is empty when it passed. The document's ``coverage`` has
+each condition's ``cause``, as before.
+
+**A condition the second run adds.** One with an outcome does not fail the gate, and the first line
+names it as not compared, unless the first run is partial: it may have been going to hold it.
 
 **A declared outcome no episode ended in.** An event is known when an episode of either run ended
 in it or either run declares it as an outcome. ``check`` on such an event passes with its limits,
@@ -44,7 +48,10 @@ Ends = Mapping[str | None, int]
 DECLARED = Declaration(outcomes=("fail", "ok"), failures=("fail",), successes=("ok",))
 
 
-def _write(root: Path, run_id: str, cells: Mapping[str, Ends], declared: Declaration | None) -> None:
+def _write(
+    root: Path, run_id: str, cells: Mapping[str, Ends], declared: Declaration | None, partial: bool = False,
+    environment: Mapping[str, Any] | None = None,
+) -> None:
     store = Store(root)
     store.create_run(
         RunManifest(
@@ -54,7 +61,7 @@ def _write(root: Path, run_id: str, cells: Mapping[str, Ends], declared: Declara
             run_salt="gate-salt",
             axis_types={"case": "categorical"},
             backend="local",
-            environment={"max_mde_accepted": 0.2},
+            environment={"max_mde_accepted": 0.2, **(environment or {})},
             created_at="2026-10-20T10:00:00Z" if run_id == A else "2026-10-20T10:01:00Z",
             declared=declared,
         )
@@ -74,7 +81,8 @@ def _write(root: Path, run_id: str, cells: Mapping[str, Ends], declared: Declara
                 )
             )
     store.append(run_id, records)
-    store.mark_complete(run_id)
+    if not partial:
+        store.mark_complete(run_id)
 
 
 def _pair(
@@ -82,9 +90,10 @@ def _pair(
     a: Mapping[str, Ends],
     b: Mapping[str, Ends],
     declared: tuple[Declaration | None, Declaration | None] = (DECLARED, DECLARED),
+    partial: str = "",
 ) -> Path:
-    _write(root, A, a, declared[0])
-    _write(root, B, b, declared[1])
+    _write(root, A, a, declared[0], partial=A in partial)
+    _write(root, B, b, declared[1], partial=B in partial)
     return root
 
 
@@ -102,6 +111,8 @@ def _causes(document: Mapping[str, Any]) -> dict[str, str]:
     return {row["config"]["case"]: row["cause"] for row in document["coverage"] if not row["comparable"]}
 
 
+#: How the first line names a condition the second run adds, which is no reason to fail.
+NEW_ONE = "not compared, which does not fail the gate: 1 condition only the second run has"
 HELD: Ends = {"fail": 10, "ok": 90}
 CRASHED: Ends = {None: 100}
 
@@ -155,6 +166,7 @@ def _run(base: Path, *argv: str) -> subprocess.CompletedProcess[str]:
 def _sweeps(base: Path) -> str:
     (base / "gate_targets.py").write_text(TARGETS, encoding="utf-8")
     (base / "prove.toml").write_text(SPEC, encoding="utf-8")
+    (base / "more.toml").write_text(SPEC.replace('"c8"]', '"c8", "c9"]'), encoding="utf-8")
     for name, target, more in (
         ("before", "rollout", ("--salt", "0123456789abcdef")),
         ("same", "rollout", ("--pair-with", "before")),
@@ -164,6 +176,8 @@ def _sweeps(base: Path) -> str:
     ):
         done = _run(base, "sweep", "prove.toml", "--target", f"gate_targets:{target}", "--yes", "--name", name, *more)
         assert done.returncode == 0, (name, done.stdout[-600:], done.stderr[-600:])
+    done = _run(base, "sweep", "more.toml", "--target", "gate_targets:rollout", "--yes", "--name", "one more", "--pair-with", "before", "--max-mde", "0.21")
+    assert done.returncode == 0, (done.stdout[-600:], done.stderr[-600:])
     return str(base)
 
 
@@ -198,11 +212,21 @@ def test_the_control_with_every_condition_compared_passes_as_before(swept: Path)
     assert (document["passed"], document["failed_for"]) == (True, [])
 
 
+def test_a_sweep_that_adds_a_condition_passes_the_gate_and_names_the_new_one(swept: Path) -> None:
+    text = _run(swept, "check", "before", "one more", "--event", "fail")
+    assert text.returncode == 0, (text.stdout, text.stderr)
+    first = text.stdout.splitlines()[0]
+    assert first.startswith("passed  fail: 0 worse, 0 safer in 9 conditions; fail on worse"), first
+    assert f"{NEW_ONE}: case c9" in first, first
+    document = strict(_run(swept, "check", "before", "one more", "--event", "fail", "--json").stdout)
+    assert (document["passed"], document["failed_for"], _causes(document)) == (True, [], {"c9": "only_b"})
+
+
 # ---------- each way a condition ends with nothing to compare ----------
 
 LOST: dict[str, tuple[dict[str, Ends], dict[str, Ends], str, str]] = {
     "only the first run has it": ({"x": HELD}, {}, "only_a", "1 condition only the first run has: case x"),
-    "only the second run has it": ({}, {"x": HELD}, "only_b", "1 condition only the second run has: case x"),
+    "errored in the second run, which adds it": ({}, {"x": CRASHED}, "only_b", "1 condition with no outcome in the second run: case x"),
     "errored in the first run": ({"x": CRASHED}, {"x": HELD}, "no_outcome_a", "1 condition with no outcome in the first run: case x"),
     "errored in the second run": ({"x": HELD}, {"x": CRASHED}, "no_outcome_b", "1 condition with no outcome in the second run: case x"),
     "errored in both runs": ({"x": CRASHED}, {"x": CRASHED}, "no_outcome_both", "1 condition with no outcome in either run: case x"),
@@ -221,20 +245,91 @@ def test_one_condition_with_nothing_to_compare_fails_the_gate_under_every_fail_o
     assert f"failed for {words}" in document["sentence"], document["sentence"]
     assert "case held" not in document["sentence"]
     assert "failed in" not in document["sentence"], "no condition counted as a change"
+    assert "does not fail the gate" not in document["sentence"]
 
 
 def test_conditions_lost_in_different_ways_are_each_named_once_under_their_own_reason(tmp_path: Path) -> None:
     a = {"held": HELD, "gone 1": HELD, "gone 2": HELD, "off": HELD, "dead": CRASHED}
-    b = {"held": HELD, "new": HELD, "off": CRASHED, "dead": CRASHED}
+    b = {"held": HELD, "new": HELD, "new and off": CRASHED, "off": CRASHED, "dead": CRASHED}
     _, document = _check(_pair(tmp_path / "store", a, b))
     sentence = document["sentence"]
     assert "2 conditions only the first run has: case gone 1, case gone 2" in sentence, sentence
-    assert "1 condition only the second run has: case new" in sentence, sentence
-    assert "1 condition with no outcome in the second run: case off" in sentence, sentence
+    assert "2 conditions with no outcome in the second run: case new and off, case off" in sentence, sentence
     assert "1 condition with no outcome in either run: case dead" in sentence, sentence
-    for name in ("gone 1", "gone 2", "new", "off", "dead"):
-        assert sentence.count(f"case {name}") == 1, (name, sentence)
+    reasons, _, added = sentence.partition(f"; {NEW_ONE}: ")
+    assert added.startswith("case new ("), sentence
+    for name in ("gone 1", "gone 2", "new and off", "off", "dead"):
+        assert reasons.count(f"case {name}") == 1, (name, sentence)
     assert document["failed_for"] == ["no_outcome"]
+
+
+@pytest.mark.parametrize("ends", [HELD, {"ok": 1, None: 99}], ids=["healthy", "one outcome left"])
+@pytest.mark.parametrize("fail_on", FAIL_ON)
+def test_a_condition_the_second_run_adds_passes_and_is_named(fail_on: str, ends: Ends, tmp_path: Path) -> None:
+    text, document = _check(_pair(tmp_path / "store", {"held": HELD}, {"held": HELD, "x": ends}), "--fail-on", fail_on)
+    assert text.code == 0, text
+    assert (document["verdict"], document["passed"], document["failed_for"]) == ("passed", True, [])
+    assert _causes(document) == {"x": "only_b"}
+    assert f"; {NEW_ONE}: case x" in document["sentence"], document["sentence"]
+    assert "failed" not in document["sentence"]
+
+
+def test_every_condition_the_second_run_adds_is_named(tmp_path: Path) -> None:
+    b: dict[str, Ends] = {"held": HELD, **{f"n{i:02d}": {"ok": 2} for i in range(40)}}
+    text, document = _check(_pair(tmp_path / "store", {"held": HELD}, b))
+    names = ", ".join(f"case n{i:02d}" for i in range(40))
+    assert text.code == 0
+    assert f"does not fail the gate: 40 conditions only the second run has: {names}" in document["sentence"]
+
+
+@pytest.mark.parametrize("environment", [{}, {"resumes": [{"after_comparison": True}]}], ids=["stopped", "resumed and stopped"])
+def test_a_condition_the_second_run_adds_to_a_partial_first_run_fails(environment: Mapping[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "store"
+    _write(root, A, {"held": HELD}, DECLARED, partial=True, environment=environment)
+    _write(root, B, {"held": HELD, "x": HELD}, DECLARED)
+    text, document = _check(root)
+    assert (text.code, document["failed_for"], _causes(document)) == (4, ["no_outcome"], {"x": "only_b"})
+    sentence = document["sentence"]
+    assert "failed for 1 condition only the second run has while the first run is partial: case x" in sentence, sentence
+    assert "does not fail the gate" not in sentence
+    result = compare.check(root, A, B, events=["fail"])
+    assert (result.passed, result.failed_for, result.multi.check()) == (False, ("no_outcome",), False)
+
+
+def test_a_partial_first_run_says_of_a_new_condition_that_crashed_that_it_crashed(tmp_path: Path) -> None:
+    b = {"held": HELD, "off": CRASHED, "x": HELD}
+    _, document = _check(_pair(tmp_path / "store", {"held": HELD}, b, partial=A))
+    assert "1 condition with no outcome in the second run: case off" in document["sentence"]
+    assert "1 condition only the second run has while the first run is partial: case x" in document["sentence"]
+
+
+def test_a_partial_second_run_that_adds_a_condition_passes(tmp_path: Path) -> None:
+    root = _pair(tmp_path / "store", {"held": HELD}, {"held": HELD, "x": HELD}, partial=B)
+    text, document = _check(root)
+    assert (text.code, document["failed_for"]) == (0, [])
+    assert f"{NEW_ONE}: case x" in document["sentence"]
+
+
+def test_a_partial_first_run_with_every_condition_passes(tmp_path: Path) -> None:
+    text, document = _check(_pair(tmp_path / "store", {"held": HELD}, {"held": HELD}, partial=A))
+    assert (text.code, document["failed_for"]) == (0, [])
+
+
+def test_a_renamed_condition_fails_for_its_old_name_and_not_for_its_new_one(tmp_path: Path) -> None:
+    text, document = _check(_pair(tmp_path / "store", {"held": HELD, "old": HELD}, {"held": HELD, "newer": HELD}))
+    assert (text.code, document["failed_for"]) == (4, ["no_outcome"])
+    reasons, _, added = document["sentence"].partition(f"; {NEW_ONE}: ")
+    assert "failed for 1 condition only the first run has: case old" in reasons and "newer" not in reasons
+    assert added.startswith("case newer (")
+
+
+def test_a_new_condition_beside_one_that_got_worse_fails_for_the_change_only(tmp_path: Path) -> None:
+    b: dict[str, Ends] = {"moved": {"fail": 60, "ok": 40}, "x": HELD}
+    text, document = _check(_pair(tmp_path / "store", {"moved": HELD}, b))
+    assert (text.code, document["failed_for"]) == (4, ["change"])
+    reasons, _, added = document["sentence"].partition(f"; {NEW_ONE}: ")
+    assert reasons.endswith("failed in case moved") and "failed for" not in reasons, document["sentence"]
+    assert added.startswith("case x (")
 
 
 def test_every_lost_condition_is_named_however_many_there_are(tmp_path: Path) -> None:
