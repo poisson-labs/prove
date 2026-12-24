@@ -159,7 +159,9 @@ def test_the_app_shows_the_clusters_lines_while_it_starts_and_stops(w: CloudWorl
 
 
 def _ended(g: Any) -> bool:
-    return any(row.strip().startswith(("stopped ", "failed ")) for row in g.rows) or says(g.text(), "error:")
+    # Not the word "stopped": the cluster's own line, "stopped  1 node, up 12 s", is on the screen
+    # before the sweep's verdict. The error is drawn with the verdict.
+    return says(g.text(), "error:")
 
 
 def test_a_spend_stop_in_the_app_says_what_the_command_line_says(w: CloudWorld) -> None:
