@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-from rb_cloud_support import CloudWorld, Pool, cloud_table, world
+from rb_cloud_support import PRICE, CloudWorld, Pool, cloud_table, world
 from stop_support import (
     HOOK_APPEND,
     HOOK_CREATE,
@@ -504,9 +504,11 @@ def ended_clean(w: CloudWorld) -> list[str]:
 
 def spend_stop(w: CloudWorld, *args: str) -> Any:
     """A sweep of slow rollouts whose spend passes ``stop_cost`` while its job runs."""
-    w.write_spec(table=cloud_table(stop_cost=0.01575, max_cost=0.02, est_seconds_per_episode=0.01),
+    # 12 s after the start, the 2 min allowance aside: the nodes are up and the job, 8 rollouts of
+    # 4 s two at a time, is not yet done.
+    w.write_spec(table=cloud_table(stop_cost=132 * PRICE / 3600, max_cost=1.0, est_seconds_per_episode=0.01),
                  cells=("a", "b"), replicates=4)
-    return w.sweep(*args, target="bu_targets.cloud:slow")
+    return w.sweep(*args, target="bu_targets.cloud:slower")
 
 
 def test_sr24_the_spend_reaching_stop_cost_exits_3_and_prints_the_document_stopped_by_stop_cost(w: CloudWorld) -> None:

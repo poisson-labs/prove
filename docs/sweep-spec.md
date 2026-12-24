@@ -250,6 +250,9 @@ cap or a cluster. [Backends](backends.md#your-cloud-account) says what it needs.
 | `infra_retries` | integer | `2` | retries of a batch that failed for an infrastructure reason |
 | `max_rollouts` | integer, or none | no limit | stop after this many and leave the run partial |
 
+`stop_cost` holds while the nodes start as it does while the job runs: a sweep whose spend reaches it
+then is stopped there, with no rollout run, and can be resumed once the stop is raised.
+
 ### The price table
 
 Prove carries a dated table of AWS prices, as it carries Modal's, so a spec needs no price. Each

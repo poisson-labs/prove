@@ -517,20 +517,21 @@ the exit code.
 | null | `stopped` | 3 | every rollout errored: the sweep ran everything and kept no outcome; `with_outcome` is 0 | `complete` |
 | `max_rollouts` | `stopped` | 3 | `--max-rollouts` was reached; on every backend the sweep ran that many rollouts and no more | `partial` |
 | `first_batch_errored` | `stopped` | 3 | on Modal or a cloud account, the first batch had no outcome in any rollout | `partial` |
-| `stop_cost` | `stopped` | 3 | on a cloud account, the spend reached the sweep file's `stop_cost`; the cluster was stopped | `partial` |
+| `stop_cost` | `stopped` | 3 | on a cloud account, the spend reached the sweep file's `stop_cost`, while the nodes started (no rollout has run) or while the job ran; the cluster was stopped | `partial` |
 | `error` | `failed` | 3 | the sweep failed after work started: an error Prove names on stderr, a target that ended the process, or an unexpected failure. `run_id` is there when the run was written. For now also a `sweep --resume` on Modal or a cloud account that is refused at its start, such as by another sweep running on the account: it adds `resumed`, `progress` and `interrupted` lines to the run's `events.jsonl` ([#142](https://github.com/poisson-labs/prove/issues/142)) | `partial`, or absent with no run |
 | `interrupt` | `stopped` | 130 | a person or a program stopped it: Ctrl-C, SIGTERM or SIGHUP, with `signal` naming which | `partial` |
 
-For an error the one `error:` line is on stderr as before, and what the error says to run first
-is in the document's `next`, ahead of the command that resumes the run. Once the run was written,
+For an error the one `error:` line is on stderr as before, and what the error says to run first is
+in the document's `next`, ahead of the command that resumes the run. Once the run was written,
 that line ends with the run's id, for an error Prove names and for an unexpected failure, a target
 that ended the process among them, whose line also names the errors log, and without `--json`
 stdout's last lines are `failed  N of M rollouts kept in run "..." (partial)` and the `next:`
 command that resumes it, the document's `sentence` and `next`. Before the run is written an
 unexpected failure's line names the errors log and no run, and without `--json` nothing on stdout
-says `failed`. (0.7.3 and before named no run for an unexpected failure, and said `failed` for it
-under `--json` only.) An unexpected failure of
-`diff`, `check` or `runs` leaves stdout empty under `--json`; the reason is on stderr.
+says `failed`, but for a cloud sweep whose nodes had started, which says they were stopped. (0.7.3
+and before named no run for an unexpected failure, and said `failed` for it under `--json` only.)
+An unexpected failure of `diff`, `check` or `runs` leaves stdout empty under `--json`; the reason
+is on stderr.
 
 On macOS and Linux a sweep that is sent SIGINT, SIGTERM or SIGHUP writes every conversation that
 had finished, appends an `interrupted` line to the run's `events.jsonl`, and exits 130;

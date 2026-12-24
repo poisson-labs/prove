@@ -3990,12 +3990,19 @@ def start(
         except Exception:  # noqa: BLE001 - a store that cannot be listed holds no run to name
             return False
 
+    cluster: dict[str, Any] = {}
+
+    def with_cluster(payload: dict[str, Any]) -> dict[str, Any]:
+        return {**payload, "cluster": _cluster_shown(cluster)} if cluster else payload
+
+    def cluster_details() -> tuple[tuple[str, str], ...]:
+        return (("cluster", _cluster_line(cluster)),) if cluster else ()
+
     def stop_payload(stopped_by: str) -> dict[str, Any]:
-        return _stop_payload(plan, store, st, p, stopped_by, time.monotonic() - began)
+        return with_cluster(_stop_payload(plan, store, st, p, stopped_by, time.monotonic() - began))
 
     summary: RunSummary
     stopped_by_cancel = False
-    cluster: dict[str, Any] = {}
     if p.backend == "cloud" and p.resumed:
         # A resumed run is already in the store, so a refusal below would be told as a run that
         # stopped. The rehearsal comes before anything of the resume is written: a job 0 that
@@ -4075,7 +4082,17 @@ def start(
                 # not, and the record comes before anything a face would say.
                 kept = st.count(p.run_id)
             events.emit("interrupted", {"kept": kept, "status": "partial"})
-            raise Interrupted(f"interrupted: {sentence}", nexts, stop_payload("interrupt")) from exc
+            raise Interrupted(
+                f"interrupted: {sentence}", nexts, stop_payload("interrupt"), cluster_details()
+            ) from exc
+        if cluster:
+            # The cluster was started and stopped and no run was stored: what it cost is said.
+            raise Interrupted(
+                "interrupted; nothing was written",
+                [],
+                with_cluster({"stopped_by": "interrupt"}),
+                cluster_details(),
+            ) from exc
         raise
     except _REFUSABLE as exc:
         _stop.settle()
@@ -4086,11 +4103,12 @@ def start(
             raise Stopped(
                 "no rollout was stored, and the cluster may not have stopped"
                 if getattr(exc, "unstopped", False)
-                else "the cluster was stopped and no rollout was stored",
+                else _NONE_STORED,
                 list(getattr(exc, "nexts", ())),
                 _final(str(exc)),
                 stopped_by=stopped_by,
-                payload={**_plan_keys(plan), "stopped_by": stopped_by},
+                payload=with_cluster({**_plan_keys(plan), "stopped_by": stopped_by}),
+                details=cluster_details(),
             ) from exc
         if written():
             begin()
@@ -4105,7 +4123,12 @@ def start(
             kept = closing_progress()
             events.emit("interrupted", {"kept": kept, "status": "partial", "error": error})
             raise Stopped(
-                sentence, nexts, error, stopped_by=stopped_by, payload=stop_payload(stopped_by)
+                sentence,
+                nexts,
+                error,
+                stopped_by=stopped_by,
+                payload=stop_payload(stopped_by),
+                details=cluster_details(),
             ) from exc
         raise
     except _Unexpected as exc:
@@ -4113,9 +4136,9 @@ def start(
         # came; what a face needs to report it goes with it. A run that was written gets the
         # closing line a failure Prove names gets, so its log says how it ended.
         _stop.settle()
-        sentence_kept: str | None = None
+        sentence_kept: str | None = _NONE_STORED if cluster else None
         nexts_kept: list[str] = []
-        payload: dict[str, Any] = {**_plan_keys(plan), "stopped_by": "error"}
+        payload = with_cluster({**_plan_keys(plan), "stopped_by": "error"})
         with contextlib.suppress(Exception):
             if written():
                 begin()
@@ -4128,7 +4151,9 @@ def start(
                 payload = stop_payload("error")
         with contextlib.suppress(AttributeError, TypeError):
             setattr(  # noqa: B010 - the exception's own type has no such field
-                exc, "sweep_failure", Failure(sentence_kept, tuple(nexts_kept), payload)
+                exc,
+                "sweep_failure",
+                Failure(sentence_kept, tuple(nexts_kept), payload, cluster_details()),
             )
         raise
     begin()
@@ -4172,6 +4197,8 @@ def start(
 #: What ``start`` lets through as it came, with what a face needs to report it: everything but
 #: an interrupt and the refusals above, a target's ``sys.exit`` included.
 _Unexpected = (Exception, SystemExit)
+#: What a cloud sweep that ended with its nodes stopped and no run written says it kept.
+_NONE_STORED = "the cluster was stopped and no rollout was stored"
 #: The plan's keys of a sweep's document, as a plan's own document carries them.
 _PLAN_KEYS = ("plan", "cost", "run_salt", "target_file", "design_mde", "design_paired")
 
@@ -4218,15 +4245,19 @@ def _stop_payload(
     return payload
 
 
-def _with_cluster(result: RunResult, cluster: Mapping[str, Any]) -> RunResult:
-    """The result's cluster line and its ``cluster`` object."""
+def _cluster_line(cluster: Mapping[str, Any]) -> str:
+    """The ``cluster`` line of a cloud sweep, however it ended."""
     stopped = str(cluster["stopped"])
-    line = (
+    return (
         f"{cluster['nodes']} × {cluster['machine_type']} up "
         f"{_look.fmt_duration(cluster['up_seconds'])}, stopped {stopped[11:19]}Z · ledger "
         f"{_look.fmt_dollars(cluster['charge'])}"
     )
-    shown = {
+
+
+def _cluster_shown(cluster: Mapping[str, Any]) -> dict[str, Any]:
+    """The ``cluster`` object of a cloud sweep's document, however it ended."""
+    return {
         key: cluster[key]
         for key in (
             "provider",
@@ -4238,10 +4269,14 @@ def _with_cluster(result: RunResult, cluster: Mapping[str, Any]) -> RunResult:
             "up_seconds",
         )
     }
+
+
+def _with_cluster(result: RunResult, cluster: Mapping[str, Any]) -> RunResult:
+    """The result's cluster line and its ``cluster`` object."""
     return dataclasses.replace(
         result,
-        details=(*result.details, ("cluster", line)),
-        payload={**result.payload, "cluster": shown},
+        details=(*result.details, ("cluster", _cluster_line(cluster))),
+        payload={**result.payload, "cluster": _cluster_shown(cluster)},
     )
 
 

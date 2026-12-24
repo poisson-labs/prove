@@ -271,7 +271,9 @@ machine's environment, so a rollout that reads a key from it differs too.
 A cloud sweep goes in this order. Prove starts the cluster software's coordinator on this machine.
 It starts the nodes in your account and waits until they are ready. It runs the sweep. Then it
 stops the nodes and the coordinator, and the result says how long the nodes were up and what the
-ledger was charged.
+ledger was charged. A sweep that stopped early, failed or was interrupted once its nodes had
+started says so too, in the same `cluster` line, or the same `cluster` object with `--json`. Two
+endings have no such line: a stop Prove could not confirm, and one left with a third Ctrl-C.
 
 The stop does not take the cluster software's word alone. Once the coordinator has stopped, Prove
 reads the instances the cluster software tagged as its nodes in the sweep's region, launched since
@@ -289,27 +291,29 @@ cluster started after the sweep began could meet this. The `stopped` line counts
 started.
 
 The stop happens on every ending: the sweep is done, it failed, it stopped early (the spend
-reached `stop_cost`, or no rollout of the first batch had an outcome), or it was interrupted. An
-interrupt is Ctrl-C, and on a cloud sweep SIGTERM and SIGHUP too (a `kill`, a closed terminal):
-each stops the cluster, keeps what ran, and exits 130. A second Ctrl-C while the cluster is
-stopping does not leave; Prove says so once. A third leaves at once, and what is left is found
-later, as below. A signal that comes while a batch that came back is being written waits until it
-is stored, and one that comes after the last batch changes nothing: the sweep is done. A sweep
-started from Python on the main thread does the same for each of the three signals whose handler
-is still Python's own (`SIG_DFL`, or for SIGINT the default that raises `KeyboardInterrupt`), so a
-caller who installed none has the cluster stopped first, as on the command line; it then raises
-the interrupt. That holds too for a sweep started while the caller is handling a
-`KeyboardInterrupt` of its own. Python sets signal handlers on the main thread only: a sweep
-started on another thread takes none, so there a SIGTERM ends the process at once and the nodes
-stop themselves, and a Ctrl-C reaches the main thread, not the sweep. To stop such a sweep, pass
-`cancel=` to `core.start`, which works from any thread. A handler the caller installed stays in
-place for the sweep, as does one it installs for a signal while the sweep runs: a Ctrl-C that such
-a handler turns into `KeyboardInterrupt` interrupts wherever it lands, the cluster's stop
-included, and a signal it answers some other way does not stop the sweep. One exception: while
-Prove starts one of the cluster software's processes, the three handlers are held for that moment
-and put back when it has started; one signal that comes then is delivered to its handler at that
-point, and a second in the same moment is only noted by Prove. A signal the process was started
-ignoring stays ignored.
+reached `stop_cost`, or no rollout of the first batch had an outcome), or it was interrupted.
+`stop_cost` holds from the moment nodes are asked for: a start that reaches it, answering or not,
+ends there with no rollout run, and the run is kept to resume. When the boot and idle allowances
+alone reach it, no node is asked for. An interrupt is Ctrl-C, and on a cloud sweep SIGTERM and
+SIGHUP too (a `kill`, a closed terminal): each stops the cluster, keeps what ran, and exits 130. A
+second Ctrl-C while the cluster is stopping does not leave; Prove says so once. A third leaves at
+once, and what is left is found later, as below. A signal that comes while a batch that came back
+is being written waits until it is stored, and one that comes after the last batch changes
+nothing: the sweep is done. A sweep started from Python on the main thread does the same for each
+of the three signals whose handler is still Python's own (`SIG_DFL`, or for SIGINT the default
+that raises `KeyboardInterrupt`), so a caller who installed none has the cluster stopped first, as
+on the command line; it then raises the interrupt. That holds too for a sweep started while the
+caller is handling a `KeyboardInterrupt` of its own. Python sets signal handlers on the main
+thread only: a sweep started on another thread takes none, so there a SIGTERM ends the process at
+once and the nodes stop themselves, and a Ctrl-C reaches the main thread, not the sweep. To stop
+such a sweep, pass `cancel=` to `core.start`, which works from any thread. A handler the caller
+installed stays in place for the sweep, as does one it installs for a signal while the sweep runs:
+a Ctrl-C that such a handler turns into `KeyboardInterrupt` interrupts wherever it lands, the
+cluster's stop included, and a signal it answers some other way does not stop the sweep. One
+exception: while Prove starts one of the cluster software's processes, the three handlers are held
+for that moment and put back when it has started; one signal that comes then is delivered to its
+handler at that point, and a second in the same moment is only noted by Prove. A signal the
+process was started ignoring stays ignored.
 
 Prove never changes or stops a coordinator or nodes it did not start. When it finds either
 running for your account, the sweep is refused before anything starts. A `sweep --resume` is
@@ -335,8 +339,12 @@ plan's `Cluster` line names that bound. `idle_minutes` cannot be set below 2.
 The next cloud sweep, or `poisson-prove where`, finds what was left: it stops any node still
 listed, closes the run's ledger line if it is still open, with a charge that is an upper bound,
 and says so in one `note:` line. It also reads the account's instances again for the last sweep,
-from its start to its stop, and terminates any node of it still running, with its own `note:`. When Prove cannot confirm that the nodes stopped, it exits 3,
-says they may still be running, and names `poisson-prove where` as the next command.
+from its start to its stop, and terminates any node of it still running, with its own `note:`. The
+nodes are stopped before the ledger is read. When the ledger then cannot be read or written, the
+`error:` line names the file and what is wrong with it: `where` exits 3, and a sweep is refused,
+exit 1. Mend the file and run `poisson-prove where`, which closes the line if it is still open.
+When Prove cannot confirm that the nodes stopped, it exits 3, says they may still be running, and
+names `poisson-prove where` as the next command.
 
 What Prove started is recorded under `$XDG_STATE_HOME/poisson-prove/cloud/` (`~/.local/state` when
 the variable is unset), beside the cluster software's log.

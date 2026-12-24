@@ -434,7 +434,9 @@ done  1,746 rollouts in run "mock-agent 2026-11-11 a" (complete) in 48.6 s
 The times and the charge are an example: nodes take about a minute to be ready. On a terminal the
 `starting` line is one live line that counts the nodes as they come up; piped, it is printed once.
 The ledger's charge counts the boot and the idle allowance on top of the time the nodes were up,
-so it is an upper bound on what the cloud bills. [Backends](../backends.md#your-cloud-account)
+so it is an upper bound on what the cloud bills. A sweep that stops early, fails or is interrupted
+after its nodes started prints the `cluster` line too, under its `stopped` or `failed` line; with
+`--json` it is the document's `cluster` object. [Backends](../backends.md#your-cloud-account)
 says what Prove starts and stops, and what happens if this machine stops first.
 
 The plan as JSON, for a script:
@@ -1003,21 +1005,23 @@ do. A local sweep is not stopped this way.
 - `3`: stopped or failed after work started: `--max-rollouts` reached (resume it), every rollout
   errored (the run is stored complete; `inspect` shows the errors), on Modal or a cloud account
   the first batch had no outcome in any rollout (the run is partial), or on a cloud account the
-  spend reached `stop_cost`, the cluster failed to start after a node was started, or Prove could
-  not confirm the nodes stopped. For now also a `sweep --resume` on Modal or a cloud account that
-  is refused at its start, such as by another sweep running on the account: it is not refused
-  with exit 1 as a new sweep is, and it adds `resumed`, `progress` and `interrupted` lines to the
-  run's `events.jsonl` ([#142](https://github.com/poisson-labs/prove/issues/142)). Also a target that called `sys.exit` in the sweep's own process
-  (see [What the target prints](#what-the-target-prints-with---json)), with `--json` or without,
-  and any unexpected failure.
-  With `--json` each of these prints one document: its verdict is `stopped` for a stop and
-  `failed` for an error after work started, `stopped_by` says which case it is (`max_rollouts`,
-  `first_batch_errored`, `stop_cost`, `error`, or null when every rollout errored), and it names
-  the run and counts the rows kept once the run was written. Without `--json` the verdict
-  line's first word is the same, `failed` for an error and `stopped` for a stop, followed by its
-  `next:` lines, the command that resumes a partial run among them. The one `error:` line on stderr ends with the run's id once the
-  run was written; for an unexpected failure it also names the errors log. An unexpected failure
-  before the run is written prints only its `error:` line, which names the errors log and no run.
+  spend reached `stop_cost`, while the nodes started or while the job ran, the cluster failed to
+  start after a node was started, or Prove could not confirm the nodes stopped. For now also a
+  `sweep --resume` on Modal or a cloud account that is refused at its start, such as by another
+  sweep running on the account: it is not refused with exit 1 as a new sweep is, and it adds
+  `resumed`, `progress` and `interrupted` lines to the run's `events.jsonl`
+  ([#142](https://github.com/poisson-labs/prove/issues/142)). Also a target that called `sys.exit`
+  in the sweep's own process (see [What the target prints](#what-the-target-prints-with---json)),
+  with `--json` or without, and any unexpected failure. With `--json` each of these prints one
+  document: its verdict is `stopped` for a stop and `failed` for an error after work started,
+  `stopped_by` says which case it is (`max_rollouts`, `first_batch_errored`, `stop_cost`, `error`,
+  or null when every rollout errored), and it names the run and counts the rows kept once the run
+  was written. Without `--json` the verdict line's first word is the same, `failed` for an error
+  and `stopped` for a stop, followed by its `next:` lines, the command that resumes a partial run
+  among them. The one `error:` line on stderr ends with the run's id once the run was written; for
+  an unexpected failure it also names the errors log. An unexpected failure before the run is
+  written prints only its `error:` line, which names the errors log and no run; on a cloud account
+  whose nodes had started it prints the `failed` and `cluster` lines too.
 - `130`: interrupted; what ran is kept and the run is partial, to resume, and the run records
   that it was interrupted. On macOS and Linux a sweep takes three signals this way wherever it
   runs, on this machine, on Modal and on a cloud account: Ctrl-C (SIGINT), a `kill` (SIGTERM)
