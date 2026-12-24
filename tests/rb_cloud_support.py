@@ -374,13 +374,18 @@ class CloudWorld:
         return path
 
     def spawn(self, *args: str, target: str = "bu_targets.cloud:hold", stdout: Any = subprocess.PIPE,
-              stderr: Any = subprocess.PIPE, sweep: bool = True) -> subprocess.Popen[bytes]:
+              stderr: Any = subprocess.PIPE, sweep: bool = True,
+              background: bool = False) -> subprocess.Popen[bytes]:
         """The command line in its own process and session (so a test can signal its group as a
-        terminal's Ctrl-C would), cwd the test's folder."""
+        terminal's Ctrl-C would), cwd the test's folder. ``background`` starts it as a script's
+        ``poisson-prove ... &`` does: by a shell without job control, which starts it with SIGINT
+        ignored. The process returned is then the shell, which exits with the command's code."""
         command = (["sweep", self.spec.name, "--target", target, "--backend", "cloud",
                     "--max-mde", "1", "--yes", *args] if sweep else list(args))
+        prove = [str(PROVE), str(self.config()), *self.argv(*command)]
         return subprocess.Popen(
-            [sys.executable, "-c", _LIVE_INTERRUPT, str(PROVE), str(self.config()), *self.argv(*command)],
+            ["/bin/sh", "-c", '"$@" & wait $!', "sh", sys.executable, *prove] if background
+            else [sys.executable, "-c", _LIVE_INTERRUPT, *prove],
             stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, cwd=self.root,
             env=dict(os.environ), start_new_session=True,
         )

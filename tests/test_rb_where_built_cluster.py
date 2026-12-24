@@ -11,6 +11,9 @@ tests. Written by the builder, after the build; no mutation pass stands behind t
   back when the sweep ends.
 - A second Ctrl-C while the cluster stops says so and does not leave; a third leaves at once.
 - The sweep screen shows the cluster's lines while it starts and stops.
+- A sweep that stops or fails after work started (``core.Stopped``: the spend reached ``stop_cost``,
+  an error Prove names) ends on the sweep screen with the command line's lines: the verdict, what
+  was kept, the ``cluster`` line, the command that resumes the run, and the error.
 """
 
 from __future__ import annotations
@@ -24,8 +27,9 @@ from typing import Any
 
 import pytest
 
-from pf6_support import Session, says
-from rb_cloud_support import CloudWorld, Pool, cloud_table, world
+from pf6_support import Session, drive, says
+from poisson_prove import core
+from rb_cloud_support import PRICE, CloudWorld, Pool, cloud_table, world
 from test_rb_cloud_life import count, ended_clean, timeline
 from test_rb_where_app import gone, in_app, leave
 
@@ -152,3 +156,61 @@ def test_the_app_shows_the_clusters_lines_while_it_starts_and_stops(w: CloudWorl
 
     rc, seen = in_app(w, scenario)
     assert rc == 0 and len(seen) == 2
+
+
+def _ended(g: Any) -> bool:
+    return any(row.strip().startswith(("stopped ", "failed ")) for row in g.rows) or says(g.text(), "error:")
+
+
+def test_a_spend_stop_in_the_app_says_what_the_command_line_says(w: CloudWorld) -> None:
+    # 12 s after the start, the 2 min allowance aside: the job, 260 rollouts of 0.3 s, is not done.
+    _cloud_spec(w, stop_cost=132 * PRICE / 3600, batch_size=4)
+
+    async def scenario(s: Session) -> tuple[Any, bool]:
+        await _start(s)
+        end = await s.wait(_ended, 120, "the end")
+        running = s.app.is_running
+        await leave(s)
+        return end, running
+
+    rc, (end, running) = in_app(w, scenario)
+    text = end.text()
+    (run_,) = w.runs()
+    assert not says(text, "unexpected failure"), text
+    assert any(row.strip().startswith("stopped ") for row in end.rows), text
+    assert says(text, "of 260 rollouts kept in run") and says(text, "1 × m7i.2xlarge up"), text
+    assert says(text, "--resume") and says(text, "error:") and says(text, "the stop fired at"), text
+    assert running and rc == 0, "the app stays open on the sweep, and q leaves it as from any screen"
+    assert run_["status"] == "partial" and w.ledger()[-1]["ended"] == "stopped", (run_, w.ledger())
+    assert not (w.home / ".cache" / "poisson-prove" / "errors.log").exists(), "a stop is not a failure of Prove's"
+    assert ended_clean(w) == [], timeline(w)
+
+
+@pytest.mark.parametrize("size", [(160, 44), (80, 24)], ids=["wide", "smallest"])
+@pytest.mark.parametrize("by", ["error", "stop_cost"])
+def test_every_stopped_sweep_in_the_app_shows_its_verdict_details_commands_and_error(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch, by: str, size: tuple[int, int]
+) -> None:
+    _cloud_spec(w)
+    resume = "poisson-prove sweep prove.toml --resume 20261224T000000Z-0a1b"
+    error = "the disk is full, and nothing more can be written to the store's folder until there is room"
+
+    def start(*_: Any, **__: Any) -> Any:
+        raise core.Stopped('12 of 260 rollouts kept in run "r" (partial)', [resume], error, stopped_by=by,
+                           details=[("cluster", "1 × m7i.2xlarge up 40 s")])
+
+    monkeypatch.setattr(core, "start", start)
+
+    async def scenario(s: Session) -> Any:
+        await _start(s)
+        end = await s.wait(_ended, 60, "the end")
+        await leave(s)
+        return end
+
+    rc, end = drive(scenario, cwd=w.root, store=None, size=size)
+    word = "failed" if by == "error" else "stopped"
+    # In the smallest window too, all of it is on the screen, above the plan.
+    text = " ".join(end.text().split())
+    assert f'{word} 12 of 260 rollouts kept in run "r" (partial) cluster 1 × m7i.2xlarge up 40 s next {resume}' in text, end.text()
+    assert error in text and not says(text, "unexpected failure"), end.text()
+    assert rc == 0, rc

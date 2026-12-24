@@ -25,7 +25,8 @@ iteration) or ``refuse_after`` (the same after that many results), ``shuffle`` (
 ``disconnect_after``, ``heartbeat_fails_after``, ``hang_after``, ``strip_chaos_field``,
 ``strip_chaos_record``, ``alter_record`` (fields to overwrite in every row's chaos record),
 ``order`` (input indices, the order results are returned in), and ``print`` (a line the call
-writes to its stdout and stderr).
+writes to its stdout and stderr). Beside ``attempts``, ``import_s`` is how long the launcher's
+``import burla`` takes, a line in ``importing.jsonl`` as it begins.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ import os
 import pickle
 import socket
 import struct
+import sys
 import time
 from typing import Any
 
@@ -63,6 +65,16 @@ def fake_version(default: str) -> str:
     if not os.environ.get(STATE_VAR):
         return default
     return str(_script().get("version", default))
+
+
+def slow_import() -> None:
+    """The launcher's ``import burla``, as slow as the script's ``import_s``; no other process's."""
+    if not os.environ.get(STATE_VAR) or not sys.argv[0].endswith("_cloud_submit.py"):
+        return
+    seconds = float(_script().get("import_s", 0) or 0)
+    if seconds:
+        record("importing.jsonl", {"pid": os.getpid(), "time": time.time()})
+        time.sleep(seconds)
 
 
 def watched() -> list[str]:
