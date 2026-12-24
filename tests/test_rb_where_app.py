@@ -98,6 +98,31 @@ def body_text(g: Grid) -> str:
     return "\n".join(row.rstrip() for row in g.rows)
 
 
+# ---------- a spec that cannot be read ----------
+
+
+def test_the_where_page_says_a_spec_cannot_be_read_and_leaves_it_as_it_is(w: CloudWorld) -> None:
+    """The page says what ``where`` says, and an answer given to it is not written; the app stays."""
+    broken = 'target_id = "t\n'
+    w.spec.write_text(broken, encoding="utf-8")
+    said = run(w, "where").errors[0]
+
+    async def scenario(s: Session) -> list[str]:
+        await s.wait_title("home")
+        await s.press("w")
+        shown = [(await s.wait(lambda g: says(g.text(), said), 30, "the error")).text()]
+        await s.press("enter")
+        await s.press("1")
+        shown.append((await s.wait(lambda g: says(g.text(), said), 30, "the error again")).text())
+        assert all("this machine" not in text for text in shown), shown
+        await leave(s)
+        return shown
+
+    rc, shown = in_app(w, scenario)
+    assert rc == 0 and "invalid TOML in prove.toml" in said, (said, shown)
+    assert w.spec.read_text(encoding="utf-8") == broken
+
+
 # ---------- W7: the page ----------
 
 

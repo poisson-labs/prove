@@ -789,6 +789,14 @@ def test_w5_inits_help_names_runs_on_and_no_longer_says_nothing_is_asked(w: Clou
     assert "terminal" in flat, "the help does not say when the question is asked"
 
 
+@pytest.mark.parametrize(("out", "named"), [((), ""), (("--out", "other.toml"), " --spec other.toml")], ids=["default", "named"])
+def test_an_answer_not_offered_says_where_to_change_it_for_the_spec_written(w: CloudWorld, out: tuple[str, ...], named: str) -> None:
+    streams = Terminal(), Terminal()
+    code = cli.main(["init", "--example", *out], stdout=streams[0], stderr=streams[1], stdin=Terminal("9\n"))
+    said = streams[1].getvalue()
+    assert code == 0 and f"sweeps run on this machine; poisson-prove where{named} changes it\n" in said, said
+
+
 def prove_in_a_terminal(w: CloudWorld, *argv: str, steps: tuple[Step, ...], stdin: str = "pty") -> Any:
     """``poisson-prove ARGV`` with the cloud fakes, as its own process on a pseudo-terminal: stdin,
     stdout and stderr all the one terminal, plain rendering."""

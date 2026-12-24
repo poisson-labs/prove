@@ -62,6 +62,7 @@ a test here). One test or more per behaviour, on the fakes of ``rb_cloud_support
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -401,6 +402,46 @@ def test_s3_an_unconfirmed_leftover_refuses_the_new_sweep_and_is_left_as_it_was(
     assert not [e for e in w.ledger() if e.get("ended") == "lost"], w.ledger()
     assert [r["run_id"] for r in w.runs()] == runs_before, "the refused sweep stored a run"
     assert len(w.listed_nodes()) == 1, w.cluster()
+
+
+def test_a_stop_not_confirmed_names_the_spec_typed_and_its_line_stops_what_was_left(w: CloudWorld) -> None:
+    """The nodes a sweep of ``old.toml`` left are found by the account and region that spec names.
+    Both sweeps that could not confirm the stop say so: the one that left them, and the next."""
+    w.script_cluster(stop_leaves=1)
+    w.set_constant("_STOP_POLL_S", 1.0)
+    w.spec = w.root / "old.toml"
+    w.write_spec(table=cloud_table(max_cost=20.0))
+    left, refused = w.sweep(), w.sweep()
+    assert (left.code, refused.code) == (3, 1) and len(w.listed_nodes()) == 1, (left, refused)
+    assert left.nexts == refused.nexts == ["next: poisson-prove where --spec old.toml"], (left, refused)
+    w.script_cluster()
+    found = w.run(*left.nexts[0].split()[2:])
+    assert found.code == 0 and w.listed_nodes() == [] and state(w) == "stopped", found
+
+
+@pytest.mark.parametrize("fault", ["its-log-is-a-folder", "it-is-not-there"])
+def test_a_launcher_that_cannot_start_leaves_no_file_open(w: CloudWorld, fault: str) -> None:
+    """The two pipes to the launcher are opened before it is started. A program that sweeps again
+    and again in one process would run out of descriptors."""
+    w.write_spec(table=cloud_table())
+    if fault == "its-log-is-a-folder":
+        (w.root / "ledger.launcher.log").mkdir()
+    else:
+        w.mp.setattr(cloud_module(), "_launcher_argv", lambda: [str(w.root / "no-such-program")])
+    assert w.sweep().code == 3  # what a first sweep opens once and keeps is open by now
+    before = open_files()
+    done = w.sweep()
+    assert done.code == 3 and "Traceback" not in done.err, done
+    assert open_files() - before == set(), (before, open_files())
+
+
+def open_files() -> set[int]:
+    held = set()
+    for number in range(256):
+        with contextlib.suppress(OSError):
+            os.fstat(number)
+            held.add(number)
+    return held
 
 
 def test_s3_the_sweep_after_finishes_the_leftover_and_says_its_line_was_already_closed(w: CloudWorld) -> None:

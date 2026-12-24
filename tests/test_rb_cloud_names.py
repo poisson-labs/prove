@@ -31,6 +31,7 @@ import ast
 import importlib.machinery
 import json
 import re
+import shlex
 import sys
 import tomllib
 import types
@@ -99,6 +100,22 @@ def pool() -> Any:
 def w(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pool: Pool) -> Any:
     with world(tmp_path, monkeypatch, pool) as made:
         yield made
+
+
+@pytest.mark.parametrize("typed", [("--dry-run",), ("--backend", "burla")], ids=["the-table", "the-option"])
+def test_the_move_from_burla_names_the_spec_typed_and_runs_as_printed(w: CloudWorld, typed: tuple[str, ...]) -> None:
+    """Of a spec that is not ``prove.toml``, the line names it: ``where`` reads ``prove.toml``
+    when it is told nothing, and there is none here."""
+    old = w.root / "old specs" / "old.toml"
+    old.parent.mkdir()
+    w.write_spec(table=BURLA_TABLE, name="burla").rename(old)
+    refused = w.run("sweep", "old specs/old.toml", *typed)
+    (line,) = refused.nexts
+    assert line == "next: poisson-prove where cloud --spec \"old specs/old.toml\"", refused
+    moved = w.run(*shlex.split(line)[2:], "--yes")
+    assert moved.code == 0, moved
+    held = tomllib.loads(old.read_text(encoding="utf-8"))
+    assert "cloud" in held and "burla" not in held, held
 
 
 def line_of(path: Path, text: str) -> int:
