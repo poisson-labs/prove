@@ -249,6 +249,10 @@ plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on local, $0
   and in a sweep paired with this one  0.200 at its worst base rate, 0.400 (paired test on shared seeds, McNemar, q 0.05 over 18 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)
 ```
 
+The worst base rate is the one from which the change you accept is caught least often; of several
+that tie, as they do in a design that catches it from every base rate, the one with the largest
+limit.
+
 The first of the two lines reads this sweep beside another one on separate seeds (Fisher's test);
 the second reads it beside the sweep you will pair with it on the same seeds (the paired test).
 The paired reading counts on no agreement between the two runs of a pair, so a pair that agrees

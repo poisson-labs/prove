@@ -90,6 +90,7 @@ def test_what_where_says_is_what_the_sweep_then_says(scene: Scene) -> None:
 
 def test_the_check_refuses_a_missing_package(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "modal", None)
+    monkeypatch.setitem(sys.modules, "modal.config", None)
     with pytest.raises(Exception) as refused:
         _where_checks.check_modal()
     assert str(refused.value) == NEEDS and list(refused.value.nexts) == [INSTALL]
