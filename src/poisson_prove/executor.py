@@ -12,6 +12,7 @@ This module mints the four manifest fields no other module owns: ``run_id``, ``r
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import logging
 import math
@@ -312,6 +313,8 @@ def plan(
         run_id = new_run_id(spec.target_id)
         salt = run_salt if run_salt is not None else new_run_salt()
 
+    # The pairs share the lists and tables inside a condition; whatever calls a rollout copies
+    # them in full first, one call at a time, so a plan does not hold a copy per rollout.
     by_hash = dict(zip(spec.cells(), spec.configs, strict=True))
     keys = wanted if wanted is not None else _all_keys(spec)
     pairs = tuple(
@@ -1669,7 +1672,9 @@ def _run_local_armed(
         for index, pair in enumerate(p.pairs):
             if _stop.pending():
                 raise KeyboardInterrupt
-            config = dict(pair.config)
+            # A full copy: a rollout may change the lists and tables in its config in place, and the
+            # pairs of a condition share them with each other, the spec and the stored rows.
+            config = copy.deepcopy(pair.config)
             call = (
                 None
                 if capture_spec is None
