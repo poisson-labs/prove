@@ -44,7 +44,7 @@ Compare two runs from Python, getting the result objects the command line prints
 - `resolve`: the id of the run a word names: `latest`, `previous`, `#1`, a name or an id.
 - `Comparison`: the result of `diff`: `verdict`, `sentence`, `method`, `method_chosen`, `rows`,
   `verdict_limit`, `fragility`, `peeking`, `errors_differ` and the rest of its JSON.
-- `CheckResult`: the result of `check`, with `passed` and `fail_on`.
+- `CheckResult`: the result of `check`, with `passed`, `fail_on` and `failed_for`, why it failed.
 - `RunInfo`: one run of `runs`, with `run_id` and `run_name`.
 - `Refusal`: what every function raises when it refuses; its text is the command line's sentence.
 

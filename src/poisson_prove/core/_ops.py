@@ -844,11 +844,20 @@ def _multi(
         ) from exc
 
 
-def _require_known_events(verb: str, events: Sequence[str] | None, *frames: pd.DataFrame) -> None:
+def _require_known_events(
+    verb: str,
+    events: Sequence[str] | None,
+    manifests: Sequence[RunManifest],
+    *frames: pd.DataFrame,
+) -> None:
+    """Refuse an event no episode ended in and no run declares. A declared outcome that no
+    episode ended in is known: its rate is 0, which is a result and not a typo."""
     if events is None:
         return
     present = competing_set(*frames)
-    missing = [str(e) for e in events if str(e) not in present]
+    # A [declare] table may name failures and successes without listing the outcomes.
+    known = {*present, *declared_events(*manifests), *outcomes_left_out((), manifests, ())}
+    missing = [str(e) for e in events if str(e) not in known]
     if missing:
         where = "either run" if len(frames) > 1 else "the run"
         raise UnknownEvent(
@@ -1001,7 +1010,7 @@ def _run_diffs(
     ma, mb = st.manifest(a), st.manifest(b)
     fa, fb = st.read(a, meta=False), st.read(b, meta=False)
     names, kinds = _split_events(events)
-    _require_known_events(verb, names, fa, fb)
+    _require_known_events(verb, names, (ma, mb), fa, fb)
     primary = _multi(fa, fb, ma, mb, events=names, method=method, q=q, verb=verb, kinds=kinds)
     if primary.n_tests == 0:
         raise refusal(
@@ -1322,6 +1331,29 @@ def set_option(typed: Sequence[str], option: str, value: str) -> list[str]:
     return [*words, option, value]
 
 
+#: How a check names the conditions it could not compare, by the cause ``coverage`` gives them.
+_LOST = {
+    "only_a": "only the first run has",
+    "only_b": "only the second run has",
+    "no_outcome_a": "with no outcome in the first run",
+    "no_outcome_b": "with no outcome in the second run",
+    "no_outcome_both": "with no outcome in either run",
+}
+
+
+def _lost_clauses(multi: MultiDiffResult) -> list[str]:
+    """Every condition with nothing to compare, named under its cause."""
+    by_cause: dict[str, list[str]] = {}
+    for row in multi.lost_conditions():
+        by_cause.setdefault(str(row["cause"]), []).append(condition_text(row["config"]))
+    return [
+        f"{_look.fmt_count(len(by_cause[cause]))} condition"
+        f"{'' if len(by_cause[cause]) == 1 else 's'} {words}: {', '.join(by_cause[cause])}"
+        for cause, words in _LOST.items()
+        if cause in by_cause
+    ]
+
+
 def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
     parts = []
     for event in multi.events:
@@ -1345,6 +1377,9 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
             if bad and condition not in failing:
                 failing.append(condition)
     tail = f"; failed in {', '.join(failing)}" if failing else ""
+    lost = _lost_clauses(multi)
+    if lost:
+        tail += f"; failed for {'; for '.join(lost)}"
     return f"{'; '.join(parts)}; fail on {fail_on}{tail}"
 
 
@@ -1362,7 +1397,8 @@ def check(
     _notes: list[str],
 ) -> CheckResult:
     """A gate over two runs: ``passed`` unless a condition counted as a change ``fail_on``
-    names (``worse``, ``any``, ``higher``, ``lower``) in one of ``events``."""
+    names (``worse``, ``any``, ``higher``, ``lower``) in one of ``events``, or a condition has
+    no outcome in one of the runs or in both, which fails whatever ``fail_on`` is."""
     store = _opened(store)
     idx = _index(store)
     run_a, run_b = _pair_of(idx, "check", a, b, _notes)
@@ -1395,13 +1431,15 @@ def check(
                     join([COMMAND, *_with_kind(typed, event, "failure")]),
                 ],
             )
-    passed = multi.check(fail_on=fail_on)
+    failed_for = multi.failed_for(fail_on)
+    passed = not failed_for
     word = "passed" if passed else "failed"
     sentence = _with_method(_check_sentence(multi, fail_on), multi.method)
     chosen = "default" if method is None else "named"
     payload = {
         "passed": passed,
         "fail_on": fail_on,
+        "failed_for": list(failed_for),
         **_method_first(multi.to_json(), multi.method, chosen),
         **_pair_notes(manifests),
         **_pair_facts(st, idx, run_a, run_b, manifests),
@@ -1485,7 +1523,7 @@ def run(
     fixed = _typed_fix(fix, (manifest,)) if fix else {}
     df = st.read(run_id, meta=False)
     named, _ = _split_events(events)
-    _require_known_events("report", named, df)
+    _require_known_events("report", named, (manifest,), df)
     inferred = named is None
     left_out: tuple[str, ...] = ()
     if named is None and declared_events(manifest):
@@ -1508,7 +1546,8 @@ def run(
     if at <= 0.0:
         shown = "the run's own" if horizon is None else str(horizon)
         raise refusal(f"--horizon must be above 0, got {shown}")
-    competing = list(competing_set(df))
+    # A declared outcome no episode ended in is reported at 0; it competes with nothing.
+    competing = list(dict.fromkeys([*competing_set(df), found[0]]))
     cells = cell_table(df, found[0], horizon=at, method="aj", events=competing)
     shares = _single_run_shares(df, cells, found, at)
     design = _recorded_design(manifest)

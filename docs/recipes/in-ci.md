@@ -2,8 +2,9 @@
 
 Make a change to the agent fail the build when it makes the agent fail more often. `check` is the
 gate: it compares the baseline run with the candidate over the events you name and exits 4 when a
-condition got worse, 0 when none did. This page gives every file a GitHub repository needs to gate
-its pull requests: a comment script and two workflows.
+condition counted as worse, or when a condition has no outcome in one of the runs, as when the
+change makes the agent crash there; otherwise it exits 0. This page gives every file a
+GitHub repository needs to gate its pull requests: a comment script and two workflows.
 
 <!-- docs-check: setup quickstart -->
 
@@ -22,7 +23,7 @@ failed  timeout: … worse, … safer in 9 conditions; fail on worse; failed in 
 ```
 
 Exit codes mean one thing each, so a CI step can tell them apart: 0 passed, 4 failed, 1 refused
-(nothing was compared, such as an event the runs do not have), 2 a wrong command line, 3 an
+(nothing was compared, such as an event neither run declares or holds), 2 a wrong command line, 3 an
 unexpected failure.
 
 ## A comment for the pull request
@@ -168,8 +169,10 @@ What the steps do:
   push to main makes a new one.
 
 Keep the spec, the target and the replicates the same on both sides, or the two runs will not
-have the same conditions to compare. A model key your agent needs goes in the CI's secrets, as for
-any test that calls the model.
+have the same conditions to compare. The gate fails on a condition only one run has, and names it,
+so a pull request that adds, renames or removes a condition fails until the baseline has the same
+ones: sweep both sides with the new spec in the pull request's own job. A
+model key your agent needs goes in the CI's secrets, as for any test that calls the model.
 
 ## What this does not tell you
 

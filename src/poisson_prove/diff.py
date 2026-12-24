@@ -183,6 +183,9 @@ _ROOT_RTOL = 4.0 * float(np.finfo(np.float64).eps)
 _CAUSES = ("only_a", "only_b", "no_outcome_both", "no_outcome_a", "no_outcome_b")
 _ONLY_A, _ONLY_B, _NO_OUTCOME_BOTH, _NO_OUTCOME_A, _NO_OUTCOME_B = _CAUSES
 
+#: Why a gate failed, the words of a check's ``failed_for``.
+FAILED_CHANGE, FAILED_NO_OUTCOME = "change", "no_outcome"
+
 SUMMARY_FIELDS = (
     "method",
     "seed_identity_match",
@@ -1538,11 +1541,34 @@ class MultiDiffResult:
             return None
         return "benjamini-yekutieli" if self.n_rejected else "bonferroni"
 
+    def lost_conditions(self) -> list[dict[str, Any]]:
+        """The conditions with nothing to compare, as their ``coverage`` rows: the ones only one
+        run has, and the ones with no outcome in one run or in both. Ordered as the plain table
+        orders conditions."""
+        from poisson_prove import _look
+
+        if self.coverage is None:
+            return []
+        lost = [r for r in self.coverage.to_dict(orient="records") if not r["comparable"]]
+        return sorted(lost, key=lambda r: (_look.axis_order(r["config"]), str(r["config_hash"])))
+
     def check(self, fail_on: str = "worse") -> bool:
-        """True if the diff passes, read over the rows that count for the verdict.
+        """True if the diff passes: no row that counts for the verdict changed the way
+        ``fail_on`` names, and every condition has an outcome in both runs.
         'worse': no condition worse in any event, which needs every event's kind (refused with
         ``DiffError`` otherwise, as the command line refuses it); 'any': nothing either way;
         'higher' / 'lower': no event's rate rose / fell."""
+        return not self.failed_for(fail_on)
+
+    def failed_for(self, fail_on: str = "worse") -> tuple[str, ...]:
+        """Why ``check`` fails, empty when it passes: ``change`` when a row that counts changed
+        the way ``fail_on`` names, ``no_outcome`` when a condition has nothing to compare, which
+        no ``fail_on`` turns off."""
+        changed = self._changed(fail_on)
+        lost = bool(self.lost_conditions())
+        return (*((FAILED_CHANGE,) if changed else ()), *((FAILED_NO_OUTCOME,) if lost else ()))
+
+    def _changed(self, fail_on: str) -> bool:
         if fail_on not in ("worse", "any", "higher", "lower"):
             raise DiffError(f"fail_on must be 'worse', 'any', 'higher' or 'lower', got {fail_on!r}")
         unknown = [e for e in self.events if self.by_event[e].kind is None]
@@ -1559,10 +1585,10 @@ class MultiDiffResult:
                 if direction == _verdict.UNCHANGED or (counted is not None and not counted):
                     continue
                 if fail_on == "any" or fail_on == direction:
-                    return False
+                    return True
                 if fail_on == "worse" and _verdict.judged(direction, ev.kind) == "worse":
-                    return False
-        return True
+                    return True
+        return False
 
 
 def _outcome_counts(a: pd.DataFrame, b: pd.DataFrame) -> dict[str, int]:

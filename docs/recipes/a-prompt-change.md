@@ -81,8 +81,8 @@ seeds are shared.
 
 ## The gate
 
-`check` reads the events you name and exits 4 if any condition got worse, so a script or a CI job
-stops on it. Here it passes:
+`check` reads the events you name and exits 4 if any condition got worse, or has no outcome in one
+of the runs, so a script or a CI job stops on it. Here it passes:
 
 <!-- docs-check: run -->
 ```console
