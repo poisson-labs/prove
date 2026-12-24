@@ -183,6 +183,9 @@ _ROOT_RTOL = 4.0 * float(np.finfo(np.float64).eps)
 _CAUSES = ("only_a", "only_b", "no_outcome_both", "no_outcome_a", "no_outcome_b")
 _ONLY_A, _ONLY_B, _NO_OUTCOME_BOTH, _NO_OUTCOME_A, _NO_OUTCOME_B = _CAUSES
 
+#: Why a gate failed, the words of a check's ``failed_for``.
+FAILED_CHANGE, FAILED_NO_OUTCOME = "change", "no_outcome"
+
 SUMMARY_FIELDS = (
     "method",
     "seed_identity_match",
@@ -1184,6 +1187,8 @@ class MultiDiffResult:
     #: the shorter, and an episode that reached it counts as still running there in both runs.
     horizon_a: float | None = None
     horizon_b: float | None = None
+    #: Whether the first run is partial: a condition it does not hold may be one it never reached.
+    partial_a: bool = False
     #: The fragility search, run the first time the fragility is read, so a caller that
     #: reads only the word never pays for it.
     fragility_search: Callable[[], _verdict.Fragility] | None = field(default=None, repr=False)
@@ -1538,11 +1543,49 @@ class MultiDiffResult:
             return None
         return "benjamini-yekutieli" if self.n_rejected else "bonferroni"
 
+    def _not_compared(self) -> list[dict[str, Any]]:
+        """The conditions with nothing to compare, as their ``coverage`` rows, ordered as the
+        plain table orders conditions."""
+        from poisson_prove import _look
+
+        if self.coverage is None:
+            return []
+        rows = [r for r in self.coverage.to_dict(orient="records") if not r["comparable"]]
+        return sorted(rows, key=lambda r: (_look.axis_order(r["config"]), str(r["config_hash"])))
+
+    def _added(self, row: Mapping[str, Any]) -> bool:
+        return (
+            row["cause"] == _ONLY_B and row["no_outcome_b"] < row["rows_b"] and not self.partial_a
+        )
+
+    def new_conditions(self) -> list[dict[str, Any]]:
+        """The conditions the second run adds to a complete first run and has an outcome in, as
+        their ``coverage`` rows. They are compared with nothing and fail no gate."""
+        return [row for row in self._not_compared() if self._added(row)]
+
+    def lost_conditions(self) -> list[dict[str, Any]]:
+        """The conditions a gate fails on for having nothing to compare, as their ``coverage``
+        rows: every one but ``new_conditions``. A condition only the second run has is one of
+        them when no episode of it has an outcome, or when the first run is partial."""
+        return [row for row in self._not_compared() if not self._added(row)]
+
     def check(self, fail_on: str = "worse") -> bool:
-        """True if the diff passes, read over the rows that count for the verdict.
+        """True if the diff passes: no row that counts for the verdict changed the way
+        ``fail_on`` names, and there is no ``lost_conditions``.
         'worse': no condition worse in any event, which needs every event's kind (refused with
         ``DiffError`` otherwise, as the command line refuses it); 'any': nothing either way;
         'higher' / 'lower': no event's rate rose / fell."""
+        return not self.failed_for(fail_on)
+
+    def failed_for(self, fail_on: str = "worse") -> tuple[str, ...]:
+        """Why ``check`` fails, empty when it passes: ``change`` when a row that counts changed
+        the way ``fail_on`` names, ``no_outcome`` when there are ``lost_conditions``, which no
+        ``fail_on`` turns off."""
+        changed = self._changed(fail_on)
+        lost = bool(self.lost_conditions())
+        return (*((FAILED_CHANGE,) if changed else ()), *((FAILED_NO_OUTCOME,) if lost else ()))
+
+    def _changed(self, fail_on: str) -> bool:
         if fail_on not in ("worse", "any", "higher", "lower"):
             raise DiffError(f"fail_on must be 'worse', 'any', 'higher' or 'lower', got {fail_on!r}")
         unknown = [e for e in self.events if self.by_event[e].kind is None]
@@ -1559,10 +1602,10 @@ class MultiDiffResult:
                 if direction == _verdict.UNCHANGED or (counted is not None and not counted):
                     continue
                 if fail_on == "any" or fail_on == direction:
-                    return False
+                    return True
                 if fail_on == "worse" and _verdict.judged(direction, ev.kind) == "worse":
-                    return False
-        return True
+                    return True
+        return False
 
 
 def _outcome_counts(a: pd.DataFrame, b: pd.DataFrame) -> dict[str, int]:
@@ -2578,6 +2621,7 @@ def multi_diff(
         errors_differ=tuple(errors_differ),
         horizon_a=float(horizon_a) if reached else None,
         horizon_b=float(horizon_b) if reached else None,
+        partial_a=manifest_a is not None and manifest_a.status == "partial",
         fragility_search=search,
     )
 

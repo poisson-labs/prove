@@ -415,6 +415,13 @@ class CheckResult(Comparison):
     def fail_on(self) -> str:
         return str(self.payload["fail_on"])
 
+    @property
+    def failed_for(self) -> tuple[str, ...]:
+        """Why it failed, empty when it passed: ``change``, a condition counted as a change
+        ``fail_on`` names; ``no_outcome``, a condition has no outcome in one of the runs or in
+        both."""
+        return tuple(self.payload["failed_for"])
+
 
 @dataclass(frozen=True, eq=False)
 class ArtifactRef:

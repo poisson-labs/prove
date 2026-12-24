@@ -293,7 +293,8 @@ at once are one artifact.
 
 The result object as the core computed it: the same document `diff --json` (or `check --json`)
 prints, under the format's schema. Its first keys are `schema`, `verdict` and `sentence`; its last
-is `next`, the commands to run next. A check carries `passed` and `fail_on` as well, and no tree.
+is `next`, the commands to run next. A check carries `passed`,
+`fail_on` and `failed_for` as well, and no tree.
 
 #### The comparison's top level
 
@@ -380,8 +381,9 @@ The tree holds `root`, `grouping`, `fault_lines`, `leaves`, `bound` and `agreeme
 
 #### A check: `check.json`
 
-A check carries the comparison's top level and `by_event` with `passed` (whether the gate passed)
-and `fail_on` (`worse`, `any`, `higher` or `lower`), and neither `omnibus` nor `tree`.
+A check carries the comparison's top level and `by_event` with `passed` (whether the gate passed),
+`fail_on` (`worse`, `any`, `higher` or `lower`) and, from 0.7.5, `failed_for` (why it failed, empty
+when it passed: `change`, `no_outcome`), and neither `omnibus` nor `tree`.
 
 ### An attribution: `attribution.json` (`poisson-prove.attribution/1`)
 

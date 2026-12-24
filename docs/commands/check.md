@@ -4,6 +4,13 @@ The comparison `diff` makes, as a gate: it reads the events you name and exits 0
 comparison passes and 4 when it fails, so a pipeline can stop on a change for the worse. It never
 infers its events: a gate whose meaning changed when a new outcome appeared would not be a gate.
 
+The gate also fails when a condition is lost: its episodes all errored in one of the runs or in
+both, or only the first run has it. There is nothing to compare there, so a change that stops the
+agent from running at all would otherwise pass. A condition only the second
+run has, with an outcome in at least one episode, is not lost: the first line names it as not
+compared, and the gate can pass. It does count as lost when the first run is partial, because that
+run may have stopped before it reached the condition.
+
 <!-- docs-check: setup quickstart -->
 
 ## Help
@@ -64,13 +71,16 @@ examples:
   `latest`.
 - `--event NAME` is required: each outcome the gate reads, once per event. Without it `check` is
   refused and lists the events the runs carry. When the runs do not declare whether an event is a
-  failure or a success, the name can say it: `--event timeout:failure`.
+  failure or a success, the name can say it: `--event timeout:failure`. An outcome either run
+  declares can be named though no episode ended in it: its rate is 0, and two runs without that
+  failure pass.
 - `--fail-on` says what fails the gate. `worse` (the default) fails on any condition that got
   worse, which needs each event's kind (its `[declare]` table says which outcomes are failures and
   which successes); `any` fails on any change either way; `higher` and `lower` fail on a rate that
   rose or fell, whatever the event's kind. The gate reads the same changes the verdict word does,
   those that hold at the family-wise level: a condition flagged only at the false discovery rate is
-  counted on the first line and does not fail the gate.
+  counted on the first line and does not fail the gate. No value of `--fail-on` lets a lost
+  condition pass.
 - `--method` and `--q Q` are `diff`'s: the per-condition test (the paired one by default for runs
   paired at sweep time) and the false discovery rate of the flags, 0.05 by default.
 - Under `--method logrank_bh` the gate's level is approximate when the two runs differ much in
@@ -88,9 +98,11 @@ examples:
   cases with censoring before the horizon were not tried.
   [What the statistics claim](../concepts/what-the-statistics-claim.md) gives the measurement.
 - `--json` prints the verdict and the comparison as one JSON document, `poisson-prove.check/1`,
-  with `passed` and `fail_on` beside the comparison's own keys. Like `diff --json` it names the
-  two runs it compared, `runs` by id and `run_names` by name, each with `a` for the baseline and
-  `b` for the candidate, and gives what each was priced at, `cost`: each side is the `cost` that
+  with `passed`, `fail_on` and `failed_for` beside the comparison's own keys. `failed_for` lists
+  why the gate failed: `change`, a condition counted as a change `--fail-on` names; `no_outcome`, a
+  condition is lost, with its `cause` in `coverage`. It is empty when the gate passed.
+  Like `diff --json` it names the two runs it compared, `runs` by id and `run_names` by name, each
+  with `a` for the baseline and `b` for the candidate, and gives what each was priced at, `cost`: each side is the `cost` that
   run's entry in `runs --json` gives, or null for a run that recorded no price. Whether the gate
   passes never reads a price. A check saved before 0.6.0 has none of the three. The keys a tool
   may rely on are in [What stays the same](../stability.md).
@@ -138,6 +150,21 @@ $ poisson-prove check --event timeout --fail-on any --json  # exits 4
 }
 ```
 
+When a condition cannot be compared, the first line names it and says why. Here is the first line
+of a check whose second run errored in every episode of two conditions:
+
+<!-- docs-check: skip: needs a target that raises in two conditions -->
+```text
+failed  violated: 0 worse, 0 safer in 7 conditions; fail on worse; failed for 2 conditions with no outcome in the second run: task_id refund · tool_fail_rate 0.3, task_id refund · tool_fail_rate 0.55 (paired test on shared seeds)
+```
+
+The reasons are `with no outcome in` the first run, the second run or either run, `only the first
+run has`, and `only the second run has while the first run is partial`. `poisson-prove inspect`
+lists the errors of a run.
+
+A condition the second run adds is named at the end of the line, after `not compared, which does not
+fail the gate`, whether the gate passed or failed. It is compared once a first run has it too.
+
 With no event, the gate is refused and lists what it could read:
 
 <!-- docs-check: run -->
@@ -150,12 +177,12 @@ error: check requires --event NAME, which was not given; a gate whose meaning ch
 ## Exit codes
 
 - `0`: the gate passed.
-- `1`: refused, and nothing was compared: no `--event`, an event neither run has, `--fail-on
-  worse` on an event whose kind neither the runs nor the command line give, or any refusal of
-  `diff`.
+- `1`: refused, and nothing was compared: no `--event`, an event neither run declares or
+  holds, no condition with an outcome in both runs, `--fail-on worse` on an event whose kind
+  neither the runs nor the command line give, or any refusal of `diff`.
 - `2`: the command line is wrong.
 - `3`: an unexpected failure; `--debug` prints its traceback.
-- `4`: the gate failed: a condition changed the way `--fail-on` names.
+- `4`: the gate failed: a condition changed the way `--fail-on` names, or a condition is lost.
 - `130`: interrupted with Ctrl-C.
 
 ## What it writes

@@ -148,8 +148,9 @@ When an event's kind is not declared, the words say only which way the rates wen
 - `lower`: at least one fell, and none rose.
 - `mixed`: some rose and some fell.
 
-`check` adds its own two words, `passed` and `failed`, from the rule `--fail-on` gives; the
-comparison's word is on its `comparison` line.
+`check` adds its own two words, `passed` and `failed`, from the rule `--fail-on` gives; it also
+fails when a condition's episodes all errored in one of the runs, or when the second run lacks a
+condition of the first. The comparison's word is on its `comparison` line.
 
 ## What Prove never claims
 
@@ -159,7 +160,9 @@ comparison's word is on its `comparison` line.
 - **Conditions you did not sweep.** A verdict is about the conditions in the grid. Nothing is
   said about a task, a rate or a model that was not an axis value.
 - **Cells it did not run.** A condition that one run has and the other lacks is listed in the
-  coverage and compared with nothing.
+  coverage and compared with nothing. `check` fails on one the second run lacks; one the second run
+  adds it names as not compared, and fails on only when none of its episodes has an outcome or the
+  first run is partial.
 - **What an outcome means.** Prove counts labels; whether `crashed` meant your agent or your
   provider is decided by your rollout. [Defining outcomes](../defining-outcomes.md) is about
   exactly this.

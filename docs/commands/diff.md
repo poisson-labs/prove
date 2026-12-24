@@ -263,7 +263,8 @@ $ poisson-prove diff --json
 - `0`: the comparison was printed, whatever it says: `too small to tell` and
   `no significant change` are results too.
 - `1`: refused, and nothing was compared: a run the store does not have, two runs that declare
-  different outcomes, an event neither run has, no condition with an outcome in both runs, or a
+  different outcomes, an event neither run declares or holds, no condition with an outcome in
+  both runs, or a
   condition that ran several cases. A partial run is compared over the conditions it has. A run in
   which every episode errored has nothing to compare: `diff` names it, in plain words, and its
   `next:` line is `inspect` of that run's commonest error with `--limit 3`.

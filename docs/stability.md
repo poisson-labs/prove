@@ -57,6 +57,14 @@ two new keys `horizon_a` and `horizon_b`. A reader that recounts a cell's `n01` 
 comparison of two runs with one horizon is unchanged.
 A check of the same two runs follows the comparison in both cases.
 
+From 0.7.5 a check fails, and exits 4, when a condition's episodes all errored in one of the runs or
+in both, when only the first run has a condition, or when only the second run has one and the first
+is partial, where 0.7.4's compared the other conditions and could pass; its `failed_for` holds
+`no_outcome`, and `fail_on` does not change it. A condition the second run adds to a complete first
+run, with an outcome in at least one episode, does not fail it. And an event that a run declares and
+no episode ended in is compared, at a rate of 0, where 0.7.4 refused it with exit 1. The comparison
+itself is unchanged in both cases.
+
 ## The named keys
 
 How to read the tables. A type is JSON's. "Number or null" means null where Prove has no value,
@@ -157,6 +165,7 @@ Printed by `poisson-prove check --json`.
 | `sentence` | string | always |
 | `passed` | true or false | always |
 | `fail_on` | one of `worse`, `any`, `higher`, `lower` | always |
+| `failed_for` | list of strings: why the gate failed, `change` for a condition that counted as a change `fail_on` names and `no_outcome` for a condition whose episodes all errored in one of the runs or in both, that only the first run has, or that only the second run has while the first is partial; empty when it passed. The list may gain a word within `/1` | always; from 0.7.5 |
 | every `poisson-prove.diff/1` key above but `left_out` and `conversations` | as in `poisson-prove.diff/1` | as in `poisson-prove.diff/1` |
 
 ### `poisson-prove.sweep/1`
