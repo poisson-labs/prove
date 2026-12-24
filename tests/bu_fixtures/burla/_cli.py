@@ -109,6 +109,9 @@ def _scripted_error(key: str) -> None:
 def _status() -> dict[str, Any]:
     _cluster.seed_preexisting()
     _scripted_error("status_fails")
+    if _cluster.script().get("status_hangs"):
+        while any(node["status"] == "BOOTING" for node in _cluster.snapshot()["nodes"]):
+            time.sleep(0.1)
     with _cluster.locked() as state:
         return _cluster.status_document(state)
 
@@ -157,6 +160,7 @@ def _vcpu_limit(have: int, need: int, quota: int) -> str:
 def _start() -> dict[str, Any]:
     _cluster.seed_preexisting()
     script = _cluster.script()
+    time.sleep(float(script.get("launch_s", 0) or 0))
     fails = script.get("start_fails_after")
     with _cluster.locked() as state:
         wanted = int(state["settings"].get("quantity", 0) or 0)

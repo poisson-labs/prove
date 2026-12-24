@@ -78,6 +78,7 @@ from poisson_prove.executor import (
 from poisson_prove.executor_modal import (
     FIRST_BATCH_ERRORED,
     Job,
+    Mapper,
     ModalOptions,
     Result,
     _capture_payload,
@@ -155,6 +156,14 @@ class CloudSpendStop(CloudBackendError):
 
     #: What the sweep's document says stopped it: a limit the sweep file set, not an error.
     stopped_by = "stop_cost"
+
+
+class CloudLedgerError(CloudBackendError):
+    """The spend ledger cannot be read, or written to: ``what`` is which of the two."""
+
+    def __init__(self, message: str, *, what: str = "read") -> None:
+        super().__init__(message)
+        self.what = what
 
 
 class CloudStartError(CloudBackendError):
@@ -442,20 +451,30 @@ class _Ledger:
         self.path = Path(path)
 
     def entries(self) -> list[dict[str, Any]]:
-        if not self.path.exists():
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except (FileNotFoundError, NotADirectoryError):
             return []
+        except UnicodeDecodeError as exc:
+            raise CloudLedgerError(
+                f"ledger {self.path} cannot be read: it is not UTF-8 text"
+            ) from exc
+        except OSError as exc:
+            raise CloudLedgerError(
+                f"ledger {self.path} cannot be read: {exc.strerror or exc}"
+            ) from exc
         out = []
-        for number, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
+        for number, line in enumerate(text.splitlines(), 1):
             if not line.strip():
                 continue
             try:
                 entry = json.loads(line)
             except ValueError as exc:
-                raise CloudBackendError(
+                raise CloudLedgerError(
                     f"ledger {self.path} line {number} is not JSON: {exc}"
                 ) from exc
             if not isinstance(entry, dict):
-                raise CloudBackendError(f"ledger {self.path} line {number} is not an object")
+                raise CloudLedgerError(f"ledger {self.path} line {number} is not an object")
             out.append(entry)
         return out
 
@@ -1569,19 +1588,34 @@ class _Software:
         except OSError:
             pass
 
-    def _run(self, argv: list[str], *, kill_on_interrupt: bool, timeout: float | None) -> str:
+    def _run(
+        self,
+        argv: list[str],
+        *,
+        kill_on_interrupt: bool,
+        timeout: float | None,
+        tick: Callable[[], None] | None = None,
+    ) -> str:
+        """One command of the cluster software, until it ends: its output. Every command goes
+        through here.
+
+        ``tick`` is called as the command is waited for, about ten times a second, and may raise
+        to end the wait. Whatever is raised here ends the command and its whole session, a
+        caller's own exception from a signal handler included. With ``kill_on_interrupt`` False
+        (the cluster's stop, which must not be cut short) only the time limit ends it."""
         self.log.parent.mkdir(parents=True, exist_ok=True)
-        with self.log.open("ab") as log:
-            proc = _session.start(
-                argv,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=log,
-                env=self.env(),
-            )
         out = b""
-        until = None if timeout is None else time.time() + timeout
+        proc: subprocess.Popen[bytes] | None = None
         try:
+            with self.log.open("ab") as log:
+                proc = _session.start(
+                    argv,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=log,
+                    env=self.env(),
+                )
+            until = None if timeout is None else time.time() + timeout
             assert proc.stdout is not None
             while True:
                 ready, _, _ = select.select([proc.stdout], [], [], 0.1)
@@ -1595,13 +1629,15 @@ class _Software:
                     raise _SoftwareError("TIMEOUT", f"{' '.join(argv[-3:])} did not answer")
                 if self.asked_to_stop():
                     raise KeyboardInterrupt
+                if tick is not None:
+                    tick()
             proc.wait()
-        except KeyboardInterrupt:
-            if kill_on_interrupt:
+        except BaseException:
+            if proc is not None and kill_on_interrupt:
                 _killpg(proc)
             raise
         finally:
-            if proc.stdout is not None:
+            if proc is not None and proc.stdout is not None:
                 proc.stdout.close()
         text = out.decode("utf-8", "replace")
         self.note(text)
@@ -1634,16 +1670,11 @@ class _Software:
         data = doc.get("data")
         return data if isinstance(data, dict) else {}
 
-    def start_cli(self, url: str, *args: str) -> subprocess.Popen[bytes]:
-        self.log.parent.mkdir(parents=True, exist_ok=True)
-        with self.log.open("ab") as log:
-            return _session.start(
-                [*_cli_argv(), "--head", url, *args],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=log,
-                env=self.env(),
-            )
+    def start_cluster(self, url: str, tick: Callable[[], None]) -> dict[str, Any]:
+        """``cluster start``, which answers when every node is ready: its whole answer, an error
+        included. It has no time limit of its own; ``tick`` holds the sweep's spend to its stop."""
+        argv = [*_cli_argv(), "--head", url, "cluster", "start"]
+        return _last_json(self._run(argv, kill_on_interrupt=True, timeout=None, tick=tick)) or {}
 
 
 def _listed(status: Mapping[str, Any]) -> int:
@@ -2065,6 +2096,52 @@ def _region_of(found: Mapping[str, Any], opened: Mapping[str, Any] | None, fallb
     return str(found.get("region") or (opened or {}).get("region") or fallback)
 
 
+def _close_lost(found: Mapping[str, Any]) -> float | None:
+    """Close the ledger line of a sweep that died ``lost``, at an upper bound: the charge, or
+    None when its line was closed already or was never opened."""
+    run_id = str(found.get("run_id"))
+    ledger = _Ledger(Path(str(found.get("ledger"))))
+    opened = ledger.opened(run_id)
+    if opened is None or run_id not in ledger.unclosed():
+        return None
+    since = float(opened.get("start") or found.get("started_at") or time.time())
+    last_alive = float(found.get("last_alive") or since)
+    minutes = (
+        (last_alive - since) / 60
+        + _bound_minutes(float(opened.get("idle_minutes", 5.0)))
+        + float(opened.get("boot_minutes", 5.0))
+    )
+    rate = int(opened.get("nodes", 1)) * float(opened.get("usd_per_node_hour", 0.0))
+    charge = rate * minutes / 60
+    try:
+        ledger.close(run_id=run_id, end=time.time(), charge=charge, ended="lost")
+    except OSError as exc:
+        raise CloudLedgerError(
+            f"ledger {ledger.path} cannot be written: {exc.strerror or exc}", what="written"
+        ) from exc
+    return charge
+
+
+def _charge_unsure(exc: CloudLedgerError, run_name: str) -> CloudLedgerError:
+    """The ledger's own trouble, and what it means for the sweep whose nodes were stopped."""
+    return CloudLedgerError(
+        f'{exc}; Prove stopped the nodes of the sweep of "{run_name}" but could not make sure '
+        "its charge is in that file; mend it, then run poisson-prove where",
+        what=exc.what,
+    )
+
+
+def _record_failed_restart(software: _Software, record: Record) -> None:
+    """A coordinator start that failed or was interrupted may have begun one all the same. None
+    was running for this account just before, so it is Prove's own: the record names it, and the
+    next ``where`` or cloud sweep stops it, and the nodes through it."""
+    with contextlib.suppress(_SoftwareError):
+        left = software.head("find", software.provider, software.account)
+        pid = left.get("pid")
+        if left.get("alive") and isinstance(pid, int):
+            record.update(coordinator=_coordinator(str(left.get("url")), pid))
+
+
 def _finish_leftover(
     found: Mapping[str, Any],
     software: _Software,
@@ -2074,11 +2151,15 @@ def _finish_leftover(
 ) -> None:
     """A record not ``stopped`` is a sweep that died. Stop its nodes and its coordinator, close
     its ledger line ``lost`` at an upper bound, and say so once. When the stop cannot be
-    confirmed the record is left as it is, and the sweep that found it is refused."""
+    confirmed the record is left as it is, and the sweep that found it is refused.
+
+    The nodes come first: a ledger that cannot be read or written is raised only once they are
+    stopped, and the record then says the ledger is still to be seen to."""
     name = _prices_cloud.NAMES.get(software.provider, software.provider)
     run_id = str(found.get("run_id"))
-    ledger = _Ledger(Path(str(found.get("ledger"))))
-    opened = ledger.opened(run_id)
+    opened: dict[str, Any] | None = None
+    with contextlib.suppress(CloudLedgerError):  # raised again below, the nodes stopped
+        opened = _Ledger(Path(str(found.get("ledger")))).opened(run_id)
     region = _region_of(found, opened, software.region)
     recorded = found.get("coordinator")
     pid = recorded.get("pid") if isinstance(recorded, Mapping) else None
@@ -2094,7 +2175,11 @@ def _finish_leftover(
             raise _foreign(name, head.get("pid"))
         else:
             # Its coordinator is gone: one is started only to ask what is listed, and stop it.
-            started = software.head("start", software.provider, software.account)
+            try:
+                started = software.head("start", software.provider, software.account)
+            except BaseException:
+                _record_failed_restart(software, record)
+                raise
             url, pid = str(started["url"]), int(started["pid"])
             record.update(coordinator=_coordinator(url, pid))
             confirmed, listed = True, _listed(software.cli(url, "cluster", "status"))
@@ -2112,20 +2197,19 @@ def _finish_leftover(
     # What the software missed: the window is open, since the sweep never stopped.
     _last_window(found, software, region, name_of, on_cluster, until=None)
     since = float((opened or {}).get("start") or found.get("started_at") or began)
-    if opened is not None and run_id in ledger.unclosed():
-        last_alive = float(found.get("last_alive") or since)
-        minutes = (
-            (last_alive - since) / 60
-            + _bound_minutes(float(opened.get("idle_minutes", 5.0)))
-            + float(opened.get("boot_minutes", 5.0))
-        )
-        rate = int(opened.get("nodes", 1)) * float(opened.get("usd_per_node_hour", 0.0))
-        charge = rate * minutes / 60
-        ledger.close(run_id=run_id, end=time.time(), charge=charge, ended="lost")
-        spent = f"charged {_look.fmt_dollars(charge)} to the ledger as an upper bound"
+    trouble: CloudLedgerError | None = None
+    try:
+        charge = _close_lost(found)
+    except CloudLedgerError as exc:
+        trouble = exc
+        spent = f"its ledger could not be {exc.what}"
     else:
-        spent = "its ledger line was closed when it ended"
-    record.update(state="stopped", stopped_at=time.time())
+        spent = (
+            "its ledger line was closed when it ended"
+            if charge is None
+            else f"charged {_look.fmt_dollars(charge)} to the ledger as an upper bound"
+        )
+    record.update(state="stopped", stopped_at=time.time(), ledger_unsure=trouble is not None)
     up_since = datetime.fromtimestamp(since, UTC).strftime("%H:%MZ")
     _tell(
         on_cluster,
@@ -2135,6 +2219,33 @@ def _finish_leftover(
             f"Prove stopped it (up since {up_since}, {spent})",
         },
     )
+    if trouble is not None:
+        raise _charge_unsure(trouble, name_of(run_id)) from trouble
+
+
+def _see_to_ledger(
+    found: Mapping[str, Any],
+    record: Record,
+    name_of: Callable[[str], str],
+    on_cluster: Callable[[dict[str, Any]], None] | None,
+) -> None:
+    """The ledger of a sweep whose nodes were stopped while the file could not be read or
+    written: its line is closed now, where it was left open. Raises while it still cannot be."""
+    run_name = name_of(str(found.get("run_id")))
+    try:
+        charge = _close_lost(found)
+    except CloudLedgerError as exc:
+        raise _charge_unsure(exc, run_name) from exc
+    record.update(ledger_unsure=False)
+    if charge is not None:
+        _tell(
+            on_cluster,
+            {
+                "phase": "note",
+                "sentence": f'the sweep of "{run_name}" was charged '
+                f"{_look.fmt_dollars(charge)} to the ledger as an upper bound",
+            },
+        )
 
 
 def _what_was_left(
@@ -2145,13 +2256,16 @@ def _what_was_left(
     on_cluster: Callable[[dict[str, Any]], None] | None,
 ) -> None:
     """The last record of this account: a sweep that died is finished; a stopped one has
-    its window read again, for a node the software never listed."""
+    its window read again, for a node the software never listed, and its ledger, where that
+    could not be seen to when the nodes were stopped."""
     if found.get("state") != "stopped":
         _finish_leftover(found, software, record, name_of, on_cluster)
         return
     region = _region_of(found, None, software.region)
     end = found.get("stopped_at") or found.get("last_alive")
     _last_window(found, software, region, name_of, on_cluster, until=float(end) if end else None)
+    if found.get("ledger_unsure"):
+        _see_to_ledger(found, record, name_of, on_cluster)
 
 
 def finish_what_was_left(
@@ -2178,15 +2292,36 @@ def finish_what_was_left(
     _what_was_left(found, software, record, name_of, on_cluster)
 
 
+def _hold_stop(run_id: str, options: CloudOptions, deadline: float) -> None:
+    """Raise the spend stop once its deadline has passed."""
+    if time.time() >= deadline:
+        raise CloudSpendStop(
+            f"run {run_id!r}: the stop fired at {_look.fmt_dollars(options.stop_cost)}"
+        )
+
+
+def _stopped_before(stop: CloudSpendStop) -> Mapper:
+    """The mapper of a run whose spend stop came before its first batch: the run is stored with
+    no row, so ``--resume`` continues it, and the stop goes on as it came."""
+
+    def mapper(batches: Any) -> Any:
+        raise stop
+
+    return mapper
+
+
 def _start_nodes(
     software: _Software,
     url: str,
     options: CloudOptions,
+    run_id: str,
     booted_at: float,
+    deadline: float,
     on_cluster: Callable[[dict[str, Any]], None] | None,
 ) -> dict[str, Any]:
     """``cluster start``, which answers when every node is ready, with the starting line's
-    count asked of the status every ``_STATUS_S`` meanwhile. Returns the software's answer."""
+    count asked of the status every ``_STATUS_S`` meanwhile. Returns the software's answer.
+    Booting nodes are billed, so a start still waiting at ``deadline`` raises the spend stop."""
 
     def starting(ready: int) -> None:
         _tell(
@@ -2201,37 +2336,23 @@ def _start_nodes(
             },
         )
 
-    starting(0)
-    proc = software.start_cli(url, "cluster", "start")
-    out = b""
     asked = time.time()
-    try:
-        assert proc.stdout is not None
-        while True:
-            ready, _, _ = select.select([proc.stdout], [], [], 0.1)
-            if ready:
-                chunk = os.read(proc.stdout.fileno(), 1 << 16)
-                if not chunk:
-                    break
-                out += chunk
-            if software.asked_to_stop():
-                raise KeyboardInterrupt  # the booting nodes are stopped by the stop that follows
-            if time.time() - asked >= _STATUS_S:
-                asked = time.time()
-                with contextlib.suppress(_SoftwareError):
-                    counts = software.cli(url, "cluster", "status", timeout=60).get("node_counts")
-                    if isinstance(counts, Mapping):
-                        starting(int(counts.get("ready", 0)) + int(counts.get("running", 0)))
-        proc.wait()
-    except BaseException:
-        _killpg(proc)
-        raise
-    finally:
-        if proc.stdout is not None:
-            proc.stdout.close()
-    text = out.decode("utf-8", "replace")
-    software.note(text)
-    return _last_json(text) or {}
+
+    def tick() -> None:
+        nonlocal asked
+        _hold_stop(run_id, options, deadline)
+        if time.time() - asked < _STATUS_S:
+            return
+        asked = time.time()
+        # A status that does not answer is given up at the deadline, not after it.
+        limit = max(0.1, min(60.0, deadline - asked))
+        with contextlib.suppress(_SoftwareError):
+            counts = software.cli(url, "cluster", "status", timeout=limit).get("node_counts")
+            if isinstance(counts, Mapping):
+                starting(int(counts.get("ready", 0)) + int(counts.get("running", 0)))
+
+    starting(0)
+    return software.start_cluster(url, tick)
 
 
 def run_cloud(
@@ -2389,13 +2510,28 @@ def run_cloud(
                     software.cli(life.url, "settings", "update", *shape)
                 except _SoftwareError as exc:
                     raise worded(exc) from None
-                # The nodes: from here some may be up, and billed.
-                life.booted_at = time.time()
-                life.any_node = True
-                life.started = options.nodes
-                # From here the window of the sweep's own nodes is open.
-                record.update(booted_at=life.booted_at)
-                answer = _start_nodes(software, life.url, options, life.booted_at, on_cluster)
+                # The nodes: from here some may be up, and billed. With the spend at its stop
+                # already none is asked for.
+                early: CloudSpendStop | None = None
+                answer: dict[str, Any] = {"ok": True}
+                try:
+                    _hold_stop(p.run_id, options, deadline)
+                    life.booted_at = time.time()
+                    life.any_node = True
+                    life.started = options.nodes
+                    # From here the window of the sweep's own nodes is open.
+                    record.update(booted_at=life.booted_at)
+                    answer = _start_nodes(
+                        software,
+                        life.url,
+                        options,
+                        p.run_id,
+                        life.booted_at,
+                        deadline,
+                        on_cluster,
+                    )
+                except CloudSpendStop as exc:
+                    early = exc
                 if not answer.get("ok"):
                     error = answer.get("error")
                     error = error if isinstance(error, Mapping) else {}
@@ -2409,28 +2545,33 @@ def run_cloud(
                         ),
                         started=life.any_node,
                     )
-                record.update(state="running", last_alive=time.time())
-                _tell(
-                    on_cluster,
-                    {
-                        "phase": "ready",
-                        "nodes": options.nodes,
-                        "vcpus": options.nodes * resolved.vcpus,
-                        "seconds": time.time() - life.booted_at,
-                    },
-                )
-                # The job, at the coordinator Prove started.
-                mapper = _CloudMapper(
-                    p,
-                    import_path,
-                    options,
-                    resolved,
-                    bundle,
-                    deadline,
-                    life.url,
-                    record.log_path,
-                    cancel,
-                )
+                mapper: Mapper
+                if early is not None:
+                    mapper = _stopped_before(early)
+                else:
+                    assert life.booted_at is not None
+                    record.update(state="running", last_alive=time.time())
+                    _tell(
+                        on_cluster,
+                        {
+                            "phase": "ready",
+                            "nodes": options.nodes,
+                            "vcpus": options.nodes * resolved.vcpus,
+                            "seconds": time.time() - life.booted_at,
+                        },
+                    )
+                    # The job, at the coordinator Prove started.
+                    mapper = _CloudMapper(
+                        p,
+                        import_path,
+                        options,
+                        resolved,
+                        bundle,
+                        deadline,
+                        life.url,
+                        record.log_path,
+                        cancel,
+                    )
                 runner_options = ModalOptions(
                     batch_size=options.batch_size,
                     episode_timeout=options.episode_timeout,
@@ -2439,6 +2580,8 @@ def run_cloud(
                 )
 
                 def cost_check(plan: Plan) -> None:
+                    if early is not None:
+                        return  # nothing more is spent
                     _check_cap(
                         ledger,
                         estimate,
@@ -2493,7 +2636,8 @@ def run_cloud(
                     f"stop themselves within {_bound_minutes(options.idle_minutes):g} min",
                 },
             )
-    if life.booted_at is not None and stopped_at is not None:
+    ran = life.launched if life.launched is not None else life.started
+    if life.booted_at is not None and stopped_at is not None and ran:
         _tell(
             on_cluster,
             {
@@ -2501,7 +2645,7 @@ def run_cloud(
                 "provider": options.provider,
                 "region": options.region,
                 "machine_type": options.machine_type,
-                "nodes": options.nodes,
+                "nodes": ran,
                 "started": _iso(life.booted_at),
                 "stopped": _iso(stopped_at),
                 "up_seconds": stopped_at - life.booted_at,

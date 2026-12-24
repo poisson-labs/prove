@@ -3,6 +3,7 @@
 - ``quick``: an outcome at once.
 - ``slow``: an outcome after ``cfg["wait_s"]`` seconds (default 0.3), so a job runs long enough
   for the record's heartbeat or the spend stop to be seen.
+- ``slower``: ``slow``, 4 seconds a rollout, so a job outlasts a spend stop some seconds away.
 - ``raises``: no outcome, ever: every rollout raises.
 - ``hold``: in the cell ``"hold"``, writes the file ``cfg["marker"]`` names and then sleeps, so a
   test knows the job is running before it signals; in any other cell, an outcome at once. Job 0
@@ -36,6 +37,10 @@ def quick(cfg: dict[str, Any], seed: int) -> Episode:
 def slow(cfg: dict[str, Any], seed: int) -> Episode:
     time.sleep(float(cfg.get("wait_s", 0.3)))
     return _episode(cfg, seed)
+
+
+def slower(cfg: dict[str, Any], seed: int) -> Episode:
+    return slow({"wait_s": 4, **cfg}, seed)
 
 
 def raises(cfg: dict[str, Any], seed: int) -> Episode:

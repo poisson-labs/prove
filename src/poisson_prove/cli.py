@@ -1538,6 +1538,8 @@ def _open_app(io: _IO, store: str | None) -> int:
         _terminal_rendering(io, [])
         word, sentence, nexts = app.after
         io.verdict(word, sentence)
+        for label, value in app.after_details:
+            io.detail(label, value)
         for command in nexts:
             io.next(command)
         io.flush()
@@ -1728,6 +1730,8 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
             _write_json(io, state.verb, exc.verdict, exc.sentence, exc.payload, exc.next)
         else:
             io.verdict(exc.verdict, exc.sentence)
+            for label, value in exc.details:
+                io.detail(label, value)
             for command in exc.next:
                 io.next(command)
         io.error(exc.error)
@@ -1739,6 +1743,8 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
             _write_json(io, state.verb, "stopped", exc.sentence, _signalled(exc.payload), exc.next)
         else:
             io.verdict("stopped", exc.sentence)
+            for label, value in exc.details:
+                io.detail(label, value)
             for command in exc.next:
                 io.next(command)
         io.flush()
@@ -1784,6 +1790,8 @@ def _unexpected(io: _IO, state: _State, exc: BaseException) -> int:
         _write_json(io, state.verb, "failed", said, payload, nexts)
     elif failure is not None and failure.sentence is not None:
         io.verdict("failed", failure.sentence)
+        for label, value in failure.details:
+            io.detail(label, value)
         for command in failure.next:
             io.next(command)
     run_id = failure.payload.get("run_id") if failure is not None else None
@@ -2566,7 +2574,12 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
             "one case it calls",
             [f"{_COMMAND} sweep --help"],
         )
-    planned = core.plan(None, store=store, overrides=_sweep_overrides(ns, state))
+    try:
+        planned = core.plan(None, store=store, overrides=_sweep_overrides(ns, state))
+    except core.Refusal as exc:
+        if not ns.dry_run:
+            _stop_left_behind_ledger(io, store, Path(ns.spec or _DEFAULT_SPEC), exc)
+        raise
     state.plan_keys = _plan_keys(planned.payload)
     _notes_of(io, planned)
     if not ns.json:
@@ -2603,6 +2616,27 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
     if result.error is not None:
         io.error(result.error)
     return 3 if result.stopped else 0
+
+
+def _stop_left_behind_ledger(io: _IO, store: Any, spec: Path, refused: core.Refusal) -> None:
+    """A cloud sweep refused at its plan because the ledger cannot be read never gets to stop what
+    an earlier sweep left, so it is stopped here. Raises when that has more to say than the
+    refusal: the nodes may still be up, or whose charge the ledger may lack."""
+    from poisson_prove import _where, executor_cloud
+
+    if not isinstance(refused.__cause__, executor_cloud.CloudLedgerError):
+        return
+    # The account is asked for as ``where`` asks for it: a refused plan does not say which it was.
+    kind, answers = _where.current(spec)
+    account = _where.ready(kind, answers).account if kind == "cloud" else None
+    if account is None:
+        return
+    try:
+        _stop_what_was_left(io, store, answers, account)
+    except (executor_cloud.CloudLedgerError, executor_cloud.CloudStopUnconfirmed) as exc:
+        raise _Refusal(str(exc), getattr(exc, "nexts", ())) from None
+    except executor_cloud.CloudRefusal:
+        return  # another sweep's or a stranger's cluster is not touched; the refusal stands
 
 
 # ---------- init ----------
@@ -3894,7 +3928,7 @@ def _cmd_where(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
     if kind == "cloud" and readiness.account is not None:
         try:
             _stop_what_was_left(io, store, answers, readiness.account)
-        except executor_cloud.CloudStopUnconfirmed as exc:
+        except (executor_cloud.CloudStopUnconfirmed, executor_cloud.CloudLedgerError) as exc:
             io.error(str(exc))
             return 3
         except executor_cloud.CloudRefusal as exc:

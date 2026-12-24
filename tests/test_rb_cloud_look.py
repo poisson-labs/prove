@@ -25,7 +25,9 @@ on the fakes of ``rb_cloud_support.py``.
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -44,8 +46,10 @@ from rb_cloud_support import (
     TARGETS,
     CloudWorld,
     Pool,
+    cloud_module,
     cloud_table,
     this_minor,
+    wait_for,
     world,
 )
 
@@ -266,6 +270,96 @@ def test_v3_the_stopped_block_carries_it_too(w: CloudWorld) -> None:
     charge = _look.fmt_dollars(w.ledger()[-1]["charge"])
     assert re.fullmatch(rf"  cluster  1 × {re.escape(MACHINE)} up {DURATION}, stopped \d\d:\d\d:\d\dZ · "
                         rf"ledger {re.escape(charge)}", cluster_line(done.out)), done.out
+
+
+def _end_early(w: CloudWorld, ending: str, *args: str) -> tuple[int, str, str]:
+    """One of the endings that is not the sweep's own: its exit code, stdout and stderr."""
+    target = "bu_targets.cloud:quick"
+    if ending == "stop_cost":
+        # The spend reaches the stop while the job holds: 15 s after the start, its allowance aside.
+        w.write_spec(table=cloud_table(stop_cost=135 * PRICE / 3600, max_cost=1.0), cells=("a", "hold"),
+                     axes={"marker": [str(w.root / "marker")]})
+        target = "bu_targets.cloud:hold"
+    elif ending == "failed":
+        w.script_job(default={"refuse": "NoCompatibleNodes"})
+        w.write_spec(table=cloud_table())
+    elif ending == "nothing stored":
+        w.script_cluster(start_fails_after={"nodes": 1, "message": "INSUFFICIENT_INSTANCE_CAPACITY"})
+        w.write_spec(table=cloud_table(nodes=2))
+    elif ending == "unexpected":
+        def broken(self: Any, batches: Any) -> Any:
+            raise RuntimeError("nobody expected this")
+
+        w.mp.setattr(cloud_module()._CloudMapper, "__call__", broken)  # noqa: SLF001
+        w.write_spec(table=cloud_table())
+    else:
+        marker = w.root / "marker"
+        w.write_spec(table=cloud_table(), cells=("a", "hold"), axes={"marker": [str(marker)]})
+        proc = w.spawn(*args)
+        wait_for(lambda: marker.exists() or proc.poll() is not None, 120, "the job to hold")
+        os.killpg(proc.pid, signal.SIGINT)
+        out, err = proc.communicate(timeout=120)
+        return proc.returncode, out.decode("utf-8"), err.decode("utf-8")
+    done = w.sweep(*args, target=target)
+    return done.code, done.out, done.err
+
+
+#: Each ending that is not the sweep's own: the verdict, ``stopped_by``, the exit code, and the
+#: nodes that ran (the second of two was refused, in the one that stores nothing).
+EARLY = {
+    "stop_cost": ("stopped", "stop_cost", 3, 1),
+    "failed": ("failed", "error", 3, 1),
+    "nothing stored": ("failed", "error", 3, 1),
+    "unexpected": ("failed", "error", 3, 1),
+    "interrupted": ("stopped", "interrupt", 130, 1),
+}
+
+
+@pytest.fixture
+def held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[CloudWorld]:
+    """A world whose job may hold its workers, on workers of its own."""
+    own = Pool(2)
+    try:
+        with world(tmp_path, monkeypatch, own) as made:
+            yield made
+    finally:
+        own.stop()
+
+
+@pytest.mark.parametrize("ending", EARLY)
+def test_v3_an_ending_that_is_not_the_sweeps_own_carries_the_cluster_line(held: CloudWorld, ending: str) -> None:
+    verdict, _, expected, nodes = EARLY[ending]
+    code, out, err = _end_early(held, ending)
+    assert code == expected, (out, err)
+    lines = out.splitlines()
+    first = next(i for i, line in enumerate(lines) if line.startswith((f"{verdict}  ", "stopped  ")))
+    assert lines[first].startswith(f"{verdict}  "), out
+    charge = _look.fmt_dollars(held.ledger()[-1]["charge"])
+    assert re.fullmatch(rf"  cluster  {nodes} × {re.escape(MACHINE)} up {DURATION}, stopped \d\d:\d\d:\d\dZ · "
+                        rf"ledger {re.escape(charge)}", cluster_line(out)), out
+    # Beneath the verdict and above what to run next, as on a sweep that finished.
+    at = lines.index(cluster_line(out))
+    assert at > first and not any(line.startswith("  next:") for line in lines[first:at]), out
+
+
+@pytest.mark.parametrize("ending", EARLY)
+def test_v3_an_ending_that_is_not_the_sweeps_own_carries_the_cluster_object(held: CloudWorld, ending: str) -> None:
+    verdict, stopped_by, expected, nodes = EARLY[ending]
+    code, out, err = _end_early(held, ending, "--json")
+    assert code == expected, (out, err)
+    doc = json.loads(out)
+    assert (doc["verdict"], doc["stopped_by"]) == (verdict, stopped_by), doc
+    cluster = doc["cluster"]
+    assert set(cluster) == {"provider", "region", "machine_type", "nodes", "started", "stopped", "up_seconds"}, cluster
+    assert (cluster["machine_type"], cluster["nodes"]) == (MACHINE, nodes) and cluster["up_seconds"] > 0, cluster
+    assert list(doc)[-1] == "next", list(doc)
+
+
+def test_v3_a_start_the_cloud_refused_whole_has_no_cluster_to_report(w: CloudWorld) -> None:
+    w.script_cluster(start_fails_after={"nodes": 0, "message": "INSUFFICIENT_INSTANCE_CAPACITY"})
+    w.write_spec(table=cloud_table())
+    done = w.sweep("--json")
+    assert done.code == 1 and done.out == "", done
 
 
 # ---------- V4: start-time errors in Prove's words ----------

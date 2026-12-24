@@ -24,6 +24,17 @@ a test here). One test or more per behaviour, on the fakes of ``rb_cloud_support
   cloud sweep stops it.
 - **S6, the coordinator's own log is copied beside the record when it stops**, and the record's
   coordinator entry carries its port.
+- **S9, an earlier sweep's nodes are stopped before its ledger is read.** With a ledger that has a
+  line cut short, or that cannot be opened, ``where`` and the next sweep stop the nodes and the
+  coordinator first, then name the ledger and what is wrong with it. Once the file reads again,
+  ``where`` closes the line that was left open. A dry run stops nothing.
+- **S10, a coordinator started only to stop what was left is recorded even when its start fails**
+  or is interrupted, so the next ``where`` or sweep stops it and the nodes.
+- **S11, ``stop_cost`` holds while the nodes start.** A start that reaches it, answering or not, ends
+  as the job's own spend stop does, the run stored and resumable; with the spend already at the
+  stop no node is asked for.
+- **S12, a cluster command Prove may end is ended by any exception**, not only a Ctrl-C; the command
+  that stops the cluster is ended by neither.
 - **S7, the AWS CLI's calls each run in a session of their own with a 120 s limit**; a sign-in
   call that does not answer reads as not signed in, and a quota call that does not answer as a
   quota not read (one note, the plan goes on).
@@ -48,10 +59,12 @@ a test here). One test or more per behaviour, on the fakes of ``rb_cloud_support
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import signal
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -61,7 +74,9 @@ import pytest
 
 from rb_cloud_support import (
     ACCOUNT,
+    MACHINE,
     PIN,
+    PRICE,
     REGION,
     CloudWorld,
     Pool,
@@ -524,6 +539,354 @@ def test_s6_the_log_is_the_coordinator_of_this_sweep_after_each_stop(w: CloudWor
     first, second = sorted(w.heads(), key=lambda h: h["started"])
     text = head_log(w).read_text(encoding="utf-8")
     assert f"fake head {second['pid']} " in text, text
+
+
+# ---------- S9: an earlier sweep's ledger that cannot be read ----------
+
+LEFT_UNREAD = re.compile(
+    r'^note: the cluster from the sweep of "(?P<name>[^"]+)" had not stopped; Prove stopped it '
+    r"\(up since \d\d:\d\dZ, its ledger could not be read\)$"
+)
+#: What follows the ledger's own trouble in the error line.
+CHARGE_UNSURE = ('; Prove stopped the nodes of the sweep of "{name}" but could not make sure its charge is in that '
+                 "file; mend it, then run poisson-prove where")
+LEDGERS = ["cut-short", "unreadable", "not-text"]
+
+
+def _spoil(ledger: Path, how: str) -> str:
+    """Spoil the ledger one way; return the words the error names it with."""
+    if how == "cut-short":
+        with ledger.open("a", encoding="utf-8") as fh:
+            fh.write('{"event": "close", "run_id": "2026')
+        return "line 3 is not JSON"
+    if how == "not-text":
+        with ledger.open("ab") as fh:
+            fh.write(b"\xff\xfe\n")
+        return "cannot be read: it is not UTF-8 text"
+    if os.geteuid() == 0:
+        pytest.skip("root reads a file whatever its mode")
+    ledger.chmod(0)
+    return "cannot be read: Permission denied"
+
+
+def _mend(ledger: Path, how: str) -> None:
+    ledger.chmod(0o644)
+    if how != "unreadable":
+        ledger.write_bytes(b"".join(ledger.read_bytes().splitlines(keepends=True)[:2]))
+
+
+def _the_ledger_error(done: Any, ledger: Path, words: str, name: str) -> None:
+    (error,) = done.errors
+    assert error.startswith(f"error: ledger {ledger} ") and words in error, done
+    assert error.endswith(CHARGE_UNSURE.format(name=name)), done
+    assert "unexpected failure" not in done.err and "Traceback" not in done.err, done
+
+
+@pytest.mark.parametrize("how", LEDGERS)
+@pytest.mark.parametrize("command", ["where", "sweep"])
+def test_s9_a_ledger_that_cannot_be_read_does_not_keep_the_nodes_up(w: CloudWorld, command: str, how: str) -> None:
+    _leave_stopping(w)
+    name = w.runs()[0]["run_name"]
+    w.script_cluster()
+    ledger = w.root / "ledger.jsonl"
+    words = _spoil(ledger, how)
+    starts = count(w, "cluster start")
+    done = w.run("where") if command == "where" else w.sweep()
+    assert done.code == (3 if command == "where" else 1), done
+    assert ended_clean(w) == [] and w.not_terminated() == [], done
+    (note,) = [line for line in done.err.splitlines() if line.startswith("note: the cluster from")]
+    match = LEFT_UNREAD.match(note)
+    assert match and match["name"] == name, done
+    _the_ledger_error(done, ledger, words, name)
+    assert done.err.index(note) < done.err.index("error:"), done
+    assert count(w, "cluster start") == starts and len(w.runs()) == 1, timeline(w)
+    # Asked again with the file as it is: the same line, and nothing more to stop.
+    calls = len(w.routes())
+    again = w.run("where")
+    assert again.code == 3 and not again.notes, again
+    _the_ledger_error(again, ledger, words, name)
+    assert not [r for r in w.routes()[calls:] if r.startswith(("POST", "head start"))], w.routes()[calls:]
+    # Its line had been closed when the sweep ended, so with the file mended nothing is owed.
+    _mend(ledger, how)
+    mended = w.run("where")
+    assert mended.code == 0 and mended.err == "", mended
+    assert [e["event"] for e in w.ledger()] == ["open", "close"], w.ledger()
+    assert w.sweep().code == 0
+
+
+def _killed_with_a_node_up(w: CloudWorld) -> tuple[str, float]:
+    """A sweep killed while its job ran: a node up, its ledger line open. Its run id and the
+    charge its line is closed with, an upper bound."""
+    proc = start_held(w, max_cost=20.0)
+    os.kill(proc.pid, signal.SIGKILL)
+    proc.wait(timeout=30)
+    record = w.record()
+    assert record is not None and record["state"] == "running", record
+    (opened,) = w.ledger()
+    minutes = (record["last_alive"] - opened["start"]) / 60 + 3 + opened["boot_minutes"]
+    return str(record["run_id"]), PRICE * minutes / 60
+
+
+def test_s9_a_line_left_open_is_closed_lost_once_the_ledger_reads_again(held: CloudWorld) -> None:
+    """The sweep that left the nodes was killed, so nothing charged it. Its charge is written when
+    the file can be read, at the bound of the time it was last seen alive, however late that is."""
+    run_id, charge = _killed_with_a_node_up(held)
+    name = held.runs()[0]["run_name"]
+    ledger = held.root / "ledger.jsonl"
+    with ledger.open("a", encoding="utf-8") as fh:
+        fh.write('{"event": "cl')
+    done = held.run("where")
+    assert done.code == 3, done
+    assert ended_clean(held) == [] and held.not_terminated() == [], done
+    _the_ledger_error(done, ledger, "line 2 is not JSON", name)
+    ledger.write_text(ledger.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
+    calls = len(held.routes())
+    mended = held.run("where")
+    assert mended.code == 0, mended
+    (close,) = [e for e in held.ledger() if e["event"] == "close"]
+    assert (close["run_id"], close["ended"]) == (run_id, "lost"), close
+    assert close["charge"] == pytest.approx(charge, rel=1e-6), (close, charge)
+    (note,) = mended.notes
+    assert re.fullmatch(rf'note: the sweep of "{re.escape(name)}" was charged \$\S+ to the ledger as an upper bound',
+                        note), note
+    assert held.routes()[calls:] == [], "a coordinator was started only to write a line"
+    quiet = held.run("where")
+    assert quiet.code == 0 and quiet.err == "", quiet
+    assert len(held.ledger()) == 2, held.ledger()
+
+
+def test_s9_a_ledger_that_cannot_be_written_does_not_keep_the_nodes_up(held: CloudWorld) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root writes a file whatever its mode")
+    _killed_with_a_node_up(held)
+    name = held.runs()[0]["run_name"]
+    ledger = held.root / "ledger.jsonl"
+    ledger.chmod(0o444)
+    done = held.run("where")
+    assert done.code == 3, done
+    assert ended_clean(held) == [], done
+    _the_ledger_error(done, ledger, "cannot be written: Permission denied", name)
+    ledger.chmod(0o644)
+    assert held.run("where").code == 0
+    assert held.ledger()[-1]["ended"] == "lost", held.ledger()
+
+
+@pytest.mark.parametrize("args", [("--dry-run",), ("--try",)])
+def test_s9_a_sweep_that_only_looks_stops_nothing(w: CloudWorld, args: tuple[str, ...]) -> None:
+    _leave_stopping(w)
+    w.script_cluster()
+    _spoil(w.root / "ledger.jsonl", "cut-short")
+    before, calls = w.record(), len(w.routes())
+    done = w.sweep(*args)
+    assert "Traceback" not in done.err and "unexpected failure" not in done.err, done
+    assert w.record() == before and w.routes()[calls:] == [], done
+    if args == ("--dry-run",):
+        (error,) = done.errors
+        assert done.code == 1 and "line 3 is not JSON" in error, done
+
+
+def test_s9_with_nothing_left_the_ledger_is_named_and_nothing_is_called(w: CloudWorld) -> None:
+    w.write_spec(table=cloud_table(max_cost=20.0))
+    (w.root / "ledger.jsonl").write_text('{"event": "op\n', encoding="utf-8")
+    done = w.sweep()
+    assert done.code == 1, done
+    (error,) = done.errors
+    assert "line 1 is not JSON" in error and "Prove stopped" not in error, done
+    assert w.routes() == [] and w.records() == {}, w.routes()
+
+
+# ---------- S10: a restart that fails while an earlier sweep's nodes are being stopped ----------
+
+
+def _leave_a_node_and_no_coordinator(w: CloudWorld) -> None:
+    _leave_stopping(w)
+    (old,) = w.alive_heads()
+    os.kill(old, signal.SIGKILL)
+    wait_for(lambda: not alive(old), 10, "the coordinator to die")
+
+
+@pytest.mark.parametrize("then", ["where", "sweep"])
+@pytest.mark.parametrize("first", ["where", "sweep"])
+def test_s10_a_restart_that_fails_after_it_began_is_stopped_by_the_next(w: CloudWorld, first: str, then: str) -> None:
+    _leave_a_node_and_no_coordinator(w)
+    w.script_cluster(head_fails_after_start=NO_RELAY)
+    done = w.run("where") if first == "where" else w.sweep()
+    assert done.code == (3 if first == "where" else 1), done
+    (error,) = done.errors
+    assert UNCONFIRMED.match(error), done
+    (fresh,) = w.alive_heads()
+    record = w.record()
+    assert record is not None and record["coordinator"]["pid"] == fresh, (record, fresh)
+    assert record["state"] != "stopped" and len(w.listed_nodes()) == 1, record
+    w.script_cluster()
+    again = w.run("where") if then == "where" else w.sweep()
+    assert again.code == 0, again
+    assert not alive(fresh), "the coordinator of the failed restart is still running"
+    assert ended_clean(w) == [] and w.not_terminated() == [], again
+
+
+def test_s10_a_restart_interrupted_after_it_began_is_stopped_by_the_next(held: CloudWorld) -> None:
+    # A sweep that was killed: its record's process is gone, as it is for the command that finds it.
+    _killed_with_a_node_up(held)
+    (old,) = held.alive_heads()
+    os.kill(old, signal.SIGKILL)
+    wait_for(lambda: not alive(old), 10, "the coordinator to die")
+    held.script_cluster(head_start_s=60)
+    proc = held.spawn("--store", str(held.store), "where", sweep=False)
+    wait_for(lambda: bool(held.alive_heads()) or proc.poll() is not None, 60, "the coordinator to begin")
+    assert proc.poll() is None, finish(proc)
+    (fresh,) = held.alive_heads()
+    time.sleep(0.3)
+    os.killpg(proc.pid, signal.SIGINT)
+    code, out, err = finish(proc)
+    assert code == 130, (out, err)
+    held.script_cluster()
+    again = held.run("where")
+    assert again.code == 0, again
+    assert not alive(fresh) and ended_clean(held) == [], again
+
+
+def test_s10_a_strangers_coordinator_is_still_never_recorded(w: CloudWorld) -> None:
+    """The other side of it: a coordinator someone else runs is refused, and stays theirs."""
+    _leave_a_node_and_no_coordinator(w)
+    foreign = w.start_foreign_head()
+    before = w.record()
+    for _ in range(2):
+        done = w.run("where")
+        assert done.code == 1 and "Prove did not start" in done.errors[0], done
+    assert alive(foreign) and w.record() == before, w.record()
+
+
+# ---------- S11: stop_cost while the nodes start ----------
+
+RATE = PRICE / 3600
+#: The ledger charges the idle allowance of ``cloud_table`` (2 min) from the first second.
+ALLOWANCE_S = 120
+
+
+def _boot_to_the_stop(w: CloudWorld, seconds: float, *args: str, limit: float = 45) -> tuple[int, str, str]:
+    """A sweep whose ``stop_cost`` is reached ``seconds`` after it starts. A sweep still running
+    ``limit`` seconds later did not hold its stop: it is ended here, so the test can say so."""
+    w.write_spec(table=cloud_table(stop_cost=(ALLOWANCE_S + seconds) * RATE, max_cost=1.0))
+    proc = w.spawn(*args, target="bu_targets.cloud:quick")
+    try:
+        return finish(proc, within=limit)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGINT)
+        finish(proc)
+        raise AssertionError(f"still waiting for the nodes {limit} s on; {w.ledger()}") from None
+
+
+@pytest.mark.parametrize("fault", ["start-hangs", "start-is-slow", "status-hangs"])
+def test_s11_a_start_that_reaches_stop_cost_stops_there(held: CloudWorld, fault: str) -> None:
+    seconds = 10.0
+    held.set_constant("_STATUS_S", 0.2)
+    held.script_cluster(**{"start-hangs": {"start_hangs": True}, "start-is-slow": {"boot_s": 300},
+                           "status-hangs": {"start_hangs": True, "status_hangs": True}}[fault])
+    code, out, err = _boot_to_the_stop(held, seconds, "--json")
+    assert code == 3, (out, err)
+    doc = json.loads(out)
+    assert (doc["verdict"], doc["stopped_by"], doc["status"], doc["rows"]) == ("stopped", "stop_cost", "partial", 0), doc
+    run_id = doc["run_id"]
+    (error,) = [line for line in err.splitlines() if line.startswith("error:")]
+    assert re.fullmatch(
+        rf'error: run "{run_id}" stopped at \$\S+ against the stop \$\S+ \(ledger \S+\); the stored batches stay, '
+        rf'and --resume {run_id} continues it once the stop is raised in the sweep file\. run "{run_id}": the stop '
+        rf'fired at \$\S+ \(run "{run_id}"\)', error), error
+    # The spend is held: the nodes are asked to stop at the stop, not when the start gives up, and
+    # the ledger is charged what the stop allows and the seconds the stopping took.
+    opened, close = held.ledger()
+    due = opened["start"] + seconds
+    asked = next(e["time"] for e in held.management() if e["route"] == "POST /v1/management/cluster/stop")
+    assert due <= asked < due + 5, (asked - due, timeline(held))
+    assert close["ended"] == "stopped", close
+    assert close["charge"] <= opened["stop_cost"] + RATE * (close["end"] - due) + 1e-9, (opened, close)
+    assert close["charge"] < 1.15 * opened["stop_cost"], (opened, close)
+    assert ended_clean(held) == [] and held.not_terminated() == [], err
+    assert count(held, "job") == 0, timeline(held)
+    assert doc["cluster"]["nodes"] == 1 and doc["cluster"]["up_seconds"] > 0, doc
+    # What the line promises: the same run goes on once the stop is raised.
+    held.script_cluster()
+    held.write_spec(table=cloud_table(max_cost=20.0))
+    resumed = held.sweep("--resume", run_id)
+    assert resumed.code == 0, resumed
+    assert held.manifest(run_id)["status"] == "complete", held.manifest(run_id)
+
+
+def test_s11_with_the_spend_already_at_the_stop_no_node_is_asked_for(w: CloudWorld) -> None:
+    w.write_spec(table=cloud_table(stop_cost=0.001, max_cost=1.0))
+    done = w.sweep("--json")
+    assert done.code == 3, done
+    doc = json.loads(done.out)
+    assert (doc["verdict"], doc["stopped_by"], doc["status"]) == ("stopped", "stop_cost", "partial"), doc
+    assert count(w, "cluster start") == 0 and w.instances() == [], timeline(w)
+    assert "cluster" not in doc, doc
+    assert ended_clean(w) == [] and w.ledger()[-1]["ended"] == "stopped", done
+
+
+def test_s11_a_start_well_inside_the_stop_is_left_to_finish(w: CloudWorld) -> None:
+    w.set_constant("_STATUS_S", 0.1)
+    w.script_cluster(boot_s=1.0)
+    w.write_spec(table=cloud_table(nodes=2))
+    done = w.sweep()
+    assert done.code == 0, done
+    # The status is polled all through the boot, so only the other calls have one order.
+    calls = [name for name in timeline(w) if name != "status"]
+    assert calls == [name for name in DONE_ORDER if name != "status"], timeline(w)
+
+
+def test_s11_a_ctrl_c_while_the_nodes_start_says_what_they_cost(held: CloudWorld) -> None:
+    held.script_cluster(start_hangs=True)
+    held.write_spec(table=cloud_table())
+    proc = held.spawn("--json", target="bu_targets.cloud:quick")
+    wait_for(lambda: bool(held.listed_nodes()) or proc.poll() is not None, 60, "a node to boot")
+    os.killpg(proc.pid, signal.SIGINT)
+    code, out, err = finish(proc)
+    assert code == 130, (out, err)
+    doc = json.loads(out)
+    assert (doc["verdict"], doc["sentence"], doc["stopped_by"], doc["signal"]) == (
+        "stopped", "interrupted; nothing was written", "interrupt", "SIGINT"), doc
+    assert doc["cluster"]["machine_type"] == MACHINE and doc["cluster"]["up_seconds"] > 0, doc
+    assert "run_id" not in doc and held.runs() == [], doc
+    assert ended_clean(held) == [], err
+
+
+# ---------- S12: a cluster command Prove waits for, and an exception that is not Prove's ----------
+
+
+class _TheirLimit(Exception):
+    """A caller's own time limit, raised by its signal handler."""
+
+
+@pytest.mark.parametrize("raised", [_TheirLimit, KeyboardInterrupt])
+@pytest.mark.parametrize("may_end", [True, False], ids=["a-command-prove-may-end", "the-stop"])
+def test_s12_an_exception_while_prove_waits_ends_the_command_but_never_the_stop(
+    tmp_path: Path, raised: type[BaseException], may_end: bool
+) -> None:
+    pid_file = tmp_path / "pid"
+    code = (f"import os, time\nopen({str(pid_file)!r} + '.new', 'w').write(str(os.getpid()))\n"
+            f"os.replace({str(pid_file)!r} + '.new', {str(pid_file)!r})\ntime.sleep(60)\n")
+    software = cloud_module()._Software("aws", ACCOUNT, REGION, tmp_path / "log")  # noqa: SLF001
+
+    def limit(*_: Any) -> None:
+        if not pid_file.exists():
+            signal.setitimer(signal.ITIMER_REAL, 0.1)
+            return
+        raise raised
+
+    before = signal.signal(signal.SIGALRM, limit)
+    signal.setitimer(signal.ITIMER_REAL, 0.3)
+    try:
+        with pytest.raises(raised):
+            software._run([sys.executable, "-c", code], kill_on_interrupt=may_end, timeout=None)  # noqa: SLF001
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+    pid = int(pid_file.read_text(encoding="utf-8"))
+    left = alive(pid)
+    if left:
+        os.killpg(pid, signal.SIGKILL)
+    assert left is not may_end
 
 
 # ---------- S7: the AWS CLI's calls ----------
