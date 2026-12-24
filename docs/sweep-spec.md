@@ -230,7 +230,7 @@ cap or a cluster. [Backends](backends.md#your-cloud-account) says what it needs.
 | `region` | string | no default, required | where the nodes start, from Prove's price table |
 | `machine_type` | string | no default, required | the nodes' machine type, from Prove's price table |
 | `nodes` | integer | no default, required | how many nodes Prove starts |
-| `ledger` | path | no default, required | the spend ledger, checked before the run starts and written as it goes |
+| `ledger` | path | no default, required | the spend ledger, checked before the run starts and written as it goes; the launcher's log goes beside it (`cloud-ledger.launcher.log` for `cloud-ledger.jsonl`), and can be deleted between sweeps |
 | `stop_cost` | dollars | no default, required | the spend at which the job is stopped |
 | `max_cost` | dollars, at least `stop_cost` | no default, required | the estimate above which the sweep is refused before it starts: the ledger so far plus this run's compute estimate, plus your agent's calls when `[cost]` declares them; without `[cost]` the plan says `compute only` beside it |
 | `est_seconds_per_episode` | seconds | no default, required | the time one episode takes, for the estimate |
@@ -242,7 +242,7 @@ cap or a cluster. [Backends](backends.md#your-cloud-account) says what it needs.
 | `usd_per_node_hour` | dollars | Prove's price table | the price of a node for an hour, given with `price_asof` |
 | `price_asof` | string | Prove's price table | where and when that price was read, given with `usd_per_node_hour` |
 | `disk_gb` | integer, 10 to 2,000 | `20` | each node's disk, to which the cluster software adds the machine's RAM; priced at that size |
-| `packages` | list of package names | none | local packages shipped to the workers, beside Prove itself |
+| `packages` | list of package names | none | local packages shipped to the workers, beside Prove itself; each is a package folder, so a single `.py` file goes into a folder with an `__init__.py` first |
 | `func_cpu` | integer | `1` | CPUs per worker |
 | `func_ram` | gigabytes | `4` | memory per worker |
 | `batch_size` | integer | `256` | episodes per worker call |

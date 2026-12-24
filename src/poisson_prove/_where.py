@@ -50,6 +50,9 @@ _KEY = r"[A-Za-z0-9_\-]+"
 _HEADER = re.compile(rf"^\s*\[\s*({_KEY})((?:\s*\.\s*[^\]]+)?)\s*\]\s*(#.*)?$")
 _ANY_HEADER = re.compile(r"^\s*\[")
 _KEY_LINE = re.compile(rf"^\s*({_KEY})\s*=")
+#: A line that may declare a where-to-run table without ``_HEADER``'s form: a quoted header, an
+#: array of tables, an inline table or a dotted key.
+_OTHER_FORM = re.compile(r"""^\s*(\[*)\s*(["']?)(cloud|burla|modal)\2\s*[\].=]""")
 #: The tables a new table takes the place of, line for line: its own, and for ``[cloud]`` the
 #: 0.2 table it replaced.
 _FAMILY = {"cloud": ("cloud", "burla"), "modal": ("modal",)}
@@ -278,14 +281,28 @@ class _Segment:
     sub: bool
 
 
+def _starts(lines: list[str], at: int) -> bool:
+    """Whether line ``at`` starts a statement, and is not inside a value written over several
+    lines: only then do the lines above it parse on their own."""
+    try:
+        tomllib.loads("\n".join(lines[:at]) + "\n")
+    except tomllib.TOMLDecodeError:
+        return False
+    return True
+
+
+def _is_header(lines: list[str], at: int) -> bool:
+    return bool(_ANY_HEADER.match(lines[at])) and _starts(lines, at)
+
+
 def _segments(lines: list[str]) -> list[_Segment]:
     out = []
     i = 0
     while i < len(lines):
         found = _HEADER.match(lines[i].rstrip("\r"))
-        if found and found.group(1) in ("cloud", "modal", "burla"):
+        if found and found.group(1) in ("cloud", "modal", "burla") and _starts(lines, i):
             end = i + 1
-            while end < len(lines) and not _ANY_HEADER.match(lines[end]):
+            while end < len(lines) and not _is_header(lines, end):
                 end += 1
             last = end
             while last > i + 1 and (
@@ -391,6 +408,65 @@ def _put(path: Path, text: str) -> None:
         raise
 
 
+def _spelled(value: Any) -> str:
+    """A parsed value as text that is equal when the values are, ``nan`` and dates included."""
+    return json.dumps(value, sort_keys=True, default=repr)
+
+
+def _in_the_way(lines: list[str], doc: Mapping[str, Any]) -> tuple[int, str] | None:
+    """The first line that declares a where-to-run table in a form ``write`` does not edit, and
+    the table it declares; ``None`` when there is none."""
+    segments = _segments(lines)
+    known = {segment.start for segment in segments}
+    top = True
+    for at, line in enumerate(lines):
+        header = _is_header(lines, at)
+        found = _OTHER_FORM.match(line)
+        if found and at not in known and (header or (top and _starts(lines, at))):
+            return at, found.group(3)
+        top = top and not header
+    for segment in segments:
+        if segment.name != "modal" or segment.sub:
+            continue
+        for at in range(segment.start + 1, segment.end):
+            named = re.match(rf"""^\s*["']?({_KEY})["']?\s*[.=]""", lines[at])
+            if (
+                named
+                and isinstance(doc["modal"].get(named.group(1)), Mapping)
+                and _starts(lines, at)
+            ):
+                return at, f"modal.{named.group(1)}"
+    return None
+
+
+def _check_reads_back(
+    path: Path, text: str, edited: str, doc: Mapping[str, Any], new_doc: Mapping[str, Any]
+) -> None:
+    """Refuse an edit that would not read back as asked: the new table as given (with ``[modal]``'s
+    image tables), no other where-to-run table, and everything else as it was."""
+    expected = {k: v for k, v in doc.items() if k not in ("cloud", "burla", "modal")}
+    expected.update(new_doc)
+    if "modal" in new_doc and isinstance(doc.get("modal"), Mapping):
+        images = {k: v for k, v in doc["modal"].items() if isinstance(v, Mapping)}
+        expected["modal"] = {**images, **new_doc["modal"]}
+    try:
+        if _spelled(tomllib.loads(edited)) == _spelled(expected):
+            return
+    except tomllib.TOMLDecodeError:
+        pass
+    found = _in_the_way(text.split("\n"), doc)
+    if found is None:
+        raise WhereError(
+            f"{path} would not read back as it should with that change, so nothing was written; "
+            "change its [cloud] or [modal] table by hand"
+        )
+    at, name = found
+    raise WhereError(
+        f"line {at + 1} of {path} sets {name} in a form where does not change, so nothing was "
+        f"written; write it as a table under a [{name}] header, then run this again"
+    )
+
+
 def write(spec_path: str | Path, table_text: str) -> None:
     """Replace the spec's where-to-run table with ``table_text`` (take it out when the text is
     empty), keeping every other byte of the file as it is; a spec with none gets it appended
@@ -399,7 +475,11 @@ def write(spec_path: str | Path, table_text: str) -> None:
     A table of the same kind already there (for ``[cloud]``, a 0.2 ``[burla]`` table too) is
     changed line by line, so the reader's comments, spacing and key order inside it stay (see
     ``_merged``). A key of the old table that Prove does not know is never dropped: the write is
-    refused and the spec is left as it was."""
+    refused and the spec is left as it was.
+
+    The new text is read back before it is written. When it is not the spec with that one table
+    changed (a table given as an inline table, a dotted key or a quoted header is not found), the
+    write is refused, naming the line, and the spec is left as it was."""
     path = Path(spec_path)
     text = path.read_bytes().decode("utf-8")
     doc = tomllib.loads(text)
@@ -407,6 +487,14 @@ def write(spec_path: str | Path, table_text: str) -> None:
     new = next(iter(new_doc), None)
     carried: Mapping[str, Any] = new_doc.get(new, {}) if new else {}
     _refuse_unknown(doc, new, carried)
+    edited = _edited(text, table_text, new, carried)
+    _check_reads_back(path, text, edited, doc, new_doc)
+    if edited != text:
+        _put(path, edited)
+
+
+def _edited(text: str, table_text: str, new: str | None, carried: Mapping[str, Any]) -> str:
+    """The spec's text with its where-to-run table replaced, as ``write`` says."""
     eol = "\r\n" if "\r\n" in text else "\n"
     cr = eol[:-1]
     lines = text.split("\n")
@@ -420,17 +508,15 @@ def write(spec_path: str | Path, table_text: str) -> None:
     new_lines = [line + cr for line in table_text.rstrip("\n").split("\n")] if new else []
     if not segments:
         if not new_lines:
-            return
+            return text
         if subs:
             # Only image tables stand: the new ``[modal]`` goes above the first of them.
             at = subs[0].start
-            _put(path, "\n".join([*lines[:at], *new_lines, cr, *lines[at:]]))
-            return
+            return "\n".join([*lines[:at], *new_lines, cr, *lines[at:]])
         body = text if text.endswith("\n") else text + eol
         if not body.endswith(eol * 2):
             body += eol
-        _put(path, body + "\n".join(new_lines) + "\n")
-        return
+        return body + "\n".join(new_lines) + "\n"
     place = next((s for s in segments if new and s.name in _FAMILY[new]), segments[0])
     if new and place.name in _FAMILY[new]:
         merged = _merged(lines[place.start + 1 : place.end], carried)
@@ -455,7 +541,7 @@ def write(spec_path: str | Path, table_text: str) -> None:
         below = out[cut].strip() if cut < len(out) else ""
         if cut > 0 and not out[cut - 1].strip() and not below:
             del out[cut - 1]
-    _put(path, "\n".join(out))
+    return "\n".join(out)
 
 
 # ---------- what the spec holds ----------

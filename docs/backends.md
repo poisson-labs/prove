@@ -160,8 +160,8 @@ is planned, as the `[cloud]` table's are. A cap that is not a number could not r
 `--backend cloud` runs the rollouts on a cluster in your own cloud account. Prove starts the nodes,
 runs the sweep on them, and stops them when the sweep ends, however it ends: done, failed, stopped
 early, or interrupted. This release offers AWS. Google Cloud and Azure are shown as not yet
-supported, and a spec that names one is refused. It is not available on Windows: there it is
-refused before anything else.
+supported, and a spec that names one is refused. It is not available on Windows: there a cloud
+sweep is refused before anything else, whether `--backend` or the spec chooses the cloud.
 
 <!-- docs-check: skip: needs your own AWS account -->
 ```bash
@@ -206,8 +206,14 @@ no `[cost]` the cost line says `compute only` beside the cap and that your agent
 not priced. `stop_cost` and the ledger are compute only either way: Prove cannot see your agent's
 spend as it happens. The price comes from Prove's own AWS price
 table unless `usd_per_node_hour` and `price_asof` are given together.
-[The sweep spec](sweep-spec.md#cloud) has the optional keys and the price table. This is the table
-`poisson-prove where cloud --yes` writes:
+[The sweep spec](sweep-spec.md#cloud) has the optional keys and the price table.
+
+A sweep writes a second file beside the ledger: the launcher's log, the ledger's name with its last
+suffix changed to `.launcher.log`, so `cloud-ledger.launcher.log` beside `cloud-ledger.jsonl`. It
+holds what the cluster software printed while the jobs ran. Prove only adds to it, and you can
+delete it between sweeps. Two ledgers whose names differ only after the last dot share one log.
+
+This is the table `poisson-prove where cloud --yes` writes:
 
 <!-- docs-check: run -->
 ```toml
@@ -244,6 +250,11 @@ refused. It checks the rollout takes `(cfg, seed)` and does not call it, so a dr
 sweep and a sweep declined at its question call nothing. A module the bundle lacks, an import
 that needs a variable only this machine sets, and an import that tries to connect are refused
 there (exit 1, reason `target`).
+
+The bundle carries package folders. An agent kept in a single `.py` file, or in a few beside each
+other, cannot go as it is: put the files in one folder with an `__init__.py`, import them by the
+folder's name (`my_agent.support_bot`), and list the folder in `packages`. A plan that needs a
+single file is refused and names it (exit 1).
 
 A sweep without `--dry-run` imports the target's module once before that check, in Prove's own
 process, as a sweep on this machine does: with this machine's environment and with the network

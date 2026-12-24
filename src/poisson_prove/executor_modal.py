@@ -32,7 +32,7 @@ import poisson_prove
 from poisson_prove import _cost, _look, _stop
 from poisson_prove._resolve import resolve, split_import_path
 from poisson_prove.capture import CaptureSpec, CaptureStatus, install
-from poisson_prove.chaos import ChaosSpec, ChaosStatus, _installed_hooks
+from poisson_prove.chaos import ChaosError, ChaosSpec, ChaosStatus, _installed_hooks
 from poisson_prove.chaos import install as chaos_install
 from poisson_prove.chaos_catalog import ENGINE_VERSION as CATALOG_VERSION
 from poisson_prove.episode import Episode
@@ -818,8 +818,8 @@ def _check_cost(p: Plan, options: ModalOptions, image: ImageSpec) -> None:
         return
     if estimate > options.max_cost:
         raise CostGuard(
-            f"estimated cost ~${estimate:.2f} exceeds max_cost ${options.max_cost:.2f} "
-            f"(best-effort, {_PRICES_ASOF} prices)"
+            f"estimated cost ~{_look.fmt_dollars(estimate)} exceeds max_cost "
+            f"{_look.fmt_dollars(options.max_cost)} (best-effort, {_PRICES_ASOF} prices)"
         )
 
 
@@ -1026,10 +1026,6 @@ def estimate_cost(p: Plan, options: ModalOptions, image: ImageSpec) -> float | N
     return jobs * options.est_seconds_per_episode * rate
 
 
-def _format_usd(amount: float) -> str:
-    return f"{amount:,.2f}" if amount >= 0.1 else f"{amount:.4f}"
-
-
 def preflight_modal(p: Plan, target: ModalTarget, options: ModalOptions) -> str:
     """Text block describing the run. Non-interactive; the caller prints it and asks."""
     spec = p.spec
@@ -1046,7 +1042,7 @@ def preflight_modal(p: Plan, target: ModalTarget, options: ModalOptions) -> str:
     )
     covers = f"Modal's {_PRICES_ASOF} prices, which cover compute, not model tokens"
     if estimate is not None:
-        cost = f"Cost: ~${_format_usd(estimate)} (best-effort, {covers})"
+        cost = f"Cost: ~{_look.fmt_dollars(estimate)} (best-effort, {covers})"
     elif options.est_seconds_per_episode is None:
         cost = f"Cost: unknown (no estimate; {covers})"
     else:
@@ -1129,11 +1125,22 @@ _VERSION_CHECK_SINCE = "0.7.2"
 #: after it is whole, so a machine from before the check prints it as the batch's failure.
 _MISMATCH_MARK = "version mismatch: "
 _UNPACK_OF_SIX = "too many values to unpack (expected 6"
+#: How a worker's answer starts when the fault the sweep declared could not be applied there.
+_FAULT_REFUSED_MARK = "fault refused: "
 
 
 class _VersionMismatch(ModalBackendError):
     """This machine and the container run different versions: the sweep is refused, and no
     batch is retried or stored."""
+
+
+def _refused_fault(failure: Any) -> None:
+    """Raise the ``ChaosError`` a worker's failure carries, as this machine raises its own: a
+    fault that cannot be applied fails the sweep, and running the batch again would only repeat
+    the agent's calls. Any other failure is the caller's to report."""
+    text = str(failure)
+    if text.startswith(_FAULT_REFUSED_MARK):
+        raise ChaosError(text[len(_FAULT_REFUSED_MARK) :])
 
 
 def _mismatch_sentence(host: str, container: str | None) -> str:
@@ -1198,6 +1205,9 @@ def _container_batch(item: Sequence[Any]) -> _MapOutput:
     on a field it does not know, or run with a table half read. A machine from before the check
     sends no version and is answered as before.
 
+    A fault that could not be applied is not a failed batch either: it comes back marked, and
+    ``_refused_fault`` raises it on the machine, where it ends the sweep.
+
     A run's workers share machines, and OpenBLAS (numpy and SciPy on Linux, and on macOS below
     numpy 2.0) starts a thread on every core in each process that names no thread count, so each
     worker caps its BLAS at one thread first, unless its environment names a count. The cap is
@@ -1211,6 +1221,8 @@ def _container_batch(item: Sequence[Any]) -> _MapOutput:
         _cap_blas_threads()
         results = worker_batch(jobs, import_path, episode_timeout, capture=capture, chaos=chaos)
         return k, results, None
+    except ChaosError as exc:
+        return k, None, _FAULT_REFUSED_MARK + str(exc)
     except Exception:
         return k, None, traceback.format_exc()
 
@@ -1224,7 +1236,8 @@ class _ModalMapper:
     matters, and only once retries are exhausted).
 
     A container at another version is not a failed batch: it raises ``_VersionMismatch`` out of
-    the map, which ends the sweep with nothing retried and nothing stored for it.
+    the map, which ends the sweep with nothing retried and nothing stored for it. A fault that
+    could not be applied in the container raises its ``ChaosError`` the same way.
     """
 
     def __init__(
@@ -1275,6 +1288,7 @@ class _ModalMapper:
                 if results is None and str(failure).startswith(_MISMATCH_MARK):
                     raise _VersionMismatch(str(failure)[len(_MISMATCH_MARK) :])
                 if results is None:
+                    _refused_fault(failure)
                     yield k, ModalBackendError(f"worker failed: {failure}")
                 else:
                     yield k, results

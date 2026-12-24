@@ -2876,6 +2876,8 @@ def _planned(
             "agent's keys must be set here for it"
         )
         backend = "local"
+    if backend == "cloud":
+        _where_checks.refuse_on_windows()
     if trying and o.get("max_cost") is not None:
         # The cap holds a sweep's estimate. The trial call is one call of the rollout, so it is
         # made whatever the cap is, and says so.
@@ -3017,7 +3019,7 @@ def _planned(
     local_cap: float | None = None
     if backend == "local" and not trying and o.get("max_cost") is not None:
         local_cap = float(o["max_cost"])
-        if not local_cap >= 0:
+        if not (math.isfinite(local_cap) and local_cap >= 0):
             raise refusal(
                 f"--max-cost takes an amount in dollars, 0 or more, not {local_cap:g}",
                 [f"{COMMAND} sweep --help"],

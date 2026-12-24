@@ -30,6 +30,7 @@ import contextlib
 import dataclasses
 import gzip
 import hashlib
+import importlib.machinery
 import importlib.metadata
 import importlib.util
 import io
@@ -83,6 +84,7 @@ from poisson_prove.executor_modal import (
     _capture_payload,
     _chaos_payload,
     _jobs,
+    _refused_fault,
     run_with_mapper,
 )
 from poisson_prove.store import Store
@@ -514,10 +516,6 @@ class _Ledger:
         self._append({"event": "close", **entry})
 
 
-def _usd(amount: float) -> str:
-    return f"${amount:.2f}"
-
-
 def _check_cap(
     ledger: _Ledger,
     estimate: float,
@@ -530,19 +528,17 @@ def _check_cap(
     agent's calls declared under ``[cost]``, the cap holds them too. Returns the ledger's total,
     which stays compute only, as the stop does."""
     total = ledger.total(exclude=exclude)
+    priced = f"refused before anything starts: estimate {_look.fmt_dollars(estimate)}"
+    over = (
+        f"ledger total {_look.fmt_dollars(total)} is over the cap "
+        f"{_look.fmt_dollars(options.max_cost)} (ledger {ledger.path})"
+    )
     if agent is not None and agent.declared and not agent.free:
         if _cost.over(agent, options.max_cost, compute_usd=total + estimate):
-            raise CloudCostGuard(
-                f"refused before anything starts: estimate {_usd(estimate)} plus "
-                f"{agent.phrase(basis=False)} plus ledger total {_usd(total)} is over the cap "
-                f"{_usd(options.max_cost)} (ledger {ledger.path})"
-            )
+            raise CloudCostGuard(f"{priced} plus {agent.phrase(basis=False)} plus {over}")
         return total
     if total + estimate > options.max_cost:
-        raise CloudCostGuard(
-            f"refused before anything starts: estimate {_usd(estimate)} plus ledger total "
-            f"{_usd(total)} is over the cap {_usd(options.max_cost)} (ledger {ledger.path})"
-        )
+        raise CloudCostGuard(f"{priced} plus {over}")
     return total
 
 
@@ -569,11 +565,29 @@ class _Bundle:
         }
 
 
+def _single_file(spec: importlib.machinery.ModuleSpec) -> bool:
+    """Whether the module is one ``.py`` file, not a package folder."""
+    return not spec.submodule_search_locations and str(spec.origin).endswith(".py")
+
+
+def _single_files(names: Sequence[str]) -> str:
+    """The refusal of modules kept in single files, and how to make them something the bundle
+    carries."""
+    return (
+        f"the bundle carries package folders, not single files: "
+        f"{', '.join(f'{name}.py' for name in names)}; put them, and any file they import, in one "
+        "folder with an __init__.py, import them by the folder's name, and list the folder in "
+        "[cloud] packages"
+    )
+
+
 def _package_folder(name: str) -> Path:
     try:
         spec = importlib.util.find_spec(name)
     except (ImportError, ValueError) as exc:
         raise CloudBackendError(f"cannot find package {name!r} to bundle: {exc}") from exc
+    if spec is not None and _single_file(spec):
+        raise CloudBackendError(_single_files([name]))
     if spec is None or not spec.submodule_search_locations:
         raise CloudBackendError(
             f"{name!r} is not an installed package folder, so it cannot be bundled"
@@ -710,6 +724,23 @@ def _local_imports(import_path: str) -> set[str]:
             if not (os.path.realpath(directory) + os.sep).startswith(known):
                 found.add(top)
     return found
+
+
+def _uncovered(names: Sequence[str]) -> str:
+    """The refusal of local modules the target needs and the bundle lacks: a package folder is
+    added to ``packages``, a single file is moved into one first."""
+    specs = {name: importlib.util.find_spec(name) for name in names}
+    files = [name for name, spec in specs.items() if spec is not None and _single_file(spec)]
+    folders = [name for name in names if name not in files]
+    said = []
+    if folders:
+        said.append(
+            f"the bundle does not carry {', '.join(folders)}, which the target needs; add "
+            f"{'it' if len(folders) == 1 else 'them'} to [cloud] packages"
+        )
+    if files:
+        said.append(_single_files(files))
+    return ". Also, ".join(said)
 
 
 def _local_installs() -> list[str]:
@@ -1082,10 +1113,7 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
         carried = set(bundle.packages)
         uncovered = sorted(_local_imports(import_path) - carried)
         if uncovered:
-            raise CloudBackendError(
-                f"the bundle does not carry {', '.join(uncovered)}, which the target needs; add "
-                "them to [cloud] packages"
-            )
+            raise CloudBackendError(_uncovered(uncovered))
         installs = _local_installs()
         if installs:
             raise CloudBackendError(
@@ -1376,6 +1404,7 @@ class _CloudMapper:
                             continue
                         seen.add(k)
                         if results is None:
+                            _refused_fault(failure)
                             yield k, CloudBackendError(f"worker failed: {failure}")
                         else:
                             self._agree(results)
@@ -1432,7 +1461,8 @@ class _CloudMapper:
             return
         if how == "stopped":
             raise CloudSpendStop(
-                f"run {self.p.run_id!r}: the stop fired at {_usd(self.options.stop_cost)}"
+                f"run {self.p.run_id!r}: the stop fired at "
+                f"{_look.fmt_dollars(self.options.stop_cost)}"
             )
         if how == "canceled":
             if forwarded:
@@ -2346,6 +2376,7 @@ def run_cloud(
     sweep. ``cancel``, once set, is a Ctrl-C from a face that gets no signal (the terminal
     app): whatever is under way (the coordinator's start, the boot, the job) is interrupted at
     once, the cluster is stopped, and the ledger's line closes ``cancelled``."""
+    _where_checks.refuse_on_windows()
     resolved = resolve(options)
     name = _prices_cloud.NAMES.get(options.provider, options.provider)
     masked = mask(account)
@@ -2635,9 +2666,10 @@ def run_cloud(
     if stop is not None:
         charge = _charge(options, (stopped_at or time.time()) - start)
         raise CloudSpendStop(
-            f"run {p.run_id!r} stopped at {_usd(charge)} against the stop "
-            f"{_usd(options.stop_cost)} (ledger {options.ledger}); the stored batches stay, and "
-            f"--resume {p.run_id} continues it once the stop is raised in the sweep file. {stop}"
+            f"run {p.run_id!r} stopped at {_look.fmt_dollars(charge)} against the stop "
+            f"{_look.fmt_dollars(options.stop_cost)} (ledger {options.ledger}); the stored "
+            f"batches stay, and --resume {p.run_id} continues it once the stop is raised in the "
+            f"sweep file. {stop}"
         ) from stop
     assert summary is not None
     return summary

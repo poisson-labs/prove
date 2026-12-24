@@ -57,7 +57,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, TextIO
 if TYPE_CHECKING:
     from _typeshed import SupportsWrite
 
-from poisson_prove import _look, _reason, _stop, core
+from poisson_prove import _look, _reason, _stop, _where_checks, core
 from poisson_prove._render_term import Terminal, is_table_line
 from poisson_prove.core import (
     CAUSES,
@@ -261,10 +261,15 @@ _SETTLED_LAST = {"registered": False}
 
 
 def _settle_streams_last() -> None:
-    """Have the process's own stdout and stderr settled as the last thing the interpreter runs
-    before its own last flush. Exit hooks run newest first, so this one is registered before the
-    target is imported and runs after every hook the target registers: a hook that prints to a
-    reader that has gone leaves nothing for that last flush to fail on."""
+    """Have the process's own stdout and stderr settled after every exit hook the target
+    registers. Exit hooks run newest first, so this one is registered before the target is
+    imported: what a target's hook prints to a reader that has gone is dropped here, and leaves
+    nothing for the interpreter's own last flush to fail on.
+
+    It is not the last hook to run. Those registered before ``main`` runs come after it:
+    ``logging.shutdown`` and ``multiprocessing``'s finalizers, whose modules this one imports, and
+    a caller's own. What one of them writes to a gone reader is met by that last flush, which can
+    end the process with exit 120."""
     if _SETTLED_LAST["registered"]:
         return
     _SETTLED_LAST["registered"] = True
@@ -1683,14 +1688,9 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
                     [f"{_COMMAND} where cloud"],
                 )
             if ns.verb == "sweep" and ns.backend == "cloud" and os.name == "nt":
-                # The cloud backend's launcher needs fcntl, select on pipes and process groups.
-                raise _reason.tagged(
-                    _Refusal(
-                        "your cloud account is not available on Windows yet; run the sweep "
-                        "from macOS or Linux"
-                    ),
-                    "setup",
-                )
+                # Before the store is opened or the spec read; a spec that chooses the cloud is
+                # refused with the same sentence once it is read.
+                raise _reason.tagged(_Refusal(_where_checks.NOT_ON_WINDOWS), "setup")
             # ``where`` reads the spec, not the store: like ``init`` it needs no run to exist.
             opens_as = "init" if ns.verb == "where" else ns.verb
             with _reason.about("store"):

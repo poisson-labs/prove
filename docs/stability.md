@@ -259,7 +259,7 @@ still carries one: when it fails on an unexpected error (exit 3) its document ha
 `design_mde` and `design_paired` the reading of the spec's own design.
 
 An option out of range is refused in one of two ways. `--replicates` below 1, and on this machine a
-`--max-cost` below 0, are a wrong command line: exit 2, with stdout empty. `--max-mde`,
+`--max-cost` below 0 or not finite, are a wrong command line: exit 2, with stdout empty. `--max-mde`,
 `--batch-size`, `--max-rollouts` and `--episode-timeout` out of range, and the options of Modal and
 of a cloud account, `--max-cost` there included, are a refusal: exit 1, `reason` `option` in a dry
 run's document. `sweep --try` does not check `--batch-size`, `--max-rollouts` or

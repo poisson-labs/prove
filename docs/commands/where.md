@@ -186,7 +186,8 @@ where  your AWS account, us-east-2, 4 × m7i.2xlarge; signed in, ready
 
 A check that fails does not stop the table being written: you can fix it later. `where` still
 exits 0, the sentence says what is not ready, and `next:`, when one command fixes it, is that
-command. A sweep is refused until the check passes. On a machine that has not signed in:
+command. A sweep is refused until the check passes. On Windows, where no cloud sweep runs, a spec
+that holds `[cloud]` is never ready. On a machine that has not signed in:
 
 <!-- docs-check: skip: shows a machine that is not yet signed in to AWS -->
 ```console
@@ -197,7 +198,8 @@ where  your AWS account, us-east-2, 4 × m7i.2xlarge; not ready: this machine is
 
 A value Prove cannot use on any machine is refused, and nothing is written. That covers a cloud
 this release does not offer, a region or machine type outside the price table, and a number out
-of its range:
+of its range. They exit 1, except a `--max-cost` that is not a finite amount above 0, which is a
+wrong command line and exits 2:
 
 <!-- docs-check: skip: needs your own AWS account -->
 ```console
@@ -338,10 +340,12 @@ file is mended, then closes the run's line if it is still open. `where cloud`, `
   written or taken out.
 - `1`: refused, and nothing was written. The causes are: no spec in this folder; a spec that holds
   both tables, for bare `where`; a cloud that is not offered; a region or machine type outside the
-  price table; a number out of its range; a value that is missing with no terminal to ask on and
-  no `--yes`; a table holding a key Prove does not know, which is never dropped; your cloud
-  account chosen on Windows; another sweep running on the account from this machine.
-- `2`: the command line is wrong.
+  price table; a `--stop-cost`, `--nodes` or `--max-vcpus` out of its range; a value that is
+  missing with no terminal to ask on and no `--yes`; a table holding a key Prove does not know,
+  which is never dropped; a table given in a form `where` does not change (see
+  [What it writes](#what-it-writes)); your cloud account chosen on Windows; another sweep running
+  on the account from this machine.
+- `2`: the command line is wrong, or `--max-cost` is not a finite amount above 0.
 - `3`: Prove could not confirm that what an earlier cloud sweep left has stopped; or an unexpected
   failure, whose traceback `--debug` prints. Also when it stopped what was left and the spend
   ledger could not be read or written.
@@ -354,6 +358,12 @@ nothing else. It replaces the spec's `[modal]` or `[cloud]` table, or a 0.2 `[bu
 the new one where the old one stood. It appends the table after a blank line when there was none.
 For `local` it takes the table out. Every other byte of the file stays as it was, and the file is
 replaced in one step, so a write that is cut short leaves the spec you had.
+
+`where` finds a table by its header, `[modal]` or `[cloud]`. One given another way, as an inline
+table (`modal = { max_cost = 5.0 }`), a dotted key (`modal.max_cost = 5.0`) or a quoted header
+(`["cloud"]`), it does not change: the command is refused, exit 1, names the line, and leaves the
+file as it was. Write the table under a plain header and run the command again. The same holds for
+an image table inside `[modal]` (`image = { … }`) under `where modal`, which would lose it.
 
 `where` never stores a cloud secret and never asks for one. Your cloud is reached only through
 its own sign-in on this machine, and the checks are read-only: they write no cloud configuration,

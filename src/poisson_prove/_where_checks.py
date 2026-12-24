@@ -27,6 +27,9 @@ INSTALL_MODAL = 'pip install "poisson-prove[modal]"'
 #: What the Modal check says of a machine with no token; ``_where`` words that one finding as
 #: a sign-in and every other as not ready.
 MODAL_NOT_SIGNED_IN = "this machine is not signed in to Modal"
+NOT_ON_WINDOWS = (
+    "your cloud account is not available on Windows yet; run the sweep from macOS or Linux"
+)
 _AWS_CLI_DOCS = "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
 _QUOTA_CODE = "L-1216C47A"
 #: How long one call of the cloud's CLI may take.
@@ -47,6 +50,13 @@ def _refuse(message: str, nexts: tuple[str, ...] = (), *, about: str = "setup") 
     from poisson_prove.executor_cloud import CloudRefusal
 
     return _reason.tagged(CloudRefusal(message, nexts), about)
+
+
+def refuse_on_windows() -> None:
+    """Refuse the cloud on Windows, whichever way it was chosen: the launcher needs fcntl,
+    select on pipes and process groups."""
+    if os.name == "nt":
+        raise _refuse(NOT_ON_WINDOWS)
 
 
 def _probe(provider: str, region: str) -> dict[str, Any]:
@@ -137,6 +147,7 @@ def check_cloud(options: Any) -> CloudReady:
     notes to print."""
     from poisson_prove.executor_cloud import _PIN, resolve
 
+    refuse_on_windows()
     provider = options.provider
     name = _prices_cloud.NAMES.get(provider, provider)
     notes: list[str] = []
