@@ -852,8 +852,9 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
   reads the object from a file. It is not sized by the power check. `--json` prints its `try`
   object, whose keys are in the `poisson-prove.sweep/1` table above.
 - Importing the rollout's module with the spec's folder first on Python's import path and calling
-  `<function>(<config>, seed=<seed>)` passes the rollout what the sweep passed it; the command
-  above is that call made by Prove. `python -c` and an interactive Python started in the spec's
+  `<function>(<config>, seed=<seed>)` passes the rollout what the sweep passed it, when its second
+  parameter is named `seed`; the command above is that call made by Prove, whatever the names.
+  `python -c` and an interactive Python started in the spec's
   folder have it first; a script run from elsewhere runs
   `sys.path.insert(0, "<the spec's folder>")` first.
 - `inspect --json`'s `reproduce` gives the four values, `module`, `function`, `config` and

@@ -338,7 +338,8 @@ file is mended, then closes the run's line if it is still open. `where cloud`, `
 
 - `0`: the answer was printed, ready or not. With `local`, `modal` or `cloud`, the table was
   written or taken out.
-- `1`: refused, and nothing was written. The causes are: no spec in this folder; a spec that holds
+- `1`: refused, and nothing was written. The causes are: no spec in this folder; a spec that is
+  not TOML or cannot be read, refused in the sentence `sweep` prints for it; a spec that holds
   both tables, for bare `where`; a cloud that is not offered; a region or machine type outside the
   price table; a `--stop-cost`, `--nodes` or `--max-vcpus` out of its range; a value that is
   missing with no terminal to ask on and no `--yes`; a table holding a key Prove does not know,

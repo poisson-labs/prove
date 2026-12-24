@@ -182,7 +182,9 @@ examples:
   resume it with the `--max-mde` the refusal offers. See
   [the power gate](../concepts/what-the-statistics-claim.md).
 - `--dry-run` prints the plan and stops. It checks the spec, imports the rollout in a process of
-  its own with the network blocked, and checks it takes `(cfg, seed)`, without calling it. On
+  its own with the network blocked, and checks that a call with `(cfg, seed)` fits it, without
+  making the call. The two are passed by position, so the parameters can have any names, but a
+  first parameter named `seed` is refused: it would be given the config. On
   Modal the rollout's module is imported only in the container; the package it sits in is
   imported here the same way, by the sweep as by its dry run. On a cloud account the plan also
   imports the rollout from the bundle it would send, as a worker would (see
@@ -397,9 +399,13 @@ done  1,164 rollouts in run "support-bot 2026-11-18 a" (complete) in … s
 $ cd ..
 ```
 
-A sweep paired with an earlier one still ends with `next: poisson-prove diff`, and a sweep of the
-packaged example with the sweep of its patched twin, as in the quickstart. A sweep that
-`--resume` finishes ends as it would have had it not stopped.
+A sweep paired with an earlier one ends with `next: poisson-prove diff`. When neither run declares
+a failure or a success, and one outcome is all there is or two are tied for the most frequent,
+`diff` cannot tell which to compare, so the line names one (`diff --event resolved`) and a `then`
+line says what a `[declare]` table would add. A sweep of the packaged example ends with the sweep of its patched twin, as in the
+quickstart, with the `--replicates`, `--max-mde` and `--store` you typed. A sweep that `--resume`
+finishes ends as it would have had it not stopped, with the target and the size its run was asked
+for.
 
 A spec that holds both a `[modal]` and a `[cloud]` table does not say where it runs. Swept with
 no `--backend` it is refused, in one line that names both tables and what keeps one:

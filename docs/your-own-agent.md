@@ -11,7 +11,10 @@ review.
 
 ## The rollout contract
 
-A rollout is `rollout(cfg, seed) -> Episode`, a plain function of `(cfg, seed)`:
+A rollout is `rollout(cfg, seed) -> Episode`, a plain function of `(cfg, seed)`. Prove passes the
+two by position, in that order, so your parameters can have other names, such as
+`rollout(config, seed)`. Keep `seed` as the second one's name if you use the Python lines
+[`inspect`](commands/inspect.md) prints, which pass it by name:
 
 - `cfg` is the condition: a dictionary with one value per axis of the sweep spec, such as
   `{"ticket": "refund", "temperature": 0.7}`.
@@ -120,8 +123,8 @@ successes = ["resolved"]
 ```
 
 `--dry-run` checks all of it and runs nothing: it reads the spec, imports the rollout in a process
-of its own with the network blocked, checks it takes `(cfg, seed)` without calling it, and prints
-the plan with the smallest change the design could detect:
+of its own with the network blocked, checks a call with `(cfg, seed)` fits it without calling it,
+and prints the plan with the smallest change the design could detect:
 
 <!-- docs-check: run -->
 ```console

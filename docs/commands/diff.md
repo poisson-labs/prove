@@ -267,7 +267,9 @@ $ poisson-prove diff --json
   both runs, or a
   condition that ran several cases. A partial run is compared over the conditions it has. A run in
   which every episode errored has nothing to compare: `diff` names it, in plain words, and its
-  `next:` line is `inspect` of that run's commonest error with `--limit 3`.
+  `next:` line is `inspect` of that run's commonest error with `--limit 3`. Where the refusal is
+  that no event can be inferred, the `next:` line is the command you typed with `--event` and an
+  outcome the runs hold.
 - `2`: the command line is wrong, such as an unknown `--method`.
 - `3`: an unexpected failure; `--debug` prints its traceback.
 - `130`: interrupted with Ctrl-C.
