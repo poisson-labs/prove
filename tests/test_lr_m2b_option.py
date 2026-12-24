@@ -19,7 +19,7 @@ import test_lr_m1_contract as m1
 
 def test_runs_baseline_without_json_is_refused_with_the_command_that_gives_it(tmp_path: Path) -> None:
     """M2B-2: ``runs --baseline`` exits 2 with one error line naming ``--json`` and the commands
-    to type instead, and stdout is empty."""
+    to type instead, on the store that was typed, and stdout is empty."""
     work = m1.work_copy(tmp_path)
     ran = m1.prove(work, "runs", "--baseline", "--store", "quickstart-runs")
     assert ran.code == 2, (ran.code, ran.err)
@@ -27,6 +27,6 @@ def test_runs_baseline_without_json_is_refused_with_the_command_that_gives_it(tm
     lines = [line.strip() for line in ran.err.splitlines() if line.strip()]
     assert lines == [
         "error: --baseline goes with --json",
-        "next: poisson-prove runs --json --baseline",
+        "next: poisson-prove runs --json --baseline --store quickstart-runs",
         "next: poisson-prove runs --help",
     ], lines

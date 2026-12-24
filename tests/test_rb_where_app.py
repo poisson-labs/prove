@@ -108,9 +108,9 @@ def test_the_where_page_says_a_spec_cannot_be_read_and_leaves_it_as_it_is(w: Clo
     said = run(w, "where").errors[0]
 
     async def scenario(s: Session) -> list[str]:
-        await s.wait_title("home")
+        shown = [(await s.wait_title("home")).text()]
         await s.press("w")
-        shown = [(await s.wait(lambda g: says(g.text(), said), 30, "the error")).text()]
+        shown.append((await s.wait(lambda g: says(g.text(), said), 30, "the error")).text())
         await s.press("enter")
         await s.press("1")
         shown.append((await s.wait(lambda g: says(g.text(), said), 30, "the error again")).text())

@@ -303,6 +303,15 @@ def test_diffs_next_report_reads_the_store_diff_read(here: Path) -> None:
     assert reported.code == 0, reported
 
 
+def test_a_saved_comparison_names_no_store_as_it_is_read_from_any_folder(here: Path) -> None:
+    paired(here)
+    shown = prove(here, "diff", "--save", "--store", "s", "--event", "bad")
+    files = (here / "s").rglob("comparison.json")
+    saved = [json.loads(path.read_text(encoding="utf-8"))["next"] for path in files]
+    assert only(shown).endswith(" --store s"), shown
+    assert saved == [[only(shown).removesuffix(" --store s")]], (saved, shown)
+
+
 def test_diffs_next_names_no_store_when_none_was_typed(here: Path) -> None:
     for more in ([], ["--pair-with", "latest"]):
         assert prove(here, "sweep", "old.toml", "--target", "agent:tied", "--yes", *more).code == 0

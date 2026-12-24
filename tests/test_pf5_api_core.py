@@ -151,6 +151,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -382,12 +383,21 @@ def inner(result: Any) -> dict[str, Any]:
     return doc
 
 
-def assert_envelope(printed: Mapping[str, Any], result: Any, verb: str) -> None:
-    """Reading h: the verb's ``--json`` is the result's document with the verb's schema."""
-    doc = inner(result)
+def assert_envelope(printed: Mapping[str, Any], result: Any, verb: str, store: Path | None = None) -> None:
+    """Reading h: the verb's ``--json`` is the result's document with the verb's schema, and with
+    the ``--store`` typed, when it was, in its ``next`` (``store``)."""
+    doc = inner(result) if store is None else on_typed_store(inner(result), store)
     assert printed["schema"] == f"poisson-prove.{verb}/1"
     assert list(printed)[1:] == list(doc)[1:]
     assert dict(printed) == {**doc, "schema": printed["schema"]}
+
+
+def on_typed_store(document: Mapping[str, Any], store: Path) -> dict[str, Any]:
+    """The document as the command prints it when ``--store STORE`` was typed: each ``next`` line
+    repeats the option, which a call from Python has not typed."""
+    assert document["next"], document
+    typed = f"--store {shlex.quote(str(store))}"
+    return {**document, "next": [f"{line} {typed}" for line in document["next"]]}
 
 
 def _shared(factory: pytest.TempPathFactory, name: str, build: Callable[[Path], None]) -> Path:
@@ -987,7 +997,7 @@ def test_pf5_4_compare_diff_and_check_return_what_the_json_prints(case: str, qui
     result = call()
     verb = argv[0]
     assert isinstance(result, compare.CheckResult if verb == "check" else compare.Comparison)
-    assert_envelope(printed.doc, result, verb)
+    assert_envelope(printed.doc, result, verb, store if verb == "diff" else None)
     named = "--method" in argv
     assert result.method == printed.doc["method"] == ("fisher_bh" if case in ("diff named", "check any") else
                                                      "logrank_bh" if case == "diff log-rank" else "mcnemar_bh")
@@ -1656,7 +1666,8 @@ def test_pf5_11_the_plain_commands_and_the_core_give_equal_results_and_see_each_
     )
     assert seen_by_plain.returncode == 0, seen_by_plain.stderr
     seen = strict_json(seen_by_plain.stdout)
-    assert but_ids(seen) == but_ids(plain_diff) and seen["runs"] == core_diff["runs"]
+    assert but_ids(seen) == but_ids(on_typed_store(plain_diff, core_root / "prove-runs"))
+    assert seen["runs"] == core_diff["runs"]
 
 
 # ---------- carried items ----------
