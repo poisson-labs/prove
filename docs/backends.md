@@ -324,7 +324,8 @@ cluster's stop included, and a signal it answers some other way does not stop th
 exception: while Prove starts one of the cluster software's processes, the three handlers are held
 for that moment and put back when it has started; one signal that comes then is delivered to its
 handler at that point, and a second in the same moment is only noted by Prove. A signal the
-process was started ignoring stays ignored.
+process was started ignoring stays ignored, as SIGINT is in a sweep a script starts in the
+background (`poisson-prove sweep --yes &`); `stop_cost` and a `kill` stop that sweep as any other.
 
 Prove never changes or stops a coordinator or nodes it did not start. When it finds either
 running for your account, the sweep is refused before anything starts. A `sweep --resume` is

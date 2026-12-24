@@ -35,6 +35,10 @@ a test here). One test or more per behaviour, on the fakes of ``rb_cloud_support
   stop no node is asked for.
 - **S12, a cluster command Prove may end is ended by any exception**, not only a Ctrl-C; the command
   that stops the cluster is ended by neither.
+- **S13, a sweep a script starts in the background stops like any other.** A shell without job
+  control starts ``poisson-prove sweep --yes &`` with SIGINT ignored, and the launcher of its job
+  inherits that. ``stop_cost`` and a ``kill`` still end the job at once, also when they come before
+  the cluster software's call has begun.
 - **S7, the AWS CLI's calls each run in a session of their own with a 120 s limit**; a sign-in
   call that does not answer reads as not signed in, and a quota call that does not answer as a
   quota not read (one note, the plan goes on).
@@ -848,6 +852,52 @@ def test_s11_a_ctrl_c_while_the_nodes_start_says_what_they_cost(held: CloudWorld
         "stopped", "interrupted; nothing was written", "interrupt", "SIGINT"), doc
     assert doc["cluster"]["machine_type"] == MACHINE and doc["cluster"]["up_seconds"] > 0, doc
     assert "run_id" not in doc and held.runs() == [], doc
+    assert ended_clean(held) == [], err
+
+
+# ---------- S13: a sweep a script starts in the background ----------
+
+
+def _launcher_late(w: CloudWorld, seconds: float) -> None:
+    """The job's launcher starts ``seconds`` late, as on a busy machine."""
+    seams = w.seams()
+    seams["_launcher_argv"] = ["/bin/sh", "-c", f'sleep {seconds}; exec "$@"', "sh", *seams["_launcher_argv"]]
+    w.mp.setattr(w, "seams", lambda: seams)
+
+
+@pytest.mark.parametrize("when", ["before-the-call", "during-the-job"])
+def test_s13_a_background_sweep_holds_stop_cost(held: CloudWorld, when: str) -> None:
+    seconds = 12.0
+    if when == "before-the-call":
+        _launcher_late(held, seconds)
+    # 16 rollouts of 4 s, two at a time: 32 s of work, well past the stop.
+    held.write_spec(table=cloud_table(stop_cost=(ALLOWANCE_S + seconds) * RATE, max_cost=1.0), replicates=8)
+    code, out, err = finish(held.spawn("--json", target="bu_targets.cloud:slower", background=True))
+    opened, close = held.ledger()
+    # The money first: the ledger is charged the stop, and the seconds the stopping took.
+    late = close["end"] - (opened["start"] + seconds)
+    assert late < 10 and close["charge"] < opened["stop_cost"] + 10 * RATE, (late, opened, close, out)
+    assert code == 3, (out, err)
+    doc = json.loads(out)
+    assert (doc["verdict"], doc["stopped_by"], doc["status"]) == ("stopped", "stop_cost", "partial"), doc
+    assert doc["rows"] < 16 and (doc["rows"] == 0 or when == "during-the-job"), doc
+    assert close["ended"] == "stopped" and ended_clean(held) == [], (close, err)
+
+
+def test_s13_a_kill_of_a_background_sweep_ends_a_launcher_that_is_still_starting(held: CloudWorld) -> None:
+    held.script_job(import_s=60)
+    held.write_spec(table=cloud_table())
+    proc = held.spawn("--json", target="bu_targets.cloud:quick", background=True)
+    importing = held.state / "importing.jsonl"
+    wait_for(lambda: importing.exists() or proc.poll() is not None, 60, "the launcher to import the software")
+    launcher = json.loads(importing.read_text(encoding="utf-8"))["pid"]
+    prove = held.record()["pid"]
+    sent = time.monotonic()
+    os.kill(prove, signal.SIGTERM)
+    code, out, err = finish(proc)
+    assert time.monotonic() - sent < 15, (time.monotonic() - sent, err)
+    assert code == 130 and json.loads(out)["signal"] == "SIGTERM", (out, err)
+    assert not alive(launcher) and count(held, "job") == 0, timeline(held)
     assert ended_clean(held) == [], err
 
 

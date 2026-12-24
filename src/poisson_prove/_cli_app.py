@@ -510,6 +510,10 @@ class ProveApp(App[int], Screens):
             except core.Refusal as exc:
                 self.from_worker(self._failed, page, lines, str(exc), list(exc.next))
                 return
+            except core.Stopped as exc:
+                # The spend reached ``stop_cost``, or an error Prove names, after work started.
+                self.from_worker(self._stopped_short, page, lines, exc)
+                return
             except KeyboardInterrupt:
                 # Stopped before a rollout was stored and before a node was started: the command
                 # line's words for it, and its exit.
@@ -597,6 +601,20 @@ class ProveApp(App[int], Screens):
 
         page.on_key = keys
         self._ui = None if self._ui is False else self._ui
+        self.redraw()
+
+    def _stopped_short(self, page: Page, lines: list[Line], exc: core.Stopped) -> None:
+        """A sweep that stopped or failed after work started, as ``sweep`` prints it: its verdict
+        and what was kept, its details, the commands that go on, and the error; then the plan."""
+        self._sweep_ended()
+        page.message, page.keep_message = f"error: {exc.error}", True
+        details = [Detail(label, value) for label, value in exc.details]
+        details += [Detail("next", c, code=True) for c in exc.next]
+        if len(page.message) > self.width():
+            details.append(Detail("error", exc.error))
+        page.top = [verdict_line(exc.verdict, exc.sentence), *block(details), BLANK, *lines[2:]]
+        page.bottom, page.keep_bottom = [], False
+        page.keys, page.on_key = [BACK], None
         self.redraw()
 
     def _failed(self, page: Page, lines: list[Line], sentence: str, nexts: list[str]) -> None:
