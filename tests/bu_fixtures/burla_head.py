@@ -52,8 +52,11 @@ def main():
         "env": {key: os.environ[key] for key in KEYS if key in os.environ},
         "started": time.time(),
     }
-    with open(os.path.join(state, f"head-{pid}.json"), "w", encoding="utf-8") as fh:
+    # Renamed into place whole: a test polls for this file and must never read it half-written.
+    path = os.path.join(state, f"head-{pid}.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(info, fh)
+    os.replace(path + ".tmp", path)
     print(f"fake head {pid} for {project} started", flush=True)
     open(os.path.join(state, f"head-{pid}.ready"), "w").close()
     while True:
