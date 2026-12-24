@@ -162,6 +162,11 @@ sweeps runs `poisson-prove sweep`, which stops at once. A stop that arrives duri
 last conversation finds nothing left to stop: the run is complete and the app shows it as done.
 An app started with SIGHUP ignored (`nohup`) is not stopped by a closed terminal.
 
+A sweep that stops or fails by itself after work started, wherever it runs, ends on the sweep
+screen with the command's lines: `stopped` or `failed` with the rollouts kept, the `cluster` line on
+a cloud account, the `next:` command that resumes the run, and the error. A cloud sweep that reaches
+`stop_cost` ends this way. The app stays open, and `y` copies the command.
+
 ## The keys
 
 On every screen:
