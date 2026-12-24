@@ -970,8 +970,11 @@ def test_p10_7_an_undeclared_outcome_is_stored_listed_printed_and_refused_by_no_
     }
     results = {name: run_cli(["--store", root, *argv]) for name, argv in runs.items()}
     for name, (code, _, err) in results.items():
-        assert code in ((0, 1) if name == "check" else (0,)), (name, code, err)
+        # One condition of the fixture errors in both runs, so from 0.7.5 the gate fails on it.
+        assert code == (4 if name == "check" else 0), (name, code, err)
         assert "error:" not in err, (name, err)
+    first = results["check"][1].splitlines()[0]
+    assert "failed for 1 condition with no outcome in either run: " in first and "failed in" not in first, first
     assert "timed_out" in results["inspect"][1]
     assert f"- {label('undeclared_outcomes')} a: timed_out" in (tmp_path / "r" / "report.md").read_text()
     assert f"- {label('undeclared_outcomes')}: timed_out" in (tmp_path / "one" / "report.md").read_text()

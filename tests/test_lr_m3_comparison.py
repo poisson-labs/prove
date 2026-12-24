@@ -281,8 +281,11 @@ def test_t2_each_sides_cost_is_its_runs_entry_in_the_list_and_the_declared_rate_
 
 
 def test_t2_a_check_carries_the_same_cost_as_the_comparison_of_the_same_runs(world: World) -> None:
-    """T2 on ``check/1``: the same object, for a pair whose two sides were priced differently."""
-    document = ran_ok(m1.prove(world.work, "check", "partial", "dear", "--event", "violated", "--json", "--store", "runs"))
+    """T2 on ``check/1``: the same object, for a pair whose two sides were priced differently. The
+    partial run stopped before every condition ran, so from 0.7.5 the gate fails on the ones only
+    the other run has, and prints its document as before."""
+    document = ran_ok(m1.prove(world.work, "check", "partial", "dear", "--event", "violated", "--json", "--store", "runs"), 4)
+    assert document["failed_for"] == ["no_outcome"]
     assert document["cost"] == {"a": priced_here("partial", 5), "b": priced_here("dear", 36)}
     assert document["cost"] == world.pair("base", "dear")["cost"] | {"a": world.entries["partial"]["cost"]}
 
@@ -482,6 +485,10 @@ def test_v1_without_the_option_the_document_is_0_5_0s_but_for_runs_run_names_and
     # one, so the first is null and the second 0 throughout; with those taken out the document is
     # 0.5.0's, as before.
     document = without_the_level_caveat(document)
+    # From 0.7.5 a check carries ``failed_for``, why the gate failed. Every check of the corpus has an
+    # outcome in both runs in every condition, so it is ``change`` for a check that failed and empty
+    # for one that passed; with it taken out the document is 0.5.0's, as before.
+    document = without_the_reason(document)
     assert [key for key in document if key not in old] == list(NEW), [key for key in document if key not in old]
     rest = without(document, *NEW)
     # Amended 2026-12-08 (ruling of 2026-12-04 19:26; HS-1; HSA-9): from 0.7.0 the verdict counts rows by
@@ -499,6 +506,18 @@ def test_v1_without_the_option_the_document_is_0_5_0s_but_for_runs_run_names_and
     assert not found, found[:10]
     if m1.same_install():
         assert m1.as_printed(now) == m1.as_printed(was)
+
+
+def without_the_reason(document: dict[str, Any]) -> dict[str, Any]:
+    """``document`` without a check's ``failed_for``, which must stand right after ``fail_on`` and
+    say ``change`` exactly when the check failed; a comparison must not carry it."""
+    if document["schema"] != m1.CHECK:
+        assert "failed_for" not in document
+        return document
+    keys = list(document)
+    assert keys[keys.index("fail_on") + 1] == "failed_for", keys
+    assert document["failed_for"] == ([] if document["passed"] else ["change"]), document["failed_for"]
+    return without(document, "failed_for")
 
 
 def without_the_level_caveat(document: Any) -> Any:
