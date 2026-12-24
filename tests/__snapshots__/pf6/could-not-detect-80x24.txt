@@ -10,7 +10,7 @@ poisson-prove · could not detect  mock-agent@v0 2026-10-14 a → b      prove-r
   flaggable  18 of 18 rows can be flagged: with 100 pairs the smallest possible 
              p is 1.6e-30, and a flag needs less than 0.003 (q 0.05 over 18     
              tests)                                                             
-  design     0.262 at its worst base rate, 0.400 (Fisher, q 0.05 over 9 tests, 4
+  design     0.262 at its worst base rate, 0.350 (Fisher, q 0.05 over 9 tests, 4
              times in 5)                                                        
   5 more lines above the table: m shows them                                    
   task_id · tool_fail_rate  event     before  rise   fall             could tell

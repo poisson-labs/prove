@@ -3238,20 +3238,20 @@ def _planned(
     paired_line = None
     if named:
         pass  # one named call: nothing is said of a design that was not read
-    elif design.flaggable:
+    elif design.mde is not None:
         accepted = DEFAULT_MAX_MDE if p.max_mde_accepted is None else p.max_mde_accepted
-        limit = "none detectable" if design.mde is None else _look.fmt_rate(design.mde)
         design_line = (
             f"  smallest {design.direction} one condition alone would be flagged for  "
-            f"{limit} at its worst base rate, {_look.fmt_rate(design.base_rate)} "
+            f"{_look.fmt_rate(design.mde)} at its worst base rate, "
+            f"{_look.fmt_rate(design.base_rate)} "
             f"({_facts.test_name(design.test)}, q {design.q:g} over {design.family} tests, "
             f"{_look.times_in(design.power)}; you accept up to {_look.fmt_rate(accepted)})"
         )
-        if paired is not None and paired.flaggable:
-            limit = "none detectable" if paired.mde is None else _look.fmt_rate(paired.mde)
+        if paired is not None and paired.mde is not None:
             paired_line = (
                 f"  and in a sweep paired with this one  "
-                f"{limit} at its worst base rate, {_look.fmt_rate(paired.base_rate)} "
+                f"{_look.fmt_rate(paired.mde)} at its worst base rate, "
+                f"{_look.fmt_rate(paired.base_rate)} "
                 f"(paired test on shared seeds, McNemar, q {paired.q:g} over {paired.family} "
                 f"tests, {_look.times_in(paired.power)}; {NO_PILOT})"
             )

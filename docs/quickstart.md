@@ -44,8 +44,8 @@ plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on local, $0
   target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)
   outcomes  failures: timeout, violated
 …
-  smallest rise one condition alone would be flagged for  0.199 at its worst base rate, 0.400 (Fisher, q 0.05 over 18 tests, 4 times in 5; you accept up to 0.200)
-  and in a sweep paired with this one  0.200 at its worst base rate, 0.400 (paired test on shared seeds, McNemar, q 0.05 over 18 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)
+  smallest rise one condition alone would be flagged for  0.199 at its worst base rate, 0.385 (Fisher, q 0.05 over 18 tests, 4 times in 5; you accept up to 0.200)
+  and in a sweep paired with this one  0.200 at its worst base rate, 0.395 (paired test on shared seeds, McNemar, q 0.05 over 18 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)
 done  1,746 rollouts in run "mock-agent 2026-10-26 a" (complete) in … s
 …
   next: poisson-prove sweep --target poisson_prove.examples.mock_agent:rollout_patched --pair-with latest

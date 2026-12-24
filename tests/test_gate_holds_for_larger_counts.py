@@ -84,7 +84,7 @@ def test_each_counts_own_reading_is_the_exact_one_it_was() -> None:
     assert at_103.worst_power == pytest.approx(0.77491, abs=5e-6)
     assert at_102.mde == pytest.approx(0.1999, abs=5e-5) and at_102.mde < 0.2
     assert at_103.mde == pytest.approx(0.2059, abs=5e-5)
-    assert (at_102.base_rate, at_102.direction) == (0.4, "rise")
+    assert (at_102.base_rate, at_102.direction) == (0.395, "rise")
 
 
 def test_the_recorded_design_keeps_its_keys() -> None:

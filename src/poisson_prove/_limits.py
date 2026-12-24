@@ -896,13 +896,16 @@ def replicates_for_lone_flag(test: str, level: float) -> int | None:
 
 #: The gate's grid of base rates.
 _BASE_RATES = np.round(np.arange(0.0, 1.0 + 1e-9, 0.005), 3)
+#: The base rates ``_largest_limit`` reads first: near enough to any other that few of the rest
+#: have a larger limit than the largest of these.
+_FIRST_READ = 0.05
 
 
 @dataclass(frozen=True)
 class Design:
-    """The gate's reading of a design: its limit at its worst base rate for the accepted change,
-    and whether it passes. The worst base rate is the one where the accepted change is caught least
-    often; where several tie, the one with the largest limit."""
+    """The gate's reading of a design: its limit at its worst base rate, the one with the largest,
+    and whether it passes. The limit is the design's own; the accepted change decides only whether
+    it passes."""
 
     mde: float | None
     base_rate: float
@@ -973,82 +976,63 @@ def _hold_target(power: float, n: int) -> float:
     return min(power + _HOLD_MARGIN / math.sqrt(n), power + _HOLD_REACH * (1.0 - power))
 
 
-@lru_cache(maxsize=16)
-def _powers(
-    n_a: int, n_b: int, level: float, change: float, test: str
-) -> tuple[tuple[float, float, bool], ...]:
-    """The power at exactly ``change`` from every base rate with room for it, each with its base
-    rate and direction, in the order of the base rates and a rise before a fall."""
-    return tuple(
-        (_power_at(float(base), n_a, n_b, level, change, test, rise), float(base), rise)
-        for base in _BASE_RATES
-        for rise in (True, False)
-        if not ((rise and base > 1.0 - change + 1e-9) or (not rise and base < change - 1e-9))
-    )
-
-
 @lru_cache(maxsize=1 << 12)
 def _worst(
     n_a: int, n_b: int, level: float, change: float, test: str, flaggable: bool
 ) -> tuple[float, float, bool]:
-    """The lowest power at exactly ``change`` over the base rates with room for it, with the first
-    base rate and direction it is at: ties within 1e-12 go to the lower base rate and a rise
-    before a fall. Which of the rates that tie a design names is ``_named_rate``'s to say."""
+    """The lowest power at exactly ``change`` over the base rates with room for it, with the base
+    rate and direction it is at: ties within 1e-12 go to the lower base rate and a rise before a
+    fall. The rate a design names is not this one but the one with the largest limit
+    (``_largest_limit``)."""
     worst_power, worst_base, worst_rise = 2.0, 0.0, True
     if not flaggable:
         return 0.0, worst_base, worst_rise
-    for at, base, rise in _powers(n_a, n_b, level, change, test):
-        if at < worst_power - 1e-12:
-            worst_power, worst_base, worst_rise = at, base, rise
+    for base in _BASE_RATES:
+        for rise in (True, False):
+            if (rise and base > 1.0 - change + 1e-9) or (not rise and base < change - 1e-9):
+                continue
+            at = _power_at(float(base), n_a, n_b, level, change, test, rise)
+            if at < worst_power - 1e-12:
+                worst_power, worst_base, worst_rise = at, float(base), rise
     return worst_power, worst_base, worst_rise
 
 
 @lru_cache(maxsize=1 << 12)
-def _named_rate(
-    n_a: int, n_b: int, level: float, change: float, test: str, power: float
-) -> tuple[float, bool]:
-    """The base rate and direction a design that can flag a lone condition names as its worst: of
-    those at the lowest power at ``change`` (within 1e-12), the one with the largest limit; of
-    equal limits, the lowest base rate and a rise before a fall. In a large design every base rate
-    catches the accepted change with a power of 1 and they all tie, so the power alone cannot say
-    where the limit is largest. A rate from which no change is caught has no limit to compare, and
-    is named only when that is so of every rate that ties.
+def _largest_limit(n_a: int, n_b: int, level: float, test: str, power: float) -> tuple[float, int]:
+    """The base rate from which a design that can flag a lone condition has its largest limit, and
+    that limit in grid steps; of equal limits, the one at the lowest base rate.
 
-    A fall from a rate is the rise of the event's absence from one minus it, with the same power
-    and the same limit, so each pair is read once, at the lower rate."""
-    powers = _powers(n_a, n_b, level, change, test)
-    lowest = min(at for at, _, _ in powers)
-    # Each rate with whether it is a fall, so that they sort by the rate and a rise before a fall.
-    tied = sorted(
-        {
-            (base, not rise) if base <= 0.5 else (float(np.round(1.0 - base, 3)), rise)
-            for at, base, rise in powers
-            if at <= lowest + 1e-12
-        }
-    )
-    named, largest = (tied[0][0], not tied[0][1]), 0
-    if len(tied) == 1:
-        return named
-    # From the highest rate down, so that of equal limits the lowest rate is kept.
-    for base, falls in reversed(tied):
-        steps = _limit_in_steps(base, n_a, n_b, level, test, not falls, power, largest)
+    Only rises are read: a fall from a rate is the rise of the event's absence from one minus it,
+    with the same power and the same limit, and the grid of base rates is the same from both ends.
+
+    A base rate from which no change is caught has no limit and is passed over. In the middle of a
+    small design there are some, and they take nothing from what the limit says: such a rate leaves
+    no room for a change as large as the largest limit, so that limit is the smallest change caught
+    from every base rate with room for it. There is always one, since a change of 1 from 0 gives
+    the smallest p the test has."""
+    named, largest = 0.0, 0
+    # The spread-out rates first: a rate that does not beat the largest so far costs one power.
+    first = [i for i, base in enumerate(_BASE_RATES) if _is_first_read(float(base))]
+    rest = [i for i, base in enumerate(_BASE_RATES) if not _is_first_read(float(base))]
+    for i in (*first, *rest):
+        base = float(_BASE_RATES[i])
+        # A lower rate takes an equal limit; a higher one has to beat it.
+        least = largest if base < named else largest + 1
+        steps = _limit_in_steps(base, n_a, n_b, level, test, power, least)
         if steps is not None:
-            named, largest = (base, not falls), steps
-    return named
+            named, largest = base, steps
+    return named, largest
+
+
+def _is_first_read(base: float) -> bool:
+    return abs(base / _FIRST_READ - round(base / _FIRST_READ)) < 1e-6
 
 
 def _limit_in_steps(
-    p_a: float,
-    n_a: int,
-    n_b: int,
-    level: float,
-    test: str,
-    rise: bool,
-    target: float,
-    least: int,
+    p_a: float, n_a: int, n_b: int, level: float, test: str, target: float, least: int
 ) -> int | None:
-    """The limit from a base rate as a count of grid steps, when it is ``least`` steps or more; None
-    when it is fewer, or when there is no limit.
+    """The limit of a rise from a base rate as a count of grid steps, when it is ``least`` steps or
+    more; None when it is fewer, or when there is no limit.
 
     Where the power never falls as the change grows, one power, a step under ``least``, answers for
     a rate whose limit is smaller, and a bisection finds a larger one. The paired power never does:
@@ -1056,23 +1040,26 @@ def _limit_in_steps(
     more of those and fewer of the others. Fisher's is asked (``_never_falls``), and searched whole
     where it can. The slack there is wider than ``_fisher_search``'s: at a thousand runs a side the
     chances' own rounding passes 1e-15, and a whole search costs hundreds of these."""
-    grid = _grid(1.0 - p_a if rise else p_a)
-    weights = None if test == "mcnemar" else _fisher_weights(p_a, n_a, n_b, level, rise)
-    if weights is not None and not _never_falls(weights, rise, 1e-13):
-        value = _fisher_search(p_a, n_a, n_b, level, grid, rise, target).value
+    grid = _grid(1.0 - p_a)
+    short, enough = max(least - 1, 0), int(grid.size)
+    if enough <= short:
+        return None
+    weights = None if test == "mcnemar" else _fisher_weights(p_a, n_a, n_b, level, True)
+    if weights is not None and not _never_falls(weights, True, 1e-13):
+        value = _fisher_search(p_a, n_a, n_b, level, grid, True, target).value
         steps = 0 if value is None else int(round(value / GRID_STEP))
         return steps if steps >= max(least, 1) else None
 
     def reaches(steps: int) -> bool:
         change = grid[steps - 1 : steps]
         if weights is None:
-            at = paired_power(p_a, min(n_a, n_b), level, change, rise)
+            at = paired_power(p_a, min(n_a, n_b), level, change, True)
         else:
-            at = _binomial_mean(weights, n_b, p_a + change if rise else p_a - change)
+            at = _binomial_mean(weights, n_b, p_a + change)
         return bool(at[0] >= target)
 
-    short, enough = max(least - 1, 0), int(grid.size)
-    if enough <= short or not reaches(enough) or (short > 0 and reaches(short)):
+    # The step under ``least`` first: it answers for most rates.
+    if (short > 0 and reaches(short)) or not reaches(enough):
         return None
     while enough - short > 1:
         middle = (short + enough) // 2
@@ -1116,9 +1103,13 @@ def design(
     """The gate's limit: Fisher's test, or the paired test with independent arms
     under ``--pair-with``, at ``q / M`` with ``M`` the conditions times the events. A count
     reaches the power when, at every base rate on a 0.005 grid with room for a change of
-    ``threshold``, the power at exactly that change reaches the target; the worst base rate is the
-    one with the lowest power and, of those that tie within 1e-12, the one with the largest limit
-    (``_named_rate``). An accepted change of 1 passes every design.
+    ``threshold``, the power at exactly that change reaches the target. An accepted change of 1
+    passes every design.
+
+    ``mde`` is the largest limit over every base rate on that grid, and the worst base rate the one
+    it is at (``_largest_limit``). It is the smallest change caught at the target from every base
+    rate with room for it, and does not depend on ``threshold``: it is the smallest accepted change
+    at which the count reaches the power. None when no lone condition can be flagged.
 
     Under Fisher's reading a design passes when its count reaches the power and every larger count
     does (``_falls_short_above``): an exact test's power is not monotone in the replicates, and a
@@ -1137,19 +1128,12 @@ def design(
     p_min = paired_p_min(min(n_a, n_b)) if test == "mcnemar" else fisher_p_min(n_a, n_b)
     flaggable = bool(p_min < level)
     change = min(threshold, 1.0)
-    worst_power, worst_base, worst_rise = _worst(n_a, n_b, level, change, test, flaggable)
+    worst_power = _worst(n_a, n_b, level, change, test, flaggable)[0]
     mde: float | None = None
+    worst_base = 0.0
     if flaggable:
-        worst_base, worst_rise = _named_rate(n_a, n_b, level, change, test, power)
-        room = 1.0 - worst_base if worst_rise else worst_base
-        grid = _grid(room)
-        if test == "mcnemar":
-            found = _search(
-                paired_power(worst_base, min(n_a, n_b), level, grid, worst_rise), grid, power
-            )
-        else:
-            found = _fisher_search(worst_base, n_a, n_b, level, grid, worst_rise, power)
-        mde = found.value
+        worst_base, steps = _largest_limit(n_a, n_b, level, test, power)
+        mde = float(_grid(1.0 - worst_base)[steps - 1])
     passes_alone = threshold >= 1.0 or (flaggable and worst_power >= power - 1e-12)
     refused_above: int | None = None
     if passes_alone and threshold < 1.0 and test == "fisher":
@@ -1157,7 +1141,8 @@ def design(
     return Design(
         mde=mde,
         base_rate=worst_base,
-        direction="rise" if worst_rise else "fall",
+        # A fall from one minus the rate has the same limit; the rise is the one named.
+        direction="rise",
         test=test,
         level=level,
         family=family,

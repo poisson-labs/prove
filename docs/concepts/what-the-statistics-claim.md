@@ -104,9 +104,11 @@ comparison that follows it: it is read with the test for two separate samples an
 test, with no credit for pairing, and passes only when both limits are within the change you
 accept. A run records the change it accepted; the comparison uses it as its threshold.
 
-The worst base rate is the one from which the change you accept is caught least often, among the
-base rates that leave room for it. Where several tie, it is the one with the largest limit: a
-large design catches that change from every base rate, and its limit is still the largest of them.
+The worst base rate is the one with the largest limit, over every base rate from 0 to 1. So the
+gate's limit is the smallest change that would be caught from every base rate that leaves room for
+it, and it does not depend on the change you accept. In a small design it can be larger than the
+room the middle base rates have: at 20 replicates over 18 tests the paired test's limit is 0.661,
+and from a base rate of 0.435 to 0.565 it would catch no change 4 times in 5, up or down.
 
 An exact test's power does not rise evenly with the replicates: the counts the test rejects move
 in whole steps, so the power saws up and down as replicates are added. With one condition and one

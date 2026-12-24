@@ -272,24 +272,13 @@ def ref_admits(n: int, rows: int, accepted: float, test: str = "fisher") -> bool
     return bool((column[~np.isnan(column)] >= POWER).all())
 
 
-def ref_worst(n: int, rows: int, accepted: float, test: str = "fisher") -> tuple[float, str, float | None]:
-    """The worst base rate at exactly ``accepted`` (ties within 1e-12 to the lower base rate, a rise
-    first; PF4.48a), the way the change goes there, and the limit that way at that base rate."""
-    from test_pf4_stats import ref_fisher_power, ref_limit, ref_paired_power
+def ref_worst(n: int, rows: int, test: str = "fisher") -> tuple[float, str, float | None]:
+    """The design's worst base rate, the one with the largest limit over every base rate (of equal
+    limits the lowest rate, a rise first; PF4.48a), the way the change goes there, and that limit."""
+    from test_worst_base_rate_limit import largest
 
-    keys, column = _ref_gate_column(n, rows, accepted, test)
-    worst = (2.0, 0.0, "rise")
-    for (base, way), power in zip(keys, column):
-        if not np.isnan(power) and power < worst[0] - 1e-12:
-            worst = (float(power), base, way)
-    _, base, way = worst
-    level = Q / rows
-    room = 1 - base if way == "rise" else base
-    if test == "fisher":
-        limit = ref_limit(lambda g: ref_fisher_power(base, n, n, level, g, way == "rise"), room)
-    else:
-        limit = ref_limit(lambda g: ref_paired_power(base, n, level, g, way == "rise"), room)
-    return base, way, limit
+    found = largest(test, n, rows)
+    return found.base, "rise", found.limit
 
 
 def ref_offer(n: int, rows: int, accepted: float, test: str = "fisher") -> float:
@@ -319,13 +308,13 @@ def ref_named(n: int, rows: int, accepted: float) -> tuple[str, float, str, floa
     """The reading a refusal names, with its worst base rate, way and limit: the paired one when it
     fails (alone or with Fisher's, the larger need), else Fisher's."""
     test = "fisher" if ref_admits(n, rows, accepted, test="mcnemar") else "mcnemar"
-    return (test, *ref_worst(n, rows, accepted, test))
+    return (test, *ref_worst(n, rows, test))
 
 
-def assert_design_recorded(design: dict, *, n: int, rows: int, accepted: float) -> None:
-    """``environment["design_mde"]`` (PF4.30, PF4.48a): the limit at the worst base rate for the
-    accepted change, its base rate and way, Fisher's test at q / M, and the design's family."""
-    base, way, limit = ref_worst(n, rows, accepted)
+def assert_design_recorded(design: dict, *, n: int, rows: int) -> None:
+    """``environment["design_mde"]`` (PF4.30, PF4.48a): the design's limit at its
+    worst base rate, that base rate and way, Fisher's test at q / M, and the design's family."""
+    base, way, limit = ref_worst(n, rows)
     assert set(design) == {"mde", "base_rate", "direction", "test", "level", "family", "conditions",
                            "events", "q", "power", "flaggable"}, sorted(design)
     assert (design["base_rate"], design["direction"]) == (base, way), (design, base, way)
@@ -378,10 +367,10 @@ def test_w1_the_default_refuses_the_lattice_design_and_the_four_condition_design
 
 def test_w3_check_power_passes_below_the_threshold_and_refuses_above_it() -> None:
     spec = spec_at(LATTICE_REPLICATES)
-    # PF4.30: the design's limit is the gate's, Fisher's test at q / M at the worst
-    # base rate for the accepted change, read from the references, not the normal approximation at
+    # PF4.30: the design's limit is the gate's, Fisher's test at q / M at its worst
+    # base rate, read from the references, not the normal approximation at
     # base rate 0.5.
-    _, _, mde = ref_worst(LATTICE_REPLICATES, FOUR, executor.DEFAULT_MAX_MDE)
+    _, _, mde = ref_worst(LATTICE_REPLICATES, FOUR)
     assert mde is not None
     below = math.floor(mde / 2 * 1000) / 1000
     above = min(1.0, math.ceil(mde * 2 * 1000) / 1000)
@@ -660,7 +649,7 @@ def test_w8_a_launched_local_run_records_the_accepted_value(tmp_path: Path) -> N
     assert environment["max_mde_accepted"] == pytest.approx(accepted)
     # PF4.30, PF4.48a: the run also records the gate's design limit for that value. First run M2
     # (Z7): for a run paired with nothing that record is still Fisher's reading.
-    assert_design_recorded(environment["design_mde"], n=replicates, rows=FOUR, accepted=accepted)
+    assert_design_recorded(environment["design_mde"], n=replicates, rows=FOUR)
 
 
 def test_w8_a_run_that_clears_the_default_records_the_default(tmp_path: Path) -> None:
@@ -683,8 +672,7 @@ def test_w8_the_modal_path_records_it_too(tmp_path: Path) -> None:
     run_with_mapper(p, in_process_mapper, store, options=ModalOptions(batch_size=8))
     assert store.manifest(p.run_id).environment["max_mde_accepted"] == pytest.approx(accepted)
     # PF4.30: design_mde is recorded on every backend, the modal path included.
-    assert_design_recorded(store.manifest(p.run_id).environment["design_mde"], n=CLEARING_REPLICATES, rows=2,
-                           accepted=accepted)
+    assert_design_recorded(store.manifest(p.run_id).environment["design_mde"], n=CLEARING_REPLICATES, rows=2)
 
 
 def test_w8_the_other_environment_keys_are_unchanged_and_no_manifest_field_is_added(tmp_path: Path) -> None:
@@ -700,7 +688,7 @@ def test_w8_the_other_environment_keys_are_unchanged_and_no_manifest_field_is_ad
     # PF4.30: new runs also record the gate's design limit, in environment, not as a
     # manifest field.
     assert "design_mde" in environment
-    assert_design_recorded(environment["design_mde"], n=CLEARING_REPLICATES, rows=FOUR, accepted=executor.DEFAULT_MAX_MDE)
+    assert_design_recorded(environment["design_mde"], n=CLEARING_REPLICATES, rows=FOUR)
     fields = {f.name for f in dataclasses.fields(RunManifest)}
     assert "max_mde_accepted" not in fields, sorted(fields)
 
@@ -812,7 +800,7 @@ def test_w10_both_preflights_say_base_rate_and_neither_says_worst_case(tmp_path:
     accepted = ref_offer_both(LATTICE_REPLICATES, FOUR, executor.DEFAULT_MAX_MDE)
     r = run_cli(sweep_argv(tmp_path / "runs", spec_path, MOCK_ROLLOUT, "--max-mde", repr(accepted), "--dry-run"))
     assert r.code == 0, r.text
-    base, _, limit = ref_worst(LATTICE_REPLICATES, FOUR, accepted)
+    base, _, limit = ref_worst(LATTICE_REPLICATES, FOUR)
     assert limit is not None
     line, _paired = [x for x in r.out.splitlines() if "worst base rate" in x]
     assert f"{limit:.3f}" in line and f"{base:.3f}" in line and "Fisher" in line and "over 4 tests" in line, line

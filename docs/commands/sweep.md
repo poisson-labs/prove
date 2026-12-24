@@ -245,13 +245,14 @@ plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on local, $0
   target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)
   outcomes  failures: timeout, violated
 …
-  smallest rise one condition alone would be flagged for  0.199 at its worst base rate, 0.400 (Fisher, q 0.05 over 18 tests, 4 times in 5; you accept up to 0.200)
-  and in a sweep paired with this one  0.200 at its worst base rate, 0.400 (paired test on shared seeds, McNemar, q 0.05 over 18 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)
+  smallest rise one condition alone would be flagged for  0.199 at its worst base rate, 0.385 (Fisher, q 0.05 over 18 tests, 4 times in 5; you accept up to 0.200)
+  and in a sweep paired with this one  0.200 at its worst base rate, 0.395 (paired test on shared seeds, McNemar, q 0.05 over 18 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)
 ```
 
-The worst base rate is the one from which the change you accept is caught least often; of several
-that tie, as they do in a design that catches it from every base rate, the one with the largest
-limit.
+The worst base rate is the one with the largest limit, so the number holds from every other: it is
+the smallest change that would be flagged from every base rate that leaves room for it. It is the
+design's own, whatever `--max-mde` says. A small design can print a limit that the base rates in the
+middle leave no room for; from some of those it would flag no change at all.
 
 The first of the two lines reads this sweep beside another one on separate seeds (Fisher's test);
 the second reads it beside the sweep you will pair with it on the same seeds (the paired test).
@@ -271,7 +272,7 @@ replicates that pass both readings, or the smallest larger change that admits bo
 $ poisson-prove sweep --replicates 20 --dry-run  # exits 1
 plan  180 rollouts of mock-agent: 9 cells x 20 replicates on local, $0
 …
-error: underpowered design: a sweep paired with this one would flag a change of 0.568 at its worst base rate, 0.000, and you accept 0.200
+error: underpowered design: a sweep paired with this one would flag a change of 0.661 at its worst base rate, 0.165, and you accept 0.200
   next: poisson-prove sweep --replicates 194 --dry-run
   next: poisson-prove sweep --replicates 20 --dry-run --max-mde 0.662
 ```
@@ -312,10 +313,10 @@ lines still go to stderr, in text, and the exit code is still 1. The first refus
 {
   "schema": "poisson-prove.sweep/1",
   "verdict": "refused",
-  "sentence": "underpowered design: a sweep paired with this one would flag a change of 0.568 at its worst base rate, 0.000, and you accept 0.200",
+  "sentence": "underpowered design: a sweep paired with this one would flag a change of 0.661 at its worst base rate, 0.165, and you accept 0.200",
   "reason": "underpowered",
   "reading": "mcnemar",
-  "mde": 0.5681,
+  "mde": 0.6611,
   "accepted": 0.2,
   "replicates": 20,
   "replicates_needed": 194,
@@ -328,8 +329,8 @@ lines still go to stderr, in text, and the exit code is still 1. The first refus
   "target_file": "/…/poisson_prove/examples/mock_agent.py",
   "plan": {"rollouts": 180, "cells": 9, "replicates": 20, "backend": "local", "target": "poisson_prove.examples.mock_agent:rollout", "cost": "…", "lines": ["…"]},
   "cost": {"compute_usd": 0.0, "agent_usd_per_rollout": 0.0, "agent_usd": 0.0, "agent_basis": null, "total_usd": 0.0, "cap_usd": null},
-  "design_mde": {"mde": 0.5191, "test": "fisher", "flaggable": true, "…": "…"},
-  "design_paired": {"mde": 0.5681, "test": "mcnemar", "flaggable": true, "…": "…"},
+  "design_mde": {"mde": 0.6245, "test": "fisher", "flaggable": true, "…": "…"},
+  "design_paired": {"mde": 0.6611, "test": "mcnemar", "flaggable": true, "…": "…"},
   "next": [
     "poisson-prove sweep --replicates 194 --dry-run --json",
     "poisson-prove sweep --replicates 20 --dry-run --json --max-mde 0.662"
@@ -454,8 +455,8 @@ $ poisson-prove sweep --dry-run --json
   "sentence": "1,746 rollouts of mock-agent: 9 cells x 194 replicates on local, $0",
   "plan": {"rollouts": 1746, "cells": 9, "replicates": 194, "backend": "local"},
   "cost": {"compute_usd": 0.0, "agent_usd_per_rollout": 0.0, "agent_usd": 0.0, "agent_basis": null, "total_usd": 0.0, "cap_usd": null},
-  "design_mde": {"mde": 0.1991, "base_rate": 0.4, "direction": "rise", "test": "fisher"},
-  "design_paired": {"mde": 0.1998, "base_rate": 0.4, "direction": "rise", "test": "mcnemar"}
+  "design_mde": {"mde": 0.1991, "base_rate": 0.385, "direction": "rise", "test": "fisher"},
+  "design_paired": {"mde": 0.1998, "base_rate": 0.395, "direction": "rise", "test": "mcnemar"}
   …
 }
 ```
