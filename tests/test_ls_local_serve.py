@@ -283,7 +283,7 @@ TRADE_LINE = "Trade: {safer} fell in {n} {cells} where {worse} rose."
 HOLES_SUMMARY = "{n} holes: {g} on the grid, {o} off it (a condition whose axis value no comparable condition has, so it is on no heatmap)."
 HONESTY_NONE = "No unchanged cells; every cell moved significantly."
 # PF4.27, PF4.32: the limit named is the condition's own, a rise or a fall.
-HONESTY_RE = re.compile(r"would catch a (\d+)pp (?:rise|fall) 4 times in 5, (?:and )?a smaller one less often[.,]")
+HONESTY_RE = re.compile(r"would detect a (\d+)pp (?:rise|fall) 4 times in 5, (?:and )?a smaller one less often[.,]")
 #: PF4.27: the closed list of reasons a limit is null, printed in words.
 NOTES = ("no room", "none detectable", "cannot be flagged", "no matched pairs")
 NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
@@ -1777,7 +1777,7 @@ def synthetic_panel(cells: list[dict[str, Any]], mde_unchanged: float | None, wh
         honesty = HONESTY_NONE + "\nWorst-powered cell overall: 20pp (gain=0, load=30)."
         block = {"value": None, "text": None, "where": None}
     else:
-        honesty = f'Worst-powered unchanged cell ({where}, n=32/32) would catch a {m7_form(mde_unchanged, "pp0")}pp rise 4 times in 5, and a smaller one less often. "{worse} worse" does not count a rise it missed.\nWorst-powered cell overall: 20pp (gain=0, load=30).'
+        honesty = f'Worst-powered unchanged cell ({where}, n=32/32) would detect a {m7_form(mde_unchanged, "pp0")}pp rise 4 times in 5, and a smaller one less often. "{worse} worse" does not count a rise it missed.\nWorst-powered cell overall: 20pp (gain=0, load=30).'
         block = {"value": mde_unchanged, "text": m7_form(mde_unchanged, "pp0"), "where": where}
     # PF4 (PF4.20): the hand-built panel declares its event a failure, so its counts and rows keep
     # the safer/worse words these tests are about; a panel carries its kind and the direction

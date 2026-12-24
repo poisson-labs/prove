@@ -1602,7 +1602,7 @@ def test_e14_the_lattice_report_carries_the_librarys_facts(tmp_path: Path) -> No
     assert abs(tripped.max_mde_unchanged - value) <= 1e-4 + 1e-12, (tripped.max_mde_unchanged, value)
     points = round(100 * tripped.max_mde_unchanged)
     config = ", ".join(f"{k}={v:g}" for k, v in sorted(worst["config"].items()))
-    worst_line = (f"Worst-powered unchanged cell ({config}, n={worst['n_a']}/{worst['n_b']}) would catch a "
+    worst_line = (f"Worst-powered unchanged cell ({config}, n={worst['n_a']}/{worst['n_b']}) would detect a "
                   f"{points}pp {way} 4 times in 5, and a smaller one less often.")
     for name, text in texts.items():
         if name == "heatmap.svg":

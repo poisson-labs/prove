@@ -33,7 +33,7 @@ Structural pins these frozen tests add where nothing else fixes the SVG (as S8's
   section starts at the first heading line (``#``-prefixed) naming the event, and worst-cells
   rows lead with the coordinate cells in axis order, as S8's table does.
 - **Honesty lines.** Line 1 matches ``Worst-powered unchanged cell (<coords>, n=a/b) would
-  catch a Npp rise 4 times in 5, and a smaller one less often. "<n_worse> worse" does not count a
+  detect a Npp rise 4 times in 5, and a smaller one less often. "<n_worse> worse" does not count a
   rise it missed.`` or is the fixed
   sentence; line 2 matches ``Worst-powered cell overall: Npp (<coords>).``
 
@@ -110,7 +110,7 @@ M4_COLUMNS = [
 ]
 STRIP = ("fill", "stroke", "style", "class")
 HONESTY_FIRST_RE = re.compile(
-    r'^Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) would catch a (\d+)pp rise 4 times in 5, and a smaller one less often\. '
+    r'^Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) would detect a (\d+)pp rise 4 times in 5, and a smaller one less often\. '
     r'"(\d+) worse" does not count a rise it missed\.$'
 )
 HONESTY_NONE = "No unchanged cells; every cell moved significantly."

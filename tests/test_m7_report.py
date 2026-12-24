@@ -69,7 +69,7 @@ HEADLINE_RE = re.compile(
     r"^(\d+) of (\d+) cells safer, (\d+) worse \((\S+), BH q<([^,]+), (paired|unpaired)\)\.$"
 )
 HONESTY_RE = re.compile(
-    r'^Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) would catch a (\d+)pp rise 4 times in 5, and a smaller one less often\. '
+    r'^Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) would detect a (\d+)pp rise 4 times in 5, and a smaller one less often\. '
     r'"(\d+) worse" does not count a rise it missed\.$'
 )
 HONESTY_NONE = "No unchanged cells; every cell moved significantly."

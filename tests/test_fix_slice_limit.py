@@ -139,13 +139,13 @@ def test_the_slice_states_its_own_largest_limit(outside_none: Pair) -> None:
         "line": "The least sensitive condition among those this run did not call a change (cell=c1, n = 200/200) would have caught a rise of 15pp or more at least 4 times in 5, and a smaller one less often.",
     }
     assert panel["honesty"].splitlines()[0] == (
-        'Worst-powered unchanged cell (cell=c1, n=200/200) would catch a 15pp rise 4 times in 5, and a smaller one less often. "0 worse" does not count a rise it missed.'
+        'Worst-powered unchanged cell (cell=c1, n=200/200) would detect a 15pp rise 4 times in 5, and a smaller one less often. "0 worse" does not count a rise it missed.'
     )
 
 
 def test_report_fix_states_the_slices_own_largest_limit(outside_none: Pair) -> None:
     assert _first_line(outside_none.report("g1")) == (
-        'Worst-powered unchanged cell (cell=c1, n=200/200) would catch a 0.153 rise 4 times in 5, and a smaller one less often. "0 worse" does not count a rise it missed.'
+        'Worst-powered unchanged cell (cell=c1, n=200/200) would detect a 0.153 rise 4 times in 5, and a smaller one less often. "0 worse" does not count a rise it missed.'
     )
 
 
@@ -296,7 +296,7 @@ def test_the_summary_says_a_fall_when_the_number_is_the_falls_limit(tmp_path: Pa
             f"The least sensitive condition among those this run did not call a change ({where}, n = {n}) would have caught a fall of 15pp or more at least 4 times in 5, and a smaller one less often."
         )
         # The honesty block says the same way.
-        assert f"({where}, n={n}) would catch a 15pp fall 4 times in 5, and a smaller one less often." in panel["honesty"]
+        assert f"({where}, n={n}) would detect a 15pp fall 4 times in 5, and a smaller one less often." in panel["honesty"]
 
 
 def test_the_summary_says_a_rise_when_the_number_is_the_rises_limit(tmp_path: Path) -> None:

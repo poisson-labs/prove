@@ -741,7 +741,7 @@ def _honesty(
             way, room = _one_way(cell, max_mde_unchanged)
         first = (
             f"Worst-powered unchanged cell ({_coord_text(spec, cell)}, n={_fmt(cell.n_a, 'int')}/"
-            f"{_fmt(cell.n_b, 'int')}) would catch a "
+            f"{_fmt(cell.n_b, 'int')}) would detect a "
             f"{_fmt(max_mde_unchanged, 'pp0')}{_pp()} {way} {often}, and a smaller one less often. "
             f'"{n_worse} worse" does not count a {way} it missed.'
         )
@@ -752,7 +752,7 @@ def _honesty(
             reach = (
                 f"could have hidden a {way} of up to {points}: {cell.mde_note}"
                 if room
-                else f"would catch a {points} fall {often}, a smaller one less often, and could "
+                else f"would detect a {points} fall {often}, a smaller one less often, and could "
                 f"see no rise: {cell.mde_note}"
             )
             first = (

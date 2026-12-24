@@ -100,7 +100,7 @@ HORIZON = 10.0
 N_FILLERS = 6
 
 HONESTY_FIRST_RE = re.compile(
-    r'^Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) would catch a (\d\.\d{3}) (rise|fall) 4 times in 5, and a smaller one less often\. '
+    r'^Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) would detect a (\d\.\d{3}) (rise|fall) 4 times in 5, and a smaller one less often\. '
     r'"(\d+) higher" does not count a \5 it missed\.$'
 )  # PF4 (PF4.20): the claim names the rise in direction words for an event of unknown kind.
 # PF4.27, PF4.32: the limit named is the condition's own, a rise or a fall.
