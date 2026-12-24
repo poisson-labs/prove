@@ -496,11 +496,31 @@ def reprinted(tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[int, 
     return dict(shared(tmp_path_factory, "lr-m2-text", _reprint))
 
 
+#: The design's limit in a kept text, and the one printed from 0.7.5: the largest over every base
+#: rate, named at the rate it is at.
+LIMITS_SINCE_0_5_0 = {
+    "0.199 at its worst base rate, 0.400 (Fisher": "0.199 at its worst base rate, 0.385 (Fisher",
+    "0.200 at its worst base rate, 0.400 (paired": "0.200 at its worst base rate, 0.395 (paired",
+    "0.673 at its worst base rate, 0.000 (Fisher": "0.761 at its worst base rate, 0.120 (Fisher",
+    "0.842 at its worst base rate, 0.000 (": "0.850 at its worst base rate, 0.075 (",
+}
+
+
+def with_the_limits_of_today(kept: str) -> str:
+    """The kept text with each design line's limit replaced, and every design line's."""
+    for before, after in LIMITS_SINCE_0_5_0.items():
+        kept = kept.replace(before, after)
+    named = kept.count("at its worst base rate")
+    assert named == sum(kept.count(after) for after in LIMITS_SINCE_0_5_0.values()) > 0, kept
+    return kept
+
+
 @pytest.mark.parametrize("name", [entry["name"] for entry in TEXT_INDEX["commands"]])
 def test_f10_runs_and_a_sweeps_plan_and_done_block_print_the_text_0_5_0_printed(name: str, reprinted: dict[str, tuple[int, bytes]]) -> None:
     """F10, reading (g): without ``--json``, ``runs`` over each store 0.5.0 wrote is 0.5.0's
     bytes, and a sweep's plan, its done block and its stopped block are 0.5.0's lines, with no
-    line added for the salt, the file, the outcomes, the price or the figure."""
+    line added for the salt, the file, the outcomes, the price or the figure. The design's limit is
+    the one number that differs (``LIMITS_SINCE_0_5_0``)."""
     (wanted,) = [entry for entry in TEXT_INDEX["commands"] if entry["name"] == name]
     code, out = reprinted[name]
     assert code == wanted["exit"], (code, out[-400:])
@@ -508,7 +528,8 @@ def test_f10_runs_and_a_sweeps_plan_and_done_block_print_the_text_0_5_0_printed(
     if name.startswith("runs-"):
         assert out == printed, out.decode()[-800:]
     else:
-        assert as_0_5_0_timed_it(out) == as_0_5_0_timed_it(printed), out.decode()[-800:]
+        kept = with_the_limits_of_today(as_0_5_0_timed_it(printed))
+        assert as_0_5_0_timed_it(out) == kept, out.decode()[-800:]
 
 
 # ---------- B1: when the block is there ----------

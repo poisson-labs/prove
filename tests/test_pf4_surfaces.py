@@ -564,29 +564,15 @@ def test_pf4_3_the_two_run_report_prints_the_shares_and_the_caption_says_they_ar
 # ---------- PF4.4 and PF4.30: the design's limit, recorded and printed ----------
 
 
-def ref_gate(n: int, rows: int, threshold: float) -> tuple[float, str, float]:
-    """The gate's worst base rate on a 0.005 grid among those with room for the threshold, the way the
-    change goes there, and the limit that way at that base rate (Fisher, level q / rows), from the
-    stats file's references."""
-    import numpy as np
+def ref_gate(n: int, rows: int) -> tuple[float, str, float]:
+    """The gate's worst base rate on a 0.005 grid, the one with the largest limit over every base rate
+    (Fisher, level q / rows), the way the change goes there, and that limit, from the references."""
+    from test_worst_base_rate_limit import largest
 
-    from test_pf4_stats import ref_fisher_power, ref_limit
-
-    level = Q / rows
-    worst = (2.0, 0.0, "rise")
-    for base in np.round(np.arange(0.0, 1.0 + 1e-9, 0.005), 3):
-        for way in ("rise", "fall"):
-            if (way == "rise" and base > 1 - threshold + 1e-9) or (way == "fall" and base < threshold - 1e-9):
-                continue
-            power = float(ref_fisher_power(float(base), n, n, level, np.array([threshold]), way == "rise")[0])
-            # Ties (within 1e-12) go to the lower base rate, a rise before a fall (PF4.30).
-            if power < worst[0] - 1e-12:
-                worst = (power, float(base), way)
-    _, base, way = worst
-    room = 1 - base if way == "rise" else base
-    limit = ref_limit(lambda g: ref_fisher_power(base, n, n, level, g, way == "rise"), room)
-    assert limit is not None
-    return base, way, limit
+    # Of equal limits the lower base rate, a rise before a fall (PF4.30).
+    found = largest("fisher", n, rows)
+    assert found.limit is not None
+    return found.base, "rise", found.limit
 
 
 SMALL_SPEC = """\
@@ -615,9 +601,9 @@ def swept(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
     return root, run
 
 
-def _assert_design(design: dict[str, Any], *, n: int, conditions: int, events: int, threshold: float) -> None:
+def _assert_design(design: dict[str, Any], *, n: int, conditions: int, events: int) -> None:
     rows = conditions * events
-    base, way, limit = ref_gate(n, rows, threshold)
+    base, way, limit = ref_gate(n, rows)
     assert design["base_rate"] == base, (design["base_rate"], base)
     assert design["direction"] == way, (design["direction"], way)
     assert_limit(design["mde"], limit, "the design's limit")
@@ -629,13 +615,13 @@ def _assert_design(design: dict[str, Any], *, n: int, conditions: int, events: i
 def test_pf4_4_a_new_run_records_the_gates_design_limit(swept: tuple[Path, str]) -> None:
     root, run = swept
     env = Store(root).manifest(run).environment
-    _assert_design(env["design_mde"], n=30, conditions=2, events=1, threshold=0.5)
+    _assert_design(env["design_mde"], n=30, conditions=2, events=1)
 
 
 def test_pf4_4_the_single_run_report_prints_the_recorded_design_limit(swept: tuple[Path, str], tmp_path: Path) -> None:
     root, run = swept
     doc = _json(_cli(root, "report", run, "--event", "completed", "--x", "task_id", "--out", str(tmp_path / "r"), "--json"))
-    _assert_design(doc["design_mde"], n=30, conditions=2, events=1, threshold=0.5)
+    _assert_design(doc["design_mde"], n=30, conditions=2, events=1)
     assert doc["design_mde"]["computed_at_read_time"] is False
     md = (tmp_path / "r" / "report.md").read_text(encoding="utf-8")
     assert f"{doc['design_mde']['mde']:.3f}" in md.split("##")[0]
@@ -650,7 +636,7 @@ def test_pf4_4_a_0_0_1_runs_design_limit_is_computed_at_read_time_and_says_so(tm
     doc = _json(_cli(root, "report", run, "--event", "violated", "--x", "task_id", "--y", "tool_fail_rate",
                      "--out", str(tmp_path / "r"), "--json"))
     # The run recorded 100 replicates over 9 conditions and declared no outcome: one event, 9 rows.
-    _assert_design(doc["design_mde"], n=100, conditions=9, events=1, threshold=0.2)
+    _assert_design(doc["design_mde"], n=100, conditions=9, events=1)
     assert doc["design_mde"]["computed_at_read_time"] is True
     md = (tmp_path / "r" / "report.md").read_text(encoding="utf-8")
     assert f"{doc['design_mde']['mde']:.3f}" in md.split("##")[0] and "read time" in md
@@ -659,7 +645,7 @@ def test_pf4_4_a_0_0_1_runs_design_limit_is_computed_at_read_time_and_says_so(tm
 @pytest.mark.parametrize("replicates,passes", [(100, False), (194, True)])
 def test_pf4_30_the_quickstarts_design_passes_the_gate_at_194_and_is_refused_at_100(replicates: int, passes: bool, tmp_path: Path) -> None:
     """The packaged quickstart's design, its two failures declared (9 conditions by 2 events, 18 rows),
-    at the default 0.20: Fisher's worst base rate 0.4 with a limit of 0.1991 at 194 (E21, E22); 100 is
+    at the default 0.20: Fisher's worst base rate 0.385 with a limit of 0.1991 at 194 (E21, E22); 100 is
     refused with the 194 that passes both tests offered first. (Fisher alone passes from fewer: the
     quickstart's 194 is the paired test's.)"""
     from conftest import PACKAGED_QUICKSTART
@@ -672,7 +658,7 @@ def test_pf4_30_the_quickstarts_design_passes_the_gate_at_194_and_is_refused_at_
         plan = _json(result)
         design = plan["design_mde"]
         assert (design["family"], design["conditions"], design["events"], design["test"]) == (18, 9, 2, "fisher")
-        assert design["base_rate"] == 0.4, design
+        assert design["base_rate"] == 0.385, design
         assert_limit(design["mde"], 0.1991, design)
     else:
         assert result.code == 1, (result.code, result.err)
@@ -684,8 +670,8 @@ def test_pf4_30_the_quickstarts_design_passes_the_gate_at_194_and_is_refused_at_
 @pytest.mark.slow
 def test_pf4_30_paired_with_an_earlier_run_the_gate_asks_the_paired_test_and_194_passes(tmp_path: Path) -> None:
     """Under ``--pair-with`` the gate's test is the paired test with independent arms, its pairs the
-    earlier run's replicates: at 194 its worst base rate is 0.4 for a rise, the tie with a fall from 0.6
-    going to the lower base rate (limit 0.1998, E21), and at 193 it is refused (0.7984)."""
+    earlier run's replicates: at 194 its worst base rate is 0.395 for a rise, the tie with a fall from
+    0.605 going to the lower base rate (limit 0.1998, E21), and at 193 it is refused (0.7984)."""
     from conftest import PACKAGED_QUICKSTART
 
     root = tmp_path / "prove-runs"
@@ -697,7 +683,7 @@ def test_pf4_30_paired_with_an_earlier_run_the_gate_asks_the_paired_test_and_194
     plan = _json(_cli(root, "sweep", str(spec), "--target", "poisson_prove.examples.mock_agent:rollout_patched",
                       "--pair-with", earlier, "--dry-run", "--json"))
     design = plan["design_mde"]
-    assert design["test"] == "mcnemar" and design["base_rate"] == 0.4, design
+    assert design["test"] == "mcnemar" and design["base_rate"] == 0.395, design
     assert_limit(design["mde"], 0.1998, design)
     lowered = tmp_path / "lowered.toml"
     lowered.write_text(re.sub(r"(?m)^replicates = \d+$", "replicates = 193", spec.read_text(encoding="utf-8")), encoding="utf-8")

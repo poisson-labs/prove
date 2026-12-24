@@ -1,17 +1,17 @@
-"""The limit a plan prints "at its worst base rate" is the largest one, and names the rate it is at.
+"""The limit a plan prints "at its worst base rate" is the largest one over every base rate.
 
-A design's limit is the largest, over the base rates it is planned for, of the smallest change caught
-at the power. The base rate used to be picked by its power at the accepted change alone, a tie going
-to the lowest rate. In a large design every base rate catches the accepted change with a power of 1,
-so all of them tied, 0.000 was named, and the limit printed was the one there, the smallest of all: at
-1,400 replicates over 18 tests, 0.009 where a change under 0.073 can be missed. Rates that tie are now
-told apart by their limits.
+It is the smallest change that would be flagged from every base rate that leaves room for it. It used
+to be the limit at one base rate, picked by its power at the accepted change among the rates with room
+for that change. So it moved with ``--max-mde``: at 1 only 0.000 leaves room, and the 194 replicates
+over 18 tests that print 0.199 at the default printed 0.064. In a small design the rate picked was one
+of many with no power at all, and 20 replicates over 18 tests printed 0.568 where a change under 0.661
+can be missed.
 
 **Where the expected numbers come from.** From the definition, computed here and never by Prove: the
 two tests' powers are written below in closed forms the build does not use, the limit is searched for
 at each base rate, and the largest is taken. ``assert_limit`` holds the two to the same grid value.
 
-**What does not move.** A design whose lowest power is at one base rate keeps its rate and its limit.
+**What does not move.** Which designs pass, and what a refusal offers.
 """
 
 from __future__ import annotations
@@ -32,8 +32,7 @@ from test_pf4_stats import GRID, POWER, Q, assert_limit
 from test_s23_power import MOCK_ROLLOUT, run_cli
 
 TESTS = ("fisher", "mcnemar")
-#: Powers this near each other are read as equal.
-TIED = 1e-12
+BASES = [float(base) for base in np.round(np.arange(0.0, 1.0 + 1e-9, 0.005), 3)]
 
 
 # ---------- the references: the definitions, written here ----------
@@ -111,42 +110,21 @@ def _limit(power: Callable[[np.ndarray], np.ndarray], room: float) -> float | No
 
 class Reading(NamedTuple):
     base: float
-    way: str
-    power: float
     limit: float | None
 
 
 @functools.cache
-def _rise(
-    test: str, start: float, n: int, tests: int, accepted: float
-) -> tuple[float, float | None]:
-    """A rise from ``start``: the power at the accepted change, and the limit."""
-    power = _rise_power(test, start, n, Q / tests)
-    return float(power(np.array([accepted]))[0]), _limit(power, 1.0 - start)
+def rises(test: str, n: int, tests: int) -> tuple[Reading, ...]:
+    """The limit of a rise from every base rate. A fall is the rise of not having the event, from one
+    minus the rate, so these are the falls' limits too."""
+    return tuple(
+        Reading(base, _limit(_rise_power(test, base, n, Q / tests), 1.0 - base)) for base in BASES
+    )
 
 
-@functools.cache
-def readings(test: str, n: int, tests: int, accepted: float) -> tuple[Reading, ...]:
-    """Every base rate the design is planned for, both ways where the accepted change has room: the
-    power at that change, and the limit. A fall is the rise of not having the event."""
-    found = []
-    for base in np.round(np.arange(0.0, 1.0 + 1e-9, 0.005), 3):
-        for way, start in (("rise", float(base)), ("fall", float(np.round(1.0 - base, 3)))):
-            if accepted > 1.0 - start + 1e-9:
-                continue
-            found.append(Reading(float(base), way, *_rise(test, start, n, tests, accepted)))
-    return tuple(found)
-
-
-def tied(found: tuple[Reading, ...]) -> list[Reading]:
-    """The readings at the lowest power."""
-    lowest = min(r.power for r in found)
-    return [r for r in found if r.power <= lowest + TIED]
-
-
-def largest(found: list[Reading]) -> Reading:
-    """The reading with the largest limit; of equal ones the lowest base rate, a rise first."""
-    limits = [r for r in found if r.limit is not None]
+def largest(test: str, n: int, tests: int) -> Reading:
+    """The rise with the largest limit; of equal ones the lowest base rate."""
+    limits = [r for r in rises(test, n, tests) if r.limit is not None]
     top = max(r.limit for r in limits)
     return next(r for r in limits if r.limit >= top - GRID / 2)
 
@@ -159,7 +137,7 @@ def design(test: str, n: int, tests: int, accepted: float) -> _limits.Design:
 
 def assert_names(got: _limits.Design, want: Reading) -> None:
     assert_limit(got.mde, want.limit, (got.base_rate, got.direction, want))
-    assert (got.base_rate, got.direction) == (want.base, want.way), (got.mde, want)
+    assert (got.base_rate, got.direction) == (want.base, "rise"), (got.mde, want)
 
 
 def test_the_references_agree_with_scipys_own_tests() -> None:
@@ -178,35 +156,61 @@ def test_the_references_agree_with_scipys_own_tests() -> None:
                     )
 
 
-# ---------- large designs: every base rate catches the accepted change ----------
+# ---------- the largest limit, at any size and whatever change is accepted ----------
 
-#: replicates, tests, accepted change, and the limit each test prints.
-LARGE = [
-    pytest.param(194, 18, 0.5, 0.1991, 0.1998, id="194-over-18-tests-at-0.5"),
-    pytest.param(194, 18, 0.9, 0.1504, 0.1507, id="194-over-18-tests-at-0.9"),
-    pytest.param(700, 18, 0.3, 0.1031, 0.1039, id="700-over-18-tests-at-0.3"),
+#: replicates, tests, and for each test the base rate and the limit named.
+DESIGNS = [
+    pytest.param(8, 1, (0.140, 0.7059), (0.090, 0.8136), id="8-over-1-test"),
+    pytest.param(10, 11, (0.085, 0.8327), (0.025, 0.9172), id="10-over-11-tests"),
+    pytest.param(20, 18, (0.185, 0.6245), (0.165, 0.6611), id="20-over-18-tests"),
+    pytest.param(30, 1, (0.295, 0.3830), (0.300, 0.3883), id="30-over-1-test"),
+    pytest.param(130, 18, (0.375, 0.2444), (0.370, 0.2452), id="130-over-18-tests"),
+    pytest.param(194, 18, (0.385, 0.1991), (0.395, 0.1998), id="194-over-18-tests"),
+    pytest.param(700, 18, (0.410, 0.1031), (0.440, 0.1039), id="700-over-18-tests"),
 ]
 
 
 @pytest.mark.parametrize("test", TESTS)
-@pytest.mark.parametrize(("n", "tests", "accepted", "fisher", "paired"), LARGE)
-def test_a_large_design_names_the_base_rate_with_the_largest_limit(
-    test: str, n: int, tests: int, accepted: float, fisher: float, paired: float
+@pytest.mark.parametrize(("n", "tests", "fisher", "paired"), DESIGNS)
+def test_a_design_names_the_largest_limit_over_every_base_rate(
+    test: str, n: int, tests: int, fisher: tuple[float, float], paired: tuple[float, float]
 ) -> None:
-    found = readings(test, n, tests, accepted)
-    assert len(tied(found)) == len(found) and found[0].power >= 1.0 - TIED, (
-        "not a design where every rate ties"
-    )
-    want = largest(list(found))
-    assert want.limit == pytest.approx(fisher if test == "fisher" else paired, abs=1e-9)
-    got = design(test, n, tests, accepted)
-    assert_names(got, want)
-    assert got.passes and got.mde > 2 * found[0].limit, "the limit at 0.000 was the one printed"
+    want = largest(test, n, tests)
+    assert want == pytest.approx(fisher if test == "fisher" else paired, abs=1e-9)
+    assert_names(design(test, n, tests, 0.2), want)
+
+
+@pytest.mark.parametrize("test", TESTS)
+@pytest.mark.parametrize(("n", "tests"), [(10, 11), (20, 18), (194, 18)])
+def test_the_limit_does_not_depend_on_the_accepted_change(test: str, n: int, tests: int) -> None:
+    """From a change so small that nearly every base rate has no power at it, to 1, which only 0.000
+    leaves room for."""
+    want = largest(test, n, tests)
+    for accepted in (0.001, 0.1, 0.2, 0.5, 0.9, 1.0):
+        assert_names(design(test, n, tests, accepted), want)
+
+
+@pytest.mark.parametrize("test", TESTS)
+@pytest.mark.parametrize(("n", "tests"), [(8, 1), (10, 11), (20, 18), (30, 1), (194, 18)])
+def test_the_limit_is_the_smallest_change_flagged_from_every_base_rate_with_room_for_it(
+    test: str, n: int, tests: int
+) -> None:
+    """Small designs have base rates from which nothing is flagged. None of them leaves room for a
+    change as large as the limit named, so the limit holds from every rate that does."""
+    got = design(test, n, tests, 0.2)
+    assert got.mde is not None
+    without = [r for r in rises(test, n, tests) if r.limit is None]
+    assert all(1.0 - r.base < got.mde - GRID / 2 for r in without), (got.mde, without[0])
+    if n < 25:
+        assert any(0.05 < r.base < 0.5 for r in without) or tests == 1, "no such base rate here"
+    # So it is where the design itself starts to pass, and the grid value below it is not enough.
+    assert design(test, n, tests, got.mde).passes_alone
+    assert not design(test, n, tests, got.mde - GRID).passes_alone
 
 
 def test_1400_replicates_over_18_tests_print_the_limit_of_the_middle_and_not_of_zero() -> None:
-    """The default accepted change. Both limits are one definition's: the rate named has it, the rates
-    either side of it have no larger one, and 0.000 has the 0.009 that was printed."""
+    """The rate named has the limit, the rates either side of it have no larger one, and 0.000 has the
+    0.009 that was printed."""
     got = design("mcnemar", 1400, 18, 0.2)
     at = {
         base: _limit(_rise_power("mcnemar", base, 1400, Q / 18), 1.0 - base)
@@ -218,66 +222,28 @@ def test_1400_replicates_over_18_tests_print_the_limit_of_the_middle_and_not_of_
     assert at[0.445] < at[0.45] == max(at.values()) == pytest.approx(0.0732)
 
 
-# ---------- small designs ----------
-
-
-@pytest.mark.parametrize("test", TESTS)
-def test_a_small_design_names_the_largest_limit_of_the_rates_that_tie_at_no_power(
-    test: str,
-) -> None:
-    """10 replicates over 11 tests, a change of 0.001 accepted: from the lowest and the highest base
-    rates the power is 0 to twelve places. The rates near 0 tie, and the limit named is the largest of
-    theirs. A fall from 0.005 ties too and has no limit: no fall from there is ever caught."""
-    found = readings(test, 10, 11, 0.001)
-    ties = tied(found)
-    assert 4 < len(ties) < len(found) and max(r.power for r in ties) <= 2 * TIED, ties
-    assert any(r.limit is None for r in ties)
-    want = largest(ties)
-    assert want.base > 0.0 and want.limit > found[0].limit
-    got = design(test, 10, 11, 0.001)
-    assert_names(got, want)
-    assert not got.passes
-
-
 @pytest.mark.parametrize("test", TESTS)
 def test_a_design_that_can_flag_nothing_has_no_limit_to_name(test: str) -> None:
     got = design(test, 4, 18, 0.2)
     assert (got.flaggable, got.mde, got.base_rate, got.direction) == (False, None, 0.0, "rise")
 
 
-# ---------- designs with one lowest power: nothing moves ----------
-
-#: replicates, tests, accepted change, test, and the rate and limit printed before.
-MIDDLE = [
-    pytest.param(194, 18, 0.2, "fisher", 0.400, 0.1991, id="the-quickstart-fisher"),
-    pytest.param(194, 18, 0.2, "mcnemar", 0.400, 0.1998, id="the-quickstart-paired"),
-    pytest.param(102, 1, 0.2, "fisher", 0.400, 0.1999, id="102-over-1-test-fisher"),
-    pytest.param(330, 1, 0.2, "fisher", 0.400, 0.1120, id="330-over-1-test-fisher"),
-    pytest.param(20, 18, 0.2, "mcnemar", 0.000, 0.5681, id="20-over-18-tests-paired"),
-]
-
-
-@pytest.mark.parametrize(("n", "tests", "accepted", "test", "base", "limit"), MIDDLE)
-def test_a_design_with_one_lowest_power_keeps_its_rate_and_its_limit(
-    n: int, tests: int, accepted: float, test: str, base: float, limit: float
-) -> None:
-    """The rate where the accepted change is hardest to catch, which ties only with the same change read
-    from its other end or the other way round."""
-    found = readings(test, n, tests, accepted)
-    ties = tied(found)
-    assert len(ties) <= 4, ties
-    want = largest(ties)
-    assert (want.base, want.way) == (base, "rise") and want.limit == pytest.approx(limit, abs=1e-9)
-    assert_names(design(test, n, tests, accepted), want)
-
-
 @pytest.mark.parametrize("test", TESTS)
-def test_the_quickstarts_limit_is_the_largest_over_every_base_rate(test: str) -> None:
-    found = readings(test, 194, 18, 0.2)
-    assert_limit(design(test, 194, 18, 0.2).mde, largest(list(found)).limit, test)
+@pytest.mark.parametrize(("n_a", "n_b"), [(194, 60), (60, 194), (12, 30)])
+def test_a_design_that_can_flag_a_condition_always_has_a_limit(
+    test: str, n_a: int, n_b: int
+) -> None:
+    """From 0.000 a change of 1 gives the smallest p there is, so a design that can flag a condition at
+    all flags that one, with arms of two sizes too."""
+    got = _limits.design(
+        conditions=18, events=1, n_a=n_a, n_b=n_b, threshold=0.2, q=Q, power=POWER, test=test
+    )
+    assert got.flaggable and got.mde is not None and 0.0 < got.mde <= 1.0
+    assert _limits._worst(n_a, n_b, got.level, got.mde, test, True)[0] >= POWER
+    assert _limits._worst(n_a, n_b, got.level, got.mde - GRID, test, True)[0] < POWER
 
 
-# ---------- a tie names one limit, whichever rate is read first ----------
+# ---------- one limit, whichever rate is read first ----------
 
 
 def _backwards(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -289,7 +255,7 @@ def _backwards(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("test", TESTS)
 @pytest.mark.parametrize(("n", "tests", "accepted"), [(194, 18, 0.5), (194, 18, 0.2), (30, 4, 0.2)])
-def test_a_tie_names_the_same_limit_whichever_rate_is_read_first(
+def test_a_design_names_the_same_rate_and_limit_whichever_rate_is_read_first(
     test: str,
     n: int,
     tests: int,
@@ -302,7 +268,8 @@ def test_a_tie_names_the_same_limit_whichever_rate_is_read_first(
         lambda: [f.cache_clear() for f in vars(_limits).values() if hasattr(f, "cache_clear")]
     )
     _backwards(monkeypatch)
-    assert design(test, n, tests, accepted).mde == forwards.mde
+    backwards = design(test, n, tests, accepted)
+    assert (backwards.mde, backwards.base_rate) == (forwards.mde, forwards.base_rate)
 
 
 # ---------- the plan a user reads ----------
@@ -323,29 +290,36 @@ def _sweep(folder: Path, *args: str) -> str:
     return ran.out
 
 
-def test_the_plan_of_1100_replicates_prints_the_largest_limit_at_the_default_accepted_change(
+def test_the_plan_of_1100_replicates_prints_the_largest_limit_whatever_change_it_accepts(
     tmp_path: Path,
 ) -> None:
-    """It printed 0.007 at 0.000 for both tests."""
-    want = [largest(list(readings(test, 1100, 1, 0.2))) for test in TESTS]
-    printed = LINE.findall(_sweep(tmp_path))
-    assert (
-        printed
-        == [(f"{r.limit:.3f}", f"{r.base:.3f}") for r in want]
-        == [("0.060", "0.425"), ("0.061", "0.460")]
+    """It printed 0.007 at 0.000 for both tests at the default accepted change, and 0.060 and 0.061 at
+    0.450 with ``--max-mde 0.1``."""
+    want = [largest(test, 1100, 1) for test in TESTS]
+    printed = [(f"{r.limit:.3f}", f"{r.base:.3f}") for r in want]
+    assert printed == [("0.060", "0.425"), ("0.061", "0.460")]
+    for accepted in ((), ("--max-mde", "0.1"), ("--max-mde", "1")):
+        assert LINE.findall(_sweep(tmp_path, *accepted)) == printed, accepted
+    document = json.loads(_sweep(tmp_path, "--json", "--max-mde", "1"))
+    for key, reading in zip(("design_mde", "design_paired"), want):
+        assert_limit(document[key]["mde"], reading.limit, document[key])
+        assert (document[key]["base_rate"], document[key]["direction"]) == (reading.base, "rise")
+
+
+def test_a_refusal_names_the_limit_its_own_offer_admits(tmp_path: Path) -> None:
+    """20 replicates over 18 tests were refused for "a change of 0.568" with an offer of 0.662."""
+    spec = tmp_path / "nine-by-20.toml"
+    spec.write_text(
+        f'target = "{MOCK_ROLLOUT}"\ntarget_id = "nine"\nt_unit = "tool_calls"\nreplicates = 20\n\n'
+        '[axes.task_id]\ntype = "categorical"\nvalues = ["search", "refund", "book"]\n\n'
+        '[axes.model]\ntype = "categorical"\nvalues = ["a", "b", "c"]\n\n'
+        '[declare]\nfailures = ["violated", "timeout"]\n',
+        encoding="utf-8",
     )
-
-
-def test_the_plan_of_1100_replicates_says_much_the_same_whatever_change_it_accepts(
-    tmp_path: Path,
-) -> None:
-    """At 0.1 one base rate has the lowest power, so the plan is as it was. The design is the same one, so
-    what it says at the default 0.2 is within a grid step of that."""
-    assert LINE.findall(_sweep(tmp_path, "--max-mde", "0.1")) == [
-        ("0.060", "0.450"),
-        ("0.061", "0.450"),
-    ]
-    document = json.loads(_sweep(tmp_path, "--json"))
-    for key, test in (("design_mde", "fisher"), ("design_paired", "mcnemar")):
-        at_01 = design(test, 1100, 1, 0.1).mde
-        assert abs(document[key]["mde"] - at_01) <= GRID + 1e-12, (key, document[key], at_01)
+    ran = run_cli(["--store", str(tmp_path / "runs"), "sweep", str(spec), "--dry-run"])
+    assert ran.code == 1, ran.text
+    assert (
+        "would flag a change of 0.661 at its worst base rate, 0.165, and you accept 0.200"
+        in ran.err
+    )
+    assert "--max-mde 0.662" in ran.err

@@ -731,8 +731,20 @@ def test_g8_the_kept_bytes_are_the_four_refusals_in_each_mode() -> None:
 
 @pytest.mark.parametrize("name", sorted(PRINTED_050))
 def test_g8_without_json_stdout_and_stderr_are_0_5_0s_byte_for_byte(name: str, printed_now: dict[str, dict[str, Any]]) -> None:
-    """G8: without ``--json`` each refusal's stdout (the plan) and stderr are what 0.5.0 printed."""
-    assert printed_now[name] == PRINTED_050[name]
+    """G8: without ``--json`` each refusal's stdout (the plan) and stderr are what 0.5.0 printed, but for
+    the design's limit: from 0.7.5 it is the largest over every base rate, and is named at that rate."""
+    kept = dict(PRINTED_050[name])
+    before, after = LIMIT_SINCE_050.get(name.split("-")[0], ("", ""))
+    assert kept["stderr"].count(before) == 1 or not before, kept["stderr"]
+    kept["stderr"] = kept["stderr"].replace(before, after, 1)
+    assert printed_now[name] == kept
+
+
+#: The one text of each refusal that differs from 0.5.0's: its limit and the base rate that is at.
+LIMIT_SINCE_050 = {
+    "paired": ("a change of 0.568 at its worst base rate, 0.000,", "a change of 0.661 at its worst base rate, 0.165,"),
+    "fisher": ("a change of 0.201 at its worst base rate, 0.400,", "a change of 0.201 at its worst base rate, 0.390,"),
+}
 
 
 # ---------- G9: --try ----------
@@ -1201,19 +1213,25 @@ def test_lab_the_numbers_are_written_as_the_lab_reads_them(name: str, folder: Fo
         assert "--pair-with" not in shlex.split(first) and option(first, "--replicates") == str(document["replicates_needed"])
 
 
-# ---------- a reading that can flag a condition but has no limit; a short earlier run's count ----------
+# ---------- a reading with no limit at some base rates; a short earlier run's count ----------
 
 
 TWO = ("search",), (0.3, 0.55), ("violated",)
 
 
-def test_edge_a_reading_that_can_flag_but_reaches_no_change_says_so_in_words_and_prints_no_nan(tmp_path: Path) -> None:
+def test_edge_a_reading_with_no_limit_at_the_middle_base_rates_names_the_one_it_has_and_prints_no_nan(tmp_path: Path) -> None:
     """Two conditions at seven replicates and ``--max-mde 0.5``: Fisher's reading can flag a lone
-    condition (``flaggable`` true), but no change its worst base rate, 0.25, leaves room for reaches
-    the power there, so its ``mde`` is null. The first sweep's plan carries that record; a resume,
-    read with Fisher's test alone, is refused on it. Neither prints "nan" anywhere: the refusal's
-    sentence says in words that no change would be flagged, ``mde`` stays null, and ``offered``,
-    ``replicates_needed`` and the ``next:`` commands are numbers and commands that pass the gate."""
+    condition (``flaggable`` true), but from the base rates in the middle no change they leave room for
+    reaches the power. Its ``mde`` is the largest limit of the rates that have one, 0.845 at 0.075, and
+    not null. The first sweep's plan carries that record; a resume, read with Fisher's test alone, is
+    refused on it. Neither prints "nan" anywhere: the refusal's sentence names the limit, and
+    ``offered``, ``replicates_needed`` and the ``next:`` commands are numbers and commands that pass
+    the gate."""
+    from test_worst_base_rate_limit import largest, rises
+
+    want = largest("fisher", 7, 2)
+    assert (want.base, round(want.limit, 4)) == (0.075, 0.8454)
+    assert any(r.limit is None for r in rises("fisher", 7, 2) if 0.2 < r.base < 0.5)
     root = tmp_path / "two"
     root.mkdir()
     (root / "two.toml").write_text(spec_toml(7, *TWO), encoding="utf-8")
@@ -1221,18 +1239,20 @@ def test_edge_a_reading_that_can_flag_but_reaches_no_change_says_so_in_words_and
     first = here.sweep("two.toml", "--max-mde", "0.5", "--dry-run", "--json")
     assert "nan" not in first.text.lower(), first.text[-800:]
     fisher = strict(first.out)["design_mde"]
-    assert fisher["test"] == "fisher" and fisher["mde"] is None and fisher["flaggable"] is True, fisher
+    assert fisher["test"] == "fisher" and fisher["flaggable"] is True, fisher
+    assert (fisher["mde"], fisher["base_rate"]) == pytest.approx((want.limit, want.base), abs=1e-9), fisher
     assert here.sweep("two.toml", "--max-mde", "1", "--max-rollouts", "3", "--yes", "--name", "part").code == 3
     r = here.sweep("two.toml", "--resume", "part", "--max-mde", "0.5", "--dry-run", "--json")
     assert r.code == 1, r.text[-800:]
     assert "nan" not in r.text.lower(), r.text
     document = strict(r.out)
     assert document["verdict"] == "refused" and document["reading"] == "fisher", document
-    assert document["mde"] is None, document
-    assert document["design_mde"]["mde"] is None and document["design_mde"]["flaggable"] is True, document
+    assert document["mde"] == fisher["mde"], document
+    assert document["design_mde"] == fisher, document
     assert error_line(r) == document["sentence"]
-    assert "no change its worst base rate, 0.250, leaves room for would be flagged" in document["sentence"]
+    assert "would be flagged for a change of 0.845 at its worst base rate, 0.075" in document["sentence"]
     assert isinstance(document["offered"], float) and type(document["replicates_needed"]) is int
+    assert document["offered"] >= document["mde"], document
     nexts = next_lines(r)
     assert nexts == document["next"] and len(nexts) == 2, nexts
     for line in nexts:

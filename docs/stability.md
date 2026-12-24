@@ -189,7 +189,7 @@ refused at its start ([#142](https://github.com/poisson-labs/prove/issues/142); 
 | `cost.compute_usd`, `.agent_usd_per_rollout`, `.agent_usd`, `.total_usd`, `.cap_usd` | number or null | always |
 | `cost.agent_basis` | string or null | always |
 | `design_mde` | object: the gate's reading of the design, as defined below | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table |
-| `design_mde.mde` | number or null: a fraction; null when no lone condition can be flagged, and when no change the worst base rate leaves room for reaches the power there | always |
+| `design_mde.mde` | number or null: a fraction; null when no lone condition can be flagged, and before 0.7.5 also when no change the worst base rate left room for reached the power there | always |
 | `design_mde.base_rate`, `.level`, `.q`, `.power` | number | always |
 | `design_mde.direction` | one of `rise`, `fall` | always |
 | `design_mde.test` | one of `fisher`, `mcnemar` | always |
@@ -224,7 +224,7 @@ refused at its start ([#142](https://github.com/poisson-labs/prove/issues/142); 
 | `target_file` | string or null: the full path, links resolved, of the file the target's module is loaded from on this machine; null when it has no source file. Printed, never stored | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table; from 0.6.0 |
 | `reason` | one of `underpowered`, `store`, `spec`, `option`, `run`, `target`, `setup`, `cost`: which refusal this is; the list may gain a word within `/1` | when `verdict` is `refused`; `underpowered` from 0.6.0, the others from 0.7.2 |
 | `reading` | one of `fisher`, `mcnemar`: the reading that failed, the paired one when both do | only when `reason` is `underpowered`; from 0.6.0 |
-| `mde` | number or null: the change the failed reading would flag at its worst base rate; null when no lone condition can be flagged, and when no change that base rate leaves room for reaches the power there | only when `reason` is `underpowered`; from 0.6.0 |
+| `mde` | number or null: the change the failed reading would flag at its worst base rate; null when no lone condition can be flagged, and before 0.7.5 also when no change that base rate left room for reached the power there | only when `reason` is `underpowered`; from 0.6.0 |
 | `accepted` | number: the change the sweep accepts (`--max-mde`, 0.2 when not given) | only when `reason` is `underpowered`; from 0.6.0 |
 | `replicates` | whole number: the replicates the refused sweep asked for | only when `reason` is `underpowered`; from 0.6.0 |
 | `replicates_needed` | whole number or null: the fewest replicates at which the design passes; when `earlier_run` is given, the size of a new baseline | only when `reason` is `underpowered`; from 0.6.0 |
@@ -410,9 +410,9 @@ Its wording is not, as for `sentence` everywhere on this page.
 
 `q` is the level the comparison was read at: the false discovery rate of the flags and the family-wise level of the verdict.
 
-`design_mde` is the gate's reading of the design: the smallest change one condition alone would be flagged for, at its worst base rate, with the test, level, family and power it was computed at. Its `mde` is a fraction, not points. It is null when no lone condition can be flagged, with `flaggable` false, and also when a lone condition can be flagged (`flaggable` true) but no change the worst base rate leaves room for reaches the power there. A sweep of one condition at one replicate is refused by the gate and prints no plan; given `--max-mde 1` it is planned, and its plan carries `design_mde` with `mde` null and `flaggable` false.
+`design_mde` is the gate's reading of the design: the smallest change one condition alone would be flagged for, at its worst base rate, with the test, level, family and power it was computed at. Its `mde` is a fraction, not points. It is null when no lone condition can be flagged, with `flaggable` false; before 0.7.5 it was also null when a lone condition could be flagged (`flaggable` true) but no change the worst base rate left room for reached the power there. A sweep of one condition at one replicate is refused by the gate and prints no plan; given `--max-mde 1` it is planned, and its plan carries `design_mde` with `mde` null and `flaggable` false.
 
-Its `base_rate` is the base rate from which the accepted change is caught least often and, from 0.7.5, of several that tie the one with the largest limit; before, it was the lowest of them, so a design large enough to catch the accepted change from every base rate gave the limit at 0, which is too small. A run keeps the `design_mde` it recorded: `report`, `serve` and the terminal app show an older run's as it was recorded. A dry run of the same spec, with the same `--replicates` and `--max-mde`, prints today's.
+From 0.7.5 its `base_rate` is the base rate with the largest limit, so its `mde` is the smallest change that would be flagged from every base rate that leaves room for it, and does not depend on `--max-mde`. Before, `base_rate` was the one from which the accepted change was caught least often, among those with room for it, and the lowest of several that tied. The limit there could be too small: a design large enough to catch the accepted change from every base rate, and any design given `--max-mde 1`, recorded the limit at 0. A run keeps the `design_mde` it recorded: `report`, `serve` and the terminal app show an older run's as it was recorded. A dry run of the same spec, with the same `--replicates`, prints today's.
 
 ## The words
 

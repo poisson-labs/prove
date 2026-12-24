@@ -394,7 +394,7 @@ def _design_events(declared: Declaration | None) -> int:
 def _design(spec: SweepSpec, *, threshold: float, paired_replicates: int | None) -> Design:
     """The gate's reading of a design: Fisher's test, or the paired test with
     independent arms when the run is paired with an earlier one, over the conditions times the
-    events, at the worst base rate with room for the accepted change."""
+    events, with its limit at its worst base rate and whether the accepted change passes."""
     test = "fisher" if paired_replicates is None else "mcnemar"
     n_a = spec.replicates if paired_replicates is None else paired_replicates
     return design(
@@ -570,7 +570,7 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
     same spec and replicates, is never refused for its size. Nothing is estimated from data.
 
     Raises ``UnderpoweredDesign`` carrying the reading that failed (the paired one when both do),
-    the replicates that pass and, where a limit exists, the ``--max-mde`` that admits the design;
+    the replicates that pass and, unless only 1 does, the ``--max-mde`` that admits the design;
     a design in which no lone condition can be flagged is refused with the smallest possible p,
     the level a flag needs, and no ``--max-mde`` offer. Under ``pair_with=``, when the earlier
     run is too small for any sweep paired with it to pass, the refusal names that run, and its
@@ -604,7 +604,7 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
         both=both,
         earlier_recorded=p.paired_with is not None,
     )
-    if not named.flaggable:
+    if named.mde is None:
         # Fisher's smallest p is never above the paired test's, so where both readings are asked
         # the paired one is the one that cannot flag; the count offered is the smaller of the two.
         most = min(_most_conditions(d) for d in (found, paired) if d is not None)
@@ -622,16 +622,7 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
             most_conditions=most,
             reading=named.test,
         )
-    mde = math.nan if named.mde is None else named.mde
-    where = "a sweep paired with this one" if named is paired else "one condition alone"
-    if named.mde is None:
-        # A lone condition can be flagged, but no change the worst base rate leaves room for
-        # reaches the power there: there is no number to give, so the sentence says so in words.
-        sentence = (
-            f"no change its worst base rate, {named.base_rate:.3f}, leaves room for would be "
-            f"flagged in {where} {_look.times_in(named.power)}"
-        )
-    elif named.passes_alone and named.refused_above is not None:
+    if named.passes_alone and named.refused_above is not None:
         # The count reaches the power and a larger one does not: its own limit is under the
         # accepted change, so the sentence names the count that falls short and not the limit.
         sentence = (
@@ -642,18 +633,18 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
         )
     elif named is paired:
         sentence = (
-            f"a sweep paired with this one would flag a change of {mde:.3f} at its worst base "
-            f"rate, {named.base_rate:.3f}"
+            f"a sweep paired with this one would flag a change of {named.mde:.3f} at its worst "
+            f"base rate, {named.base_rate:.3f}"
         )
     else:
         sentence = (
-            f"one condition alone would be flagged for a change of {mde:.3f} at its worst base "
-            f"rate, {named.base_rate:.3f}"
+            f"one condition alone would be flagged for a change of {named.mde:.3f} at its worst "
+            f"base rate, {named.base_rate:.3f}"
         )
     lone = named.passes_alone and named.refused_above is not None
     raise UnderpoweredDesign(
         f"underpowered design: {sentence}" + ("" if lone else f", and you accept {accepted:.3f}"),
-        mde=mde,
+        mde=named.mde,
         accepted=accepted,
         replicates=n,
         replicates_needed=needed,
