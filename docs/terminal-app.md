@@ -69,7 +69,8 @@ task_id --y tool_fail_rate
 - **compare**: pick two runs, `space` for before then after, or `l` for previous and latest, and
   `enter` compares them; the comparison is saved, as `diff --save` saves it.
 - **comparison**: the verdict block `diff` prints, each run's note under that run, then each
-  event's count of conditions worse, safer, unchanged and could-not-tell, and links to its charts.
+  event's count of conditions worse, safer, unchanged and could-not-tell, a line under them when
+  some of the flagged ones do not count for the verdict, and links to its charts.
 - **conditions** (`t`): every condition and event with its shares before and after, its change,
   q, verdict and limit.
 - **condition**: one condition: each run's share with its interval, the change and its

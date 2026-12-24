@@ -1102,10 +1102,15 @@ class EventDiff:
                 out[str(record["config_hash"])] = (a, b)
         return out
 
-    def counted(self) -> tuple[tuple[str, int], tuple[str, int]]:
-        """``counts`` over the rows that count for the verdict only: the ones a gate reads."""
+    def counted(
+        self, among: Collection[str] | None = None
+    ) -> tuple[tuple[str, int], tuple[str, int]]:
+        """``counts`` over the rows that count for the verdict only: the ones a gate reads.
+        ``among`` keeps to the conditions of those hashes, for a page that shows a slice."""
         directions = [
-            _counted_direction(r, self.kind) for r in self.cells.to_dict(orient="records")
+            _counted_direction(r, self.kind)
+            for r in self.cells.to_dict(orient="records")
+            if among is None or str(r["config_hash"]) in among
         ]
         found = {
             word: directions.count(way)
@@ -1335,12 +1340,27 @@ class MultiDiffResult:
             return f"{self.method} (cause-specific hazard)"
         return self.method
 
-    def headline(self) -> str:
-        """Every event, worst first, then the method line. Never a causal claim."""
+    def flag_counts(self) -> str:
+        """Every event's flagged conditions, worst first, and no word of which count: for a line
+        that says that itself, as the verdict line does."""
         parts = []
         for e in self._ordered_events():
             (up, n_up), (down, n_down) = self.by_event[e].counts()
             parts.append(f"{e}: {n_down} {down}, {n_up} {up}")
+        return " · ".join(parts)
+
+    def headline(self) -> str:
+        """Every event, worst first, then the method line. Never a causal claim. The counts are
+        the flagged conditions; where fewer count for the verdict, the event's part says both."""
+        from poisson_prove import _facts
+
+        parts = []
+        for e in self._ordered_events():
+            ev = self.by_event[e]
+            (up, n_up), (down, n_down) = ev.counts()
+            (_, c_up), (_, c_down) = ev.counted()
+            said = _facts.moved_words((n_down, n_up), (c_down, c_up), (down, up), str)
+            parts.append(f"{e}: {said}")
         # The headline states the *requested method's* pairing and never the runs'
         # provenance. A reader reading about the analysis reads a fact about the analysis; the
         # runs' seed identity is its own field, and ``unpaired_analysis`` beside it says the
@@ -1473,6 +1493,9 @@ class MultiDiffResult:
         for e in self._ordered_events():
             ev = self.by_event[e]
             counts = ", ".join(f"n_{word}={count(n)}" for word, n in reversed(ev.counts()))
+            if ev.counted() != ev.counts():
+                holm = (f"n_holm_{word}={count(n)}" for word, n in reversed(ev.counted()))
+                counts += ", " + ", ".join(holm)
             lines.extend(
                 [
                     "",

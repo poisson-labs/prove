@@ -109,7 +109,8 @@ examples:
   counts the changes that also hold at the family-wise level at `q` (Holm, over a rise and a
   fall of every condition).
 - `--methods all` also runs the other two methods and prints their counts in a table beside the
-  first.
+  first. They are counts of flagged conditions, and the columns say `flagged` where some of those do
+  not count for the verdict.
 - `--full` also prints the machine sections, in the order `diff` has always printed them: the
   per-event tables by hash (each condition's counts, rates, shares with their intervals, the change
   with its interval, the statistic, p and q), the trades, the coverage table (conditions one run

@@ -48,7 +48,8 @@ One saved comparison: the verdict word and its sentence, the detail lines `diff`
 method, the two runs), then the heatmaps, one per event, so the shape of the change is on the
 first screen; under them what the verdict rests on (the verdict rule, the limits, the intervals,
 the fragility), a count per event of the conditions that got worse, got safer, did not move, or
-could not tell, the trades, every condition with its change, and the other charts. Each chart's
+could not tell (the columns say `flagged` where some of those that moved do not count for the
+verdict), the trades, every condition with its change, and the other charts. Each chart's
 own page and the could-not-detect page are linked from it.
 
 ## Condition

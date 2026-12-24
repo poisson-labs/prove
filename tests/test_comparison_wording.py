@@ -1,8 +1,12 @@
 """What a comparison says beside its word, held to what the word rests on.
 
 **The gate's counts.** ``check``'s first line counts the conditions the gate read, the ones that hold
-at the family-wise level. Conditions flagged only at the false discovery rate are counted after them
-and said not to fail the gate. When the two agree the line says nothing of flags.
+at the family-wise level. Conditions flagged only at the false discovery rate are counted after them,
+as flagged and not counted. When the two agree the line says nothing of flags.
+
+**Flags are called flags.** Every other line and table that prints how many conditions moved counts
+the flags. Where those are more than the conditions that count, the same line, or the column's name,
+says so, on every face; a slice of a page counts what it shows.
 
 **What was left out.** ``diff`` and ``report`` count and name every condition they did not compare
 under its reason, in the words ``check`` uses. ``n_not_comparable``, the word and the exit code are
@@ -61,7 +65,7 @@ def _line(text: str, label: str) -> str | None:
 
 # ---------- the gate's counts ----------
 
-NOT_COUNTED = "flagged at the false discovery rate but not counted at the family-wise level, which does not fail the gate"
+NOT_COUNTED = "flagged, but not surely enough to count"
 
 
 def _nine(root: Path, more: Cells | None = None, after: Cells | None = None) -> Path:
@@ -103,6 +107,140 @@ def test_check_counts_in_direction_words_for_an_event_of_no_known_kind(tmp_path:
     first = ran.out.splitlines()[0]
     assert ran.code == 0 and first.startswith(f"passed  {EVENT}: 0 higher, 0 lower in 9 conditions"), first
     assert f"{NOT_COUNTED}: {EVENT} 9 higher" in first, first
+
+
+# ---------- flags called flags ----------
+
+#: Of nine conditions at 40 of 400, five rise and are flagged and the first two of them count.
+RISES = (90, 85, 65, 64, 63, 40, 40, 40, 40)
+BOTH = f"{EVENT}: 0 safer, 5 worse flagged (0 safer, 2 worse counted)"
+#: The flags' count as a face may print it, and what marks it as the flags' in the same line.
+FIVE = re.compile(r"\b5 (worse|higher)\b|\brose in 5\b|\bn_(worse|higher)=5\b|\b5 of 9 conditions\b")
+MARKED = re.compile(r"flagged|counted at the family-wise level|n_holm_(worse|higher)=2")
+
+
+@pytest.fixture
+def mixed(tmp_path: Path) -> Path:
+    a = {f"c{i}": arm(400, 40) for i in range(9)}
+    return write_pair(tmp_path / "store", a, {f"c{i}": arm(400, n) for i, n in enumerate(RISES)}, shared=True)
+
+
+def _two(root: Path, verb: str, *more: str) -> Result:
+    """The comparison of two separate samples, under which five are flagged and two count."""
+    return _run(root, verb, "--method", "fisher_bh", *more)
+
+
+def _unmarked(text: str) -> list[str]:
+    lines = [re.sub(r"<[^>]*>", " ", line) for line in re.sub(r"</(p|h\d|text|td|li|div)>", "\n", text).splitlines()]
+    return [line.strip() for line in lines if FIVE.search(line) and not MARKED.search(line)]
+
+
+def test_checks_last_lines_agree_with_its_first(mixed: Path) -> None:
+    ran = _two(mixed, "check")
+    doc = strict(_two(mixed, "check", "--json").out)
+    event = doc["by_event"][EVENT]
+    assert (event["n_worse"], event["n_holm_worse"]) == (5, 2), "five flagged and two counted"
+    lines = ran.out.splitlines()
+    assert lines[0].startswith(f"failed  {EVENT}: 2 worse, 0 safer in 9 conditions; fail on worse; failed in cell c")
+    assert f"; {NOT_COUNTED}: {EVENT} 3 worse (" in lines[0], lines[0]
+    assert [line for line in lines[1:] if line.startswith(f"{EVENT}: ")] == [BOTH]
+    assert doc["headline"].splitlines()[0] == BOTH
+
+
+def test_no_face_prints_the_flags_count_without_saying_so(mixed: Path, tmp_path: Path) -> None:
+    out = tmp_path / "report"
+    faces = {
+        "check": _two(mixed, "check").out,
+        "diff": _two(mixed, "diff").out,
+        "diff --full": _two(mixed, "diff", "--full").out,
+        "report": _two(mixed, "report", "--x", "cell", "--out", str(out)).out,
+        "report.md": (out / "report.md").read_text(encoding="utf-8"),
+        "receipt.html": (out / "receipt.html").read_text(encoding="utf-8"),
+    }
+    for name, text in faces.items():
+        assert FIVE.search(text), f"{name} prints no such count, so this proves nothing of it"
+        assert not _unmarked(text), (name, _unmarked(text))
+    assert BOTH in faces["diff --full"] and BOTH in faces["report"]
+    assert f"\n{BOTH}\n" in faces["report.md"] and f"\n## {BOTH}\n" in faces["report.md"]
+    assert "n_safer=0, n_worse=5, n_holm_safer=0, n_holm_worse=2, n_unchanged=4" in faces["diff --full"]
+
+
+def test_diffs_first_line_says_the_two_counts_once(mixed: Path) -> None:
+    first = _two(mixed, "diff").out.splitlines()[0]
+    assert first == (
+        f"worse  {EVENT}: 0 safer, 5 worse (two separate samples); counted at the family-wise level: {EVENT} 2 rose and 0 fell"
+    )
+
+
+def test_the_serve_page_calls_the_flags_flags(mixed: Path) -> None:
+    page = strict(_two(mixed, "serve", "--x", "cell", "--json").out)
+    (panel,), (event,) = page["panels"], page["summary"]["events"]
+    assert page["headline"].splitlines()[0] == panel["caption"] == BOTH
+    assert event["line"] == (
+        f"{EVENT}: 5 of 9 conditions got worse, 0 got safer, and 4 were not flagged at q = 0.05. "
+        "Of the 5 flagged, 2 are sure enough to count."
+    )
+    assert '"5 worse flagged" does not count a rise it missed.' in panel["honesty"], panel["honesty"]
+    assert (panel["n_worse"], panel["n_safer"], panel["n_unchanged"]) == (5, 0, 4), "the fields stay the flags'"
+
+
+def test_an_event_of_no_known_kind_is_marked_in_direction_words(mixed: Path) -> None:
+    ran = prove(mixed, "check", A_ID, B_ID, "--event", EVENT, "--method", "fisher_bh", "--fail-on", "higher")
+    assert f"\n{EVENT}: 0 lower, 5 higher flagged (0 lower, 2 higher counted)\n" in ran.out, ran.out
+    ran = prove(mixed, "serve", A_ID, B_ID, "--event", EVENT, "--method", "fisher_bh", "--x", "cell", "--json")
+    page = strict(ran.out)
+    assert page["summary"]["events"][0]["line"] == (
+        f"{EVENT}: rose in 5 of 9 conditions, fell in 0, and 4 were not flagged at q = 0.05. "
+        "Of the 5 flagged, 2 are sure enough to count."
+    )
+    assert '"5 higher flagged"' in page["panels"][0]["honesty"]
+
+
+def test_a_slice_counts_the_conditions_it_shows(tmp_path: Path) -> None:
+    names = {f"c{i}": {"cell": f"c{i}", "side": "left" if i in (0, 2, 5, 6) else "right"} for i in range(9)}
+    a = {name: arm(400, 40) for name in names}
+    b = {f"c{i}": arm(400, n) for i, n in enumerate(RISES)}
+    root = write_pair(tmp_path / "store", a, b, shared=True, configs=names)
+    page = strict(_two(root, "serve", "--x", "cell", "--fix", 'side="left"', "--json").out)
+    assert page["panels"][0]["caption"] == f"{EVENT}: 0 safer, 2 worse flagged (0 safer, 1 worse counted)"
+    assert page["summary"]["events"][0]["line"].endswith(" Of the 2 flagged, 1 is sure enough to count.")
+    assert page["headline"].splitlines()[0] == BOTH, "the headline is over every condition"
+
+
+def test_the_methods_table_names_its_columns_as_flags(mixed: Path, tmp_path: Path) -> None:
+    named = "| method | event | pairing | safer, flagged | worse, flagged | unchanged | max_mde |"
+    table = _run(mixed, "diff", "--methods", "all").out
+    assert named in table and f"| fisher_bh | {EVENT} | unpaired | 0 | 5 | 4 |" in table, table
+    assert named in _run(mixed, "diff", "--methods", "all", "--full").out
+    out = tmp_path / "report"
+    assert _run(mixed, "report", "--x", "cell", "--methods", "all", "--out", str(out)).code == 0
+    text = (out / "report.md").read_text(encoding="utf-8")
+    assert "| method | pairing | safer, flagged | worse, flagged | unchanged |" in text, text
+
+
+def test_the_dashboard_names_its_count_columns_as_flags(mixed: Path) -> None:
+    assert _two(mixed, "diff", "--save").code == 0 and prove(mixed, "ui").code == 0
+    ui = mixed / ".poisson" / "ui" / "comparisons"
+    (page,) = [p for p in ui.glob("*.html") if 'id="counts"' in p.read_text(encoding="utf-8")]
+    table = page.read_text(encoding="utf-8").split('id="counts"', 1)[1].split("</thead>", 1)[0]
+    heads = re.findall(r"<th[^>]*>(.*?)</th>", table, re.S)
+    assert [re.sub(r"<[^>]*>", "", h).strip() for h in heads][2:6] == [
+        "worse, flagged", "safer, flagged", "rose, flagged", "fell, flagged",
+    ]
+
+
+def test_nothing_is_called_flagged_when_every_flag_counts(tmp_path: Path) -> None:
+    before, after = {"x": arm(100, 10), "y": HELD}, {"x": arm(100, 60), "y": HELD}
+    root = write_pair(tmp_path / "store", before, after, shared=True)
+    said = f"{EVENT}: 0 safer, 1 worse"
+    assert f"\n{said}\n" in _run(root, "check").out
+    page = strict(_run(root, "serve", "--x", "cell", "--json").out)
+    assert page["headline"].splitlines()[0] == page["panels"][0]["caption"] == said
+    assert page["summary"]["events"][0]["line"].endswith("and 1 were not flagged at q = 0.05.")
+    assert '"1 worse"' in page["panels"][0]["honesty"]
+    table = _run(root, "diff", "--methods", "all", "--full").out
+    assert "| method | event | pairing | safer | worse | unchanged | max_mde |" in table
+    assert "n_holm_worse=" not in table and "worse flagged" not in table
 
 
 # ---------- what was left out ----------

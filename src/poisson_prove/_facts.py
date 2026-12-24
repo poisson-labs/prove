@@ -12,7 +12,7 @@ typed in. When the two runs' horizons differ, a ``horizons`` line says so and ho
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from poisson_prove import _look
@@ -161,6 +161,29 @@ def shares_caption(event: str, level: float, *, paired: bool = False) -> str:
         "not adjusted for the number of conditions; the tests compare the rates, and * marks a "
         "share that is not its rate (a run censored before the horizon)."
     )
+
+
+def moved_words(
+    flagged: tuple[int, int],
+    counted: tuple[int, int],
+    words: tuple[str, str],
+    form: Callable[[int], str] = _look.fmt_count,
+) -> str:
+    """How many conditions moved each way, ``0 safer, 5 worse``. The numbers are the flagged
+    conditions; where fewer count for the verdict the words say which are which."""
+
+    def both(counts: tuple[int, int]) -> str:
+        return ", ".join(f"{form(n)} {word}" for n, word in zip(counts, words, strict=True))
+
+    if flagged == counted:
+        return both(flagged)
+    return f"{both(flagged)} flagged ({both(counted)} counted)"
+
+
+def count_heads(words: Sequence[str], apart: bool) -> tuple[str, ...]:
+    """The names of a table's columns that count flagged conditions. ``apart``: some of the flagged
+    do not count for the verdict, so the names say what is counted."""
+    return tuple(f"{word}, flagged" if apart else word for word in words)
 
 
 def limit_clause(multi: MultiDiffResult) -> str | None:

@@ -1232,8 +1232,8 @@ def compare(
 
     chosen = "default" if method is None else "named"
     word = multi.comparison_verdict()
-    headline = _with_method(multi.headline().splitlines()[0], multi.method)
-    sentence = _facts.verdict_sentence(word, headline, multi)
+    counts = _with_method(multi.flag_counts(), multi.method)
+    sentence = _facts.verdict_sentence(word, counts, multi)
     nexts = _report_next(idx, run_a, run_b, manifests, a is not None) if verb == "diff" else []
     tree_settings = {
         "by": by,
@@ -1369,10 +1369,7 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
     if lost:
         tail += f"; failed for {'; for '.join(lost)}"
     if flagged:
-        tail += (
-            "; flagged at the false discovery rate but not counted at the family-wise level, "
-            f"which does not fail the gate: {', '.join(flagged)}"
-        )
+        tail += f"; flagged, but not surely enough to count: {', '.join(flagged)}"
     new = _facts.new_clauses(multi)
     if new:
         tail += f"; not compared, which does not fail the gate: {'; '.join(new)}"

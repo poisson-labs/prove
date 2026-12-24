@@ -56,18 +56,27 @@ def _confidence(q: float) -> str | None:
 
 def _counts(panel: Mapping[str, Any], q: str) -> str:
     """The event's counts: worse and safer when its kind is known, else what rose and what fell;
-    the rest were not flagged."""
+    the rest were not flagged. Where some of the flagged do not count for the verdict, how many
+    do is said after them."""
     if panel.get("kind") is None:
-        return (
+        line = (
             f"{panel['event']}: rose in {panel['n_higher']} of {panel['n_present']} conditions, "
             f"fell in {panel['n_lower']}, and {panel['n_unchanged']} were not flagged "
             f"at q = {q}."
         )
-    return (
-        f"{panel['event']}: {panel['n_worse']} of {panel['n_present']} conditions got worse, "
-        f"{panel['n_safer']} got safer, and {panel['n_unchanged']} were not flagged "
-        f"at q = {q}."
-    )
+    else:
+        line = (
+            f"{panel['event']}: {panel['n_worse']} of {panel['n_present']} conditions got worse, "
+            f"{panel['n_safer']} got safer, and {panel['n_unchanged']} were not flagged "
+            f"at q = {q}."
+        )
+    flagged = [c for c in panel["cells"] if c["verdict"] != "unchanged"]
+    # A cell that carries neither key was compared before the two were told apart.
+    counted = sum(c.get("holm_one_sided", c.get("holm")) is not False for c in flagged)
+    if counted == len(flagged):
+        return line
+    verb = "is" if counted == 1 else "are"
+    return f"{line} Of the {len(flagged)} flagged, {counted or 'none'} {verb} sure enough to count."
 
 
 def _row(event: str, cell: Mapping[str, Any], way: str) -> dict[str, Any]:

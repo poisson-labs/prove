@@ -1589,7 +1589,8 @@ def test_e14_the_lattice_report_carries_the_librarys_facts(tmp_path: Path) -> No
     # The cells' verdict holds the direction words.
     n_lower, n_higher = int((cells["verdict"] == "lower").sum()), int((cells["verdict"] == "higher").sum())
     assert (n_lower, n_higher) == lattice.directions(lattice.fisher(lattice.EVENT, 0.05)) == (22, 0)
-    headline = f"{lattice.EVENT}: {n_lower} lower, {n_higher} higher"
+    reference = lattice.fisher(lattice.EVENT, 0.05)
+    headline = lattice.caption(lattice.EVENT, reference, *lattice.counted(reference))
     assert headline in texts["report.md"].splitlines() and f"## {headline}" in texts["report.md"].splitlines()
     assert f"<h2>{headline}</h2>" in texts["receipt.html"]
     assert f">{headline}</text>" in texts["heatmap.svg"]

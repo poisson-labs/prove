@@ -1633,7 +1633,11 @@ def test_v39_fence_headline_captions_and_worst_rows_are_on_the_page(lattice_buil
         # direction words ("N lower, M higher") rather than the library panel's safer/worse.
         ev = lattice_built.multi.by_event[event]
         assert ev.kind is None
-        assert panel["caption"] == f"{event}: {ev.n_lower} lower, {ev.n_higher} higher"
+        # Not all of the flagged count, so the caption says how many do.
+        assert (ev.n_holm_lower, ev.n_holm_higher) != (ev.n_lower, ev.n_higher)
+        assert panel["caption"] == (
+            f"{event}: {ev.n_lower} lower, {ev.n_higher} higher flagged ({ev.n_holm_lower} lower, {ev.n_holm_higher} higher counted)"
+        )
         assert panel["caption"] in unescaped
         for row in panel["worst_rows"]:
             for value in row:

@@ -323,7 +323,7 @@ is `next`, the commands to run next. A check carries `passed`,
 | `fragility`, `fragility_flips`, `fragility_note`, `fragility_exact` | how many stored outcomes would change the word, which (`config_hash`, `event`, `run`, `replicate_index`, `to`), why there is none, and whether the search was exhaustive |
 | `peeking` | runs whose tests do not hold their error rates (`run_id`, `run_name`, `reason`): a partial run, or one resumed after a comparison of it was read |
 | `errors_differ` | conditions whose errored episodes differ between the runs: `config`, `config_hash`, `errored_a`, `rows_a`, `errored_b`, `rows_b`, `p` |
-| `headline`, `trade_line` | the counts in words, and the trade line when there is one |
+| `headline`, `trade_line` | the counts in words, those of the flagged conditions and, where fewer count for the verdict, those too; and the trade line when there is one |
 | `omnibus`, `tree` | the layered report over the comparison (below); a check carries neither |
 | `runs`, `run_names` | the two runs compared, by id and by name, each under `a` (the baseline) and `b` (the candidate); in a comparison or check saved by 0.6.0 or later |
 | `cost` | what each run was priced at, under `a` and `b`: the run's `cost` as `runs --json` lists it, or null for a run that recorded no price; in a comparison or check saved by 0.6.0 or later. The verdict never reads it |

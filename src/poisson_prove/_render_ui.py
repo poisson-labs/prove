@@ -884,6 +884,8 @@ def _comparison(page: _Page) -> None:
                 page.fact(f"{p}/n_conditions"),
             ]
         )
+    apart = any(f["label"] == "flagged only" for f in v["facts"])
+    ways = _facts.count_heads(("worse", "safer", "rose", "fell"), apart)
     page.add(
         _table(
             page,
@@ -891,10 +893,7 @@ def _comparison(page: _Page) -> None:
             [
                 ("event", ""),
                 ("kind", ""),
-                ("worse", "num"),
-                ("safer", "num"),
-                ("rose", "num"),
-                ("fell", "num"),
+                *((way, "num") for way in ways),
                 ("unchanged", "num"),
                 ("could not tell", "num"),
                 ("conditions", "num"),

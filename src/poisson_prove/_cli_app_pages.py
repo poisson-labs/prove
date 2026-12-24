@@ -1276,6 +1276,8 @@ class Screens:
             notes = [f"{e['name']}: {e['kind_note']}" for e in events if e.get("kind_note")]
             if notes:
                 page.bottom += block([Detail("kinds", " · ".join(notes))])
+            if any(d.label == "flagged only" for d in _verdict_block(doc, saved=saved)):
+                page.bottom += block([Detail("counts", _FLAG_COUNTS)])
             if not saved:
                 page.bottom += block([Detail("charts", "not built: the comparison was not saved")])
             elif charts and self.ui_page(str(charts[0]["address"])):
@@ -1932,6 +1934,13 @@ def _limit_words(b: Mapping[str, Any], side: str) -> str:
         f"from the {b.get('mde_anchor')} ({test}, level {pv(b.get('mde_level'))} over "
         f"{count(b.get('mde_family'))} tests)"
     )
+
+
+#: Under the comparison's counts, where some of the flagged conditions do not count.
+_FLAG_COUNTS = (
+    "the table counts the flagged conditions; flagged only, above, is how many of them do not "
+    "count for the verdict"
+)
 
 
 def _verdict_block(doc: Mapping[str, Any], *, saved: bool) -> list[Detail]:

@@ -11,7 +11,8 @@ The answer in plain words. First the verdict word, the same one `diff` prints (`
 `mixed`), with the lines under it: the verdict rule, what the detection limits mean, how the
 intervals are computed, and how many outcomes would change the word. Then whether either run
 stopped early, whether two named outcomes are exact complements of each other, and per outcome how
-many conditions got worse, how many got safer and how many were not flagged; the conditions that
+many conditions got worse, how many got safer and how many were not flagged (these count flags;
+where some of them do not count for the verdict, the line ends with how many are sure enough to); the conditions that
 got worse, before and after (under the paired test, the shares of the matched pairs, whose difference
 is the change); and the least sensitive condition the run did not call a change,
 which is the detection limit "0 worse" rests on (with `--fix`, the least sensitive of the
@@ -30,7 +31,8 @@ is named. Its p is bounded by the number of permutations and says so.
 
 ## Result
 
-The headline count per outcome and the test that produced it. When the two runs share their seeds
+The headline count per outcome and the test that produced it. The count is of flagged conditions;
+where fewer count for the verdict it gives both numbers, `flagged` and `counted`. When the two runs share their seeds
 and the test treats them as separate samples, a line says so. When two outcomes are exact
 complements the line says so; when one outcome fell where another rose, the line counts where.
 

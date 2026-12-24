@@ -89,7 +89,7 @@ INFERENCE_MARKER = "inferred: no event was given, so "
 # PF4 (PF4.20): the lattice's runs declare no kind for tripped, so its counts read in direction
 # words: 22 conditions fell and none rose, as scipy's Fisher with one BH family gives
 # (``lattice.fisher``; C1 checks the reference against the literal).
-LATTICE_HEADLINE = "tripped: 22 lower, 0 higher"
+LATTICE_HEADLINE = "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)"
 FALLBACK_IMPORT = "from your_module import rollout"
 REAL_IMPORT = f"from {MOCK_MODULE} import rollout"
 SNIPPET_MARKER = "# reproduce one episode"
@@ -519,7 +519,8 @@ def test_c1_single_event_diff_headline_reads_twenty_two_lower_zero_higher_fisher
     assert r.code == 0, r.text
     lower, higher = lattice.directions(lattice.fisher(lattice.EVENT, Q))
     assert (lower, higher) == (22, 0)
-    assert LATTICE_HEADLINE == f"{lattice.EVENT}: {lower} lower, {higher} higher"
+    reference = lattice.fisher(lattice.EVENT, Q)
+    assert LATTICE_HEADLINE == lattice.caption(lattice.EVENT, reference, *lattice.counted(reference))
     assert LATTICE_HEADLINE in r.lines, r.out
     assert "fisher_bh" in r.out, r.out
     assert not [line for line in r.out.splitlines() if line.startswith(INFERENCE_MARKER)], r.out

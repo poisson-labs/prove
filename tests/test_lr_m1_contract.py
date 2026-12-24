@@ -786,7 +786,7 @@ def apart_from_the_unchanged_limit(old: Any, cut: Any, printed: Any) -> tuple[An
     return old, cut
 
 
-NOT_COUNTED = "; flagged at the false discovery rate but not counted at the family-wise level, which does not fail the gate: "
+NOT_COUNTED = "; flagged, but not surely enough to count: "
 
 
 def apart_from_the_gates_counts(cut: Any, printed: Any) -> Any:
@@ -813,6 +813,30 @@ def apart_from_the_gates_counts(cut: Any, printed: Any) -> Any:
     clause = NOT_COUNTED + ", ".join(apart) if apart else ""
     assert sentence.count(NOT_COUNTED) == bool(apart) and clause in sentence, sentence
     return {**cut, "sentence": sentence.replace(clause, "")}
+
+
+def apart_from_the_marked_flags(cut: Any, printed: Any) -> Any:
+    """From 0.7.5 ``headline`` says beside an event's flagged conditions how many of them count, where
+    those are fewer. ``cut`` with that taken out of its headline, and out of the one under each
+    method's name: the mark must be there exactly where the two differ, with the counts of
+    ``printed``'s rows, and every other word is held."""
+    if not isinstance(cut, dict) or not isinstance(printed, dict):
+        return cut
+    if "headline" not in cut or "by_event" not in printed:
+        nested = {k: v for k, v in printed.items() if isinstance(v, dict) and "headline" in v and k in cut}
+        return {**cut, **{k: apart_from_the_marked_flags(cut[k], v) for k, v in nested.items()}}
+    line, marks = cut["headline"], 0
+    for name, event in printed["by_event"].items():
+        ways, key = (("safer", "worse"), "verdict") if event["kind"] else (("lower", "higher"), "direction")
+        rows = {way: [c for c in event["cells"] if c[key] == way] for way in ways}
+        flagged = ", ".join(f"{len(rows[way])} {way}" for way in ways)
+        counted = ", ".join(f"{sum(bool(c['holm_one_sided']) for c in rows[way])} {way}" for way in ways)
+        if flagged != counted:
+            marked = f"{name}: {flagged} flagged ({counted} counted)"
+            assert line.count(marked) == 1, (marked, line)
+            line, marks = line.replace(marked, f"{name}: {flagged}"), marks + 1
+    assert cut["headline"].count("flagged") == marks and "flagged" not in line, cut["headline"]
+    return {**cut, "headline": line}
 
 
 def same_install() -> bool:
@@ -1216,8 +1240,8 @@ def test_s11_this_builds_document_cut_to_0_5_0s_keys_is_0_5_0s_document(name: st
     was, now = apart_from_the_verdicts_rule(strict(old), VERDICT_RULE_0_5_0), apart_from_the_verdicts_rule(cut, VERDICT_RULE)
     # From 0.7.2 the limit of the unchanged conditions reads those with a limit one way only too.
     was, now = apart_from_the_unchanged_limit(was, now, ran.doc)
-    # From 0.7.5 a check's sentence counts what the gate read.
-    now = apart_from_the_gates_counts(now, ran.doc)
+    # From 0.7.5 a check's sentence counts what the gate read, and the headline marks its flags.
+    now = apart_from_the_marked_flags(apart_from_the_gates_counts(now, ran.doc), ran.doc)
     found = differences(was, now)
     assert not found, found[:20]
     if same_install():

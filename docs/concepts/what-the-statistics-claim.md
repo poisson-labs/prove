@@ -50,7 +50,8 @@ and the bound holds however the conditions depend on each other; under the log-r
 approximate, as the next paragraph says. The paired test gives the two p-values itself. Fisher's
 test and the log-rank test give one two-sided p, and a condition takes half of it the way it moved
 and one minus that half the other way; with runs of unequal size that half is not Fisher's own
-one-sided p. A condition flagged but not counted is shown as such (`flagged only`).
+one-sided p. A condition flagged but not counted is shown as such (`flagged only`), and a line that
+counts flags says so where fewer count: `0 safer, 5 worse flagged (0 safer, 2 worse counted)`.
 
 **Under the log-rank test the verdict's level is approximate.** The log-rank p comes from a normal
 approximation. Halving it is close when the two runs have about as many episodes in a condition.

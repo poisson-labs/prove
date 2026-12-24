@@ -80,8 +80,10 @@ examples:
   rose or fell, whatever the event's kind. The gate reads the same changes the verdict word does,
   those that hold at the family-wise level, and those are the ones the first line counts. When more
   conditions were flagged, only at the false discovery rate, the line says how many after
-  `flagged at the false discovery rate but not counted at the family-wise level, which does not fail
-  the gate`. No value of `--fail-on` lets a lost condition pass, or one whose runs share no pair.
+  `flagged, but not surely enough to count`, and they do not fail the gate. The counts at the end of
+  the output are the flags; where the two differ that line gives both, as in `timeout: 0 safer, 5
+  worse flagged (0 safer, 2 worse counted)`. No value of `--fail-on` lets a lost condition pass, or
+  one whose runs share no pair.
 - `--method` and `--q Q` are `diff`'s: the per-condition test (the paired one by default for runs
   paired at sweep time) and the false discovery rate of the flags, 0.05 by default.
 - Under `--method logrank_bh` the gate's level is approximate when the two runs differ much in

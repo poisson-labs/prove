@@ -2008,10 +2008,12 @@ def _method_of(result: core.Comparison) -> str:
 def _method_table(results: Sequence[Any]) -> str:
     """The ``--methods all`` table: each method's counts per event, in the one form it has
     always had. The two count columns are an event's safer and worse with a kind, and its falls
-    and rises (lower, higher) without one, named so in the header."""
+    and rises (lower, higher) without one, named so in the header, and named as flagged conditions
+    where some of them do not count for the verdict."""
     known = all(m.all_kinds_known() for m in results)
-    down, up = ("safer", "worse") if known else ("lower", "higher")
-    header = ("method", "event", "pairing", down, up, "unchanged", "max_mde")
+    apart = any(ev.counted() != ev.counts() for m in results for ev in m.by_event.values())
+    ways = _facts.count_heads(("safer", "worse") if known else ("lower", "higher"), apart)
+    header = ("method", "event", "pairing", *ways, "unchanged", "max_mde")
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
     for m in results:
         pairing = "paired" if m.method in PAIRED_METHODS else "unpaired"

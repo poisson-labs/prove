@@ -1440,7 +1440,7 @@ def test_fr19_the_gate_pairs_pass_and_fail_when_the_gate_runs(gate_pairs: dict[s
     assert gate.code == 0, gate
     first = gate.out.splitlines()[0]
     counted = re.search(rf"tripped: {higher} higher, (\d+) lower in 72 conditions; ", first)
-    apart = re.search(r"; flagged at the false discovery rate but not counted at the family-wise level, which does not fail the gate: tripped (\d+) lower ", first)
+    apart = re.search(r"; flagged, but not surely enough to count: tripped (\d+) lower ", first)
     assert "(McNemar)" in gate.out and counted and apart, gate.out
     assert (int(counted[1]), int(counted[1]) + int(apart[1])) == (17, lower), gate.out
     store = Store(gate_pairs["fail"].root)

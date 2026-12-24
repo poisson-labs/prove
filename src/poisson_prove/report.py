@@ -808,12 +808,14 @@ def _build_panel(
     grid: tuple[tuple[Cell, ...], tuple[object, ...], tuple[object, ...]] | None = None,
     intervals: bool = False,
     words: tuple[str, str] = ("safer", "worse"),
+    counted_of: Callable[[Sequence[Cell]], tuple[int, int]] | None = None,
 ) -> Report:
     """The one grid -> Report path. ``bound`` is injected (shared across a multi report) or
     derived from this panel's own cells; ``mode`` picks the diverging or the sequential ramp.
     ``words`` are the panel's two verdicts for a significant change, counted into ``n_safer`` and
     ``n_worse`` in that order (``lower`` and ``higher`` when the event's kind is not
-    known)."""
+    known). ``counted_of`` counts the same two over the conditions that count for the verdict;
+    where the second is fewer, the honesty block's claim calls its number flagged."""
     if grid is None:
         grid = _grid(rows, spec, _diff_cell if mode == "diff" else _rate_cell)
     cells_t, x_values, y_values = grid
@@ -824,6 +826,8 @@ def _build_panel(
     n_worse = sum(c.verdict == words[1] for c in present)
     n_unchanged = sum(c.verdict == "unchanged" for c in present)
     n_absent = len(cells_t) - len(present)
+    apart = counted_of is not None and counted_of(present)[1] != n_worse
+    claim = f"{words[1]} flagged" if apart else words[1]
     forest = (
         mode == "diff"
         and spec.y_axis is None
@@ -846,8 +850,8 @@ def _build_panel(
         x_values=x_values,
         y_values=y_values,
         headline=headline_of(present, n_safer, n_worse, n_unchanged),
-        honesty=_in_words(honesty_of(present, n_worse), n_worse, words[1]),
-        _honesty_plain=_plain(lambda: _in_words(honesty_of(present, n_worse), n_worse, words[1])),
+        honesty=_in_words(honesty_of(present, n_worse), n_worse, claim),
+        _honesty_plain=_plain(lambda: _in_words(honesty_of(present, n_worse), n_worse, claim)),
         provenance=provenance,
         n_safer=n_safer,
         n_worse=n_worse,
@@ -1246,10 +1250,8 @@ def build_report(
 # ---------- build: multi event ----------
 
 
-def _caption(
-    event: str, n_safer: int, n_worse: int, words: tuple[str, str] = ("safer", "worse")
-) -> str:
-    return f"{event}: {_fmt(n_safer, 'int')} {words[0]}, {_fmt(n_worse, 'int')} {words[1]}"
+def _int(n: int) -> str:
+    return _fmt(n, "int")
 
 
 def _method_label(method: str) -> str:
@@ -1260,6 +1262,16 @@ def _method_label(method: str) -> str:
 def _panel_words(ev: EventDiff) -> tuple[str, str]:
     """An event's two verdicts in the order of a panel's ``n_safer`` and ``n_worse``."""
     return ("lower", "higher") if ev.kind is None else ("safer", "worse")
+
+
+def _multi_method_words(multi: MultiDiffResult, comparison: Mapping[str, Any]) -> tuple[str, str]:
+    """The Methods table's two count columns, named as flagged conditions where, under any method
+    of the table, some of them do not count for the verdict."""
+    results = [multi, *(m for m in comparison.values() if isinstance(m, MultiDiffResult))]
+    apart = any(ev.counted() != ev.counts() for m in results for ev in m.by_event.values())
+    down, up = ("safer", "worse") if multi.all_kinds_known() else ("lower", "higher")
+    named = _facts.count_heads((down, up), apart)
+    return named[0], named[1]
 
 
 def _multi_method_rows(
@@ -1409,6 +1421,10 @@ def build_multi_report(
 
         words = _panel_words(ev)
 
+        def counted(present: Sequence[Cell], ev: EventDiff = ev) -> tuple[int, int]:
+            (_, up), (_, down) = ev.counted({str(c.config_hash) for c in present})
+            return down, up
+
         def headline(
             present: Sequence[Cell],
             n_safer: int,
@@ -1416,8 +1432,9 @@ def build_multi_report(
             n_unchanged: int,
             e: str = e,
             words: tuple[str, str] = words,
+            counted: Callable[[Sequence[Cell]], tuple[int, int]] = counted,
         ) -> str:
-            return _caption(e, n_safer, n_worse, words)
+            return f"{e}: {_facts.moved_words((n_safer, n_worse), counted(present), words, _int)}"
 
         panels[e] = _build_panel(
             rows_by_event[e],
@@ -1444,6 +1461,7 @@ def build_multi_report(
             grid=grids[e],
             intervals=multi.intervals is not None,
             words=words,
+            counted_of=counted,
         )
     return MultiReport(
         power=_facts.power_of(multi),
@@ -1452,7 +1470,7 @@ def build_multi_report(
         panels=panels,
         verdict_line=_verdict_line(multi),
         extra_md=(*_shares_md(multi, spec, order), *_facts.markdown(multi)),
-        _method_words=("safer", "worse") if multi.all_kinds_known() else ("lower", "higher"),
+        _method_words=_multi_method_words(multi, spec.comparison),
         headline=multi.headline(),
         trade_line=multi.trade_line(),
         inference_line=multi.to_markdown().splitlines()[0] if multi.inferred else None,
