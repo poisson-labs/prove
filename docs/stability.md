@@ -412,6 +412,8 @@ Its wording is not, as for `sentence` everywhere on this page.
 
 `design_mde` is the gate's reading of the design: the smallest change one condition alone would be flagged for, at its worst base rate, with the test, level, family and power it was computed at. Its `mde` is a fraction, not points. It is null when no lone condition can be flagged, with `flaggable` false, and also when a lone condition can be flagged (`flaggable` true) but no change the worst base rate leaves room for reaches the power there. A sweep of one condition at one replicate is refused by the gate and prints no plan; given `--max-mde 1` it is planned, and its plan carries `design_mde` with `mde` null and `flaggable` false.
 
+Its `base_rate` is the base rate from which the accepted change is caught least often and, from 0.7.5, of several that tie the one with the largest limit; before, it was the lowest of them, so a design large enough to catch the accepted change from every base rate gave the limit at 0, which is too small. A run keeps the `design_mde` it recorded: `report`, `serve` and the terminal app show an older run's as it was recorded. A dry run of the same spec, with the same `--replicates` and `--max-mde`, prints today's.
+
 ## The words
 
 Each document's verdict words are a closed list. A word added to any list is a `/2` of that

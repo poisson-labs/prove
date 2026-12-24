@@ -104,6 +104,10 @@ comparison that follows it: it is read with the test for two separate samples an
 test, with no credit for pairing, and passes only when both limits are within the change you
 accept. A run records the change it accepted; the comparison uses it as its threshold.
 
+The worst base rate is the one from which the change you accept is caught least often, among the
+base rates that leave room for it. Where several tie, it is the one with the largest limit: a
+large design catches that change from every base rate, and its limit is still the largest of them.
+
 An exact test's power does not rise evenly with the replicates: the counts the test rejects move
 in whole steps, so the power saws up and down as replicates are added. With one condition and one
 event, the test for two separate samples catches a change of 0.20 from every base rate 4 times
