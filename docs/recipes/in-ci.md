@@ -2,9 +2,9 @@
 
 Make a change to the agent fail the build when it makes the agent fail more often. `check` is the
 gate: it compares the baseline run with the candidate over the events you name and exits 4 when a
-condition counted as worse, or when a condition has no outcome in one of the runs, as when the
-change makes the agent crash there; otherwise it exits 0. This page gives every file a
-GitHub repository needs to gate its pull requests: a comment script and two workflows.
+condition counted as worse, or when a condition of the baseline is lost, as when the change makes
+the agent crash in all its episodes; otherwise it exits 0. This page gives every file a GitHub
+repository needs to gate its pull requests: a comment script and two workflows.
 
 <!-- docs-check: setup quickstart -->
 
@@ -169,10 +169,17 @@ What the steps do:
   push to main makes a new one.
 
 Keep the spec, the target and the replicates the same on both sides, or the two runs will not
-have the same conditions to compare. The gate fails on a condition only one run has, and names it,
-so a pull request that adds, renames or removes a condition fails until the baseline has the same
-ones: sweep both sides with the new spec in the pull request's own job. A
-model key your agent needs goes in the CI's secrets, as for any test that calls the model.
+have the same conditions to compare. The gate fails on a condition only the baseline has, and names
+it, so a pull request that renames or removes a condition fails until the baseline has the same
+ones: sweep both sides with the new spec in the pull request's own job.
+
+A pull request that adds a condition passes if nothing else fails the gate. The first line names the
+new condition as not compared, and it is compared from the next baseline on. If none of its episodes
+has an outcome, the gate fails. More conditions need more replicates on both sides: when the
+baseline has too few for the added ones, `sweep` refuses with exit 1 before the gate runs and says
+how many it needs. Sweep the baseline with more than its own conditions need to leave room.
+
+A model key your agent needs goes in the CI's secrets, as for any test that calls the model.
 
 ## What this does not tell you
 

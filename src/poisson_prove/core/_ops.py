@@ -1331,24 +1331,31 @@ def set_option(typed: Sequence[str], option: str, value: str) -> list[str]:
     return [*words, option, value]
 
 
-#: How a check names the conditions it could not compare, by the cause ``coverage`` gives them.
+#: How a check names the conditions it fails on for having nothing to compare, by the cause
+#: ``coverage`` gives them.
 _LOST = {
     "only_a": "only the first run has",
-    "only_b": "only the second run has",
+    "only_b": "only the second run has while the first run is partial",
     "no_outcome_a": "with no outcome in the first run",
     "no_outcome_b": "with no outcome in the second run",
     "no_outcome_both": "with no outcome in either run",
 }
 
 
+def _named_conditions(rows: Sequence[Mapping[str, Any]], words: str) -> str:
+    named = ", ".join(condition_text(row["config"]) for row in rows)
+    return f"{_look.fmt_count(len(rows))} condition{'' if len(rows) == 1 else 's'} {words}: {named}"
+
+
 def _lost_clauses(multi: MultiDiffResult) -> list[str]:
-    """Every condition with nothing to compare, named under its cause."""
-    by_cause: dict[str, list[str]] = {}
+    """Every condition the gate fails on for having nothing to compare, named under its cause.
+    One the second run adds and never finishes is named for that, not for being new."""
+    by_cause: dict[str, list[Mapping[str, Any]]] = {}
     for row in multi.lost_conditions():
-        by_cause.setdefault(str(row["cause"]), []).append(condition_text(row["config"]))
+        crashed = row["cause"] == "only_b" and row["no_outcome_b"] == row["rows_b"]
+        by_cause.setdefault("no_outcome_b" if crashed else str(row["cause"]), []).append(row)
     return [
-        f"{_look.fmt_count(len(by_cause[cause]))} condition"
-        f"{'' if len(by_cause[cause]) == 1 else 's'} {words}: {', '.join(by_cause[cause])}"
+        _named_conditions(by_cause[cause], words)
         for cause, words in _LOST.items()
         if cause in by_cause
     ]
@@ -1380,6 +1387,10 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
     lost = _lost_clauses(multi)
     if lost:
         tail += f"; failed for {'; for '.join(lost)}"
+    new = multi.new_conditions()
+    if new:
+        named = _named_conditions(new, "only the second run has")
+        tail += f"; not compared, which does not fail the gate: {named}"
     return f"{'; '.join(parts)}; fail on {fail_on}{tail}"
 
 
@@ -1397,8 +1408,8 @@ def check(
     _notes: list[str],
 ) -> CheckResult:
     """A gate over two runs: ``passed`` unless a condition counted as a change ``fail_on``
-    names (``worse``, ``any``, ``higher``, ``lower``) in one of ``events``, or a condition has
-    no outcome in one of the runs or in both, which fails whatever ``fail_on`` is."""
+    names (``worse``, ``any``, ``higher``, ``lower``) in one of ``events``, or a condition is lost
+    (``MultiDiffResult.lost_conditions``), which fails whatever ``fail_on`` is."""
     store = _opened(store)
     idx = _index(store)
     run_a, run_b = _pair_of(idx, "check", a, b, _notes)
