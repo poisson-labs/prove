@@ -849,7 +849,48 @@ def test_t16_end_ns_is_not_below_start_ns_when_the_wall_clock_steps_back(monkeyp
     for span in c.trace.spans:
         assert span.end_ns is not None
         assert span.end_ns >= span.start_ns, (span.name, span.start_ns, span.end_ns)
-        assert span.start_ns <= EPOCH and span.start_ns % 1_000_000_000 == 0  # opened on the wall clock
+    outer, inner = c.trace.ordered()
+    assert (outer.name, outer.start_ns) == ("clock", EPOCH)  # opened on the wall clock
+    assert (inner.name, inner.start_ns) == ("inner", EPOCH + 250_000)  # 250 us after its parent opened
+
+
+@pytest.mark.parametrize("jump", [1_250_000, -1_250_000, 3_600_000_000_000, -3_600_000_000_000])
+def test_t16_a_nested_span_stays_inside_its_parent_when_the_wall_clock_jumps(monkeypatch: pytest.MonkeyPatch, jump: int) -> None:
+    """The wall clock jumps by ``jump`` before every read but the first, as a machine whose clock is
+    being set does, while the monotonic clock runs on. Spans three deep, two side by side under one
+    parent and a decorated step: each lies inside its parent, and the two side by side are in the
+    order they were opened in. The next outermost span opens on the clock as it then reads."""
+    from poisson_prove.trace import collect, record, step
+
+    read: list[int] = []
+
+    def wall() -> int:
+        read.append(EPOCH + jump * len(read))
+        return read[-1]
+
+    monkeypatch.setattr(time, "time_ns", wall)
+    decorated = step(kind="tool", name="third")(_plain_tool)
+    with collect() as c:
+        with record("agent", "outer"):
+            with record("other", "first"):
+                with record("tool", "deepest"):
+                    pass
+            with record("tool", "second"):
+                pass
+            decorated(1)
+        with record("agent", "after"):
+            pass
+    by_name = {s.name: s for s in c.trace.spans}
+    parents = {"first": "outer", "deepest": "first", "second": "outer", "third": "outer"}
+    for name, parent_name in parents.items():
+        span, parent = by_name[name], by_name[parent_name]
+        assert span.parent_id == parent.span_id
+        assert span.end_ns is not None and parent.end_ns is not None
+        assert parent.start_ns <= span.start_ns <= span.end_ns <= parent.end_ns, (name, span, parent)
+    assert [s.name for s in c.trace.children(by_name["outer"].span_id)] == ["first", "second", "third"]
+    first_end = by_name["first"].end_ns
+    assert first_end is not None and first_end <= by_name["second"].start_ns
+    assert by_name["outer"].start_ns == EPOCH and by_name["after"].start_ns in read[1:]
 
 
 # ---------- T18: step ----------
