@@ -431,7 +431,9 @@ def _span_clock() -> tuple[int, int]:
 
     ``time.time_ns()`` is not monotonic -- an NTP step mid-block would otherwise produce a
     span whose end precedes its start. Callers open a span on the wall reading and close it
-    at ``start_ns`` plus a monotonic delta, so ``end_ns >= start_ns`` always holds.
+    at ``start_ns`` plus a monotonic delta, so ``end_ns >= start_ns`` always holds. A span opened
+    inside another reads the wall clock no second time: it opens at its parent's ``start_ns``
+    plus a monotonic delta, so a step between the two cannot put it outside its parent.
     """
     return time.time_ns(), time.perf_counter_ns()
 
@@ -1168,7 +1170,9 @@ class Collector:
 _COLLECTOR: contextvars.ContextVar[Collector | None] = contextvars.ContextVar(
     "poisson_prove_trace_collector", default=None
 )
-_STACK: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+#: The open spans around this point, outermost first: each one's id, its ``start_ns`` and the
+#: monotonic reading it was opened at.
+_STACK: contextvars.ContextVar[tuple[tuple[str, int, int], ...]] = contextvars.ContextVar(
     "poisson_prove_trace_stack", default=()
 )
 
@@ -1207,9 +1211,12 @@ def _span(
         return
     span_id = _new_span_id()
     stack = _STACK.get()
-    parent_id = stack[-1] if stack else None
+    parent_id = None
     start_ns, mono_start = _span_clock()
-    stack_token = _STACK.set((*stack, span_id))
+    if stack:
+        parent_id, parent_start, parent_mono = stack[-1]
+        start_ns = parent_start + (mono_start - parent_mono)
+    stack_token = _STACK.set((*stack, (span_id, start_ns, mono_start)))
     try:
         yield handle
     except BaseException as exc:

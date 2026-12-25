@@ -26,6 +26,10 @@ pair, whatever salt its manifest carries, and the order of its rows changes no v
 your own that writes two runs of the same jobs through Prove's
 [`Store`](../python.md#poisson_provestore), on one salt and with the same seeds, still pairs them.
 
+For the same reason `sweep --pair-with` refuses an imported run, before anything is spent: the new
+run could only be compared with it as two separate samples, so the plan would promise a paired test
+that never runs. Sweep without `--pair-with` instead, and compare the two with `diff`.
+
 ## Why the paired test is stronger
 
 Fisher's test compares the two runs' rates as if they were two separate samples, so the noise of

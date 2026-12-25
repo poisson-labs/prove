@@ -65,7 +65,7 @@ run, with an outcome in at least one episode, does not fail it. And an event tha
 no episode ended in is compared, at a rate of 0, where 0.7.4 refused it with exit 1. The comparison
 itself is unchanged in both cases.
 
-After 0.7.5 four kinds of value can differ, with no key renamed, removed or changed in type, and no
+From 0.7.5 four kinds of value can differ, with no key renamed, removed or changed in type, and no
 verdict, exit code or condition's p-value moves. `fragility` can be smaller, or a number where it was null, and
 `fragility_flips` with it, which no longer names one episode twice when two or more events are
 compared; `fragility_note` has a second sentence, for a search that is not exhaustive and found
@@ -75,6 +75,14 @@ follow it; under the paired test it can name an event where it was null, because
 the matched pairs no longer counts. And in the fault lines a group that could be told nothing about
 a rise has the limit of a fall where its `mde` was 1, so a grouping that was refused as
 `underpowered` can be the one used, and the groups, their p-values and what they reject follow.
+
+From 0.7.5 a sweep whose `--pair-with` finds a run imported from another tool is refused with exit
+1, for a dry run and a sweep alike. 0.7.4 planned it as a pair and ran it, and `diff` then refused
+the two runs unless it was given an unpaired `--method`. And `poisson_prove.attribution` refuses an
+imported arm as `not_paired`, where 0.7.4 paired two imported arms by the place of their rows in the
+file. It takes a comparison's horizon from the conditions the comparison reads, where 0.7.4 took it
+from every condition the runs hold, so an answer can differ when a condition outside the plan, or
+one a candidate does not reach, ran with another horizon.
 
 ## The named keys
 
@@ -424,7 +432,7 @@ Its wording is not, as for `sentence` everywhere on this page.
 
 ### Four names, and what they mean
 
-`seed_identity_match` is true exactly when the two runs' manifests carry the same salt, neither run was imported from another tool (its `backend` starts with `import:`), at least one row of one run matched a row of the other at the same condition and replicate, inside the conditions both runs have, and every matched pair stores the same seed. It is false otherwise, never an error. Up to 0.7.5 it was true for two imported runs, whose rows hold no seeds. It does not say that every conversation of one run has a twin in the other: conditions only one run has are counted in `dropped_a` and `dropped_b`, conditions that could not be compared in `n_not_comparable` and `coverage`, and a replicate one side lacks is simply not matched. A tool that needs "every conversation has its twin" reads those beside it.
+`seed_identity_match` is true exactly when the two runs' manifests carry the same salt, neither run was imported from another tool (its `backend` starts with `import:`), at least one row of one run matched a row of the other at the same condition and replicate, inside the conditions both runs have, and every matched pair stores the same seed. It is false otherwise, never an error. Before 0.7.5 it was true for two imported runs, whose rows hold no seeds. It does not say that every conversation of one run has a twin in the other: conditions only one run has are counted in `dropped_a` and `dropped_b`, conditions that could not be compared in `n_not_comparable` and `coverage`, and a replicate one side lacks is simply not matched. A tool that needs "every conversation has its twin" reads those beside it.
 
 `unpaired_analysis` is true exactly when `seed_identity_match` is true and the test that ran treated the two runs as separate samples.
 
@@ -611,7 +619,7 @@ runs, so a resume after that one, however it ended, runs no fewer.
 
 `--pair-with RUN` is the way to give a sweep an earlier run's seeds: the new run takes that run's
 salt, so its conversations match the earlier run's condition by condition and replicate by
-replicate.
+replicate. A run imported from another tool holds no seeds to give, and is refused.
 
 ## The Python names
 
