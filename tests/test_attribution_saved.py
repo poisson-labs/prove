@@ -28,7 +28,7 @@ from conftest import skip_if_still_writable
 from poisson_prove import _limits, attribution, compare, core, stats
 from poisson_prove.attribution import Attributed, GateAnswer, Refused, attribute, gate
 from poisson_prove.core import _artifacts, _ops
-from poisson_prove.store import Store, StoreError
+from poisson_prove.store import EpisodeRecord, Store, StoreError, config_hash
 
 Q = stats.DEFAULT_Q
 POWER = stats.POWER
@@ -928,6 +928,143 @@ def test_every_condition_the_rows_need_must_be_in_both_arms(tmp_path: Path) -> N
     assert not (root_of(store) / ".poisson" / "artifacts").exists()
     reaching = support.plan(reaches={"decoy": names[:7]})
     assert isinstance(attribute(store, plan=reaching, arms=arms), Attributed)
+
+
+def write_arm_of_parts(store: Store, index: int, name: str, *parts: tuple[support.Cells, Mapping[str, Any]], **more: Any) -> dict[str, Any]:
+    """One whole arm whose conditions are written in different ways: each part is its conditions
+    and how they are written, with ``seed_shift``, ``cases`` (a case per replicate index) and ``t``
+    (when each conversation ended)."""
+    run = write_arm(store, index, name, parts[0][0], complete=False, **parts[0][1], **more)
+    for cells, how in parts[1:]:
+        cases = how.get("cases", {})
+        store.append(run, [
+            EpisodeRecord(
+                run_id=run, config_hash=config_hash(config), config=dict(config),
+                seed=support.seed_of(config, k, how.get("seed_shift", 0)), replicate_index=k, outcome=outcome,
+                t=None if outcome is None else how.get("t", 1.0), horizon=None if outcome is None else more.get("horizon", 10.0),
+                confidence=None, meta={"case_id": cases[k]} if k in cases else {},
+                error=None if outcome is not None else "ValueError: the rollout raised", wall_time=0.001, backend_meta={},
+            )
+            for config, outcomes in cells for k, outcome in enumerate(outcomes)
+        ])
+    store.mark_complete(run)
+    return whole(run)
+
+
+TWO_CASES = {k: ("case-a" if k < 12 else "case-b") for k in range(24)}
+#: What is wrong with one condition: how it is written in all-before and in the later arm, the word
+#: a comparison that reads it is refused with, and whether the refusal names the later arm.
+DEFECTS: dict[str, tuple[dict[str, Any], dict[str, Any], str, bool]] = {
+    "other seeds": ({}, {"seed_shift": 1}, "not_paired", True),
+    "two cases in the later arm": ({}, {"cases": TWO_CASES}, "mixed_cases", True),
+    "two cases in all-before": ({"cases": TWO_CASES}, {}, "mixed_cases", False),
+    "another case in each arm": ({"cases": dict.fromkeys(range(24), "case-a")}, {"cases": dict.fromkeys(range(24), "case-b")}, "mixed_cases", True),
+}
+
+
+@pytest.mark.parametrize("defect", sorted(DEFECTS))
+def test_a_condition_outside_the_plan_refuses_no_gate(tmp_path: Path, defect: str) -> None:
+    """Both of the gate's runs hold a condition whose scenario the plan does not name, and it could
+    not be compared: its seeds differ, or it ran two cases. The gate and the saved attribution are
+    those of the same runs without it. The same defect in a condition the plan names is refused."""
+    earlier, later, reason, names_later = DEFECTS[defect]
+    one, two = two_conditions()
+    outside = [(condition("elsewhere"), ended(0))]
+    plan = support.plan(["pricing"], scenario_names=[one, two])
+
+    def arms_of(store: Store, *extra: support.Cells) -> dict[str, Any]:
+        return {
+            "all-before": write_arm_of_parts(store, 1, "all-before", (arm(0, 0), {}), *((cells, earlier) for cells in extra)),
+            "all-after": write_arm_of_parts(store, 2, "all-after", (arm(20, 0), {}), *((cells, later) for cells in extra)),
+        }
+
+    clean, store = Store(tmp_path / "clean"), Store(tmp_path / "outside")
+    alone, arms = arms_of(clean), arms_of(store, outside)
+    assert gate(store, plan=plan, all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"]) == GateAnswer(moved=True, word="worse")
+    answer = attribute(store, plan=plan, arms=arms)
+    assert saved(store, answer) == saved(clean, attribute(clean, plan=plan, arms=alone))
+    named = support.plan(["pricing"], scenario_names=[one, two, "elsewhere"])
+    assert attribute(store, plan=named, arms=arms) == Refused(reason=reason, detail="all-after" if names_later else "all-before")
+
+
+@pytest.mark.parametrize("defect", ["other seeds", "two cases in the later arm"])
+def test_a_condition_a_candidate_does_not_reach_refuses_no_attribution(tmp_path: Path, defect: str) -> None:
+    """A candidate reaches the first of two conditions, and its own arm ran the second with other
+    seeds, or with two cases: the saved attribution is that of the same runs with the second
+    condition as it should be. A candidate that reaches it is refused, with its own arm."""
+    _, later, reason, _ = DEFECTS[defect]
+    one, two = two_conditions()
+
+    def arms_of(store: Store, how: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            "all-before": whole(write_arm(store, 1, "all-before", arm(0, 0))),
+            "all-after": whole(write_arm(store, 2, "all-after", arm(24, 0))),
+            "only-pricing": whole(write_arm(store, 3, "only-pricing", arm(24, 0))),
+            "only-decoy": write_arm_of_parts(store, 4, "only-decoy", (arm(0, 0)[:1], {}), (arm(0, 0)[1:], how)),
+        }
+
+    clean, store = Store(tmp_path / "clean"), Store(tmp_path / "unreached")
+    alone, arms = arms_of(clean, {}), arms_of(store, later)
+    plan = support.plan(scenario_names=[one, two], reaches={"decoy": [one]})
+    answer = attribute(store, plan=plan, arms=arms)
+    assert isinstance(answer, Attributed), answer
+    assert answer.candidates == (("pricing", "worse", None), ("decoy", "too small to tell", None))
+    assert saved(store, answer) == saved(clean, attribute(clean, plan=plan, arms=alone))
+    reaching = support.plan(scenario_names=[one, two])
+    assert attribute(store, plan=reaching, arms=arms) == Refused(reason=reason, detail="only-decoy")
+
+
+def test_an_arm_with_nothing_to_read_in_the_conditions_read_is_refused_whatever_else_it_ran(tmp_path: Path) -> None:
+    """Every conversation of the plan's conditions raised in one arm, or none of them ended by the
+    comparison's horizon in either, and a condition outside the plan ended as it should:
+    ``arm_empty``, as without that condition. So for a candidate's own arm over what it reaches. The
+    plan's conditions share no replicate and the condition outside does: ``not_paired``."""
+    one, two = two_conditions()
+    fine: tuple[support.Cells, Mapping[str, Any]] = ([(condition("elsewhere"), ended(0))], {})
+    raised = [(condition(one), [None] * 24), (condition(two), [None] * 24)]
+    apart = [(condition(name), {k: OTHER for k in range(24, 48)}) for name in (one, two)]
+    plan = support.plan(["pricing"], scenario_names=[one, two])
+    cases: list[tuple[str, tuple[Any, dict[str, Any]], tuple[Any, dict[str, Any]], str, str]] = [
+        ("after", ((arm(0, 0), {}), {}), ((raised, {}), {}), "arm_empty", "all-after"),
+        ("before", ((raised, {}), {}), ((arm(0, 0), {}), {}), "arm_empty", "all-before"),
+        ("late", ((arm(0, 0), {"t": 8.0}), {}), ((arm(0, 0), {"t": 5.0}), {"horizon": 5.0}), "arm_empty", "all-after"),
+        ("apart", ((arm(0, 0), {}), {}), ((apart, {}), {}), "not_paired", "all-after"),
+    ]
+    for name, (earlier, before_how), (later, after_how), reason, detail in cases:
+        for extra in ((), (fine,)):
+            store = Store(tmp_path / f"{name}-{len(extra)}")
+            arms = {
+                "all-before": write_arm_of_parts(store, 1, "all-before", earlier, *extra, **before_how),
+                "all-after": write_arm_of_parts(store, 2, "all-after", later, *extra, **after_how),
+            }
+            refused_by_both(store, plan, arms, reason, detail)
+    store = Store(tmp_path / "own")
+    arms = {
+        "all-before": whole(write_arm(store, 1, "all-before", arm(0, 0))),
+        "all-after": whole(write_arm(store, 2, "all-after", arm(24, 0))),
+        "only-pricing": whole(write_arm(store, 3, "only-pricing", arm(24, 0))),
+        "only-decoy": whole(write_arm(store, 4, "only-decoy", [raised[0], arm(0, 0)[1]])),
+    }
+    reaching_one = support.plan(scenario_names=[one, two], reaches={"decoy": [one]})
+    assert attribute(store, plan=reaching_one, arms=arms) == Refused(reason="arm_empty", detail="only-decoy")
+
+
+def test_an_arm_that_ran_only_other_conditions_is_missing_the_plans(tmp_path: Path) -> None:
+    """An arm whose conversations are all of a condition outside the plan has none of the plan's
+    conditions: ``conditions_missing``, with that arm, whether or not the other arm ran that
+    condition too."""
+    one, two = two_conditions()
+    outside = [(condition("elsewhere"), ended(0))]
+    plan = support.plan(["pricing"], scenario_names=[one, two])
+    for name, before, after, detail in (
+        ("after", [*arm(0, 0), *outside], outside, "all-after"),
+        ("after-alone", arm(0, 0), outside, "all-after"),
+        ("before", outside, [*arm(0, 0), *outside], "all-before"),
+        ("both", outside, outside, "all-before"),
+    ):
+        store = Store(tmp_path / name)
+        arms = {"all-before": whole(write_arm(store, 1, "all-before", before)), "all-after": whole(write_arm(store, 2, "all-after", after))}
+        refused_by_both(store, plan, arms, "conditions_missing", detail)
 
 
 def test_an_arm_that_did_not_end_whole_is_read_for_nothing(tmp_path: Path) -> None:
