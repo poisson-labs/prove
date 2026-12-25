@@ -84,9 +84,9 @@ makes no model call; no test here calls a model, a coding agent or any paid serv
   refused naming ``host:port`` without a lookup leaving the machine.
 - (o) "Changes nothing" holds for Python's byte code too: ``sweep --dry-run`` writes no
   ``__pycache__`` into the repository.
-- (p) A target "takes (cfg, seed)" when its first two parameters are named ``cfg`` and ``seed`` and
-  any further one has a default; the example ``(task, client)`` is refused though
-  it takes two arguments.
+- (p) A target "takes (cfg, seed)" when a call with two values by position fits it, whatever its
+  parameters are named: any further one has a default. The example is ``(task, client, tools)``,
+  which needs three.
 - (q) The listing of the module's callables may sit on the ``error:`` line or the ``next:`` lines.
 - (r) The import failure's traceback is appended to ``~/.cache/poisson-prove/errors.log``.
 - (s) "No kinds declared" covers a ``[declare]`` with outcomes only and a spec with no ``[declare]``;
@@ -1107,9 +1107,9 @@ ROWS: dict[str, Row] = {
     "the name is not callable": Row(
         (edit("prove_rollout.py", "def rollout(", "def rollout_v1("), append("prove_rollout.py", 'rollout = "not a function"\n')),
         error=('"prove_rollout"', '"rollout"'), check=_the_callables_and_nothing_else),
-    "the target takes (task, client)": Row(
-        (edit("prove_rollout.py", "def rollout(cfg: dict[str, Any], seed: int)", "def rollout(task: dict[str, Any], client: int)"),),
-        error=("(task, client)", "(cfg, seed)"), check=_points_to_the_rollout_contract),
+    "the target takes (task, client, tools)": Row(
+        (edit("prove_rollout.py", "def rollout(cfg: dict[str, Any], seed: int)", "def rollout(task: dict[str, Any], client: int, tools: str)"),),
+        error=("(task, client, tools)", "(cfg, seed)"), check=_points_to_the_rollout_contract),
     "the target takes (cfg)": Row((edit("prove_rollout.py", "def rollout(cfg: dict[str, Any], seed: int)", "def rollout(cfg: dict[str, Any])"),),
                                   error=("(cfg)", "(cfg, seed)")),
     "a failure not among the outcomes": Row((edit("prove.toml", 'failures = ["wrong_refund", "timeout"]', 'failures = ["wrong_refund", "timeout", "crashed"]'),),
@@ -1245,13 +1245,13 @@ def test_pf11_7_dry_run_never_calls_the_rollout_and_blocks_the_network_while_it_
         assert child.attempts, "a real sweep's import was blocked like the check's"
     else:
         other = setup_with(Row(), tmp_path / "other", ready)
-        edit("prove_rollout.py", "def rollout(cfg: dict[str, Any], seed: int)", "def rollout(task: dict[str, Any], client: int)")(other)
+        edit("prove_rollout.py", "def rollout(cfg: dict[str, Any], seed: int)", "def rollout(task: dict[str, Any], client: int, tools: str)")(other)
         path, modules = list(sys.path), set(sys.modules)
         try:
             first = run(repo, "sweep", "--dry-run")
             second = run(other, "sweep", "--dry-run")
             assert first.code == 0, first
-            assert_refusal(second, "(task, client)")
+            assert_refusal(second, "(task, client, tools)")
             assert sys.path == path, sorted(set(sys.path) ^ set(path))
         finally:
             for name in set(sys.modules) - modules:

@@ -10,7 +10,7 @@ process of its own, takes the line it printed, and runs that line word for word.
 - a refusal that sends the reader to a page gives an address a browser opens;
 - a dry run and a sweep take the same rollouts: every one their call can pass two values to.
 
-The commands that go to a cloud account are in ``test_rb_where_built.py`` and
+The commands that go to a cloud account are in ``test_rb_cloud_names.py`` and
 ``test_rb_cloud_stop.py``, on the fakes of the cloud.
 """
 

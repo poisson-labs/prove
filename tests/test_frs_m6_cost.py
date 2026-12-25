@@ -1315,7 +1315,7 @@ def test_l2_with_the_most_frequent_outcome_tied_and_no_event_named_diff_refuses_
     (error,) = [line for line in tied.err.splitlines() if line.startswith("error: ")]
     assert error.startswith("error: cannot infer the event set: most frequent outcome is tied between resolved, unresolved"), error
     assert error.endswith("outcome counts: resolved=120, unresolved=120"), error
-    assert tied.result.nexts == ["poisson-prove diff A B --event NAME"], tied.err
+    assert tied.result.nexts == ["poisson-prove diff --event resolved"], tied.err
 
 
 def test_l2_report_prints_the_line_diff_prints_and_a_report_of_one_run_names_what_it_left_out(pairs: dict[str, Path], tmp_path: Path) -> None:

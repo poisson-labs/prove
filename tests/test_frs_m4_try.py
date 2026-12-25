@@ -499,7 +499,7 @@ def test_k3_an_unexpected_failure_of_proves_own_exits_3(tmp_path: Path, monkeypa
 
 
 K3_WRONG = {
-    "the target takes (task, client)": (lambda repo: pf11.edit("prove_rollout.py", "def rollout(cfg, seed)", "def rollout(task, client)")(repo), ()),
+    "the target takes (task, client, tools)": (lambda repo: pf11.edit("prove_rollout.py", "def rollout(cfg, seed)", "def rollout(task, client, tools)")(repo), ()),
     "a design too small for the gate": (lambda repo: pf11.edit("prove.toml", "replicates = 200", "replicates = 20")(repo), ()),
     "--dry-run with it": (lambda repo: None, ("--dry-run",)),
     "--resume with it": (lambda repo: None, ("--resume",)),
