@@ -165,7 +165,7 @@ Printed by `poisson-prove check --json`.
 | `sentence` | string | always |
 | `passed` | true or false | always |
 | `fail_on` | one of `worse`, `any`, `higher`, `lower` | always |
-| `failed_for` | list of strings: why the gate failed, `change` for a condition that counted as a change `fail_on` names and `no_outcome` for a condition whose episodes all errored in one of the runs or in both, that only the first run has, or that only the second run has while the first is partial; empty when it passed. The list may gain a word within `/1` | always; from 0.7.5 |
+| `failed_for` | list of strings: why the gate failed, `change` for a condition that counted as a change `fail_on` names and `no_outcome` for a condition whose episodes all errored in one of the runs or in both, that only the first run has, or that only the second run has while the first is partial, and `no_pairs` for a condition in which the paired test found no replicate with an outcome in both runs; empty when it passed. The list may gain a word within `/1` | always; from 0.7.5 |
 | every `poisson-prove.diff/1` key above but `left_out` and `conversations` | as in `poisson-prove.diff/1` | as in `poisson-prove.diff/1` |
 
 ### `poisson-prove.sweep/1`

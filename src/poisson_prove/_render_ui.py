@@ -362,14 +362,21 @@ def _kind_of(value: Any) -> str:
     return "plain" if isinstance(value, str) else "num"
 
 
+def _is_paired(test: Any) -> bool:
+    return str(test).startswith("the paired")
+
+
 def _arm(page: _Page, p: str, arm: str, index: int) -> str:
     """One arm of a condition's block: its share and interval, the counts, and the link to its
     episodes."""
     s = f"{p}/share_{arm}"
     e = f"{p}/episodes/{index}"
+    # The paired test's share is of the pairs, and the counts are of every episode.
+    over = " over the matched pairs" if _is_paired(page.value(f"{p}/test/name")) else ""
     return (
         f"{_share(page, s)} {page.fact(f'{s}/level', kind='level')} "
-        f"{page.fact(f'{s}/method', kind='plain')} interval; {page.fact(f'{p}/k/{arm}')} of "
+        f"{page.fact(f'{s}/method', kind='plain')} interval{over}; "
+        f"{page.fact(f'{p}/k/{arm}')} of "
         f"{page.fact(f'{p}/n/{arm}')} episodes · {page.link(f'{e}/address', 'list them')} "
         f"({page.fact(f'{e}/run', kind='plain')}, "
         f'<span class="mono">{page.fact(f"{e}/run_id", kind="plain")}</span>)'
@@ -877,6 +884,8 @@ def _comparison(page: _Page) -> None:
                 page.fact(f"{p}/n_conditions"),
             ]
         )
+    apart = any(f["label"] == "flagged only" for f in v["facts"])
+    ways = _facts.count_heads(("worse", "safer", "rose", "fell"), apart)
     page.add(
         _table(
             page,
@@ -884,10 +893,7 @@ def _comparison(page: _Page) -> None:
             [
                 ("event", ""),
                 ("kind", ""),
-                ("worse", "num"),
-                ("safer", "num"),
-                ("rose", "num"),
-                ("fell", "num"),
+                *((way, "num") for way in ways),
                 ("unchanged", "num"),
                 ("could not tell", "num"),
                 ("conditions", "num"),
@@ -897,8 +903,8 @@ def _comparison(page: _Page) -> None:
         )
     )
     page.add(
-        f'<p class="note">Could not tell: unchanged conditions that could not have shown a change '
-        f"of the threshold's size. "
+        f'<p class="note">Could not tell: unchanged conditions with a limit larger than the '
+        f"threshold, or with none. "
         f"{page.link('/could_not_detect/address', 'What this comparison could not detect')}: "
         f"{page.fact('/could_not_detect/n_could_not_tell')} such conditions.</p>"
     )
@@ -966,7 +972,7 @@ def _comparison(page: _Page) -> None:
                 ("event", ""),
                 ("before", ""),
                 ("after", ""),
-                ("rates", ""),
+                ("rates, all episodes" if v["method"]["name"] == "mcnemar_bh" else "rates", ""),
                 ("change", "num"),
                 ("p", "num"),
                 ("q", "num"),
@@ -1032,8 +1038,7 @@ def _condition(page: _Page) -> None:
             f"{page.fact(f'{p}/ci/basis', kind='plain')} interval"
         )
         if block["test"]["n01"] is None:
-            paired = str(block.get("test", {}).get("name", "")).startswith("the paired")
-            if paired:
+            if _is_paired(block.get("test", {}).get("name", "")):
                 pairs_text = (
                     f"the discordant pair counts are not in the saved comparison (only after "
                     f"{page.fact(f'{p}/test/n01', kind='plain', text='–')}, only before "

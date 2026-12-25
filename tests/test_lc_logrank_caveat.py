@@ -715,12 +715,17 @@ def test_lc14_on_the_quickstart_pair_every_note_is_null_and_the_count_is_0(quick
                                        ("quickstart-check", ("check", "--event", "violated"))])
 def test_lc14_the_quickstarts_text_is_what_it_was(name: str, argv: tuple[str, ...], quickstart: Path) -> None:
     """LC.14: the text of ``diff``, ``diff --full`` and ``check --event violated`` on the
-    quickstart pair is what the build before printed, byte for byte, but for the store that
-    ``diff``'s ``next:`` line now names."""
+    quickstart pair is what the build before printed, byte for byte, apart from the two places where
+    ``diff --full`` now says that one of the two flagged falls of ``timeout`` does not count, and the
+    store that ``diff``'s ``next:`` line now names."""
     ran = prove(quickstart, *argv)
     assert ran.code == 0, ran.err
+    out = ran.out
+    for mark in (" flagged (1 safer, 1 worse counted)", ", n_holm_safer=1, n_holm_worse=1"):
+        assert out.count(mark) == (name == "quickstart-diff-full"), (mark, out)
+        out = out.replace(mark, "")
     before = text_before(name)
-    assert ran.out == (on_store(before, quickstart) if argv[0] == "diff" else before)
+    assert out == (on_store(before, quickstart) if argv[0] == "diff" else before)
 
 
 # ---------- LC.25: a result built by hand ----------

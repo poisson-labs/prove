@@ -1,8 +1,8 @@
 poisson-prove · condition  task_id checkout · tool_fail_rate 0.3                                              prove-runs
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   lower  violated fell from 0.260 to 0.010 (-0.250) (the paired test (McNemar), q 1.8e-07)                              
-  before  0.260 [0.184, 0.354], 26 of 100 episodes                                                                      
-  after   0.010 [0.002, 0.054], 1 of 100 episodes                                                                       
+  before  0.260 [0.184, 0.354] over the matched pairs, 26 of 100 episodes                                               
+  after   0.010 [0.002, 0.054] over the matched pairs, 1 of 100 episodes                                                
           95% Wilson interval on each run's share, per condition, not adjusted                                          
   change  -0.250 [-0.360, -0.165], 97.778% interval (Tango)                                                             
   test    the paired test (McNemar): 0 pairs had violated only after, 25 only before; p 6.0e-08, q 1.8e-07, Holm's p    
@@ -13,8 +13,8 @@ poisson-prove · condition  task_id checkout · tool_fail_rate 0.3              
   event   violated, its kind not declared; the smallest possible p is 1.6e-30, so a flag can be raised                  
                                                                                                                         
   unchanged  timeout fell from 0.010 to 0.000 (-0.010) (the paired test (McNemar), q 1.000)                             
-  before  0.010 [0.002, 0.054], 1 of 100 episodes                                                                       
-  after   0.000 [0.000, 0.037], 0 of 100 episodes                                                                       
+  before  0.010 [0.002, 0.054] over the matched pairs, 1 of 100 episodes                                                
+  after   0.000 [0.000, 0.037] over the matched pairs, 0 of 100 episodes                                                
           95% Wilson interval on each run's share, per condition, not adjusted                                          
   change  -0.010 [-0.067, +0.040], 97.778% interval (Tango)                                                             
   test    the paired test (McNemar): 0 pairs had timeout only after, 1 only before; p 1.000, q 1.000, Holm's p 1.000    

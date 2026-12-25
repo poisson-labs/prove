@@ -922,8 +922,9 @@ def _honesty(record: dict[str, Any]) -> tuple[str, str]:
     top_unchanged = max(unchanged, key=lambda c: c["mde"])
     top = max(with_limit, key=lambda c: c["mde"])
     first = (f"Worst-powered unchanged cell ({_coord_text(top_unchanged)}, n={top_unchanged['n_a']}/"
-             f"{top_unchanged['n_b']}) can only detect a {_pp0(top_unchanged['mde'])}pp rise. "
-             f'"{record["n_worse"]} worse" is an honest claim only above that.')
+             f"{top_unchanged['n_b']}) would detect a {_pp0(top_unchanged['mde'])}pp rise 4 times in 5, "
+             "and a smaller one less often. "
+             f'"{record["n_worse"]} worse" does not count a rise it missed.')
     return first, f"Worst-powered cell overall: {_pp0(top['mde'])}pp ({_coord_text(top)})."
 
 
@@ -970,7 +971,7 @@ def _check_report_md(text: str, record: dict[str, Any]) -> None:
     assert _md_table(lines, _METHODS_HEADER) == [_methods_row(record)]
     first, second = _honesty(record)
     assert first in lines and second in lines
-    assert first.startswith("Worst-powered unchanged cell (load=30, gain=1, n=32/32) can only detect a 34pp rise.")
+    assert first.startswith("Worst-powered unchanged cell (load=30, gain=1, n=32/32) would detect a 34pp rise 4 times in 5, and a smaller one less often.")
     for line in ("- event: tripped", "- t unit: seconds", "- horizon: 5", "- method: fisher_bh",
                  "- seed identity match: true", "- unpaired analysis: true", "- q: 0.05",
                  "- n not comparable: 0", "- dropped a: 0", "- dropped b: 0",

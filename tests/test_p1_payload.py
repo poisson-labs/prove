@@ -125,7 +125,7 @@ WARNING = (
 # ("N lower, M higher"). The counts are the reference's (``lattice.fisher``: 22 conditions lower,
 # 0 higher, over the design's 72), which Y8 asserts beside the literal.
 LATTICE_LOWER, LATTICE_HIGHER, LATTICE_TESTS = 22, 0, 72
-LATTICE_HEADLINE = "tripped: 22 lower, 0 higher\n(aalen_johansen + fisher_bh, BH q<0.05 over 72 tests, unpaired)"
+LATTICE_HEADLINE = "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)\n(aalen_johansen + fisher_bh, BH q<0.05 over 72 tests, unpaired)"
 LATTICE_SINGLE_HEADLINE = "22 of 72 cells safer, 0 worse (fisher_bh, BH q<0.05, unpaired)."
 #: Y7. ``to_markdown()``'s parameter line on the lattice starts with these tokens.
 LATTICE_PARAMETER_LINE_PREFIX = "method=fisher_bh, seed_identity_match=True, unpaired_analysis=True, q=0.05, t_unit=seconds, horizon=5.0, n_tests=72, "
@@ -776,12 +776,13 @@ def test_y8_the_headline_states_the_requested_methods_pairing_on_every_surface_a
     assert "| method | event | pairing |" in lattice_cli["diff methods all"]
     # the reference: scipy's Fisher test per condition and one BH family over the design's conditions
     assert lattice.directions(lattice.fisher(EVENT)) == (LATTICE_LOWER, LATTICE_HIGHER) == (22, 0) and lattice.CELLS == LATTICE_TESTS == 72
-    assert LATTICE_HEADLINE.splitlines()[0] == f"{EVENT}: {LATTICE_LOWER} lower, {LATTICE_HIGHER} higher" and f"over {LATTICE_TESTS} tests" in LATTICE_HEADLINE
+    said = f"{EVENT}: {LATTICE_LOWER} lower, {LATTICE_HIGHER} higher"
+    assert LATTICE_HEADLINE.splitlines()[0] == lattice.caption(EVENT, lattice.fisher(EVENT), *lattice.counted(lattice.fisher(EVENT))) and f"over {LATTICE_TESTS} tests" in LATTICE_HEADLINE
     assert LATTICE_SINGLE_HEADLINE.startswith(f"{LATTICE_LOWER} of {LATTICE_TESTS} cells safer, {LATTICE_HIGHER} worse ")
     assert lattice_built.multi.headline() == LATTICE_HEADLINE
     # PF2: diff's verdict block comes first; the report after its blank line
     # starts with the headline.
-    assert lattice_cli["diff"].partition("\n\n")[2].startswith(LATTICE_HEADLINE.splitlines()[0]) and LATTICE_HEADLINE in lattice_cli["diff"]
+    assert lattice_cli["diff"].partition("\n\n")[2].startswith(LATTICE_HEADLINE.splitlines()[0]) and said in lattice_cli["diff"].splitlines()[0] and LATTICE_HEADLINE in lattice_cli["diff"]
     # check's verdict is its first stdout line, passed or failed.
     assert lattice_cli["check"].startswith("passed  ") and LATTICE_HEADLINE in lattice_cli["check"], lattice_cli["check"]
     assert LATTICE_HEADLINE in lattice_cli["report"] and LATTICE_HEADLINE in lattice_cli["report.md"] and LATTICE_HEADLINE in lattice_built.md
@@ -921,11 +922,11 @@ def assert_honesty_facts(built: Built, panel: Mapping[str, Any]) -> None:
         n_not = built.multi.n_not_comparable
         stated = [int(n) for n in re.findall(r"\d+", first)]
         assert stated == ([panel["n_present"], n_not] if n_not else [panel["n_present"]]), (built.name, first)
-        assert "pp" not in first and "honest claim" not in first, (built.name, first)
+        assert "pp" not in first and "would detect" not in first and "it missed" not in first, (built.name, first)
     elif len(numbers) == len(unchanged):
         worst = max(numbers.values())
-        found = re.fullmatch(r'Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) can only detect a (\d+)pp (rise|fall)\. '
-                             r'"(\d+) higher" is an honest claim only above that\.', first)
+        found = re.fullmatch(r'Worst-powered unchanged cell \((.*), n=(\d+)/(\d+)\) would detect a (\d+)pp (rise|fall) 4 times in 5, and a smaller one less often\. '
+                             r'"(\d+) higher" does not count a \5 it missed\.', first)
         assert found, (built.name, first)
         named = [h for h, text in texts.items() if text == found.group(1) and h in numbers]
         assert named and all(abs(numbers[h] - worst) <= 1e-12 for h in named), (built.name, first, worst)

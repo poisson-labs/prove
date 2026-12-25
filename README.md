@@ -55,7 +55,7 @@ the same random numbers, so each episode is compared with its twin. The counts m
 one pair of sweeps to the next, since each pair draws fresh seeds; the verdict did not, in our runs.
 
 The lines under it name the method and the two runs; then comes one table of the conditions, each
-with its change and the smallest change it could have detected, and `--full` adds the intervals and
+with its change and the smallest change it would catch 4 times in 5, and `--full` adds the intervals and
 the layered report. The `next:` line is the command to run next, whole.
 
 ## Let your coding agent set it up

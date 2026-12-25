@@ -1432,11 +1432,17 @@ def test_fr19_the_gate_pairs_pass_and_fail_when_the_gate_runs(gate_pairs: dict[s
     assert run_cli(gate_pairs["fail"].argv("--event", "fell", "--fail-on", "higher")).code == 4
     # The lattice pair shares a salt, so check's default is the paired test (McNemar); under it no
     # condition's tripped rose, as the exact McNemar reference with one BH family gives (27 lower, 0 higher).
+    # From 0.7.5 the gate's line counts the changes the gate read, those that hold at the family-wise
+    # level (Holm over the 144 one-sided tests, 17 lower), and says the other flags apart.
     lower, higher = lattice.directions(lattice.mcnemar(lattice.EVENT, 0.05))
     assert (lower, higher) == (27, 0)
     gate = run_cli(gate_pairs["lattice"].argv("--event", "tripped", "--fail-on", "higher"))
     assert gate.code == 0, gate
-    assert "(McNemar)" in gate.out and f"tripped: {higher} higher, {lower} lower in 72 conditions" in gate.out, gate.out
+    first = gate.out.splitlines()[0]
+    counted = re.search(rf"tripped: {higher} higher, (\d+) lower in 72 conditions; ", first)
+    apart = re.search(r"; flagged, but not surely enough to count: tripped (\d+) lower ", first)
+    assert "(McNemar)" in gate.out and counted and apart, gate.out
+    assert (int(counted[1]), int(counted[1]) + int(apart[1])) == (17, lower), gate.out
     store = Store(gate_pairs["fail"].root)
     events, non_event = infer_events(store.read("fail-a", meta=False), store.read("fail-b", meta=False))
     assert (events, non_event) == (("fell",), "survived"), "the FAIL pair infers fell, so a gate run on the inferred set FAILs too"

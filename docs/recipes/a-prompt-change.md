@@ -132,6 +132,6 @@ same seed, but it narrows the difference between twins.
 ## What this does not tell you
 
 Why the new prompt is better, or whether it is better on tickets you did not sweep. It says that,
-on these ticket types and these seeds, the share left unresolved fell, by how much, and how small a
-rise each ticket type could have caught. A model's answers vary with its version and its
+on these ticket types and these seeds, the share left unresolved fell, by how much, and how large a
+rise each ticket type would have caught 4 times in 5. A model's answers vary with its version and its
 provider's load, so two runs days apart differ in more than the prompt: run them close together.

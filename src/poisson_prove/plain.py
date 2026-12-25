@@ -2,10 +2,10 @@
 objects and carried in it as ``summary``, so that ``serve``, the dashboard and any later surface say
 the same words from one source.
 
-**It states, it does not decide.** Counts, changes, how sure, and what the run could not have seen.
-No sentence recommends, and no word here is a verdict. **It computes nothing**: every number in a
-sentence is a ``text`` value, a ``config_text`` value or an integer field of the payload, carried
-verbatim; the two thresholds are the only constants.
+**It states, it does not decide.** Counts, changes, how sure, and how large a change the run would
+catch. No sentence recommends, and no word here is a verdict. **It computes nothing**: every number
+in a sentence is a ``text`` value, a ``config_text`` value or an integer field of the payload,
+carried verbatim; the two thresholds are the only constants.
 
 "How sure" attaches to a cell's ``q`` -- the BH-adjusted p-value its verdict was decided on --
 and never to ``p``: very sure below 0.001, sure below 0.01, fairly sure below 0.05, and above that
@@ -19,6 +19,8 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
+
+from poisson_prove import _facts
 
 # The two constants are public (docs/python.md); ``build_summary`` is what the serve page calls, and
 # private.
@@ -54,25 +56,41 @@ def _confidence(q: float) -> str | None:
 
 def _counts(panel: Mapping[str, Any], q: str) -> str:
     """The event's counts: worse and safer when its kind is known, else what rose and what fell;
-    the rest were not flagged."""
+    the rest were not flagged. Where some of the flagged do not count for the verdict, how many
+    do is said after them."""
     if panel.get("kind") is None:
-        return (
+        line = (
             f"{panel['event']}: rose in {panel['n_higher']} of {panel['n_present']} conditions, "
             f"fell in {panel['n_lower']}, and {panel['n_unchanged']} were not flagged "
             f"at q = {q}."
         )
-    return (
-        f"{panel['event']}: {panel['n_worse']} of {panel['n_present']} conditions got worse, "
-        f"{panel['n_safer']} got safer, and {panel['n_unchanged']} were not flagged "
-        f"at q = {q}."
-    )
+    else:
+        line = (
+            f"{panel['event']}: {panel['n_worse']} of {panel['n_present']} conditions got worse, "
+            f"{panel['n_safer']} got safer, and {panel['n_unchanged']} were not flagged "
+            f"at q = {q}."
+        )
+    flagged = [c for c in panel["cells"] if c["verdict"] != "unchanged"]
+    # A cell that carries neither key was compared before the two were told apart.
+    counted = sum(c.get("holm_one_sided", c.get("holm")) is not False for c in flagged)
+    if counted == len(flagged):
+        return line
+    verb = "is" if counted == 1 else "are"
+    return f"{line} Of the {len(flagged)} flagged, {counted or 'none'} {verb} sure enough to count."
 
 
 def _row(event: str, cell: Mapping[str, Any], way: str) -> dict[str, Any]:
     text = cell["text"]
     label = _confidence(cell["q"])
+    # Where the paired test's shares are not the rates, the cell carries them, and the change is
+    # their difference.
+    paired = "share_a" in text
+    before, after = (
+        (text["share_a"], text["share_b"]) if paired else (text["rate_a"], text["rate_b"])
+    )
+    of = "the matched pairs" if paired else "trials"
     head = (
-        f"{cell['coords']}: {event} was {text['rate_a']}% of trials and is now {text['rate_b']}%, "
+        f"{cell['coords']}: {event} was {before}% of {of} and is now {after}%, "
         f"a {way} of {text['delta']} percentage points. How sure: "
     )
     if label is None:
@@ -82,8 +100,8 @@ def _row(event: str, cell: Mapping[str, Any], way: str) -> dict[str, Any]:
     return {
         "where": cell["coords"],
         "config_hash": cell["config_hash"],
-        "before": text["rate_a"],
-        "after": text["rate_b"],
+        "before": before,
+        "after": after,
         "change": text["delta"],
         "confidence": label,
         "q": text["q"],
@@ -139,13 +157,17 @@ def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
     # The number is the larger of the condition's two limits, or its one limit when the other way
     # has no room: the rise's unless it is the fall's alone.
     fall = cell.get("mde_fall") == block["value"] and cell.get("mde_rise") != block["value"]
-    seen = f"could only have seen a {'fall' if fall else 'rise'} of {mde}pp or more"
+    # The limit is a power, never a wall: a smaller change is caught too, less often.
+    often = f"at least {_facts.power_words(cell.get('mde_power'))}"
+    way = "fall" if fall else "rise"
+    seen = f"would have caught a {way} of {mde}pp or more {often}, and a smaller one less often"
     if cell.get("mde") is None and cell.get("mde_rise") is None and cell.get("mde_note"):
         # A limit on a fall and none on a rise: the number is the fall's, or the room of the rise
         # the condition could not catch when that is larger.
         if cell.get("mde_fall") == block["value"]:
             seen = (
-                f"could only have seen a fall of {mde}pp or more, and no rise: {cell['mde_note']}"
+                f"would have caught a fall of {mde}pp or more {often}, a smaller one less often, "
+                f"and no rise: {cell['mde_note']}"
             )
         else:
             seen = f"could have hidden a rise of up to {mde}pp: {cell['mde_note']}"
@@ -158,7 +180,7 @@ def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
         line = (
             f"Too small to tell: the least sensitive condition among those this run did not call "
             f"a change ({where}, n = {n_a}/{n_b}) {seen}. "
-            "Below that, this run cannot tell a change from none."
+            "A change this run did not flag may still be there."
         )
     else:
         label = None
@@ -213,10 +235,15 @@ def build_summary(
     diff: Mapping[str, Any],
     complement: tuple[str, ...] | None,
     trade_line: str | None,
+    not_compared: int | None = None,
 ) -> dict[str, Any]:
     """The ``summary`` object: the partial banner, the complement, one entry per event in
     ``panels`` order, and the pointer down the page. Takes the payload's own objects and nothing
-    else, so a stored payload can rebuild it."""
+    else, so a stored payload can rebuild it. ``not_compared`` is how many conditions were left
+    out, those errored in both runs included, which ``diff``'s ``n_not_comparable`` does not count;
+    without it that count is read."""
+    if not_compared is None:
+        not_compared = int(diff.get("n_not_comparable", 0))
     q = str(diff["q"])
     top_n = int(view["top_n"])
     return {
@@ -228,7 +255,7 @@ def build_summary(
                 "event": str(panel["event"]),
                 "line": _counts(panel, q),
                 "worse": _worse(panel, top_n),
-                "limit": _limit(panel, int(diff.get("n_not_comparable", 0))),
+                "limit": _limit(panel, not_compared),
             }
             for panel in panels
         ],

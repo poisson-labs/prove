@@ -165,7 +165,8 @@ def test_the_default_says_the_verdict_and_the_method_once(reading_world: dict[st
     """Before this change the verdict's counts and the method were each printed twice, in two forms."""
     result = _diff(reading_world, "kinds")
     document = _json(reading_world, "kinds")
-    counts = document["headline"].splitlines()[0]
+    # The verdict line says itself how many of the flagged count, so it has the headline's counts bare.
+    counts = re.sub(r" flagged \([^)]*\)", "", document["headline"].splitlines()[0])
     assert result.out.count(counts) == 1, result.out[:800]
     assert sum(line.startswith("  method  ") for line in result.out.splitlines()) == 1
     assert "(aalen_johansen" not in result.out

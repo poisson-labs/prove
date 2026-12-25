@@ -1281,8 +1281,8 @@ def compare(
 
     chosen = "default" if method is None else "named"
     word = multi.comparison_verdict()
-    headline = _with_method(multi.headline().splitlines()[0], multi.method)
-    sentence = _facts.verdict_sentence(word, headline, multi)
+    counts = _with_method(multi.flag_counts(), multi.method)
+    sentence = _facts.verdict_sentence(word, counts, multi)
     nexts = _report_next(idx, run_a, run_b, manifests, a is not None) if verb == "diff" else []
     tree_settings = {
         "by": by,
@@ -1380,41 +1380,22 @@ def set_option(typed: Sequence[str], option: str, value: str) -> list[str]:
     return [*words, option, value]
 
 
-#: How a check names the conditions it fails on for having nothing to compare, by the cause
-#: ``coverage`` gives them.
-_LOST = {
-    "only_a": "only the first run has",
-    "only_b": "only the second run has while the first run is partial",
-    "no_outcome_a": "with no outcome in the first run",
-    "no_outcome_b": "with no outcome in the second run",
-    "no_outcome_both": "with no outcome in either run",
-}
-
-
-def _named_conditions(rows: Sequence[Mapping[str, Any]], words: str) -> str:
-    named = ", ".join(condition_text(row["config"]) for row in rows)
-    return f"{_look.fmt_count(len(rows))} condition{'' if len(rows) == 1 else 's'} {words}: {named}"
-
-
-def _lost_clauses(multi: MultiDiffResult) -> list[str]:
-    """Every condition the gate fails on for having nothing to compare, named under its cause.
-    One the second run adds and never finishes is named for that, not for being new."""
-    by_cause: dict[str, list[Mapping[str, Any]]] = {}
-    for row in multi.lost_conditions():
-        crashed = row["cause"] == "only_b" and row["no_outcome_b"] == row["rows_b"]
-        by_cause.setdefault("no_outcome_b" if crashed else str(row["cause"]), []).append(row)
-    return [
-        _named_conditions(by_cause[cause], words)
-        for cause, words in _LOST.items()
-        if cause in by_cause
-    ]
-
-
 def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
-    parts = []
+    """The gate's line: the counts it read, then why it failed, then what it did not count. The
+    counts are the rows that count for the verdict, the ones ``failed_for`` reads; how many more
+    were flagged only is said after them, never in their place."""
+    parts, flagged = [], []
     for event in multi.events:
         ev = multi.by_event[event]
-        (up, n_up), (down, n_down) = ev.counts()
+        (up, n_up), (down, n_down) = ev.counted()
+        (_, all_up), (_, all_down) = ev.counts()
+        if (all_up, all_down) != (n_up, n_down):
+            more = [
+                f"{_look.fmt_count(n)} {word}"
+                for word, n in ((up, all_up - n_up), (down, all_down - n_down))
+                if n
+            ]
+            flagged.append(f"{event} {' and '.join(more)}")
         parts.append(
             f"{event}: {_look.fmt_count(n_up)} {up}, {_look.fmt_count(n_down)} {down} in "
             f"{_look.fmt_count(len(ev.cells))} conditions"
@@ -1433,13 +1414,14 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
             if bad and condition not in failing:
                 failing.append(condition)
     tail = f"; failed in {', '.join(failing)}" if failing else ""
-    lost = _lost_clauses(multi)
+    lost = [*_facts.lost_clauses(multi), *_facts.no_pairs_clauses(multi)]
     if lost:
         tail += f"; failed for {'; for '.join(lost)}"
-    new = multi.new_conditions()
+    if flagged:
+        tail += f"; flagged, but not surely enough to count: {', '.join(flagged)}"
+    new = _facts.new_clauses(multi)
     if new:
-        named = _named_conditions(new, "only the second run has")
-        tail += f"; not compared, which does not fail the gate: {named}"
+        tail += f"; not compared, which does not fail the gate: {'; '.join(new)}"
     return f"{'; '.join(parts)}; fail on {fail_on}{tail}"
 
 
@@ -1458,7 +1440,8 @@ def check(
 ) -> CheckResult:
     """A gate over two runs: ``passed`` unless a condition counted as a change ``fail_on``
     names (``worse``, ``any``, ``higher``, ``lower``) in one of ``events``, or a condition is lost
-    (``MultiDiffResult.lost_conditions``), which fails whatever ``fail_on`` is."""
+    (``MultiDiffResult.lost_conditions``) or has no matched pair under the paired test
+    (``MultiDiffResult.conditions_without_pairs``), which fails whatever ``fail_on`` is."""
     store = _opened(store)
     idx = _index(store)
     run_a, run_b = _pair_of(idx, "check", a, b, _notes)

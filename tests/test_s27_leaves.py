@@ -1886,7 +1886,8 @@ def test_l20_check_and_serve_on_the_lattice_carry_the_flat_familys_counts_and_ce
     assert len(ga) == len(gb) == lattice.ROWS
     assert_lattice_page_carries_the_diff(structure, multi, gma, gmb, (len(ga), len(gb)))
     (panel,) = structure["panels"]
-    assert panel["caption"] == f"{EVENT}: {n_lower} lower, {n_higher} higher", panel["caption"]
+    reference = lattice.fisher(EVENT)
+    assert panel["caption"] == lattice.caption(EVENT, reference, *lattice.counted(reference)), panel["caption"]
 
 
 def lattice_omnibus_facts(method: str, scheme: str) -> dict[str, Any]:

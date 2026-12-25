@@ -1485,7 +1485,12 @@ def assert_tree_less_facts(p: Pair, structure: Mapping[str, Any]) -> None:
         # PF4 (kindless events): the frame's verdicts are direction words.
         rises, falls = verdicts.count("higher"), verdicts.count("lower")
         assert (panel["n_higher"], panel["n_lower"], panel["n_unchanged"]) == (rises, falls, verdicts.count("unchanged")), (p.name, event, panel["n_higher"], panel["n_lower"])
-        assert panel["caption"] == f"{event}: {falls} lower, {rises} higher", (p.name, panel["caption"])
+        # Where fewer of the conditions shown count than were flagged, the caption says how many do.
+        sure = [DIRECTION_OF[str(records[h]["verdict"])] for h in here if records[h]["holm_one_sided"]]
+        said = f"{event}: {falls} lower, {rises} higher"
+        if len(sure) < falls + rises:
+            said += f" flagged ({sure.count('lower')} lower, {sure.count('higher')} higher counted)"
+        assert panel["caption"] == said, (p.name, panel["caption"])
         for cell in panel["cells"]:
             assert_cell_facts(p.name, event, cell, records[cell["config_hash"]])
         hashes.update(here)
@@ -2213,7 +2218,11 @@ def assert_e14_facts(multi: Any, ma: RunManifest, mb: RunManifest) -> None:
     # PF4 (kindless events): n_safer and n_worse are None on a
     # kindless event; the falls and rises are n_lower and n_higher.
     assert (ev.n_safer, ev.n_worse) == (None, None)
-    caption = f"{EVENT}: {ev.n_lower} lower, {ev.n_higher} higher"
+    assert (ev.n_holm_lower, ev.n_holm_higher) != (ev.n_lower, ev.n_higher), "so the caption says how many count"
+    caption = (
+        f"{EVENT}: {ev.n_lower} lower, {ev.n_higher} higher flagged "
+        f"({ev.n_holm_lower} lower, {ev.n_holm_higher} higher counted)"
+    )
     md = report.to_markdown()
     html = html_mod.unescape(receipt.to_html())
     assert_lattice_version_entries(md)
@@ -2224,7 +2233,7 @@ def assert_e14_facts(multi: Any, ma: RunManifest, mb: RunManifest) -> None:
     for line in multi.headline().splitlines():
         assert line in md_lines and line in html, line
     assert f"## {caption}" in md_lines and caption in html and caption in svg_texts, caption
-    assert any(f'"{ev.n_higher} higher" is an honest claim' in line for line in md_lines), md
+    assert any(f'"{ev.n_higher} higher" does not count a rise it missed' in line for line in md_lines), md
     for text in (md, html, "\n".join(svg_texts)):
         assert not JUDGEMENT_RE.search(text), JUDGEMENT_RE.search(text)
     start = md_lines.index(f"## {caption}") + 1
