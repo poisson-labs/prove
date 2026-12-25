@@ -427,6 +427,23 @@ def test_a_flip_far_down_the_step_down_is_found() -> None:
         assert ways_that_count([fisher_state(x, 1000, y, 1000) for x, y in one]) == {1}, (i, arm, step)
 
 
+@pytest.mark.parametrize(
+    ("rose_to", "steady", "named"),
+    [(13, 6, {("b", "not event"): 6}), (16, 13, {("a", "event"): 5, ("b", "not event"): 2})],
+    ids=["either-condition", "one-condition-two-ways"],
+)
+def test_of_two_sets_as_small_the_one_named_moves_one_condition_to_count(rose_to: int, steady: int, named: dict[tuple[str, str], int]) -> None:
+    """None of 20 failed before and ``rose_to`` after in one condition; ``steady`` of 20 failed both times
+    in the other. With 13, six flips stop the first from counting and six others make the second
+    count; with 16, seven flips make the second count in more than one way. The set named is the
+    one that brings a single condition to the first place no condition holds."""
+    a, b = {"c": failing(0, 20), "d": failing(steady, 20)}, {"c": failing(rose_to, 20), "d": failing(steady, 20)}
+    result = compare(a, b)
+    assert {flip["config_hash"] for flip in result.fragility_flips} == {"d"}
+    assert Counter((flip["run"], flip["to"]) for flip in result.fragility_flips) == named
+    assert_the_flips_change_the_word(a, b, result)
+
+
 @pytest.mark.parametrize("method", ["fisher_bh", "mcnemar_bh"])
 def test_on_small_designs_the_fragility_is_the_fewest_flips_there_are(method: str) -> None:
     """One to three conditions of 5 to 14 episodes a side, moved hard either way or not at all: where

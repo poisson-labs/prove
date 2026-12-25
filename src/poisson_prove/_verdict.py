@@ -956,15 +956,20 @@ def fragility(rows: Sequence[Row], *, q: float, threshold: float, events: int) -
     search = _Search(rows, q, threshold)
     kinds_known = all(row.facts.kind is not None for row in rows)
     present = _present(search, kinds_known)
+    absent = [
+        way
+        for way in (("worse", "safer") if kinds_known else (HIGHER, LOWER))
+        if way not in present
+    ]
     # A set of so many flips never needs more in one row, so a log-rank row's path is walked no
     # further than the fewest flips could take it.
     for bound in (8, 64, _CAP) if greedy else (search.bound,):
         search.bound = min(bound, search.cap)
-        for way in ("worse", "safer") if kinds_known else (HIGHER, LOWER):
-            if way in present:
-                _remove_a_direction(search, way, kinds_known)
-            else:
-                _add_a_direction(search, way, kinds_known)
+        _add_by_one_row(search, absent, kinds_known)
+        for way in absent:
+            _add_a_direction(search, way, kinds_known)
+        for way in sorted(present):
+            _remove_a_direction(search, way, kinds_known)
         if search.best is not None and search.best[0] <= bound:
             break
     if search.before.word in NOTHING_MOVED:
@@ -985,6 +990,21 @@ def _present(search: _Search, kinds_known: bool) -> set[str]:
         if c
     )
     return {way for way in ways if way is not None}
+
+
+def _add_by_one_row(search: _Search, absent: Sequence[str], kinds_known: bool) -> None:
+    """The sets that bring one row to the first place no row holds. They are tried before the
+    wider searches, which take only a smaller set, so of several sets as small the one named moves
+    a single row, the first in the pass's order."""
+    counts = search.before.counts
+    place = sum(counts)
+    for index, row in enumerate(search.rows):
+        if counts[index]:
+            continue
+        for want in (HIGHER, LOWER):
+            way = judged(want, row.facts.kind) if kinds_known else want
+            if way in absent and int(search.costs(want)[index, place]) <= search.cap:
+                search.bring([(index, place, want)])
 
 
 def _add_a_direction(search: _Search, way: str, kinds_known: bool) -> None:
