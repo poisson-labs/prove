@@ -300,8 +300,8 @@ class Comparison(Result):
     title: str = ""
     #: The tree's settings as the comparison was asked for them, recorded when it is saved.
     tree_settings: Mapping[str, Any] = field(default_factory=dict)
-    #: The ``report`` command a saved comparison carries as its ``next``: it names no store, as a
-    #: saved result is read from any folder.
+    #: ``report``'s command with the runs' names, the ``next`` a saved comparison carries when
+    #: the verb that computed it printed none.
     report_next: tuple[str, ...] = ()
     #: Both runs' episodes, read once, for the charts a saved comparison draws.
     frames: Any = field(default=None, repr=False)

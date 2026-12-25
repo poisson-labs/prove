@@ -565,6 +565,18 @@ def tables(spec_path: str | Path) -> list[str]:
     return [name for name in ("cloud", "burla", "modal") if isinstance(doc.get(name), Mapping)]
 
 
+def on_spec(text: str, spec_path: str | Path) -> str:
+    """``text`` with its ``poisson-prove where`` reading the spec a command was typed with: the
+    cloud's own errors and notes do not know which that was, and ``where`` looks for nodes left on
+    an account only when the spec it reads names one."""
+    from poisson_prove import _look
+
+    if Path(spec_path) == Path("prove.toml"):
+        return text
+    named = _look.command("poisson-prove", "where", "--spec", str(spec_path))
+    return text.replace("poisson-prove where", named)
+
+
 def both(spec_path: str | Path) -> str:
     """The refusal's sentence for a spec that holds a cloud table and ``[modal]`` together."""
     where = "poisson-prove where"

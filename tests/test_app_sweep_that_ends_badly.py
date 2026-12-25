@@ -90,7 +90,11 @@ async def _swept(s: Session) -> Grid:
 
 
 def _next(end: Grid) -> str:
-    rows = [re.sub(r"^\s*next\s+", "", row).rstrip() for row in end.rows if re.match(r"\s*next\s+poisson-prove", row)]
+    rows = [
+        re.sub(r"^\s*next\s+", "", row).rstrip()
+        for row in end.rows
+        if re.match(r"\s*next\s+poisson-prove", row)
+    ]
     (command,) = rows
     return command
 
@@ -130,7 +134,9 @@ def test_the_app_says_what_was_kept_and_how_to_resume_as_the_command_does(
     assert f"  next: {_next(end)} --store by-command" in printed.lines(), (end.text(), printed)
     # The error line names the log and ends with the run's id, as the command's does.
     (said,) = printed.errors()
-    shape = re.compile(re.escape(re.sub(r'\(run "[^"]+"\)$', "", said).rstrip()) + r' \(run "[\w-]+"\)')
+    shape = re.compile(
+        re.escape(re.sub(r'\(run "[^"]+"\)$', "", said).rstrip()) + r' \(run "[\w-]+"\)'
+    )
     assert shape.search(text), (said, end.text())
     # The line resumes the run it says was kept.
     monkeypatch.undo()
@@ -184,5 +190,9 @@ def test_the_commands_the_app_gives_act_on_the_store_it_was_opened_on(folder: Pa
     rc, screens = drive(scenario, cwd=folder, store="s", size=(200, 44))
     assert rc == 0
     for text in screens:
-        commands = [row.split("next", 1)[1].strip() for row in text.splitlines() if re.match(r"\s*next\s+poisson-prove", row)]
+        commands = [
+            row.split("next", 1)[1].strip()
+            for row in text.splitlines()
+            if re.match(r"\s*next\s+poisson-prove", row)
+        ]
         assert commands and all(shlex.split(c)[-2:] == ["--store", "s"] for c in commands), text

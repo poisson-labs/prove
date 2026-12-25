@@ -298,7 +298,7 @@ def test_diffs_next_report_reads_the_store_diff_read(here: Path) -> None:
     command = only(compared)
     assert shlex.split(command)[-2:] == ["--store", "s"], command
     document = prove(here, "diff", "--store=s", "--event", "bad", "--json")
-    assert json.loads(document.out)["next"] == [command], document
+    assert json.loads(document.out)["next"] == [command.removesuffix(" --store s")], document
     reported = follow(here, command, "--event", "bad", "--out", "out")
     assert reported.code == 0, reported
 

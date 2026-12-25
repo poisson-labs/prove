@@ -67,6 +67,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -657,6 +658,24 @@ def test_s9_a_ledger_that_cannot_be_read_does_not_keep_the_nodes_up(w: CloudWorl
     assert mended.code == 0 and mended.err == "", mended
     assert [e["event"] for e in w.ledger()] == ["open", "close"], w.ledger()
     assert w.sweep().code == 0
+
+
+def test_a_ledger_that_cannot_be_read_names_where_for_the_spec_typed(w: CloudWorld) -> None:
+    """``where`` with no spec named reads ``prove.toml``, which is not there: it would neither look
+    at the account again nor close the line once the file is mended."""
+    w.spec = w.root / "old.toml"
+    _leave_stopping(w)
+    w.script_cluster()
+    ledger = w.root / "ledger.jsonl"
+    _spoil(ledger, "cut-short")
+    swept = w.sweep()
+    said = "mend it, then run poisson-prove where --spec old.toml"
+    assert swept.code == 1 and swept.errors[0].endswith(said), swept
+    typed = shlex.split(swept.errors[0].rsplit("then run ", 1)[1])
+    again = w.run(*typed[1:])
+    assert again.code == 3 and again.errors[0].endswith(said), again
+    _mend(ledger, "cut-short")
+    assert w.run(*typed[1:]).code == 0
 
 
 def _killed_with_a_node_up(w: CloudWorld) -> tuple[str, float]:

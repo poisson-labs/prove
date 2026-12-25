@@ -2650,9 +2650,8 @@ def _stop_left_behind_ledger(io: _IO, store: Any, spec: Path, refused: core.Refu
     try:
         _stop_what_was_left(io, store, answers, account)
     except (executor_cloud.CloudLedgerError, executor_cloud.CloudStopUnconfirmed) as exc:
-        where = _where_command(spec)
-        nexts = [where if c == f"{_COMMAND} where" else c for c in getattr(exc, "nexts", ())]
-        raise _Refusal(str(exc), nexts) from None
+        nexts = [_where.on_spec(command, spec) for command in getattr(exc, "nexts", ())]
+        raise _Refusal(_where.on_spec(str(exc), spec), nexts) from None
     except executor_cloud.CloudRefusal:
         return  # another sweep's or a stranger's cluster is not touched; the refusal stands
 
@@ -2963,9 +2962,12 @@ def _cmd_diff(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
         _full_reading(io, result, nested)
     else:
         _plain_reading(io, result)
+    typed_store = _look.typed_store(state.argv)
     for command in result.next:
         io.write("\n")
-        io.next(command)
+        # The document's ``next`` names no store: ``diff/1`` is read and kept away from the folder
+        # the command was typed in. A person runs the printed line in that folder.
+        io.next(_look.command(*shlex.split(command), *typed_store))
     return 0
 
 
@@ -3954,7 +3956,7 @@ def _cmd_where(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         try:
             _stop_what_was_left(io, store, answers, readiness.account)
         except (executor_cloud.CloudStopUnconfirmed, executor_cloud.CloudLedgerError) as exc:
-            io.error(str(exc))
+            io.error(_where.on_spec(str(exc), spec))
             return 3
         except executor_cloud.CloudRefusal as exc:
             raise _Refusal(str(exc)) from None

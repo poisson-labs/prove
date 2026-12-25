@@ -23,7 +23,7 @@ import tomllib
 import traceback
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from importlib.metadata import entry_points
@@ -713,21 +713,14 @@ def _old_writer(manifests: tuple[RunManifest, RunManifest]) -> dict[str, str]:
 
 
 def _report_next(
-    idx: Index,
-    a: str,
-    b: str,
-    manifests: tuple[RunManifest, RunManifest],
-    named: bool,
-    store: Sequence[str] = (),
+    idx: Index, a: str, b: str, manifests: tuple[RunManifest, RunManifest], named: bool
 ) -> list[str]:
-    """The report of the two runs. ``store`` is ``--store PATH`` when the command was typed with
-    it; a saved result is read from any folder, so the line saved in it names none."""
     axes = list(manifests[0].axis_types)[:2]
     if not axes:
         return []
     command = [COMMAND, "report", *([idx.word_for(a), idx.word_for(b)] if named else [])]
     command += ["--x", axes[0], *(["--y", axes[1]] if len(axes) > 1 else [])]
-    return [join([*command, *store])]
+    return [join(command)]
 
 
 def _parse_pairs(items: Sequence[str], flag: str) -> dict[str, Any]:
@@ -1290,12 +1283,7 @@ def compare(
     word = multi.comparison_verdict()
     headline = _with_method(multi.headline().splitlines()[0], multi.method)
     sentence = _facts.verdict_sentence(word, headline, multi)
-    named = verb != "diff" or a is not None
-    nexts = (
-        _report_next(idx, run_a, run_b, manifests, named, _look.typed_store(typed))
-        if verb == "diff"
-        else []
-    )
+    nexts = _report_next(idx, run_a, run_b, manifests, a is not None) if verb == "diff" else []
     tree_settings = {
         "by": by,
         "depth": DEFAULT_DEPTH if depth is None else depth,
@@ -1349,7 +1337,7 @@ def compare(
         fixed=fixed,
         title=f"{idx.name_of(run_a)} vs {idx.name_of(run_b)}: {', '.join(multi.events)}",
         tree_settings=tree_settings,
-        report_next=tuple(_report_next(idx, run_a, run_b, manifests, named)),
+        report_next=tuple(_report_next(idx, run_a, run_b, manifests, True)),
         frames=frames,
         pair_facts=pair_facts,
         **extra,
@@ -3834,14 +3822,16 @@ def _typed_store(o: Mapping[str, Any]) -> list[str]:
     return _look.typed_store(list(o.get("typed_named") or ()))
 
 
-def _where_named(nexts: Iterable[str], o: Mapping[str, Any]) -> list[str]:
-    """What an error says to do, with ``where`` reading the spec the sweep was typed with: the
-    cloud's own errors do not know which that was."""
-    spec = o.get("spec_typed")
-    if spec is None or Path(spec) == Path(DEFAULT_SPEC):
-        return list(nexts)
-    named = join([COMMAND, "where", "--spec", str(spec)])
-    return [named if command == f"{COMMAND} where" else command for command in nexts]
+def _where_on_spec(exc: Exception, spec: str) -> None:
+    """Name ``spec`` wherever the error, or what it says to do, names ``where``."""
+    from poisson_prove import _where
+
+    said = _where.on_spec(str(exc), spec)
+    if said != str(exc):
+        exc.args = (said, *exc.args[1:])
+    nexts = getattr(exc, "nexts", None)
+    if nexts:
+        exc.nexts = [_where.on_spec(command, spec) for command in nexts]  # type: ignore[attr-defined]
 
 
 #: What a complete sweep of the person's own agent, paired with nothing, says before its
@@ -4169,6 +4159,11 @@ def start(
             def on_cluster(detail: dict[str, Any]) -> None:
                 if detail.get("phase") == "summary":
                     cluster.update(detail)
+                if detail.get("phase") == "note":
+                    from poisson_prove import _where
+
+                    spec = str(o.get("spec_typed") or DEFAULT_SPEC)
+                    detail = {**detail, "sentence": _where.on_spec(detail["sentence"], spec)}
                 if on_event is not None:
                     on_event(Event("cluster", detail))
 
@@ -4234,8 +4229,7 @@ def start(
         raise
     except _REFUSABLE as exc:
         _stop.settle()
-        if getattr(exc, "nexts", None):
-            exc.nexts = _where_named(exc.nexts, o)  # type: ignore[union-attr]
+        _where_on_spec(exc, str(o.get("spec_typed") or DEFAULT_SPEC))
         # What ended the sweep: an error, or a limit the sweep file set that says so itself.
         stopped_by = str(getattr(exc, "stopped_by", "error"))
         if not written() and getattr(exc, "spent", False):
