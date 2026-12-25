@@ -1063,10 +1063,14 @@ def _cases(runs: Sequence[_Run], shared: set[str]) -> bool:
     return any(len(cases) > 1 for cases in seen.values())
 
 
-def _comparable(before: _Run, later: _Run, kinds: Mapping[str, str]) -> float:
-    """Check that the later arm can be compared with all-before as a paired comparison of the
-    two runs requires, in the order of ``REFUSALS``, and return the comparison's horizon, the
-    smaller of the two runs'. Raises the refusal otherwise."""
+def _comparable(
+    before: _Run, later: _Run, kinds: Mapping[str, str], conditions: Sequence[_Condition]
+) -> float:
+    """Check that the later arm can be compared with all-before over ``conditions``, the ones
+    this comparison reads, as a paired comparison requires, in the order of ``REFUSALS``, and
+    return the comparison's horizon, the smaller of the two runs'. Raises the refusal otherwise.
+    What either run holds in any other condition refuses nothing. An arm that holds none of the
+    conditions is refused as missing them, there being nothing in it to check."""
     one, two = before.manifest, later.manifest
     if one.run_salt != two.run_salt:
         raise _Refusal("salt_mismatch", later.arm)
@@ -1079,18 +1083,22 @@ def _comparable(before: _Run, later: _Run, kinds: Mapping[str, str]) -> float:
         raise _Refusal("event_kind_conflict")
     if one.t_unit != two.t_unit:
         raise _Refusal("unit_mismatch", later.arm)
+    read = {condition.config_hash for condition in conditions}
     for run in (before, later):
-        if len(run.ended) == 0:
+        if len(run.ended) == 0 or (read & _hashes(run.frame) and not read & _hashes(run.ended)):
             raise _Refusal("arm_empty", run.arm)
+    for run in (before, later):
+        if not read & _hashes(run.frame):
+            raise _Refusal("conditions_missing", run.arm)
     horizon = min(before.horizon, later.horizon)
     reached = _reached(before, later)
     by_then = [
-        bool((~_diff._past(run.ended["t"].to_numpy(dtype=np.float64), horizon, reached)).any())
+        run.ended.loc[~_diff._past(run.ended["t"].to_numpy(dtype=np.float64), horizon, reached)]
         for run in (before, later)
     ]
-    if not any(by_then):
+    if not any(read & _hashes(ended) for ended in by_then):
         raise _Refusal("arm_empty", later.arm)
-    shared = _hashes(before.ended) & _hashes(later.ended)
+    shared = read & _hashes(before.ended) & _hashes(later.ended)
     if _cases([before], shared):
         raise _Refusal("mixed_cases", before.arm)
     if _cases([before, later], shared):
@@ -1115,7 +1123,7 @@ class _Condition:
 
 def _conditions(before: _Run, plan: Mapping[str, Any]) -> list[_Condition]:
     """The gate's conditions: every condition of all-before whose scenario is one of the
-    plan's, by its hash ascending. Refuses when a scenario of the plan has none."""
+    plan's, by its hash ascending."""
     axis, wanted = plan["scenario_axis"], set(plan["scenarios"])
     first = before.frame.drop_duplicates(subset="config_hash")
     found: list[_Condition] = []
@@ -1124,8 +1132,6 @@ def _conditions(before: _Run, plan: Mapping[str, Any]) -> list[_Condition]:
         scenario = config.get(axis) if isinstance(config, Mapping) else None
         if isinstance(scenario, str) and scenario in wanted:
             found.append(_Condition(config_hash, dict(config), scenario))
-    if wanted - {condition.scenario for condition in found}:
-        raise _Refusal("conditions_missing", before.arm)
     return sorted(found, key=lambda condition: condition.config_hash)
 
 
@@ -1195,8 +1201,10 @@ def _read_gate(store: Store, read: Mapping[str, Any], all_before: str, all_after
     kinds, events, _, _, _ = _settings(read)
     before = _open(store, _BEFORE, all_before)
     after = _open(store, _AFTER, all_after)
-    horizon = _comparable(before, after, kinds)
     conditions = _conditions(before, read)
+    horizon = _comparable(before, after, kinds, conditions)
+    if set(read["scenarios"]) - {condition.scenario for condition in conditions}:
+        raise _Refusal("conditions_missing", before.arm)
     _require(conditions, after)
     reached = _reached(before, after)
     cut = [_outcomes(run, horizon, reached) for run in (before, after)]
@@ -1506,7 +1514,7 @@ def _own_rows(
     """One tested change's rows: its own arm against all-before over the conditions it reaches,
     cut at that comparison's horizon. The naming limit's pairs are the replicates that ended in
     all three arms, each cut at the smallest of the three horizons."""
-    horizon = _comparable(found.before, own, kinds)
+    horizon = _comparable(found.before, own, kinds, reached)
     _require(reached, own)
     shortest = min(horizon, found.after.horizon)
     arms = (found.before, found.after, own)

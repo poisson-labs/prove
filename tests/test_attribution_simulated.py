@@ -58,7 +58,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from poisson_prove import stats
+from poisson_prove import _limits, stats
 from poisson_prove.attribution import Candidate, Counts, decide
 
 pytestmark = [pytest.mark.math, pytest.mark.calibration]
@@ -143,6 +143,34 @@ def test_the_design_lists_are_whole() -> None:
     for seed in RISE_AT_THE_LIMIT | FALL_AT_THE_LIMIT:
         assert DESIGNS[seed]["w"] == 0.0, seed
     assert (RATE_BOUND, POWER_BOUND) == (0.0546, 0.7915)
+
+
+def test_the_change_planted_at_a_limit_is_the_limit_prove_gives() -> None:
+    """Each design at a limit plants, in the watched row of the first candidate's arm and of the arm
+    with every change, the naming limit Prove gives at the design's families, pairs and share (the
+    row's own limit with one candidate), to the four places a limit has. The planted changes are
+    fixed numbers, so a limit stated too small or too large would leave every simulated power as it
+    is and differ here. Where the share is not a whole number of the pairs the limit is searched from
+    the share itself."""
+    for seed in sorted(RISE_AT_THE_LIMIT | FALL_AT_THE_LIMIT):
+        design = DESIGNS[seed]
+        rates = np.array(design["rates"], dtype=float)
+        at, condition, event = design["watch"]
+        several = design["m"] >= 2
+        share, pairs = float(rates[0, condition, event]), int(design["pairs"][condition])
+        planted = float(rates[2 + at if several else 1, condition, event]) - share
+        assert float(rates[1, condition, event]) - share == pytest.approx(planted, abs=1e-12), seed
+        assert (planted > 0) == (seed in RISE_AT_THE_LIMIT), seed
+        reach = design["reach"] or [list(range(design["C"]))] * design["m"]
+        level_row = Q / (sum(len(reached) for reached in reach) * design["E"])
+        level_gate = Q / (design["C"] * design["E"]) if several else None
+        events = round(share * pairs)
+        if abs(events - share * pairs) < 1e-9:
+            limits = _limits.naming_limits(events, pairs, level_row, level_gate, POWER)
+            limit = limits.rise if planted > 0 else limits.fall
+        else:
+            limit = _limits._naming_search(share if planted > 0 else 1.0 - share, pairs, level_row, level_gate, POWER)
+        assert limit.value == pytest.approx(abs(planted), abs=1e-9), seed
 
 
 @pytest.fixture(autouse=True)

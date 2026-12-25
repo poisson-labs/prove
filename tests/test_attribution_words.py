@@ -37,6 +37,10 @@ TICK = re.compile(r"`([^`\n]+)`")
 #: How many of the 24 replicates end in the event in each of the two conditions, by what the arm
 #: does against the arm with no change (12 and 12).
 ARMS = {"before": (12, 12), "worse": (24, 12), "safer": (0, 12), "trade": (24, 0), None: (12, 12), "worse elsewhere": (12, 24)}
+#: The word and the limit of a candidate whose own arm does nothing. From 12 of 24, a change is named
+#: 4 times in 5 only from 0.4597 with two candidates and 0.4670 with three, either way: neither could
+#: have named the plan's accepted change of 0.2, so the word has no limit to give.
+QUIET = ("too small to tell", None)
 
 
 @pytest.fixture(autouse=True)
@@ -86,17 +90,16 @@ def read(world: tuple[Store, dict[tuple[str, str | None], str]], gate_word: str,
     return answer, result_of(store, answer)
 
 
-def what_it_must_say(gate_word: str, words: tuple[str | None, ...], result: dict[str, Any]) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
+def what_it_must_say(gate_word: str, words: tuple[str | None, ...]) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
     """The statements, the sentence and what is explained, from the words alone. A candidate with
-    no counting row takes its nothing-moved word and its limit from its own entry."""
+    no counting row has the word and the limit its counts give, ``QUIET``."""
     keys = KEYS[: len(words)]
-    entries = {entry["key"]: entry for entry in result["candidates"]}
     named = [(key, word) for key, word in zip(keys, words, strict=True) if word is not None]
     by = {direction: [key for key, word in named if word in (direction, "trade")] for direction in DIRECTIONS[gate_word]}
     unexplained = [direction for direction in by if not by[direction]]
     says: list[dict[str, Any]] = [{"code": "named", "candidate": key, "word": word} for key, word in named]
     says += [
-        {"code": "not_named", "candidate": key, "word": entries[key]["word"], "limit": entries[key]["verdict_limit"]}
+        {"code": "not_named", "candidate": key, "word": QUIET[0], "limit": QUIET[1]}
         for key, word in zip(keys, words, strict=True) if word is None
     ]
     says += [{"code": "direction_explained", "direction": direction, "by": by[direction]} for direction in by if by[direction]]
@@ -132,9 +135,9 @@ def test_every_combination_of_the_gates_word_and_the_candidates_words_says_exact
         assert answer.gate == GateAnswer(moved=True, word=gate_word), words
         entries = result["candidates"]
         assert [entry["word"] if entry["named"] else None for entry in entries] == list(words), words
-        assert all(entry["word"] in NOTHING for entry in entries if not entry["named"]), words
+        assert all((entry["word"], entry["verdict_limit"]) == QUIET for entry in entries if not entry["named"]), words
         assert [(key, word) for key, word, _ in answer.candidates] == [(e["key"], e["word"]) for e in entries], words
-        says, sentence, explained = what_it_must_say(gate_word, words, result)
+        says, sentence, explained = what_it_must_say(gate_word, words)
         assert result["statements"] == says, (gate_word, words)
         assert result["sentence"] == sentence, (gate_word, words)
         assert result["explained"] == explained, (gate_word, words)

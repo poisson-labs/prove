@@ -479,6 +479,61 @@ def test_at_the_planned_size_a_candidate_with_no_counting_row_can_tell_at_every_
     assert power == pytest.approx(0.7966, abs=5e-5)
 
 
+#: Both rows' event count in all-before, their pairs, the accepted change, whether a rise and a fall
+#: are asked about, and the word and its limit. At 17 of 167 a change is named from a rise of 0.1528
+#: or a fall of 0.0891; at 7 of 72 from a rise of 0.2554, and no fall is.
+ACCEPTED: tuple[tuple[int, int, float, bool, bool, str, float | None], ...] = (
+    (17, 167, 0.10, True, True, "too small to tell", None), (17, 167, 0.15, True, False, "too small to tell", None),
+    (17, 167, 0.16, True, False, "no significant change", 0.1528), (7, 72, 0.25, True, False, "too small to tell", None),
+    (7, 72, 0.26, True, False, "no significant change", 0.2554),
+)
+#: The same for a gate's two rows, read by their own limits: a rise of 0.1301 at 17 of 167 and of
+#: 0.2168 at 7 of 72, and a fall of 0.0822 at 17 of 167.
+ACCEPTED_BY_THE_GATE: tuple[tuple[int, int, float, bool, bool, str, float | None], ...] = (
+    (17, 167, 0.10, True, True, "too small to tell", None), (17, 167, 0.13, True, False, "too small to tell", None),
+    (17, 167, 0.14, True, False, "no significant change", 0.1301), (7, 72, 0.21, True, False, "too small to tell", None),
+    (7, 72, 0.22, True, False, "no significant change", 0.2168),
+)
+
+
+@pytest.mark.parametrize("case", ACCEPTED, ids=lambda c: f"{c[0]}-of-{c[1]}-accepting-{c[2]}")
+def test_a_candidates_nothing_moved_word_is_read_at_the_accepted_change_given(case: tuple[Any, ...]) -> None:
+    """The same counts at accepted changes on each side of the rows' naming limit: which directions
+    are asked about, whether each row could tell, the candidate's word and its limit follow the
+    accepted change, and a candidate named by its rows is named at any."""
+    events, pairs, accepted, rise, fall, word, limit = case
+    quiet = Candidate(key="quiet", n_rows=2, rows=[row(0, 0, pairs=pairs, before=events, at=at) for at in range(2)])
+    loud = candidate("loud", (30, 0), (0, 0), pairs=pairs)
+    named, entry = judged(rows((30, 0), (0, 0), pairs=pairs), [loud, quiet], accepted_change=accepted).candidates
+    assert (named["named"], named["word"]) == (True, "worse")
+    assert [(r["asked_rise"], r["asked_fall"], r["could_tell"]) for r in entry["rows"]] == [(rise, fall, limit is not None)] * 2
+    assert (entry["named"], entry["word"], entry["verdict_limit"]) == (False, word, None if limit is None else pytest.approx(limit, abs=1e-9))
+
+
+@pytest.mark.parametrize("case", ACCEPTED_BY_THE_GATE, ids=lambda c: f"{c[0]}-of-{c[1]}-accepting-{c[2]}")
+def test_the_gates_nothing_moved_word_is_read_at_the_accepted_change_given(case: tuple[Any, ...]) -> None:
+    """The same for a gate that did not move, whose rows are read by their own limits."""
+    events, pairs, accepted, rise, fall, word, limit = case
+    gate = judged([row(0, 0, pairs=pairs, before=events, at=at) for at in range(2)], accepted_change=accepted).gate
+    assert [(r["asked_rise"], r["asked_fall"], r["could_tell"]) for r in gate["rows"]] == [(rise, fall, limit is not None)] * 2
+    assert (gate["moved"], gate["word"], gate["verdict_limit"]) == (False, word, None if limit is None else pytest.approx(limit, abs=1e-9))
+
+
+def test_a_candidate_that_is_not_named_is_said_with_its_own_word_and_limit() -> None:
+    """Two candidates and two conditions, one candidate with no counting row. At 167 pairs and 17
+    events before it could have been named from a rise of 0.1528, and its statement says ``no
+    significant change`` with that limit; at 24 pairs its statement says ``too small to tell`` with
+    none. The statement's word and limit are the entry's."""
+    for pairs, events, word, limit in ((167, 17, "no significant change", 0.1528), (24, 12, "too small to tell", None)):
+        quiet = Candidate(key="quiet", n_rows=2, rows=[row(0, 0, pairs=pairs, before=events, at=at) for at in range(2)])
+        decision = judged(rows((20, 0), (0, 0), pairs=pairs), [candidate("loud", (20, 0), (0, 0), pairs=pairs), quiet])
+        said = [statement for statement in decision.statements if statement["code"] == "not_named"]
+        wanted = None if limit is None else pytest.approx(limit, abs=1e-9)
+        assert said == [{"code": "not_named", "candidate": "quiet", "word": word, "limit": wanted}]
+        entry = decision.candidates[1]
+        assert (entry["word"], entry["verdict_limit"]) == (said[0]["word"], said[0]["limit"])
+
+
 def test_a_direction_with_no_room_for_the_accepted_change_is_not_asked() -> None:
     """A row at a share of 0 is asked about a rise and not a fall; at a share of 1 the reverse; at
     0.9, with an accepted change of 0.20, only about a fall. The same on a candidate's row."""
@@ -717,6 +772,31 @@ def test_the_limits_at_other_sizes_and_families_are_the_printed_ones(cell: tuple
     if events is not None and pairs <= 150:
         assert _limits.paired_limits(events, pairs, level_row, POWER).rise.value == pytest.approx(row_limit, abs=1e-9)
         assert _limits.naming_limits(events, pairs, level_row, level_gate, POWER).rise.value == pytest.approx(naming_limit, abs=1e-9)
+
+
+#: All-before's events, the pairs, and the naming limit of a fall, for two candidates of two rows
+#: each at shares away from 0, a half and 1. Computed apart from Prove: the rejection region in whole
+#: numbers and fractions, the two comparisons' chances summed term by term over all-before's count.
+#: At 7 of 72 no fall is caught 4 times in 5 even when the event never happens again (0.4006).
+FALL_NAMING_LIMITS: tuple[tuple[int, int, float | None], ...] = (
+    (7, 72, None), (22, 72, 0.2358), (29, 72, 0.2709), (43, 72, 0.3058), (65, 72, 0.2554),
+    (17, 167, 0.0891), (50, 167, 0.1643), (67, 167, 0.1847), (100, 167, 0.2), (150, 167, 0.1528),
+)
+
+
+@pytest.mark.parametrize("cell", FALL_NAMING_LIMITS, ids=lambda c: f"{c[0]}-of-{c[1]}")
+def test_the_naming_limit_of_a_fall_at_an_uneven_share_is_the_printed_one(cell: tuple[int, int, float | None]) -> None:
+    """One printed cell: the limit function gives the printed fall, a candidate's row shows it, and
+    it is the rise limit of the mirrored count. Where no fall can be named it is no limit, with its
+    note."""
+    events, pairs, limit = cell
+    found = _limits.naming_limits(events, pairs, Q / 4, Q / 2, POWER)
+    wanted = None if limit is None else pytest.approx(limit, abs=1e-9)
+    assert (found.fall.value, found.fall.note) == (wanted, _limits.NONE_DETECTABLE if limit is None else None)
+    assert _limits.naming_limits(pairs - events, pairs, Q / 4, Q / 2, POWER).rise == found.fall
+    own = Candidate(key="own", n_rows=2, rows=[row(0, 0, pairs=pairs, before=events, at=at) for at in range(2)])
+    entry = judged(rows((30, 0), (0, 0), pairs=pairs), [candidate("loud", (30, 0), (0, 0), pairs=pairs), own]).candidates[1]
+    assert [(r["naming_fall"], r["naming_fall_note"]) for r in entry["rows"]] == [(found.fall.value, found.fall.note)] * 2
 
 
 def test_with_no_gate_level_the_naming_limits_are_the_paired_limits_field_for_field() -> None:
