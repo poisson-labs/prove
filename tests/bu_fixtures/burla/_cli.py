@@ -233,6 +233,7 @@ def _stop() -> dict[str, Any]:
             else:
                 node["status"] = "DELETED"
                 node["ended_at"] = now
+                node["unread"] = bool(script.get("shutdown_from_read"))
         return {"changed": changed, "cluster": _cluster.status_document(state)}
 
 
