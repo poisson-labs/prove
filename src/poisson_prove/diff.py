@@ -21,6 +21,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from poisson_prove import _limits, _verdict
+from poisson_prove._names import imported
 from poisson_prove.store import RunManifest
 from poisson_prove.survival import aalen_johansen, competing_set
 
@@ -605,8 +606,9 @@ def _logrank(
 class DiffResult:
     cells: pd.DataFrame
     method: Method
-    #: The two runs' seed identity: same ``run_salt`` and the same stored ``seed`` on every row
-    #: this comparison matched (``_seed_identity``). A fact about the runs, never about the test.
+    #: The two runs' seed identity: same ``run_salt``, neither run imported, and the same stored
+    #: ``seed`` on every row this comparison matched (``_seed_identity``). A fact about the runs,
+    #: never about the test.
     seed_identity_match: bool
     #: The identity held and the requested method discarded it. Not defaulted: a hand-built
     #: result that could omit it could claim no unpaired analysis in silence.
@@ -1745,15 +1747,23 @@ def _validate_raw(df: pd.DataFrame, label: str) -> None:
         raise DiffError(f"frame {label} is empty")
 
 
+def one_salt(one: RunManifest, two: RunManifest) -> bool:
+    """Whether two runs' manifests say they ran on one set of seeds: the same ``run_salt``, and
+    neither run read in from another tool's results. Every import carries one salt and one seed,
+    whatever it read, and numbers a condition's rows in the order its file lists them, so two
+    imported rows at one replicate index have nothing in common but their place."""
+    return one.run_salt == two.run_salt and not (imported(one.backend) or imported(two.backend))
+
+
 def _pairing(
     method: str, manifest_a: RunManifest | None, manifest_b: RunManifest | None
 ) -> tuple[bool, str]:
     """(manifests_pairable, t_unit) with the manifest guards, raised before any frame work.
 
     The manifest half of seed identity: both manifests present and carrying the same
-    ``run_salt``. If ``seed_derivation`` and ``treatment_axes`` are added to ``RunManifest``
-    they join this clause and nowhere else; the key name does not move then and the predicate
-    gains two comparisons.
+    ``run_salt``, neither of them an import's (``one_salt``). If ``seed_derivation`` and
+    ``treatment_axes`` are added to ``RunManifest`` they join this clause and nowhere else; the
+    key name does not move then and the predicate gains two comparisons.
 
     The rest of the predicate -- the stored seed on every matched row -- is ``_seed_identity``'s,
     because it cannot be answered before the frames are filtered and matched. So this function
@@ -1765,12 +1775,21 @@ def _pairing(
             raise UnitMismatch(
                 f"t_unit differs: {manifest_a.t_unit!r} (a) vs {manifest_b.t_unit!r} (b)"
             )
-        pairable = manifest_a.run_salt == manifest_b.run_salt
+        pairable = one_salt(manifest_a, manifest_b)
     else:
         pairable = False
     if method in _PAIRED_METHODS and not pairable:
         if manifest_a is None or manifest_b is None:
             raise NotPairable("mcnemar_bh needs both manifests to establish pairing")
+        if manifest_a.run_salt == manifest_b.run_salt:
+            read_in = " and ".join(
+                f"{m.run_id} ({m.backend})" for m in (manifest_a, manifest_b) if imported(m.backend)
+            )
+            raise NotPairable(
+                f"mcnemar_bh needs two runs on the same seeds; got {read_in}, and an imported "
+                "run holds no seeds: its rows are numbered in the order its file lists them, so "
+                "a row has no counterpart in the other run"
+            )
         raise NotPairable(
             f"mcnemar_bh needs matching run_salt; got {manifest_a.run_salt!r} vs "
             f"{manifest_b.run_salt!r}"
@@ -2448,8 +2467,8 @@ def multi_diff(
     """Diff two RAW store frames across several competing events at once.
 
     ``method=None`` asks for the default test, chosen from the two manifests and never from the
-    outcomes: ``mcnemar_bh`` when both carry one ``run_salt`` (the runs were paired at
-    sweep time), else ``fisher_bh``. The result's ``method`` names the test that ran.
+    outcomes: ``mcnemar_bh`` when both carry one ``run_salt`` and neither was imported (the runs
+    were paired at sweep time), else ``fisher_bh``. The result's ``method`` names the test that ran.
 
     a, b are Store.read() frames (not censored); censoring is applied per event internally.
     events=None infers the set with infer_events. Per cell and event the compared quantity
@@ -2469,9 +2488,7 @@ def multi_diff(
     """
     if method is None:
         paired = (
-            manifest_a is not None
-            and manifest_b is not None
-            and manifest_a.run_salt == manifest_b.run_salt
+            manifest_a is not None and manifest_b is not None and one_salt(manifest_a, manifest_b)
         )
         method = "mcnemar_bh" if paired else "fisher_bh"
     if method not in _METHODS:

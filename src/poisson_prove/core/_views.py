@@ -50,6 +50,7 @@ from poisson_prove.core._results import (
     _document,
     shown_status,
 )
+from poisson_prove.diff import one_salt
 from poisson_prove.executor import _recorded_design
 from poisson_prove.store import Store
 from poisson_prove.survival import aalen_johansen, competing_set
@@ -599,7 +600,8 @@ class _Context:
 
     def paired_with(self, run: str) -> str | None:
         """The run this one shares its seeds with: the newest run created before it with the same
-        salt (a sweep with --pair-with takes its earlier run's salt); None when it shares none."""
+        salt (a sweep with --pair-with takes its earlier run's salt); None when it shares none, as
+        an imported run never does."""
         if self.index is None:
             return None
         mine = self.manifest(run)
@@ -609,7 +611,7 @@ class _Context:
             r.run_id
             for r in self.index.runs
             if r.run_id != run
-            and self.manifest(r.run_id).run_salt == mine.run_salt
+            and one_salt(self.manifest(r.run_id), mine)
             and str(self.manifest(r.run_id).created_at) < str(mine.created_at)
         ]
         return max(earlier, key=lambda r: str(self.manifest(r).created_at), default=None)

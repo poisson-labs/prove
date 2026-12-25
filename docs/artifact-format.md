@@ -301,7 +301,7 @@ is `next`, the commands to run next. A check carries `passed`,
 | key | meaning |
 |---|---|
 | `method`, `method_chosen` | the test (`fisher_bh`, `mcnemar_bh` or `logrank_bh`) and whether it was the default for the pair or named |
-| `seed_identity_match`, `unpaired_analysis` | whether the runs share their seeds, and whether an unpaired test was run on paired runs |
+| `seed_identity_match`, `unpaired_analysis` | whether the runs share their seeds (an imported run never does), and whether an unpaired test was run on paired runs |
 | `q` | the false discovery rate the flags are controlled at |
 | `t_unit`, `horizon` | the time unit, and the horizon the comparison was read at |
 | `horizon_a`, `horizon_b` | each run's own horizon, only when the two differ: `horizon` is then the smaller, and an episode that reached it counts as still running there in both runs (from 0.7.2) |

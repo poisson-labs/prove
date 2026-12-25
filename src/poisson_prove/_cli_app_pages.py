@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from poisson_prove import _look
+from poisson_prove._names import imported
 from poisson_prove._render_term import meaning_of
 
 __all__: list[str] = []
@@ -1131,6 +1132,7 @@ class Screens:
         runs = list(doc.get("runs", []))
         names = {str(r["run_id"]): str(r["name"]) for r in runs}
         salts = {str(r["run_id"]): r.get("run_salt") for r in runs}
+        read_in = {str(r["run_id"]) for r in runs if imported(str(r["backend"]))}
         complete = [str(r["run_id"]) for r in runs if r["status"] == "complete"]
         turn = ["before"]
 
@@ -1147,6 +1149,8 @@ class Screens:
             before, after = chosen.get("before"), chosen.get("after")
             if not before or not after:
                 return []
+            if before in read_in or after in read_in:
+                return [Detail("paired", "no: an imported run holds no seeds")]
             shared = salts.get(before) is not None and salts.get(before) == salts.get(after)
             words = "yes: the two runs share their seeds" if shared else "no: separate seeds"
             return [Detail("paired", words)]

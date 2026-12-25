@@ -295,7 +295,7 @@ Printed by `poisson-prove runs --json`.
 | entry `rows`, `no_outcome` | whole number | always |
 | entry `created_at` | string: UTC, ending `Z` | always |
 | entry `poisson_prove_version` | string | always |
-| entry `run_salt` | string: two runs with one salt give the same seed to the same condition and replicate | always; from 0.6.0 |
+| entry `run_salt` | string: two sweeps with one salt give the same seed to the same condition and replicate; an imported run holds no seeds, whatever its salt | always; from 0.6.0 |
 | entry `target` | string or null: the rollout as `module:function`; null for a run that recorded none | always; from 0.6.0 |
 | entry `tally` | object: the six counts of the run's rows | always; from 0.6.0 |
 | entry `tally.rows`, `.with_outcome`, `.no_outcome`, `.timed_out`, `.infra`, `.other` | whole number | always |
@@ -413,7 +413,7 @@ Its wording is not, as for `sentence` everywhere on this page.
 
 ### Four names, and what they mean
 
-`seed_identity_match` is true exactly when the two runs' manifests carry the same salt, at least one row of one run matched a row of the other at the same condition and replicate, inside the conditions both runs have, and every matched pair stores the same seed. It is false otherwise, never an error. It does not say that every conversation of one run has a twin in the other: conditions only one run has are counted in `dropped_a` and `dropped_b`, conditions that could not be compared in `n_not_comparable` and `coverage`, and a replicate one side lacks is simply not matched. A tool that needs "every conversation has its twin" reads those beside it.
+`seed_identity_match` is true exactly when the two runs' manifests carry the same salt, neither run was imported from another tool (its `backend` starts with `import:`), at least one row of one run matched a row of the other at the same condition and replicate, inside the conditions both runs have, and every matched pair stores the same seed. It is false otherwise, never an error. Up to 0.7.5 it was true for two imported runs, whose rows hold no seeds. It does not say that every conversation of one run has a twin in the other: conditions only one run has are counted in `dropped_a` and `dropped_b`, conditions that could not be compared in `n_not_comparable` and `coverage`, and a replicate one side lacks is simply not matched. A tool that needs "every conversation has its twin" reads those beside it.
 
 `unpaired_analysis` is true exactly when `seed_identity_match` is true and the test that ran treated the two runs as separate samples.
 
