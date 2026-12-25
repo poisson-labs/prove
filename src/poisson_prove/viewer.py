@@ -37,6 +37,8 @@ from poisson_prove.diff import CELLS_COLUMNS
 from poisson_prove.plain import build_summary
 from poisson_prove.report import (
     _EPISTEMIC_FENCE,
+    _compared,
+    _compared_text,
     _coord_text,
     _fmt,
     _html_style,
@@ -111,6 +113,8 @@ _CSP = (
 _INDEX_ID = "prove-cells"
 _HOLES_ID = "prove-holes"
 _SIGN_CONVENTION = "delta = rate_b - rate_a"
+#: The same where the paired test compared matched pairs whose shares are not the rates.
+_SHARES_CONVENTION = "delta = share_b - share_a, over the matched pairs"
 _EVENT_LINE_TAIL = "given by --event, not inferred"
 _HOLE_MESSAGE = "No comparable data for this cell."
 _HOLES_HEADING = "Holes"
@@ -358,6 +362,7 @@ def _cell(
     row: dict[str, Any],
     record: Mapping[str, Any],
     coverage: Mapping[str, Any],
+    tested: tuple[float | None, float | None] | None = None,
 ) -> dict[str, Any]:
     """One present cell: the comparison's own fields raw, plus the report's rendering of each
     float.
@@ -374,6 +379,11 @@ def _cell(
     ``record`` is the cell as the comparison's JSON carries it (``EventDiff.records``): the
     verdict in the event's words, the direction, the limits, the interval and each arm's share,
     in the order the cell frame holds them.
+
+    ``tested`` is the matched pairs' two shares when the paired test's are not the rates
+    (``EventDiff.tested_shares``): ``text`` then carries ``share_a`` and ``share_b`` as well,
+    ``none`` for a condition with no matched pair. A cell whose rates are the ones the test
+    compared has neither.
     """
     out: dict[str, Any] = {
         "coords": _coord_text(spec, cell),
@@ -393,6 +403,9 @@ def _cell(
     out["config"] = row["config"]
     out["config_text"] = _config_text(row["config"])
     out["text"] = {name: _fmt(row[name], kind) for name, kind in _FLOAT_KINDS.items()}
+    if tested is not None:
+        for name, value in zip(("share_a", "share_b"), tested, strict=True):
+            out["text"][name] = _compared_text(value)
     return out
 
 
@@ -444,6 +457,7 @@ def _panel(
             rows[str(c.config_hash)],
             records[str(c.config_hash)],
             coverage.get(str(c.config_hash), _NO_COVERAGE),
+            c.tested,
         )
         for c in present
     ]
@@ -797,7 +811,9 @@ def build_structure(
         "top_n": int(spec.top_n),
         "forest": spec.forest,
         "bound": float(report.bound),
-        "sign_convention": _SIGN_CONVENTION,
+        "sign_convention": _SHARES_CONVENTION
+        if any(_compared(panel) == "share" for panel in report.panels.values())
+        else _SIGN_CONVENTION,
     }
     structure: dict[str, Any] = {
         "schema": SCHEMA,
@@ -826,6 +842,7 @@ def build_structure(
                 diff=diff,
                 complement=report.complement,
                 trade_line=report.trade_line,
+                not_compared=multi.n_left_out(),
             ),
         },
         "fence": _EPISTEMIC_FENCE,
@@ -941,6 +958,7 @@ def _cell_rows(cell: Mapping[str, Any]) -> list[list[str]]:
         ["events (a/b)", f"{cell['events_a']}/{cell['events_b']}"],
         ["rate_a (pp)", text["rate_a"]],
         ["rate_b (pp)", text["rate_b"]],
+        *([f"{name} (pp)", text[name]] for name in ("share_a", "share_b") if name in text),
         ["delta (pp)", text["delta"]],
         ["stat", text["stat"]],
         ["p", text["p"]],
@@ -1293,7 +1311,8 @@ _SCRIPT = """
   var missing = "PL_HOLE_MESSAGE";
   var order = ["coords", "config_hash", "n_a", "n_b", "rows_a", "rows_b",
                "no_outcome_a", "no_outcome_b", "events_a", "events_b",
-               "rate_a", "rate_b", "delta", "stat", "p", "q", "mde", "verdict"];
+               "rate_a", "rate_b", "share_a", "share_b", "delta", "stat", "p", "q", "mde",
+               "verdict"];
   function row(table, label, value) {
     var tr = document.createElement("tr");
     var th = document.createElement("td");
@@ -1329,6 +1348,7 @@ _SCRIPT = """
     var table = document.createElement("table");
     for (var i = 0; i < order.length; i++) {
       var name = order[i];
+      if (name.indexOf("share_") === 0 && !(cell.text && name in cell.text)) { continue; }
       var shown = cell.text && name in cell.text ? cell.text[name] : cell[name];
       row(table, name, shown);
     }

@@ -157,7 +157,8 @@ INTERVAL_LINE = re.compile(
 # PF4.20: the lattice's runs give ``tripped`` and ``held`` no kind, so the headline counts
 # read in direction words; the numbers are the ones ``lattice.fisher`` gives (22 and 0 each way).
 PAIR_HEADLINE = (
-    "held: 0 lower, 22 higher · tripped: 22 lower, 0 higher\n"
+    "held: 0 lower, 22 higher flagged (0 lower, 9 higher counted) · "
+    "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)\n"
     "(aalen_johansen + fisher_bh, BH q<0.05 over 144 tests, unpaired)"
 )
 #: LS: ``tripped`` and ``held`` are exact complements in all 72 cells and both arms,
@@ -179,7 +180,7 @@ PAIR_DIRECTIONS = {EVENT: (22, 0), OTHER: (0, 22)}
 # PF4.41: every surface that names logrank_bh says it tests the cause-specific
 # hazard, the headline's method included.
 LOGRANK_HEADLINE = (
-    "tripped: 27 lower, 12 higher\n"
+    "tripped: 27 lower, 12 higher flagged (14 lower, 12 higher counted)\n"
     "(aalen_johansen + logrank_bh (cause-specific hazard), BH q<0.05 over 72 tests, unpaired)"
 )
 LOGRANK_DIRECTIONS = (27, 12)
@@ -1107,7 +1108,11 @@ def assert_markdown_carries_the_result(result: Any) -> None:
     for event in result.events:
         ev = result.by_event[event]
         assert ev.kind is None
-        header = f"## {event}: n_lower={ev.n_lower}, n_higher={ev.n_higher}, n_unchanged={ev.n_unchanged},"
+        assert (ev.n_holm_lower, ev.n_holm_higher) != (ev.n_lower, ev.n_higher), "so the line carries both counts"
+        header = (
+            f"## {event}: n_lower={ev.n_lower}, n_higher={ev.n_higher}, "
+            f"n_holm_lower={ev.n_holm_lower}, n_holm_higher={ev.n_holm_higher}, n_unchanged={ev.n_unchanged},"
+        )
         (start,) = [i for i, line in enumerate(lines) if line.startswith(header)]
         top = next(i for i in range(start, len(lines)) if lines[i].startswith("| config_hash |"))
         columns = [c.strip() for c in lines[top].strip("|").split("|")]
@@ -1170,6 +1175,14 @@ def test_c14_the_headline_the_trade_line_and_check_are_unchanged(
         lattice_pair.check()
     assert lattice_pair.check("any") is False
     assert lattice_logrank.headline() == LOGRANK_HEADLINE
+    # The counted numbers of both headlines are Holm's over the independent references.
+    references = {e: lattice.fisher(e) for e in (OTHER, EVENT)}
+    held = lattice.counted(*references.values())
+    assert PAIR_HEADLINE.splitlines()[0] == " · ".join(
+        lattice.caption(e, r, h) for (e, r), h in zip(references.items(), held, strict=True)
+    )
+    logrank = lattice.logrank()
+    assert LOGRANK_HEADLINE.splitlines()[0] == lattice.caption(EVENT, logrank, *lattice.counted(logrank))
     assert lattice_logrank.trade_line() is None
     # PF4.13: 12 cells rose under log-rank (lattice.logrank: the load 100 conditions).
     # PF4.20: the rise is counted in direction words (n_higher), n_worse is None, check() is refused

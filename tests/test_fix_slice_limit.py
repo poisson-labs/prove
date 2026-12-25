@@ -136,16 +136,16 @@ def test_the_slice_states_its_own_largest_limit(outside_none: Pair) -> None:
     assert panel["mde_unchanged"] == {"value": pytest.approx(0.153), "text": "15", "where": "cell=c1"}
     assert entry["limit"] == {
         "label": None, "mde": "15", "where": "cell=c1",
-        "line": "The least sensitive condition among those this run did not call a change (cell=c1, n = 200/200) could only have seen a rise of 15pp or more.",
+        "line": "The least sensitive condition among those this run did not call a change (cell=c1, n = 200/200) would have caught a rise of 15pp or more at least 4 times in 5, and a smaller one less often.",
     }
     assert panel["honesty"].splitlines()[0] == (
-        'Worst-powered unchanged cell (cell=c1, n=200/200) can only detect a 15pp rise. "0 worse" is an honest claim only above that.'
+        'Worst-powered unchanged cell (cell=c1, n=200/200) would detect a 15pp rise 4 times in 5, and a smaller one less often. "0 worse" does not count a rise it missed.'
     )
 
 
 def test_report_fix_states_the_slices_own_largest_limit(outside_none: Pair) -> None:
     assert _first_line(outside_none.report("g1")) == (
-        'Worst-powered unchanged cell (cell=c1, n=200/200) can only detect a 0.153 rise. "0 worse" is an honest claim only above that.'
+        'Worst-powered unchanged cell (cell=c1, n=200/200) would detect a 0.153 rise 4 times in 5, and a smaller one less often. "0 worse" does not count a rise it missed.'
     )
 
 
@@ -184,7 +184,7 @@ def test_a_one_way_condition_that_is_the_slices_least_sensitive_is_named_with_it
     assert hidden["cell=c1"] == pytest.approx(0.1174) and hidden["cell=c2"] < hidden["cell=c1"]
     assert panel["mde_unchanged"] == {"value": pytest.approx(0.1174), "text": "12", "where": "cell=c1"}
     assert entry["limit"]["line"] == (
-        "The least sensitive condition among those this run did not call a change (cell=c1, n = 100/100) could only have seen a rise of 12pp or more."
+        "The least sensitive condition among those this run did not call a change (cell=c1, n = 100/100) would have caught a rise of 12pp or more at least 4 times in 5, and a smaller one less often."
     )
 
 
@@ -293,16 +293,16 @@ def test_the_summary_says_a_fall_when_the_number_is_the_falls_limit(tmp_path: Pa
         assert cell["mde_fall"] == pytest.approx(0.153) and cell["mde_rise"] == pytest.approx(0.1185)
         assert panel["mde_unchanged"] == {"value": pytest.approx(0.153), "text": "15", "where": where}
         assert entry["limit"]["line"] == (
-            f"The least sensitive condition among those this run did not call a change ({where}, n = {n}) could only have seen a fall of 15pp or more."
+            f"The least sensitive condition among those this run did not call a change ({where}, n = {n}) would have caught a fall of 15pp or more at least 4 times in 5, and a smaller one less often."
         )
         # The honesty block says the same way.
-        assert f"({where}, n={n}) can only detect a 15pp fall." in panel["honesty"]
+        assert f"({where}, n={n}) would detect a 15pp fall 4 times in 5, and a smaller one less often." in panel["honesty"]
 
 
 def test_the_summary_says_a_rise_when_the_number_is_the_rises_limit(tmp_path: Path) -> None:
     cells: Cells = {("g1", "c1"): BOTH_WAYS, ("g1", "c2"): SHARPER, ("g2", "c1"): SHARPER, ("g2", "c2"): SHARPER}
     _, entry = Pair(tmp_path, cells).serve(None)
-    assert entry["limit"]["line"].endswith("(cell=c1, grp=g1, n = 200/200) could only have seen a rise of 15pp or more.")
+    assert entry["limit"]["line"].endswith("(cell=c1, grp=g1, n = 200/200) would have caught a rise of 15pp or more at least 4 times in 5, and a smaller one less often.")
 
 
 def test_a_condition_with_no_room_to_rise_is_said_to_see_a_fall() -> None:
@@ -315,6 +315,6 @@ def test_a_condition_with_no_room_to_rise_is_said_to_see_a_fall() -> None:
         "event": "fail", "kind": None, "n_present": 1, "n_unchanged": 1, "cells": [cell], "threshold": 0.5,
         "mde_unchanged": {"value": 0.2, "text": "20", "where": "cell=c1"},
     }
-    assert plain._limit(panel, 0)["line"].endswith("(cell=c1, n = 50/50) could only have seen a fall of 20pp or more.")
+    assert plain._limit(panel, 0)["line"].endswith("(cell=c1, n = 50/50) would have caught a fall of 20pp or more at least 4 times in 5, and a smaller one less often.")
     equal = {**cell, "mde_rise": 0.2, "mde_rise_note": None}
-    assert plain._limit({**panel, "cells": [equal]}, 0)["line"].endswith("could only have seen a rise of 20pp or more.")
+    assert plain._limit({**panel, "cells": [equal]}, 0)["line"].endswith("would have caught a rise of 20pp or more at least 4 times in 5, and a smaller one less often.")

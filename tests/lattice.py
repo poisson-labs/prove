@@ -496,6 +496,33 @@ def directions(reference: Mapping[str, Mapping[str, Any]]) -> tuple[int, int]:
     return values.count("lower"), values.count("higher")
 
 
+def counted(*references: Mapping[str, Mapping[str, Any]], q: float = 0.05) -> list[dict[str, str]]:
+    """Which flagged conditions of each reference also hold at the family-wise level, and which way:
+    Holm's step-down over a rise and a fall of every condition of all the references together. A
+    condition's p the way it moved is half its two-sided p; the other way's is at least a half, so
+    it only counts towards the size of the family."""
+    family = sorted((r["p"] / 2, i, h) for i, ref in enumerate(references) for h, r in ref.items())
+    m, held = 2 * len(family), [{} for _ in references]
+    for rank, (p, i, h) in enumerate(family):
+        if p * (m - rank) >= q:
+            break
+        if references[i][h]["direction"] != "unchanged":
+            held[i][h] = references[i][h]["direction"]
+    return held
+
+
+def caption(event: str, reference: Mapping[str, Mapping[str, Any]], held: Mapping[str, str], keep: Any = None) -> str:
+    """How a face counts ``event``: the flagged conditions, and, where fewer count, those too.
+    ``keep`` holds the hashes of the conditions the face shows, when not all of them."""
+    shown = {h: r for h, r in reference.items() if keep is None or h in keep}
+    lower, higher = directions(shown)
+    ways = [way for h, way in held.items() if h in shown]
+    said = f"{event}: {lower} lower, {higher} higher"
+    if len(ways) == lower + higher:
+        return said
+    return f"{said} flagged ({ways.count('lower')} lower, {ways.count('higher')} higher counted)"
+
+
 def rows(run_id: str) -> list[dict[str, Any]]:
     """The stored rows of ``run_id`` read back with pyarrow alone, ``config`` decoded."""
     table = pq.read_table(root() / run_id / "episodes" / "part-00000.parquet")

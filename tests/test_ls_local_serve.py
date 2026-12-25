@@ -267,8 +267,8 @@ WRAPPED_HONESTY = True
 COUNTS_LINE = "{event}: {n_worse} of {n_present} conditions got worse, {n_safer} got safer, and {n_unchanged} were not flagged at q = {q}."
 ROW_LINE = "{where}: {event} was {before}% of trials and is now {after}%, a rise of {change} percentage points. How sure: {label} (q = {q})."
 ROW_LINE_UNLABELLED = "{where}: {event} was {before}% of trials and is now {after}%, a rise of {change} percentage points. How sure: no label (q = {q}; the labels start at 0.05)."
-LIMIT_LINE_LABELLED = "Too small to tell: the least sensitive condition among those this run did not call a change ({where}, n = {n_a}/{n_b}) could only have seen a rise of {mde}pp or more. Below that, this run cannot tell a change from none."
-LIMIT_LINE = "The least sensitive condition among those this run did not call a change ({where}, n = {n_a}/{n_b}) could only have seen a rise of {mde}pp or more."
+LIMIT_LINE_LABELLED = "Too small to tell: the least sensitive condition among those this run did not call a change ({where}, n = {n_a}/{n_b}) would have caught a rise of {mde}pp or more at least 4 times in 5, and a smaller one less often. A change this run did not flag may still be there."
+LIMIT_LINE = "The least sensitive condition among those this run did not call a change ({where}, n = {n_a}/{n_b}) would have caught a rise of {mde}pp or more at least 4 times in 5, and a smaller one less often."
 LIMIT_LINE_NONE = "Every condition moved significantly, so there is no condition left to state a detection limit from."
 PARTIAL_LINE = 'Run {run_id} ({role}) recorded status "partial": it stopped before everything it planned had run. What is below compares the conditions both runs have.'
 #: LS21: the one plain line beside the word
@@ -283,7 +283,7 @@ TRADE_LINE = "Trade: {safer} fell in {n} {cells} where {worse} rose."
 HOLES_SUMMARY = "{n} holes: {g} on the grid, {o} off it (a condition whose axis value no comparable condition has, so it is on no heatmap)."
 HONESTY_NONE = "No unchanged cells; every cell moved significantly."
 # PF4.27, PF4.32: the limit named is the condition's own, a rise or a fall.
-HONESTY_RE = re.compile(r"can only detect a (\d+)pp (?:rise|fall)")
+HONESTY_RE = re.compile(r"would detect a (\d+)pp (?:rise|fall) 4 times in 5, (?:and )?a smaller one less often[.,]")
 #: PF4.27: the closed list of reasons a limit is null, printed in words.
 NOTES = ("no room", "none detectable", "cannot be flagged", "no matched pairs")
 NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
@@ -1348,7 +1348,10 @@ def lattice_headline(events: Sequence[str], order: Sequence[str]) -> str:
     conditions in direction words (no event declares a kind), in the panels' ``order``."""
     counts = lattice_directions(events)
     assert sorted(order) == sorted(events), (order, events)
-    return " · ".join(f"{e}: {counts[e][0]} lower, {counts[e][1]} higher" for e in order) + (
+    references = {e: lattice.fisher(e) for e in order}
+    assert {e: lattice.directions(r) for e, r in references.items()} == {e: tuple(counts[e]) for e in order}
+    held = dict(zip(order, lattice.counted(*references.values()), strict=True))
+    return " · ".join(lattice.caption(e, references[e], held[e]) for e in order) + (
         f"\n(aalen_johansen + fisher_bh, BH q<0.05 over {lattice.CELLS * len(events)} tests, unpaired)"
     )
 
@@ -1361,8 +1364,8 @@ def assert_lattice_region(p: Pair, heading: str) -> None:
         order = [panel["event"] for panel in p.structure["panels"]]
         assert order == ([lattice.OTHER, lattice.EVENT] if len(p.events) == 2 else [lattice.EVENT]), (p.name, order)
         headline = lattice_headline(p.events, order)
-        assert headline == {1: "tripped: 22 lower, 0 higher\n(aalen_johansen + fisher_bh, BH q<0.05 over 72 tests, unpaired)",
-                            2: "held: 0 lower, 22 higher · tripped: 22 lower, 0 higher\n(aalen_johansen + fisher_bh, BH q<0.05 over 144 tests, unpaired)"}[len(p.events)]
+        assert headline == {1: "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)\n(aalen_johansen + fisher_bh, BH q<0.05 over 72 tests, unpaired)",
+                            2: "held: 0 lower, 22 higher flagged (0 lower, 9 higher counted) · tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)\n(aalen_johansen + fisher_bh, BH q<0.05 over 144 tests, unpaired)"}[len(p.events)]
         assert p.structure["headline"] == headline, (p.name, p.structure["headline"], headline)
         expected = ["<p>" + html_mod.escape(headline).replace("\n", "<br>") + "</p>", f"<p>{html_mod.escape(PAIRING_LINE)}</p>"]
         if len(p.events) == 2:
@@ -1777,7 +1780,7 @@ def synthetic_panel(cells: list[dict[str, Any]], mde_unchanged: float | None, wh
         honesty = HONESTY_NONE + "\nWorst-powered cell overall: 20pp (gain=0, load=30)."
         block = {"value": None, "text": None, "where": None}
     else:
-        honesty = f'Worst-powered unchanged cell ({where}, n=32/32) can only detect a {m7_form(mde_unchanged, "pp0")}pp rise. "{worse} worse" is an honest claim only above that.\nWorst-powered cell overall: 20pp (gain=0, load=30).'
+        honesty = f'Worst-powered unchanged cell ({where}, n=32/32) would detect a {m7_form(mde_unchanged, "pp0")}pp rise 4 times in 5, and a smaller one less often. "{worse} worse" does not count a rise it missed.\nWorst-powered cell overall: 20pp (gain=0, load=30).'
         block = {"value": mde_unchanged, "text": m7_form(mde_unchanged, "pp0"), "where": where}
     # PF4 (PF4.20): the hand-built panel declares its event a failure, so its counts and rows keep
     # the safer/worse words these tests are about; a panel carries its kind and the direction
@@ -1861,7 +1864,11 @@ def test_ls10_the_labels_on_every_real_worse_row_follow_the_cells_q(all_pairs: l
             assert panel["n_higher"] + panel["n_lower"] + panel["n_unchanged"] == panel["n_present"], (p.name, entry["event"], panel["n_higher"], panel["n_lower"], panel["n_unchanged"], panel["n_present"])
             line = entry["line"]
             assert line.startswith(f"{entry['event']}: ") and f"rose in {panel['n_higher']} " in line and f"fell in {panel['n_lower']}" in line, line
-            assert NUMBER_RE.findall(line) == [str(panel["n_higher"]), str(panel["n_present"]), str(panel["n_lower"]), str(panel["n_unchanged"]), str(p.structure["diff"]["q"])], line
+            # Where some of the flagged do not count, the line ends with how many were flagged and how many count.
+            flagged = [c for c in panel["cells"] if c["direction"] != "unchanged"]
+            sure = sum(bool(c["holm_one_sided"]) for c in flagged)
+            more = [] if sure == len(flagged) else [str(len(flagged)), str(sure)]
+            assert NUMBER_RE.findall(line) == [str(panel["n_higher"]), str(panel["n_present"]), str(panel["n_lower"]), str(panel["n_unchanged"]), str(p.structure["diff"]["q"]), *more], line
             assert "worse" not in line and "safer" not in line, line
     assert "very sure" in seen, seen
 
@@ -1952,9 +1959,10 @@ def test_ls11_the_panels_mde_unchanged_is_the_honesty_number_character_for_chara
                 # From 0.7.2: a condition with a limit on a fall only can hold the number; the
                 # line says which way it could see, and that it could see no rise.
                 assert cell["mde_fall"] == block["value"], (p.name, cell)
-                rise = f"could only have seen a rise of {block['text']}pp or more"
+                rise = f"would have caught a rise of {block['text']}pp or more"
                 assert rise in line
-                line = line.replace(rise, f"could only have seen a fall of {block['text']}pp or more, and no rise: {cell['mde_note']}")
+                line = line.replace(rise, f"would have caught a fall of {block['text']}pp or more", 1)
+                line = line.replace("and a smaller one less often.", f"a smaller one less often, and no rise: {cell['mde_note']}.")
             assert entry["limit"] == {"label": "too small to tell" if labelled else None, "mde": block["text"], "where": block["where"], "line": line}, (p.name, entry["limit"])
             seen.add("labelled" if labelled else "bare")
     # PF4.27: the fixtures reach the no-limit case too.

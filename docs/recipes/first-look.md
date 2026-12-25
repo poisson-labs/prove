@@ -91,7 +91,7 @@ bound: depth 3 (3 configured); …
 
 **The tables.** One per event: each condition with its episodes, its events in each run, each
 run's share with a 95% interval, the change and an interval on it, the test's statistic, its p and
-adjusted q, the verdict, and the smallest rise and fall it could have detected. Then the trades,
+adjusted q, the verdict, and the smallest rise and fall it would catch 4 times in 5. Then the trades,
 and the coverage: conditions one run lacks, and episodes with no outcome, none here.
 
 **The layered report.** The `omnibus` asks whether anything changed at all; the `fault lines` ask

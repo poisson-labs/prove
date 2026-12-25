@@ -1170,7 +1170,11 @@ def assert_tree_less_facts(report: Any, light: Any, multi: Any, event: str) -> N
     forms; the SVG carries one cell per condition and one glyph per significant one."""
     ev = multi.by_event[event]
     assert ev.kind is None
-    caption = f"{event}: {ev.n_lower} lower, {ev.n_higher} higher"
+    assert (ev.n_holm_lower, ev.n_holm_higher) != (ev.n_lower, ev.n_higher), "so the caption says how many count"
+    caption = (
+        f"{event}: {ev.n_lower} lower, {ev.n_higher} higher flagged "
+        f"({ev.n_holm_lower} lower, {ev.n_holm_higher} higher counted)"
+    )
     library = report.panels[event].honesty
     # A kindless event: n_safer and n_worse are None on a
     # kindless event; the honesty line's count of rises is n_higher, under either word in the field.

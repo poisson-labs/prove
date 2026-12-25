@@ -57,7 +57,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, TextIO
 if TYPE_CHECKING:
     from _typeshed import SupportsWrite
 
-from poisson_prove import _look, _reason, _stop, _where_checks, core
+from poisson_prove import _facts, _look, _reason, _stop, _where_checks, core
 from poisson_prove._render_term import Terminal, is_table_line
 from poisson_prove.core import (
     CAUSES,
@@ -841,7 +841,7 @@ def _build_parser(io: _IO) -> _Parser:
         help="compare two stored runs condition by condition, per event",
         description=(
             "Compare two stored runs condition by condition: which conditions got worse, which\n"
-            "got safer, and what the comparison could not have seen."
+            "got safer, and how large a change the comparison would catch."
         ),
         epilog=(
             "examples:\n"
@@ -2008,10 +2008,12 @@ def _method_of(result: core.Comparison) -> str:
 def _method_table(results: Sequence[Any]) -> str:
     """The ``--methods all`` table: each method's counts per event, in the one form it has
     always had. The two count columns are an event's safer and worse with a kind, and its falls
-    and rises (lower, higher) without one, named so in the header."""
+    and rises (lower, higher) without one, named so in the header, and named as flagged conditions
+    where some of them do not count for the verdict."""
     known = all(m.all_kinds_known() for m in results)
-    down, up = ("safer", "worse") if known else ("lower", "higher")
-    header = ("method", "event", "pairing", down, up, "unchanged", "max_mde")
+    apart = any(ev.counted() != ev.counts() for m in results for ev in m.by_event.values())
+    ways = _facts.count_heads(("safer", "worse") if known else ("lower", "higher"), apart)
+    header = ("method", "event", "pairing", *ways, "unchanged", "max_mde")
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
     for m in results:
         pairing = "paired" if m.method in PAIRED_METHODS else "unpaired"
@@ -2853,13 +2855,9 @@ def _plain_reading(io: _IO, result: core.Comparison) -> None:
         with _look.rule10():
             io.write("\n" + _method_table([multi, *result.others.values()]))
     io.line()
-    holes = int(multi.n_not_comparable)
-    if holes:
-        io.detail(
-            "not compared",
-            f"{n(holes)} {'condition is' if holes == 1 else 'conditions are'} in one run only, or "
-            "without an outcome in one of them",
-        )
+    left_out = _facts.not_compared(multi)
+    if left_out is not None:
+        io.detail("not compared", left_out)
     frame = multi.coverage
     if frame is not None:
         before, after = int(frame["no_outcome_a"].sum()), int(frame["no_outcome_b"].sum())

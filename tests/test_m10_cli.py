@@ -830,9 +830,9 @@ def test_i9_diff_methods_all_markdown_has_method_table(lattice_store: Store) -> 
     for method in METHODS:
         assert method in r.out, method
     # The lattice declares no kind for its event, so the table's two count columns are named in
-    # direction words, falls then rises.
+    # direction words, falls then rises, and as flags, since some of them do not count for the verdict.
     header = next(line for line in r.out.splitlines() if line.startswith("| method | event | pairing |"))
-    assert [c.strip() for c in header.strip().strip("|").split("|")] == ["method", "event", "pairing", "lower", "higher", "unchanged", "max_mde"], header
+    assert [c.strip() for c in header.strip().strip("|").split("|")] == ["method", "event", "pairing", "lower, flagged", "higher, flagged", "unchanged", "max_mde"], header
 
 
 # ---------- I10: diff refusals ----------
@@ -1024,10 +1024,11 @@ def test_i13_fix_parses_toml_scalars(lattice_store: Store, tmp_path: Path) -> No
     assert len(row) == len(lattice.LOAD)
     assert (row.count("lower"), row.count("higher")) == (3, 0)
     assert fisher_reference_counts() == (22, 0)
-    whole = re.search(r"^tripped: 22 lower, 0 higher$", md, re.MULTILINE)
-    panel = re.search(r"^## tripped: (\d+) lower, (\d+) higher$", md, re.MULTILINE)
-    assert whole and panel, md
-    assert (int(panel.group(1)), int(panel.group(2))) == (row.count("lower"), row.count("higher")) == (3, 0), panel.group(0)
+    (held,) = lattice.counted(reference)
+    shown = [h for h, r in reference.items() if r["config"][lattice.X] == 0.1]
+    whole, panel = lattice.caption(lattice.EVENT, reference, held), lattice.caption(lattice.EVENT, reference, held, keep=shown)
+    assert whole.startswith("tripped: 22 lower, 0 higher") and panel.startswith("tripped: 3 lower, 0 higher")
+    assert whole in md.splitlines() and f"## {panel}" in md.splitlines(), md
 
 
 def test_i13_fix_with_bad_toml_scalar_exits_one(lattice_store: Store, tmp_path: Path) -> None:

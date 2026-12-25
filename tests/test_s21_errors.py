@@ -57,6 +57,7 @@ import shutil
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from html import escape as html_escape
 from html import unescape as html_unescape
 from html.parser import HTMLParser
 from io import StringIO
@@ -1588,7 +1589,8 @@ def test_e14_the_lattice_report_carries_the_librarys_facts(tmp_path: Path) -> No
     # The cells' verdict holds the direction words.
     n_lower, n_higher = int((cells["verdict"] == "lower").sum()), int((cells["verdict"] == "higher").sum())
     assert (n_lower, n_higher) == lattice.directions(lattice.fisher(lattice.EVENT, 0.05)) == (22, 0)
-    headline = f"{lattice.EVENT}: {n_lower} lower, {n_higher} higher"
+    reference = lattice.fisher(lattice.EVENT, 0.05)
+    headline = lattice.caption(lattice.EVENT, reference, *lattice.counted(reference))
     assert headline in texts["report.md"].splitlines() and f"## {headline}" in texts["report.md"].splitlines()
     assert f"<h2>{headline}</h2>" in texts["receipt.html"]
     assert f">{headline}</text>" in texts["heatmap.svg"]
@@ -1601,10 +1603,16 @@ def test_e14_the_lattice_report_carries_the_librarys_facts(tmp_path: Path) -> No
     assert abs(tripped.max_mde_unchanged - value) <= 1e-4 + 1e-12, (tripped.max_mde_unchanged, value)
     points = round(100 * tripped.max_mde_unchanged)
     config = ", ".join(f"{k}={v:g}" for k, v in sorted(worst["config"].items()))
-    worst_line = (f"Worst-powered unchanged cell ({config}, n={worst['n_a']}/{worst['n_b']}) can only detect a "
-                  f"{points}pp {way}.")
+    worst_line = (f"Worst-powered unchanged cell ({config}, n={worst['n_a']}/{worst['n_b']}) would detect a "
+                  f"{points}pp {way} 4 times in 5, and a smaller one less often.")
     for name, text in texts.items():
-        assert worst_line in text, name
+        if name == "heatmap.svg":
+            # The figure is narrower than the line, so it draws the line wrapped.
+            from test_pr3_paired_output import drawn_sentence_problems
+
+            assert drawn_sentence_problems(text, "Worst-powered unchanged cell (", worst_line) == []
+        else:
+            assert worst_line in text, name
         assert "safer" not in text and "worse" not in text, name
     # The interval line: alpha* is q x R / M over the Fisher reference's flagged count and the level
     # 1 - alpha*, as the report prints them; the line names this family's R and M, in the markdown
@@ -1659,8 +1667,18 @@ def test_e14_the_synthetic_report_is_byte_identical_with_coverage_replaced_by_no
     counts = (counts_of(syn.store, SYN_A), counts_of(syn.store, SYN_B))  # the fixture's own build is handed them
     bare = build_multi_report(replace(syn.multi, coverage=None), syn.spec, manifests=(ma, mb), observations=counts)
     assert syn.report.to_svg() == bare.to_svg()
-    assert syn.report.to_markdown() == bare.to_markdown()
-    assert syn.report.to_html() == bare.to_html()
+    # From 0.7.5 the markdown names the conditions left out, which only the coverage holds: one line
+    # and the blank line before it, and nothing else, is what the coverage adds.
+    lines = syn.report.to_markdown().splitlines(keepends=True)
+    (at,) = [i for i, line in enumerate(lines) if line.startswith("not compared: ")]
+    assert lines[at - 1] == "\n" and "not compared: " not in bare.to_markdown()
+    assert "".join(lines[: at - 1] + lines[at + 1 :]) == bare.to_markdown()
+    causes = [c["cause"] for c in syn.multi.coverage.to_dict(orient="records") if not c["comparable"]]
+    said = [int(n) for n in re.findall(r"(?:: |; )(\d+) conditions? ", lines[at])]
+    assert sum(said) == len(causes) and len(said) == len(set(causes)), (lines[at], causes)
+    # The receipt gains the same line and nothing else.
+    page, line = syn.report.to_html(), f"<p>{html_escape(lines[at].strip())}</p>\n"
+    assert page.count(line) == 1 and page.replace(line, "") == bare.to_html()
 
 
 def test_e14_every_absent_rect_still_says_absent_and_provenance_gains_no_key(syn: Built) -> None:

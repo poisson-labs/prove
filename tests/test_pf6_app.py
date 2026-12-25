@@ -913,6 +913,21 @@ def test_pf6_the_conditions_screen_names_the_flags_rule_beside_them(stats_world:
     assert any(all(says(line, w) for w in words) for line in joined_lines(rows)), (words, rows[:800])
 
 
+@pytest.mark.parametrize(("name", "said"), [("argon", True), ("standard", False)])
+@pytest.mark.parametrize("size", [(120, 40), (80, 24)], ids=["wide", "narrow"])
+def test_pf6_the_verdict_screen_calls_its_counts_flags_where_some_do_not_count(
+    size: tuple[int, int], name: str, said: bool, stats_world: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    """The verdict screen's table counts flagged conditions. Where some of them do not count for the
+    verdict, a line under the table says which count it is; where all do, nothing is said."""
+    folder = _copy(stats_world, tmp_path, name)
+    plain = doc(cli("diff", "--json", cwd=folder))
+    assert (plain["n_flagged_only"] > 0) == said, plain["n_flagged_only"]
+    _, out = _compare_in_app(folder, size=size)
+    words = ["the table counts the flagged conditions; flagged only, above, is how many of them do not count for the verdict"]
+    assert set(_detail(out["text"], "counts")) == set(words if said else []), out["text"]
+
+
 def test_pf6_no_significant_change_carries_its_verdict_limit_on_the_same_line_everywhere_in_the_app(
     stats_world: tuple[Path, dict[str, Any]], tmp_path: Path
 ) -> None:

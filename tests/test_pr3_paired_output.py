@@ -1232,7 +1232,7 @@ def test_pr53_a_report_without_paired_writes_the_library_rendering_and_the_latti
     worst = cells.set_index("config_hash").loc[fell.max_mde_unchanged_cell]
     assert abs(reference[fell.max_mde_unchanged_cell][0] - top) <= 1e-12, worst
     way = reference[fell.max_mde_unchanged_cell][1]
-    honesty = f"can only detect a {100 * fell.max_mde_unchanged:.0f}pp {way}. \"{higher} higher\" is an honest claim only above that."
+    honesty = f"would detect a {100 * fell.max_mde_unchanged:.0f}pp {way} 4 times in 5, and a smaller one less often. \"{higher} higher\" does not count a {way} it missed."
     config = ", ".join(f"{k}={v:g}" for k, v in worst["config"].items())
     assert f"({config}, n={worst['n_a']}/{worst['n_b']}) {honesty}" in md, (config, honesty)
     # The figure is narrower than the line, so it wraps it onto continuation lines (``data-wrap``):

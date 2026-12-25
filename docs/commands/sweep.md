@@ -2,7 +2,8 @@
 
 Runs every condition of a sweep spec, a number of replicates each, and stores every episode as a
 run. It prints the plan first: what will run, where, what Prove prices of it and what it does
-not, and the smallest change in a condition's failure rate the design can catch. A design too small for the change you accept is
+not, and the smallest change in a condition's failure rate the design
+would catch 4 times in 5. A design too small for the change you accept is
 refused before anything runs. On a terminal it then asks `[y/N]`; piped or in CI it needs
 `--yes`.
 
