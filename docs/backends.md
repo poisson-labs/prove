@@ -246,8 +246,8 @@ that a policy on the account, such as a spend limit, does not allow starting ins
 The plan also builds the bundle a worker would get and imports your rollout from it the way a
 worker would: in an interpreter of its own, with the unpacked bundle and this environment's
 installed packages on its path, an empty environment, and connections that leave this machine
-refused. It checks the rollout takes `(cfg, seed)` and does not call it, so a dry run, a refused
-sweep and a sweep declined at its question call nothing. A module the bundle lacks, an import
+refused. It checks a call with `(cfg, seed)` fits the rollout and does not call it, so a dry run,
+a refused sweep and a sweep declined at its question call nothing. A module the bundle lacks, an import
 that needs a variable only this machine sets, and an import that tries to connect are refused
 there (exit 1, reason `target`).
 
@@ -357,6 +357,9 @@ nodes are stopped before the ledger is read. When the ledger then cannot be read
 exit 1. Mend the file and run `poisson-prove where`, which closes the line if it is still open.
 When Prove cannot confirm that the nodes stopped, it exits 3, says they may still be running, and
 names `poisson-prove where` as the next command.
+
+`where` looks for what was left only on the account its spec names. When the sweep's spec is not
+`./prove.toml`, name it: `poisson-prove where --spec SPEC`, as the lines Prove prints here do.
 
 What Prove started is recorded under `$XDG_STATE_HOME/poisson-prove/cloud/` (`~/.local/state` when
 the variable is unset), beside the cluster software's log.

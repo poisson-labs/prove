@@ -15,12 +15,13 @@ Each rollout here writes one file per call, so "not called" is counted, not infe
 - **n6** a confirmed sweep whose job 0 differs between the views is refused after those two calls,
   with nothing started, written or stored
 - **n7** a target that does not import in the worker's view is refused at the plan, uncalled
-- **n8** a target that does not take ``(cfg, seed)`` in the worker's view is refused, uncalled
+- **n8** a target that a call with ``(cfg, seed)`` does not fit in the worker's view is refused, uncalled
 - **n9** a target whose import connects off this machine is refused, and nothing is connected to
 """
 
 from __future__ import annotations
 
+import contextlib
 import io
 import itertools
 import subprocess
@@ -74,6 +75,18 @@ def rollout(cfg: dict[str, Any], seed: int) -> Episode:
 
 ONE_PARAMETER = """
 def rollout(cfg: dict[str, Any]) -> Episode:
+    _mark()
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+OTHER_NAMES = """
+def rollout(config: dict[str, Any], _seed: int) -> Episode:
+    _mark()
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+SEED_FIRST = """
+def rollout(seed: int, cfg: dict[str, Any]) -> Episode:
     _mark()
     return Episode(outcome="survived", t=1.0, horizon=10.0)
 """
@@ -404,6 +417,18 @@ def test_n8_a_target_that_does_not_take_cfg_and_seed_in_the_workers_view_is_refu
     markers, name = worker_view(w, ONE_PARAMETER)
     bundle = ec._build_bundle((name,))
     with pytest.raises(ec.CloudBackendError, match=r"takes \(cfg\).*\(cfg, seed\)"):
+        ec._worker_view_import(f"{name}:rollout", bundle)
+    assert calls(markers) == 0
+
+
+@pytest.mark.parametrize(("body", "refused"), [(OTHER_NAMES, None), (SEED_FIRST, r"takes \(seed, cfg\)")], ids=["other-names", "seed-first"])
+def test_a_target_is_called_by_position_so_only_the_order_matters_in_the_workers_view(
+    w: CloudWorld, body: str, refused: str | None
+) -> None:
+    markers, name = worker_view(w, body)
+    bundle = ec._build_bundle((name,))
+    expected = contextlib.nullcontext() if refused is None else pytest.raises(ec.CloudBackendError, match=refused)
+    with expected:
         ec._worker_view_import(f"{name}:rollout", bundle)
     assert calls(markers) == 0
 

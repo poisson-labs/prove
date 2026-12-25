@@ -34,10 +34,10 @@ a rule in Prove's own commands, one dated line each.
   catch the change asked, and `next: the traceback is in ~/.cache/poisson-prove/errors.log` after
   an unexpected failure. When a cloud provider's sign-in is missing, the `next:` line is that
   provider's own command (`aws login`, `aws sso login`, `modal setup`), not Prove's.
-- 2026-12-11: rule 13, a settings file in `next:`. Two `next:` commands leave out a settings file
-  the command was given: `sweep <file> --backend burla` suggests `poisson-prove where cloud`, and
-  `sweep <file> --try` with an option `--try` does not take (such as `--dry-run`) suggests
-  `poisson-prove sweep --try`.
+- 2026-12-11: rule 13, a settings file in `next:`. Two `next:` commands left out a settings file
+  the command was given: `sweep <file> --backend burla` suggested `poisson-prove where cloud`, and
+  `sweep <file> --try` with an option `--try` does not take (such as `--dry-run`) suggested
+  `poisson-prove sweep --try`. From 0.7.5 both carry the file, and rule 13 has no exception.
 - 2026-12-16: rule 9 and the exit codes, from 0.7.2. Under `--json` a refused `sweep --dry-run`
   prints its document on stdout whatever the reason, and a `sweep` that exits 3 prints its document.
   Still without one: every other exit 1 of `sweep` but the two of 2026-12-08, every exit 1 of the

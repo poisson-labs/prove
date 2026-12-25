@@ -99,7 +99,7 @@ CD_E1_FIRST_LINE = "[capture].max_observation_bytes is required and has no defau
 #: What the rest of CD-E1 must contain, and what it must not. The second list is the whole of
 #: what it must never say: an error message that hands out one number to everyone who meets it has
 #: put a default back, by another route.
-CD_E1_MUST_CONTAIN = ("max_observation_bytes", '"none"', "1024", "8192", "64", "docs/what-capture-stores.md")
+CD_E1_MUST_CONTAIN = ("max_observation_bytes", '"none"', "1024", "8192", "64", "https://poissonlabs.ai/docs/prove/what-capture-stores/")
 CD_E1_MUST_NOT_CONTAIN = ("65536", "measured", "airline", "8 KB", "50 KB")
 
 #: A value between 8,192 bytes and twice that: kept whole under a raised cap, cut under a

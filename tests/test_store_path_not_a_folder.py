@@ -13,7 +13,7 @@ names the path, and under ``sweep --dry-run --json`` one refused document whose 
 | the dry run is refused, with its document | ``test_the_dry_run_is_refused_*`` |
 | the sweep is refused as the dry run is, and calls no rollout | ``test_the_sweep_is_refused_*`` |
 | the trial call is refused as the dry run is, and calls no rollout | ``test_the_trial_call_is_refused_*`` |
-| stderr is the same with and without ``--json`` | ``test_stderr_is_the_same_*`` |
+| stderr is the same with and without ``--json``, which its ``next:`` line repeats | ``test_stderr_is_the_same_*`` |
 | a refusal writes nothing | ``test_a_refusal_writes_nothing`` |
 | the store named by the environment is checked the same way | ``test_a_store_from_the_environment_*`` |
 | a store that can be made or written is still planned | ``test_a_store_that_*`` |
@@ -170,6 +170,11 @@ def next_lines(r: Result) -> list[str]:
     return [line[len("  next: "):] for line in r.err.splitlines() if line.startswith("  next: ")]
 
 
+def another_store(*more: str) -> list[str]:
+    """The ``next:`` line of a sweep typed with ``more``: that sweep, on a store to be named."""
+    return [" ".join(["poisson-prove --store PATH sweep case.toml --max-mde 1", *more])]
+
+
 def refused(r: Result, store: str, named: str) -> str:
     """The checks every refusal here passes: exit 1 and one ``error:`` line that names the store
     as typed and the path in the way, and is no unexpected failure. Gives the line."""
@@ -195,7 +200,7 @@ def test_the_dry_run_is_refused_with_a_document_whose_reason_is_store(case: Any,
     read = document(r)
     assert (read["schema"], read["verdict"], read["reason"]) == (SCHEMA, "refused", "store"), read
     assert read["sentence"] == line, (read["sentence"], r.err)
-    assert read["next"] == next_lines(r), (read["next"], r.err)
+    assert read["next"] == next_lines(r) == another_store("--dry-run", "--json"), (read["next"], r.err)
     assert [key for key in (*PLAN_KEYS, *RUN_KEYS) if key in read] == [], read
     assert scene.calls() == 0
 
@@ -214,7 +219,7 @@ def test_the_sweep_is_refused_as_the_dry_run_is_and_calls_no_rollout(case: Any, 
     r = scene.sweep(store, "--yes", "--json")
     assert r.out == "", r
     assert refused(r, store, named) == refused(planned, store, named)
-    assert next_lines(r) == next_lines(planned)
+    assert next_lines(r) == another_store("--yes", "--json")
     assert scene.calls() == 0
     assert not (scene.home / ".cache" / "poisson-prove" / "errors.log").exists()
 
@@ -237,7 +242,8 @@ def test_stderr_is_the_same_with_json_and_without(case: Any, mode: str, scene: S
     under_json = scene.sweep(store, mode, "--json")
     assert plain.out == "", plain
     assert refused(plain, store, named) == refused(under_json, store, named)
-    assert next_lines(plain) == next_lines(under_json)
+    assert next_lines(plain) == another_store(mode)
+    assert next_lines(under_json) == another_store(mode, "--json")
 
 
 @pytest.mark.parametrize("case", CASES)

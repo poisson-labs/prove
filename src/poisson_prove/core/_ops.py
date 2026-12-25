@@ -8,7 +8,6 @@ import dataclasses
 import functools
 import importlib
 import importlib.util
-import inspect as _pyinspect
 import json
 import math
 import os
@@ -38,6 +37,7 @@ from poisson_prove import (
     _look,
     _reason,
     _session,
+    _signature,
     _stop,
     _trial,
     _where_checks,
@@ -160,6 +160,8 @@ NO_PILOT = (
 )
 MOCK_PATCHED = "poisson_prove.examples.mock_agent:rollout_patched"
 SWEEP_NEXT = "sweep SPEC.toml --target pkg.module:rollout"
+#: The page a refusal sends its reader to. ``pip`` installs no docs, so it is the site's.
+YOUR_AGENT_PAGE = f"{_look.DOCS}/your-own-agent/"
 LATEST_PARTIAL = "\0latest-partial"
 EXTRA_HINTS = {
     "modal": 'pip install "poisson-prove[modal]"',
@@ -815,7 +817,10 @@ def _multi(
     q: float,
     verb: str,
     kinds: Mapping[str, str] | None = None,
+    again: Callable[[], list[str]] | None = None,
 ) -> MultiDiffResult:
+    """The comparison, or the refusal it raises. ``again`` is the command as typed with an event
+    named, for a comparison that needs one and was given none."""
     try:
         return multi_diff(
             fa,
@@ -834,13 +839,13 @@ def _multi(
             [
                 "make each case its own sweep axis in the spec, an [axes.<name>] table whose "
                 "values are the cases, then sweep again",
-                "see docs/your-own-agent.md: one case per condition",
+                f"see one case per condition: {YOUR_AGENT_PAGE}#one-case-per-condition",
             ],
         ) from exc
     except EventInferenceError as exc:
         raise refusal(
             f"cannot infer the event set: {exc}; outcome counts: {_outcome_counts(fa, fb)}",
-            [f"{COMMAND} {verb} A B --event NAME"],
+            (None if again is None else again()) or [f"{COMMAND} {verb} A B --event NAME"],
         ) from exc
 
 
@@ -943,6 +948,39 @@ def _suggested_event(
     return next((e for e in found if e in events), events[0])
 
 
+def _event_named(
+    store: Store,
+    runs_: Sequence[str],
+    frames: Sequence[pd.DataFrame],
+    typed: Sequence[str],
+    idx: Index,
+) -> list[str]:
+    """The command as typed with ``--event``, for one that could not tell which outcomes are the
+    events. Empty when nothing was typed (a call from Python) or no episode has an outcome."""
+    events = list(competing_set(*frames))
+    if not typed or not events:
+        return []
+    event = _suggested_event(store, runs_, frames, events)
+    return [join([COMMAND, *_named_argv(typed, idx), "--event", event])]
+
+
+def _event_to_name(store: Store, a: str, b: str) -> str | None:
+    """The event ``diff`` has to be given for two runs, or None when it finds its events itself:
+    the runs declare one, or their outcomes leave no doubt which are the events."""
+    try:
+        if declared_events(store.manifest(a), store.manifest(b)):
+            return None
+        frames = [store.read(run, meta=False) for run in (a, b)]
+        try:
+            infer_events(frames[0], frames[1])
+        except EventInferenceError:
+            events = list(competing_set(*frames))
+            return _suggested_event(store, (a, b), frames, events) if events else None
+    except (StoreError, DiffError):
+        pass
+    return None
+
+
 def _read_record() -> Path:
     return Path.home() / ".cache" / "poisson-prove" / "compared.jsonl"
 
@@ -1011,12 +1049,23 @@ def _run_diffs(
     fa, fb = st.read(a, meta=False), st.read(b, meta=False)
     names, kinds = _split_events(events)
     _require_known_events(verb, names, (ma, mb), fa, fb)
-    primary = _multi(fa, fb, ma, mb, events=names, method=method, q=q, verb=verb, kinds=kinds)
+    primary = _multi(
+        fa,
+        fb,
+        ma,
+        mb,
+        events=names,
+        method=method,
+        q=q,
+        verb=verb,
+        kinds=kinds,
+        again=lambda: _event_named(st, (a, b), (fa, fb), typed, idx),
+    )
     if primary.n_tests == 0:
         raise refusal(
             f'no condition has an outcome in both "{a}" and "{b}" ({primary.dropped_a} only in '
             f"A, {primary.dropped_b} only in B); there is nothing to compare",
-            [f"{COMMAND} runs"],
+            [join([COMMAND, "runs", *_look.typed_store(typed)])],
         )
     if primary.peeking:
         named = tuple(
@@ -1529,7 +1578,8 @@ def run(
         except EventInferenceError as exc:
             raise refusal(
                 f"cannot infer the event set: {exc}; outcome counts: {_outcome_counts(df)}",
-                [f"{COMMAND} report RUN --x AXIS --event NAME"],
+                _event_named(st, [run_id], [df], typed, idx)
+                or [f"{COMMAND} report RUN --x AXIS --event NAME"],
             ) from exc
     else:
         found, non_event = tuple(dict.fromkeys(named)), None
@@ -2315,15 +2365,16 @@ def _imported():
         and callable(value)
         and getattr(value, "__module__", None) == module.__name__
     )
-    try:
-        _result["params"] = [
-            [p.name, p.kind.name, p.default is not p.empty]
-            for p in inspect.signature(target).parameters.values()
-        ]
-    except (TypeError, ValueError):
-        _result["params"] = None
-    except BaseException as exc:
-        _failed(exc)
+    # Of a decorated function, what it wraps and what is called: Prove's ``_signature`` picks.
+    for name, follow in (("wrapped", True), ("called", False)):
+        try:
+            found = inspect.signature(target, follow_wrapped=follow).parameters.values()
+            _result[name] = [[p.name, p.kind.name, p.default is not p.empty] for p in found]
+        except (TypeError, ValueError):
+            _result[name] = None
+        except BaseException as exc:
+            _failed(exc)
+            return
 
 
 _found() if _find else _imported()
@@ -2331,15 +2382,6 @@ with open(_out, "w", encoding="utf-8") as fh:
     json.dump({**_result, "attempts": list(_ATTEMPTS)}, fh)
 os._exit(0)
 """
-
-
-@dataclasses.dataclass(frozen=True)
-class _Param:
-    """A target's parameter, as the check read it."""
-
-    name: str
-    kind: str
-    has_default: bool
 
 
 def _python_words(kind: str, words: str) -> str:
@@ -2435,7 +2477,7 @@ def _run_check(
 
 def _checked_import(
     target: str, module_name: str, attr: str, folder: str, typed: Sequence[str]
-) -> tuple[list[_Param] | None, str | None]:
+) -> tuple[list[_signature.Param] | None, str | None]:
     """The check's import of the target, in a process of its own (``_run_check``): every way it
     fails is a refusal; when it passes, the target's parameters (None when they cannot be read)
     and the source its module was loaded from. The rollout is never called."""
@@ -2447,10 +2489,11 @@ def _checked_import(
             [f"set target to one of them, as {module_name}:NAME, in the sweep spec"],
         )
     origin = answer.get("origin")
-    if answer["params"] is None:
-        return None, origin
-    params = [_Param(name, kind, has_default) for name, kind, has_default in answer["params"]]
-    return params, origin
+    wrapped, called = (
+        None if answer[name] is None else [_signature.Param(*param) for param in answer[name]]
+        for name in ("wrapped", "called")
+    )
+    return _signature.seen(wrapped, called), origin
 
 
 def _origin_here(module_name: str) -> str | None:
@@ -2464,38 +2507,16 @@ def _origin_here(module_name: str) -> str | None:
     return origin if isinstance(origin, str) else None
 
 
-def _params_of(fn: Any) -> list[_Param] | None:
-    try:
-        found = _pyinspect.signature(fn).parameters.values()
-    except (TypeError, ValueError):
-        return None
-    return [_Param(p.name, p.kind.name, p.default is not p.empty) for p in found]
-
-
-def _takes_cfg_and_seed(params: Sequence[_Param]) -> bool:
-    """A rollout takes ``(cfg, seed)``: its first two parameters by those names, any further one
-    with a default (the executor calls ``rollout(cfg, seed)``)."""
-    positional = [p for p in params if p.kind in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD")]
-    if [p.name for p in positional[:2]] != ["cfg", "seed"]:
-        return False
-    rest = [*positional[2:], *(p for p in params if p.kind == "KEYWORD_ONLY")]
-    return all(p.has_default for p in rest)
-
-
-def _parameters(params: Sequence[_Param]) -> str:
-    stars = {"VAR_POSITIONAL": "*", "VAR_KEYWORD": "**"}
-    return "(" + ", ".join(stars.get(p.kind, "") + p.name for p in params) + ")"
-
-
-def _target_line(target: str, params: Sequence[_Param] | None, backend: str) -> str:
+def _target_line(target: str, params: Sequence[_signature.Param] | None, backend: str) -> str:
     """The plan's ``target`` line: the import path, and what was found where it was imported."""
     if backend == "modal":
         return f"target  {target}"
     if params is None:
         return f"target  {target} (imports)"
-    if _takes_cfg_and_seed(params):
+    if _signature.named_so(params):
         return f"target  {target} (imports, takes cfg and seed)"
-    return f"target  {target} (imports; takes {_parameters(params)}, not cfg and seed)"
+    takes = _signature.shown(params)
+    return f"target  {target} (imports; takes {takes}, given cfg and seed in that order)"
 
 
 @contextmanager
@@ -2514,26 +2535,19 @@ def _folder_first(folder: str) -> Iterator[None]:
 
 def _resolve_target(
     target: str, *, folder: str, checked: bool, typed: Sequence[str]
-) -> tuple[Any, list[_Param] | None, str | None]:
+) -> tuple[Any, list[_signature.Param] | None, str | None]:
     """The rollout at ``target``, its parameters and the source its module was loaded from. A
     sweep imports it here (the spec's folder is first on the path while it plans and runs); the
-    check (``sweep --dry-run``) imports it in a process of its own instead (``_checked_import``),
-    refuses a target that does not take ``(cfg, seed)``, and returns no rollout: it is never
-    called."""
+    check (``sweep --dry-run``) imports it in a process of its own instead (``_checked_import``)
+    and returns no rollout: it is never called. Both refuse a target that a rollout's call does
+    not fit."""
     try:
         module_name, attr = split_import_path(target)
     except ValueError as exc:
         raise refusal(f'cannot resolve --target "{target}": {exc}') from exc
     if checked:
         params, origin = _checked_import(target, module_name, attr, folder, typed)
-        if params is not None and not _takes_cfg_and_seed(params):
-            raise refusal(
-                f"the target takes {_parameters(params)}; a rollout takes (cfg, seed)",
-                [
-                    "write it as def rollout(cfg, seed) -> Episode (the rollout contract, "
-                    "docs/your-own-agent.md)"
-                ],
-            )
+        _fits_the_call(params)
         return None, params, origin
     # A process that has swept before holds the modules that sweep imported: the ones loaded
     # from the spec's folder are imported again when one of them has changed on disk.
@@ -2552,7 +2566,21 @@ def _resolve_target(
         raise _import_raised(target, type(exc).__name__, str(exc), trace, typed) from exc
     finally:
         _fresh.remember(folder)
-    return fn, _params_of(fn), _origin_here(module_name)
+    params = _signature.seen(_signature.of(fn), _signature.of(fn, follow_wrapped=False))
+    _fits_the_call(params)
+    return fn, params, _origin_here(module_name)
+
+
+def _fits_the_call(params: Sequence[_signature.Param] | None) -> None:
+    """Refuse a target that ``rollout(cfg, seed)`` cannot call: every rollout would fail alike."""
+    if params is not None and not _signature.takes_cfg_and_seed(params):
+        raise refusal(
+            f"the target takes {_signature.shown(params)}; a rollout takes (cfg, seed)",
+            [
+                "write it as def rollout(cfg, seed) -> Episode; the rollout contract: "
+                f"{YOUR_AGENT_PAGE}#the-rollout-contract"
+            ],
+        )
 
 
 def _find_modal_target(target: str, *, folder: str, typed: Sequence[str]) -> str | None:
@@ -2801,7 +2829,7 @@ def _empty_index(store: OpenedStore) -> Index:
     return Index(store.shown, [], {})
 
 
-def _can_hold_a_run(store: OpenedStore) -> None:
+def _can_hold_a_run(store: OpenedStore, typed: Sequence[str]) -> None:
     """Refuse a store path no run could be written into: a file, a path under a file, a folder
     this user may not create files in, or a path that is not there under a folder this user may
     not create a folder in. A sweep makes its store when it is missing and writes its run there
@@ -2810,7 +2838,8 @@ def _can_hold_a_run(store: OpenedStore) -> None:
     to find out. Where a folder's mode does not say what this process may do (Windows, root),
     the two permission checks pass and the sweep meets the folder itself."""
     root, shown = store.root, store.shown
-    nexts = [f"{COMMAND} --store PATH sweep"]
+    # The sweep as typed, with a store to name.
+    nexts = [join([COMMAND, *set_option(typed, "--store", "PATH")])]
     can_create = os.W_OK | os.X_OK
     if root.is_dir():
         if not os.access(root, can_create):
@@ -2873,7 +2902,7 @@ def _spec_backend(spec: Any, o: Mapping[str, Any]) -> str:
         return "local"
     try:
         held = _where.tables(str(path))
-    except (OSError, ValueError):
+    except _where.WhereError:
         return "local"  # a spec that does not parse is refused where it is read, with its line
     if "modal" in held and "cloud" in held:
         raise refusal(_where.both(path))
@@ -2935,7 +2964,7 @@ def _planned(
         with _reason.about("setup"):
             _require_extra(backend)
     with _reason.about("store"):
-        _can_hold_a_run(store)
+        _can_hold_a_run(store, typed or ["sweep"])
         idx = _index(store) if store.root.is_dir() else _empty_index(store)
     name = o.get("name")
     resume_ref = o.get("resume")
@@ -2984,8 +3013,10 @@ def _planned(
         if resume_ref == LATEST_PARTIAL:
             partial = idx.partial
             if not partial:
+                anew = [word for word in typed if word != "--resume"]
                 raise refusal(
-                    f"no partial run to resume in {store.shown}", [_first_sweep(store.root)]
+                    f"no partial run to resume in {store.shown}",
+                    [join([COMMAND, *anew]) if anew else _first_sweep(store.root)],
                 )
             resume_id: str | None = partial[0].run_id
         elif resume_ref is not None:
@@ -3010,11 +3041,16 @@ def _planned(
     target = o.get("target")
     typed_target = target
     st = Store(store.root)
+    # What the run being resumed was asked for and the resume did not type: the sweep it is
+    # followed by needs it said again, where the spec says something else.
+    asked_for: dict[str, str] = {}
     if resume_id is not None and target is None:
         with _reason.about("run"):
             recorded = st.manifest(resume_id).environment.get("import_path")
         if isinstance(recorded, str):
             target = recorded
+            if target != spec.target:
+                asked_for["--target"] = target
     if target is None:
         if spec.target is None:
             raise refusal(
@@ -3047,6 +3083,8 @@ def _planned(
             )
         if replicates is None:
             replicates = max(recorded_replicates, spec.replicates)
+            if replicates > spec.replicates:
+                asked_for["--replicates"] = str(replicates)
     if replicates is not None:
         spec = dataclasses.replace(spec, replicates=replicates)
     local_cap: float | None = None
@@ -3088,7 +3126,7 @@ def _planned(
     # in ``start``, while it runs, as the rollout may import more of the person's code.
     on_path.enter_context(_folder_first(folder))
     rollout: Any = None
-    params: list[_Param] | None = None
+    params: list[_signature.Param] | None = None
     cloud_options: CloudOptions | None = None
     ready: _where_checks.CloudReady | None = None
     modal: tuple[Any, Any] | None = None
@@ -3111,6 +3149,10 @@ def _planned(
             ready = _where_checks.check_cloud(cloud_options)
         _notes.extend(ready.notes)
     max_mde = o.get("max_mde")
+    if max_mde is None:
+        max_mde = _recorded_max_mde(st, resume_id)
+        if max_mde is not None and max_mde != DEFAULT_MAX_MDE:
+            asked_for["--max-mde"] = f"{max_mde:g}"
     try:
         p = _executor_plan(
             spec,
@@ -3120,7 +3162,7 @@ def _planned(
             pair_with=pair_with,
             resume=resume_id,
             import_path=target,
-            max_mde_accepted=max_mde if max_mde is not None else _recorded_max_mde(st, resume_id),
+            max_mde_accepted=max_mde,
         )
     except ExecutorError as exc:
         # What the executor's plan refuses is about the run named: one it cannot resume, or
@@ -3357,6 +3399,7 @@ def _planned(
             "backend": backend,
             "image": image,
             "typed_named": _named_argv(typed, idx),
+            "asked_for": asked_for,
             "spec_folder": folder,
         },
     )
@@ -3742,6 +3785,9 @@ def _resume_command(o: Mapping[str, Any], typed_target: str | None) -> str:
         *([o["spec_typed"]] if o.get("spec_typed") is not None else []),
         "--resume",
     ]
+    resumed = o.get("resume")
+    if resumed is not None and resumed != LATEST_PARTIAL:
+        words.append(str(resumed))  # a run that was named, which need not be the latest partial
     if typed_target is not None:
         words += ["--target", typed_target]
     if o.get("replicates") is not None:
@@ -3759,9 +3805,30 @@ def _typed_store(o: Mapping[str, Any]) -> list[str]:
     return _look.typed_store(list(o.get("typed_named") or ()))
 
 
+def _where_on_spec(exc: Exception, spec: str) -> None:
+    """Name ``spec`` wherever the error, or what it says to do, names ``where``."""
+    from poisson_prove import _where
+
+    said = _where.on_spec(str(exc), spec)
+    if said != str(exc):
+        exc.args = (said, *exc.args[1:])
+    nexts = getattr(exc, "nexts", None)
+    if nexts:
+        exc.nexts = [_where.on_spec(command, spec) for command in nexts]  # type: ignore[attr-defined]
+
+
 #: What a complete sweep of the person's own agent, paired with nothing, says before its
 #: ``next:``, the sweep that pairs with it.
 THEN_CHANGE = "change your agent; the next sweep runs it on the same seeds"
+
+
+def _then_declare(o: Mapping[str, Any]) -> str:
+    """What a paired sweep says before a ``diff`` that has to be given its event."""
+    spec = "the sweep spec" if o.get("spec") is not None else o.get("spec_typed") or DEFAULT_SPEC
+    return (
+        f"{spec} declares no failure or success, so diff is given an outcome to compare; "
+        "name them in a [declare] table and later sweeps need no --event"
+    )
 
 
 def _typed_value(typed: Sequence[str], option: str) -> list[str]:
@@ -3778,12 +3845,17 @@ def _typed_value(typed: Sequence[str], option: str) -> list[str]:
 def _carried(o: Mapping[str, Any], typed_target: str | None) -> tuple[list[str], list[str]]:
     """What a sweep's own ``next:`` sweep carries of what was typed, so that it reads the same
     spec, runs the same target at the same size and acts on the same store: the spec path, and
-    then ``--target``, ``--replicates``, ``--max-mde`` and ``--store``."""
+    then ``--target``, ``--replicates``, ``--max-mde`` and ``--store``. A sweep finished by
+    ``--resume`` carries what its run was asked for, typed again or not (``asked_for``)."""
     typed = list(o.get("typed") or [])
+    asked_for: Mapping[str, str] = o.get("asked_for") or {}
     spec = [] if o.get("spec_typed") is None else [str(o["spec_typed"])]
+    if typed_target is None:
+        typed_target = asked_for.get("--target")
     options = [] if typed_target is None else ["--target", typed_target]
     for option in ("--replicates", "--max-mde"):
-        options += _typed_value(typed, option)
+        kept = [option, asked_for[option]] if option in asked_for else []
+        options += _typed_value(typed, option) or kept
     return spec, [*options, *_typed_store(o)]
 
 
@@ -3813,23 +3885,27 @@ def _after_sweep(
     typed_target: str | None = None,
 ) -> tuple[list[str], str | None]:
     """A complete sweep's ``next:`` lines and, before them, its ``then`` line or None. A paired
-    sweep is followed by the comparison; the packaged mock by its patched twin; any other sweep
-    paired with nothing by the sweep that pairs with it, naming the run."""
+    sweep is followed by the comparison, with an event named when the comparison would refuse to
+    choose one; the packaged mock by its patched twin; any other sweep paired with nothing by the
+    sweep that pairs with it, naming the run."""
     pair_with = o.get("pair_with")
     store = _typed_store(o)
     if pair_with is None and o.get("resume") is not None and st is not None:
         # A paired sweep that was stopped and resumed is still the second of its pair.
         pair_with = _earlier_pair(st, idx, run_id)
     if pair_with is not None:
-        newest = [r.run_id for r in idx.complete[:2]]
-        if newest == [run_id, pair_with]:
-            return [join([COMMAND, "diff", *store])], None
-        words = [COMMAND, "diff", idx.word_for(pair_with), idx.word_for(run_id), *store]
-        return [join(words)], None
+        words = [COMMAND, "diff"]
+        if [r.run_id for r in idx.complete[:2]] != [run_id, pair_with]:
+            words += [idx.word_for(pair_with), idx.word_for(run_id)]
+        event = None if st is None else _event_to_name(st, pair_with, run_id)
+        if event is None:
+            return [join([*words, *store])], None
+        return [join([*words, "--event", event, *store])], _then_declare(o)
     if target == MOCK_ROLLOUT:
-        spec = [] if o.get("spec_typed") is None else [o["spec_typed"]]
-        twin = ["--target", MOCK_PATCHED, "--pair-with", "latest"]
-        return [join([COMMAND, "sweep", *spec, *twin, *store])], None
+        spec, options = _carried(o, MOCK_PATCHED)
+        target_words, size = options[:2], options[2:]
+        twin = [*target_words, "--pair-with", "latest", *size]
+        return [join([COMMAND, "sweep", *spec, *twin])], None
     spec, options = _carried(o, typed_target)
     words = [COMMAND, "sweep", *spec, "--pair-with", idx.word_for(run_id), *options]
     return [join(words)], THEN_CHANGE
@@ -4066,6 +4142,11 @@ def start(
             def on_cluster(detail: dict[str, Any]) -> None:
                 if detail.get("phase") == "summary":
                     cluster.update(detail)
+                if detail.get("phase") == "note":
+                    from poisson_prove import _where
+
+                    spec = str(o.get("spec_typed") or DEFAULT_SPEC)
+                    detail = {**detail, "sentence": _where.on_spec(detail["sentence"], spec)}
                 if on_event is not None:
                     on_event(Event("cluster", detail))
 
@@ -4131,6 +4212,7 @@ def start(
         raise
     except _REFUSABLE as exc:
         _stop.settle()
+        _where_on_spec(exc, str(o.get("spec_typed") or DEFAULT_SPEC))
         # What ended the sweep: an error, or a limit the sweep file set that says so itself.
         stopped_by = str(getattr(exc, "stopped_by", "error"))
         if not written() and getattr(exc, "spent", False):
@@ -4224,7 +4306,7 @@ def start(
     if unrefreshed is not None:
         result = dataclasses.replace(
             result,
-            notes=(*result.notes, _dashboard_note(unrefreshed)),
+            notes=(*result.notes, _look.dashboard_note(unrefreshed, _typed_store(o))),
         )
     return result
 
@@ -4313,11 +4395,6 @@ def _with_cluster(result: RunResult, cluster: Mapping[str, Any]) -> RunResult:
         details=(*result.details, ("cluster", _cluster_line(cluster))),
         payload={**result.payload, "cluster": _cluster_shown(cluster)},
     )
-
-
-def _dashboard_note(why: str) -> str:
-    """The one line a face prints when a write could not refresh the dashboard's pages."""
-    return f"the dashboard's pages were not refreshed ({why}); run {COMMAND} ui"
 
 
 def _starting(

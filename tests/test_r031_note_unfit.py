@@ -122,7 +122,9 @@ def test_u2_the_verdict_block_has_no_line_for_an_unfit_note(verb: str, unfit: Pa
     assert block[block.index("  before  base") + 1] == f"  before note  {BASE_NOTE}", block
     assert not any(line.startswith("  after note") for line in block), block
     same = at(unnoted, verb, "base", "retry", "--event", EVENT[verb])
-    assert (r.code, r.out) == (same.code, same.out)
+    # diff's ``next:`` line names the store it was typed with; nothing else differs.
+    assert r.out.count(f"--store {unfit}") == (1 if verb == "diff" else 0), r
+    assert (r.code, r.out.replace(f"--store {unfit}", f"--store {unnoted}")) == (same.code, same.out)
 
 
 @pytest.mark.parametrize("verb", ["diff", "check"])

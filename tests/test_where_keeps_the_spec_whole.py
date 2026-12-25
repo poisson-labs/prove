@@ -6,6 +6,9 @@ a text or a list written over several lines), or declare a table without looking
 inline table, a dotted key, a quoted header). ``where`` used to say it had written the spec, exit
 0, and leave a file that did not parse, or one that still held the table it said it took out.
 
+A spec that no command could read (a mistake in the TOML, a file that is not UTF-8) is refused in
+the sentence ``sweep`` refuses it with, exit 1, and not as a failure inside Prove.
+
 One case for each form, under each answer, plus what an ordinary spec keeps. On the fakes of
 ``rb_cloud_support.py`` and a stand-in ``modal`` client; no account is touched, and Modal's own
 client is never loaded into the test process, where a later test would find it.
@@ -13,6 +16,7 @@ client is never loaded into the test process, where a later test would find it.
 
 from __future__ import annotations
 
+import os
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
@@ -177,6 +181,46 @@ def test_an_ordinary_list_over_several_lines_is_written_as_before(tmp_path: Path
     }
     _where.write(spec, "")
     assert spec.read_bytes().decode() == (HEAD + "\n[when]\nat = nan\nday = 2026-12-23\n").replace("\n", eol)
+
+
+# ---------- a spec that cannot be read ----------
+
+
+@pytest.mark.parametrize("words", [(), ("--json",), ("local",), ("modal", "--yes"), ("cloud", "--yes")], ids=lambda w: " ".join(w) or "bare")
+@pytest.mark.parametrize("name", ["prove.toml", "old.toml"])
+@pytest.mark.parametrize("held", [b'target_id = "t\n', "t_unit = 'étapes'\n".encode("latin-1")], ids=["not-toml", "not-utf-8"])
+def test_a_spec_that_cannot_be_read_is_refused_in_the_sweeps_words(
+    w: CloudWorld, held: bytes, name: str, words: tuple[str, ...]
+) -> None:
+    spec = w.root / name
+    spec.write_bytes(held)
+    named = [] if name == "prove.toml" else ["--spec", name]
+    swept = w.run("sweep", name, "--dry-run")
+    done = w.run("where", *words, *named)
+    assert swept.code == done.code == 1 and done.out == "", (swept, done)
+    assert done.errors == swept.errors and name in done.errors[0], (swept, done)
+    assert "unexpected failure" not in done.err and done.nexts == [], done
+    assert spec.read_bytes() == held
+    assert not (w.home / ".cache" / "poisson-prove" / "errors.log").exists()
+
+
+@pytest.mark.parametrize("words", [(), ("local",)], ids=["bare", "local"])
+def test_a_spec_that_cannot_be_read_because_of_its_mode_is_refused_the_same_way(
+    w: CloudWorld, words: tuple[str, ...]
+) -> None:
+    spec = w.root / "prove.toml"
+    spec.write_text(HEAD, encoding="utf-8")
+    spec.chmod(0)
+    try:
+        if os.access(spec, os.R_OK):
+            pytest.skip("the file can be read although its mode forbids it (as root can)")
+        swept = w.run("sweep", "prove.toml", "--dry-run")
+        done = w.run("where", *words)
+    finally:
+        spec.chmod(0o644)
+    assert swept.code == done.code == 1 and done.out == "", (swept, done)
+    assert done.errors == swept.errors and "prove.toml" in done.errors[0], (swept, done)
+    assert "unexpected failure" not in done.err and done.nexts == [], done
 
 
 # ---------- the check itself ----------

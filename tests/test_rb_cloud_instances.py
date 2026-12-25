@@ -97,7 +97,7 @@ TERMINATED = re.compile(
 UNREAD = re.compile(
     r"^note: Prove could not read this AWS account's instances in " + re.escape(REGION)
     + r", so it could not check that every node launched for (?:this sweep|the sweep of \"[^\"]+\") "
-    r"has stopped(?:; poisson-prove where checks again)?$"
+    r"has stopped(?:; poisson-prove where(?: --spec \S+)? checks again)?$"
 )
 IN_USE = (f"error: your AWS account's vCPU quota in {REGION} is in use (the last cluster may still be "
           "stopping); try again in a minute, lower nodes, or ask AWS for more")
@@ -314,6 +314,16 @@ def test_aws3_the_stopped_line_counts_the_nodes_that_started(w: CloudWorld) -> N
     assert done.code == 3, done
     (line,) = stopped_lines(done.err)
     assert line.startswith("stopped  1 node, up "), done.err
+
+
+def test_an_unread_cloud_names_where_for_the_spec_typed(w: CloudWorld) -> None:
+    w.aws_state(ec2_denied=["describe-instances"])
+    w.spec = w.root / "old.toml"
+    w.write_spec(table=cloud_table())
+    done = w.sweep()
+    (note,) = notes(done.err, UNREAD)
+    assert note.group(0).endswith("; poisson-prove where --spec old.toml checks again"), done.err
+    assert w.run("where").code == 1 and w.run("where", "--spec", "old.toml").code == 0
 
 
 def test_aws3_unread_cloud_counts_what_the_software_listed_and_says_so_once(w: CloudWorld) -> None:

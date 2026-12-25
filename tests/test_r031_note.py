@@ -382,13 +382,15 @@ def test_n4_a_run_without_a_note_has_no_note_line(verb: str, noted: Path) -> Non
 
 
 def test_n4_two_runs_without_notes_print_exactly_what_they_did(noted: Path, tmp_path: Path) -> None:
-    """The same pair, stored without the notes, prints the same diff but for the two note lines."""
+    """The same pair, stored without the notes, prints the same diff but for the two note lines
+    and the store each was read from, which the ``next:`` line names."""
     bare = noted_store(tmp_path / "bare", base_note=UNSET, retry_note=UNSET)
     with_notes = at(noted, "diff", "base", "retry", "--event", "violated")
     without = at(bare, "diff", "base", "retry", "--event", "violated")
     assert without.code == with_notes.code
     kept = [line for line in with_notes.out.splitlines() if not line.startswith(("  before note  ", "  after note  "))]
-    assert kept == without.out.splitlines()
+    assert sum(f"--store {noted}" in line for line in kept) == 1, kept
+    assert [line.replace(f"--store {noted}", f"--store {bare}") for line in kept] == without.out.splitlines()
     assert len(kept) == len(with_notes.out.splitlines()) - 2
     assert not any(line.startswith(("  before note", "  after note")) for line in without.out.splitlines())
 

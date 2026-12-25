@@ -62,10 +62,12 @@ a test here). One test or more per behaviour, on the fakes of ``rb_cloud_support
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -403,6 +405,46 @@ def test_s3_an_unconfirmed_leftover_refuses_the_new_sweep_and_is_left_as_it_was(
     assert len(w.listed_nodes()) == 1, w.cluster()
 
 
+def test_a_stop_not_confirmed_names_the_spec_typed_and_its_line_stops_what_was_left(w: CloudWorld) -> None:
+    """The nodes a sweep of ``old.toml`` left are found by the account and region that spec names.
+    Both sweeps that could not confirm the stop say so: the one that left them, and the next."""
+    w.script_cluster(stop_leaves=1)
+    w.set_constant("_STOP_POLL_S", 1.0)
+    w.spec = w.root / "old.toml"
+    w.write_spec(table=cloud_table(max_cost=20.0))
+    left, refused = w.sweep(), w.sweep()
+    assert (left.code, refused.code) == (3, 1) and len(w.listed_nodes()) == 1, (left, refused)
+    assert left.nexts == refused.nexts == ["next: poisson-prove where --spec old.toml"], (left, refused)
+    w.script_cluster()
+    found = w.run(*left.nexts[0].split()[2:])
+    assert found.code == 0 and w.listed_nodes() == [] and state(w) == "stopped", found
+
+
+@pytest.mark.parametrize("fault", ["its-log-is-a-folder", "it-is-not-there"])
+def test_a_launcher_that_cannot_start_leaves_no_file_open(w: CloudWorld, fault: str) -> None:
+    """The two pipes to the launcher are opened before it is started. A program that sweeps again
+    and again in one process would run out of descriptors."""
+    w.write_spec(table=cloud_table())
+    if fault == "its-log-is-a-folder":
+        (w.root / "ledger.launcher.log").mkdir()
+    else:
+        w.mp.setattr(cloud_module(), "_launcher_argv", lambda: [str(w.root / "no-such-program")])
+    assert w.sweep().code == 3  # what a first sweep opens once and keeps is open by now
+    before = open_files()
+    done = w.sweep()
+    assert done.code == 3 and "Traceback" not in done.err, done
+    assert open_files() - before == set(), (before, open_files())
+
+
+def open_files() -> set[int]:
+    held = set()
+    for number in range(256):
+        with contextlib.suppress(OSError):
+            os.fstat(number)
+            held.add(number)
+    return held
+
+
 def test_s3_the_sweep_after_finishes_the_leftover_and_says_its_line_was_already_closed(w: CloudWorld) -> None:
     first_run = _leave_stopping(w)
     assert w.sweep().code == 1
@@ -616,6 +658,24 @@ def test_s9_a_ledger_that_cannot_be_read_does_not_keep_the_nodes_up(w: CloudWorl
     assert mended.code == 0 and mended.err == "", mended
     assert [e["event"] for e in w.ledger()] == ["open", "close"], w.ledger()
     assert w.sweep().code == 0
+
+
+def test_a_ledger_that_cannot_be_read_names_where_for_the_spec_typed(w: CloudWorld) -> None:
+    """``where`` with no spec named reads ``prove.toml``, which is not there: it would neither look
+    at the account again nor close the line once the file is mended."""
+    w.spec = w.root / "old.toml"
+    _leave_stopping(w)
+    w.script_cluster()
+    ledger = w.root / "ledger.jsonl"
+    _spoil(ledger, "cut-short")
+    swept = w.sweep()
+    said = "mend it, then run poisson-prove where --spec old.toml"
+    assert swept.code == 1 and swept.errors[0].endswith(said), swept
+    typed = shlex.split(swept.errors[0].rsplit("then run ", 1)[1])
+    again = w.run(*typed[1:])
+    assert again.code == 3 and again.errors[0].endswith(said), again
+    _mend(ledger, "cut-short")
+    assert w.run(*typed[1:]).code == 0
 
 
 def _killed_with_a_node_up(w: CloudWorld) -> tuple[str, float]:

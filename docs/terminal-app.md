@@ -131,7 +131,9 @@ Prove cannot use is refused on the message line and asked again.
 
 The table is written into `prove.toml` by the same code
 [`poisson-prove where`](commands/where.md) uses, and the page then shows the spec as it now is.
-With no `prove.toml` in the folder the page says this machine and writes nothing. The page does
+With no `prove.toml` in the folder the page says this machine and writes nothing. When the file is
+not TOML or cannot be read, the message line says what is wrong with it, as `poisson-prove where`
+does, and an answer leaves the file as it is. The page does
 not stop a cluster an earlier sweep left: `poisson-prove where` and the next cloud sweep do. When
 the spend ledger cannot be read the app only says so, and `poisson-prove where` is what stops the
 nodes.
@@ -166,7 +168,9 @@ An app started with SIGHUP ignored (`nohup`) is not stopped by a closed terminal
 A sweep that stops or fails by itself after work started, wherever it runs, ends on the sweep
 screen with the command's lines: `stopped` or `failed` with the rollouts kept, the `cluster` line on
 a cloud account, the `next:` command that resumes the run, and the error. A cloud sweep that reaches
-`stop_cost` ends this way. The app stays open, and `y` copies the command.
+`stop_cost` ends this way, and so does a target that calls `sys.exit` or an unexpected failure. The
+app stays open, and `y` copies the command. When importing the target ends in `sys.exit`, the plan
+is refused on the screen instead. The commands the app shows carry the `--store` it was opened with.
 
 ## The keys
 

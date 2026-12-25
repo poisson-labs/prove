@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
@@ -138,7 +139,9 @@ def test_the_default_opens_on_the_verdict_and_ends_on_next(name: str, reading_wo
     lines = result.out.splitlines()
     assert lines[0] == f"{document['verdict']}  {document['sentence']}", lines[0]
     nexts = [line for line in lines if line.startswith("  next: ")]
-    assert nexts == [f"  next: {command}" for command in document["next"]], nexts
+    # The printed line names the store that was typed; the document's names none.
+    typed = shlex.join(["--store", str(reading_world[name])])
+    assert nexts == [f"  next: {command} {typed}" for command in document["next"]], nexts
     assert lines[-len(nexts):] == nexts, lines[-4:]
 
 

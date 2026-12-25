@@ -13,7 +13,8 @@ tests. Written by the builder, after the build; no mutation pass stands behind t
 - The sweep screen shows the cluster's lines while it starts and stops.
 - A sweep that stops or fails after work started (``core.Stopped``: the spend reached ``stop_cost``,
   an error Prove names) ends on the sweep screen with the command line's lines: the verdict, what
-  was kept, the ``cluster`` line, the command that resumes the run, and the error.
+  was kept, the ``cluster`` line, the command that resumes the run, and the error. So does one that
+  ends in a way nobody expected, or by a ``SystemExit``, which a thread drops without a word.
 """
 
 from __future__ import annotations
@@ -186,6 +187,39 @@ def test_a_spend_stop_in_the_app_says_what_the_command_line_says(w: CloudWorld) 
     assert run_["status"] == "partial" and w.ledger()[-1]["ended"] == "stopped", (run_, w.ledger())
     assert not (w.home / ".cache" / "poisson-prove" / "errors.log").exists(), "a stop is not a failure of Prove's"
     assert ended_clean(w) == [], timeline(w)
+
+
+@pytest.mark.parametrize("kind", [RuntimeError, SystemExit], ids=["unexpected", "sys.exit"])
+@pytest.mark.parametrize("kept", ["12 of 260 rollouts kept in run \"r\" (partial)", None], ids=["a-run-kept", "nothing-kept"])
+def test_a_cloud_sweep_that_ends_unexpectedly_is_over_on_its_screen(
+    w: CloudWorld, monkeypatch: pytest.MonkeyPatch, kind: type[BaseException], kept: str | None
+) -> None:
+    _cloud_spec(w)
+    resume = "poisson-prove sweep --resume"
+
+    def start(*_: Any, **__: Any) -> Any:
+        raised = kind("nobody expected this")
+        if kept is not None:
+            failure = core.Failure(kept, (resume,), {"run_id": "X-1"}, (("cluster", "1 × m7i.2xlarge up 40 s"),))
+            raised.sweep_failure = failure  # type: ignore[attr-defined]
+        raise raised
+
+    monkeypatch.setattr(core, "start", start)
+
+    async def scenario(s: Session) -> Any:
+        await _start(s)
+        end = await s.wait(_ended, 60, "the end")
+        assert not s.app.sweeping, end.text()
+        await s.press("escape")
+        await s.wait_title("home")
+        await leave(s)
+        return end
+
+    rc, end = in_app(w, scenario)
+    text = " ".join(end.text().split())
+    assert rc == 0 and says(text, "error: an unexpected failure inside poisson-prove"), end.text()
+    assert (f"failed {kept} cluster 1 × m7i.2xlarge up 40 s next {resume}" in text) == (kept is not None), end.text()
+    assert ('(run "X-1")' in text) == (kept is not None), end.text()
 
 
 @pytest.mark.parametrize("size", [(160, 44), (80, 24)], ids=["wide", "smallest"])

@@ -298,11 +298,11 @@ printf '\n[burla]\nhead_url = "http://127.0.0.1:5001"\n' >> old.toml
 ~~~console
 $ poisson-prove sweep old.toml --dry-run  # exits 1
 error: old.toml, line 25: [burla] is now [cloud]; rename the table, delete head_url, and add provider and region (Prove now starts the cluster on your cloud account and stops it after)
-  next: poisson-prove where cloud
+  next: poisson-prove where cloud --spec old.toml
 ~~~
 
-`poisson-prove where cloud` makes the move in place: it renames the table, keeps every key that
-carries over, deletes `head_url` (Prove runs the coordinator now) and adds `provider` and
+`poisson-prove where cloud --spec old.toml` makes the move in place: it renames the table, keeps
+every key that carries over, deletes `head_url` (Prove runs the coordinator now) and adds `provider` and
 `region`. [Its page](commands/where.md) shows it.
 
 ## The mistakes it refuses
@@ -326,5 +326,5 @@ The others, each in one line: a required key missing (`target_id`, `t_unit`, `re
 `[axes.<name>]` table; an axis without `type` or `values`, or with a type other than the two; an
 unknown key inside any table; a value of the wrong type or out of range (`replicates = 0`, a
 `[chaos]` `rate` of 2); a `[capture]` table without `max_observation_bytes`; a `target` that is not
-`module:function`, cannot be imported, or does not take `(cfg, seed)`; and a design too small to
-detect the change you accept, which names the replicates it needs.
+`module:function`, cannot be imported, or cannot be called with `(cfg, seed)`; and a design too small
+to detect the change you accept, which names the replicates it needs.
