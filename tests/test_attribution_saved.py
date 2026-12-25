@@ -1103,6 +1103,21 @@ def test_a_condition_outside_the_plan_moves_no_horizon(tmp_path: Path, longer: t
     assert read == (GateAnswer(moved=True, word="worse") if len(longer) == 2 else GateAnswer(moved=False, word="too small to tell"))
 
 
+def test_a_longer_condition_outside_the_plan_in_both_arms_lets_no_later_ending_count(tmp_path: Path) -> None:
+    """All-before's conversations could run for 10 steps and all-after's for 20, where 20 of 24 of
+    one condition end in the event on step 15: past the comparison's horizon of 10, so none counts.
+    A condition outside the plan that both arms ran for 20 steps leaves that horizon at 10."""
+    one, two = two_conditions()
+    plan = support.plan(["pricing"], scenario_names=[one, two])
+    answers = []
+    for name, outside in (("clean", []), ("outside", [([(condition("elsewhere"), ended(0))], LONGER)])):
+        store = Store(tmp_path / name)
+        before = write_arm_of_parts(store, 1, "all-before", (arm(0, 0), {"t": 1.0, "horizon": 10.0}), *outside)
+        after = write_arm_of_parts(store, 2, "all-after", (arm(20, 0), {"t": 15.0, "horizon": 20.0}), *outside)
+        answers.append(gate(store, plan=plan, all_before=before["run"], all_after=after["run"]))
+    assert answers == [GateAnswer(moved=False, word="too small to tell")] * 2
+
+
 def own_row_of(tmp_path: Path, name: str, reaches: list[str], arms: Mapping[str, tuple[Any, Any]]) -> dict[str, Any]:
     """The saved row of ``decoy``, which reaches ``reaches``, in the first condition. ``arms`` gives
     each arm's two conditions as ``(events, how they are written)``."""
@@ -1140,19 +1155,23 @@ def test_a_condition_a_candidate_does_not_reach_moves_no_horizon_of_its_rows(tmp
 
 
 @pytest.mark.parametrize(
-    ("first", "second", "counted", "counted_when_both_are_reached"),
-    [({"horizon": 10.0}, {"horizon": 20.0}, 6, 0), ({"horizon": 5.0}, {"horizon": 10.0}, 0, 6)],
-    ids=["longer where it is not reached", "shorter where it is reached"],
+    ("t", "first", "second", "counted", "counted_when_both_are_reached"),
+    [
+        (10.0, {"horizon": 10.0}, {"horizon": 20.0}, 6, 0),
+        (10.0, {"horizon": 5.0}, {"horizon": 10.0}, 0, 6),
+        (7.0, {"horizon": 5.0}, {"horizon": 10.0}, 0, 6),
+    ],
+    ids=["longer where it is not reached", "shorter where it is reached", "shorter, and the events between the two"],
 )
 def test_the_naming_limit_is_cut_at_the_horizons_of_the_conditions_reached(
-    tmp_path: Path, first: Mapping[str, Any], second: Mapping[str, Any], counted: int, counted_when_both_are_reached: int
+    tmp_path: Path, t: float, first: Mapping[str, Any], second: Mapping[str, Any], counted: int, counted_when_both_are_reached: int
 ) -> None:
-    """All-before ends six conversations of the first condition in the event on the last of their
-    10 steps. The arm with every change gave the two conditions budgets of their own. The naming
+    """All-before ends six conversations of the first condition in the event on step ``t`` of their
+    10. The arm with every change gave the two conditions budgets of their own. The naming
     limit of ``decoy``, which reaches the first condition alone, counts all-before's events by the
     shortest of the three arms' budgets there, not by the longest that arm gave anywhere."""
     one, two = two_conditions()
-    earlier = ((6, AT_THE_END), (0, {}))
+    earlier = ((6, {"t": t, "horizon": 10.0}), (0, {}))
     arms = {"all-before": earlier, "all-after": ((24, first), (24, second)), "only-pricing": earlier, "only-decoy": earlier}
     row = own_row_of(tmp_path, "reaches-one", [one], arms)
     assert (row["naming_pairs"], row["naming_events_before"], row["events_before"]) == (24, counted, 6)

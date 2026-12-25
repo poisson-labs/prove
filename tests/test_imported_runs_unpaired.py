@@ -62,12 +62,13 @@ def _table(misses: dict[str, int], order: str = "sorted") -> list[tuple[str, str
 def _write(
     store: Store, run_id: str, rows: Sequence[tuple[str, str]], *, day: int,
     backend: str = "import:table", salt: str = "import", seed: int | None = 0, year: int = 2026,
+    target_id: str = "import/table",
 ) -> None:
     """``rows`` as one stored run: a condition's rows are numbered in the order given. ``seed`` is
     every row's seed, as an import writes it, or None for a seed of its own on each."""
     store.create_run(
         RunManifest(
-            run_id=run_id, target_id="import/table", t_unit="steps", run_salt=salt,
+            run_id=run_id, target_id=target_id, t_unit="steps", run_salt=salt,
             axis_types={"case": "categorical"}, backend=backend, environment={},
             created_at=f"{year}-12-{day:02d}T09:00:00Z",
         )
@@ -360,13 +361,15 @@ def test_a_sweep_paired_with_an_imported_run_is_refused_at_its_plan(agent: Path,
 def test_latest_finding_an_import_offers_the_last_sweep_that_can_be_paired(agent: Path) -> None:
     """The newest run is an import and an older one is a sweep of the same target: the first
     ``next:`` names that sweep, and the sweep it gives takes its salt. A sweep of another target,
-    newer than both, is not offered, and naming the import by its own name offers no other run."""
+    newer than both, is not offered, nor is an import of the same target, and naming the import by its
+    own name offers no other run."""
     assert _here("sweep", "--yes", "--name", "baseline")[0] == 0
     (baseline,) = _stored(agent) - {"table"}
     (agent / "other.toml").write_text(SPEC.format(target_id="another"), encoding="utf-8")
     assert _here("sweep", "other.toml", "--yes", "--name", "elsewhere")[0] == 0
     store = Store(agent / "prove-runs")
-    _write(store, "newest", _table(BEFORE), day=1, year=2099)
+    for day, run in enumerate(("older", "newest"), start=1):
+        _write(store, run, _table(BEFORE), day=day, year=2099, target_id="agent")
     before = _stored(agent)
     code, _, err = _here("sweep", "--pair-with", "latest", "--yes")
     assert code == 1 and 'run "newest" was imported' in err, err
