@@ -215,7 +215,8 @@ UNVERIFIED: tuple[tuple[str, str, str | None], ...] = (
         "seed_identity_match is true when both manifests carry the same run_salt and every row "
         "this comparison matched stores the same seed in both arms at the same (config_hash, "
         "replicate_index). It compares the seeds that were stored, not what the target did with "
-        "them.",
+        "them. It is false when either run was imported from another tool: an imported run holds "
+        "no seeds.",
         None,
     ),
 )

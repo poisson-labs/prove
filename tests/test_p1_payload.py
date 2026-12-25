@@ -101,7 +101,8 @@ UNVERIFIED_IDS = ("outcome_labels", "status_basis", "created_at_meaning", "seed_
 SEED_IDENTITY_BASIS = (
     "seed_identity_match is true when both manifests carry the same run_salt and every row this "
     "comparison matched stores the same seed in both arms at the same (config_hash, replicate_index). "
-    "It compares the seeds that were stored, not what the target did with them."
+    "It compares the seeds that were stored, not what the target did with them. "
+    "It is false when either run was imported from another tool: an imported run holds no seeds."
 )
 #: Y3. The pairing refusal table: the manifest and salt sentences, then the three seed-level ones.
 REFUSAL_MANIFESTS = "mcnemar_bh needs both manifests to establish pairing"

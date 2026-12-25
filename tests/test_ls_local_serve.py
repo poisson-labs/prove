@@ -1399,9 +1399,11 @@ def assert_lattice_region(p: Pair, heading: str) -> None:
 
 def assert_not_verified(p: Pair) -> None:
     """The Not verified region on every pair: the four entries the 0.0.1 store's recorded payload
-    carries, in its order, each its id, its statement and the tail its ``blocked_by`` reads as."""
+    carries, in its order, each its id, its statement and the tail its ``blocked_by`` reads as. The
+    seed statement has gained one sentence since that recording, for runs imported from another tool."""
     recorded = json.loads(RECORDED_SERVE.read_text(encoding="utf-8"))["unverified"]
     assert [e["id"] for e in recorded] == ["outcome_labels", "status_basis", "created_at_meaning", "seed_identity_basis"]
+    recorded[3]["statement"] += " It is false when either run was imported from another tool: an imported run holds no seeds."
     assert p.structure["unverified"] == recorded, p.name
     expected = ["<ul>", *(
         f"<li><strong>{html_mod.escape(e['id'])}</strong> {html_mod.escape(e['statement'] + TAIL_OF[e['blocked_by']])}</li>"

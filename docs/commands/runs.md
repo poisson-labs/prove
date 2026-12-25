@@ -43,8 +43,8 @@ examples:
 
 - `--json` prints the list as one JSON document, `poisson-prove.runs/1`, each run with its
   `run_id`, `run_name`, status and counts, and its `note` when it has one. The keys a tool may rely on are in [What stays the same](../stability.md).
-  From 0.6.0 each run also has its `run_salt` (two runs with one salt give the same seed to the
-  same condition and replicate), its `target` (the rollout it called, as `module:function`, or
+  From 0.6.0 each run also has its `run_salt` (two sweeps with one salt give the same seed to the
+  same condition and replicate; an imported run holds no seeds, whatever its salt), its `target` (the rollout it called, as `module:function`, or
   null when it recorded none), its `tally` (the six counts of its rows: `rows`,
   `with_outcome`, `no_outcome`, `timed_out`, `infra`, `other`) and its `outcomes`: how many
   stored conversations ended in each outcome (`by_name`, the declared outcomes first, a count of

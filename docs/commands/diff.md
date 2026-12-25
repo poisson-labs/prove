@@ -102,7 +102,9 @@ examples:
 - `--method` is the test each condition gets. `mcnemar_bh` pairs the runs' episodes on their shared
   seeds, and is the default for runs paired at sweep time; `fisher_bh` treats the runs as two
   separate samples, the default otherwise; `logrank_bh` compares the time to the event. Naming
-  `fisher_bh` on paired runs works and prints a `note:` saying the pairing is unused. Under
+  `fisher_bh` on paired runs works and prints a `note:` saying the pairing is unused. A run
+  imported from another tool holds no seeds, so it is always compared as a separate sample, and
+  `mcnemar_bh` on it is refused ([Pairing](../concepts/pairing.md#seeds-and-the-run-salt)). Under
   `logrank_bh`, a condition whose two runs differ much in size carries a `log-rank level` line:
   [What the statistics claim](../concepts/what-the-statistics-claim.md).
 - `--q Q` is the false discovery rate the flags are held to, 0.05 by default; the verdict word
@@ -134,8 +136,8 @@ examples:
   are `n_pairs` (the items with both sides), `n_changed` (those of them whose two outcomes
   differ), `n_only_a` and `n_only_b` (the items with one side). The listed `outcome` and `t` are
   as stored; a `t` above the document's `horizon` is a conversation the test counted as not
-  having ended in the event. When the two runs do not share their seeds there are no pairs by
-  seed and `conversations` is null. The list is as large as the design: about 480 KB of the
+  having ended in the event. When the two runs do not share their seeds, or either was imported
+  from another tool, there are no pairs by seed and `conversations` is null. The list is as large as the design: about 480 KB of the
   document for the quickstart's 1,746 conversations, about 14 MB for 100 conditions at 500
   replicates, so ask for it only when the rows are wanted. It is printed and never saved: with
   `--save` the saved comparison is the one `--save` alone saves. Without `--json` the option is a

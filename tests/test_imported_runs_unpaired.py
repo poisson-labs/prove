@@ -1,0 +1,273 @@
+"""Two runs read in from another tool's results are two separate samples.
+
+An import writes every run with one salt and the seed 0 on every row, and numbers a condition's
+rows in the order its file lists them. Read as a pair, row 7 of one file was the twin of row 7 of
+the other, so the same results in another order gave another verdict. A run whose backend starts
+with ``import:`` holds no seeds, so it is never half of a pair: the default test takes the two runs
+as separate samples, and the paired test on them is refused with the reason.
+
+Nothing else changes. Two runs written on one salt by anything that is not an import, through
+``Store`` or by a sweep, are still paired.
+
+The worked case is two tables of 800 results over four cases, 40 misses of 200 in each case before
+and 66 of 200 in one case after. The rows of the second table come in three orders.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import warnings
+from collections.abc import Sequence
+from io import StringIO
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import poisson_prove.cli as cli
+from pf6_support import drive
+from poisson_prove import core
+from poisson_prove.diff import NotPairable, UnpairedAnalysis, diff, multi_diff
+from poisson_prove.episode import Episode
+from poisson_prove.store import EpisodeRecord, RunManifest, Store
+from poisson_prove.survival import censor
+
+CASES = ("a", "b", "c", "d")
+ROWS = 200
+BEFORE = {case: 40 for case in CASES}
+AFTER = {**BEFORE, "a": 66}
+ORDERS = ("sorted", "shuffled", "reversed")
+PAIRED_WORDS = "paired test on shared seeds"
+
+
+def _table(misses: dict[str, int], order: str = "sorted") -> list[tuple[str, str]]:
+    """The rows of one results table, a case and its outcome each, in ``order``."""
+    rows = [(c, "missed" if i < misses[c] else "met") for c in CASES for i in range(ROWS)]
+    if order == "shuffled":
+        random.Random(3).shuffle(rows)
+    elif order == "reversed":
+        rows.reverse()
+    return rows
+
+
+def _write(
+    store: Store, run_id: str, rows: Sequence[tuple[str, str]], *, day: int,
+    backend: str = "import:table", salt: str = "import", seed: int | None = 0,
+) -> None:
+    """``rows`` as one stored run: a condition's rows are numbered in the order given. ``seed`` is
+    every row's seed, as an import writes it, or None for a seed of its own on each."""
+    store.create_run(
+        RunManifest(
+            run_id=run_id, target_id="import/table", t_unit="steps", run_salt=salt,
+            axis_types={"case": "categorical"}, backend=backend, environment={},
+            created_at=f"2026-12-{day:02d}T09:00:00Z",
+        )
+    )
+    seen = dict.fromkeys(CASES, 0)
+    records = []
+    for case, outcome in rows:
+        k, seen[case] = seen[case], seen[case] + 1
+        records.append(
+            EpisodeRecord.from_episode(
+                Episode(outcome=outcome, t=1.0, horizon=1.0), run_id=run_id, config={"case": case},
+                seed=1000 * CASES.index(case) + k if seed is None else seed,
+                replicate_index=k, wall_time=0.0,
+            )
+        )
+    store.append(run_id, records)
+    store.mark_complete(run_id)
+
+
+@pytest.fixture(scope="module")
+def imported(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The table before and the table after in its three orders, each an imported run."""
+    root = tmp_path_factory.mktemp("imported") / "store"
+    store = Store(root)
+    _write(store, "before", _table(BEFORE), day=1)
+    for day, order in enumerate(ORDERS, start=2):
+        _write(store, order, _table(AFTER, order), day=day)
+    return root
+
+
+def _run(root: Path, *argv: str) -> tuple[int, str, str]:
+    out, err = StringIO(), StringIO()
+    with warnings.catch_warnings():
+        warnings.simplefilter("always")
+        code = cli.main(["--store", str(root), *argv], stdout=out, stderr=err, stdin=StringIO())
+    return code, out.getvalue(), err.getvalue()
+
+
+def _arms(root: Path, a: str, b: str) -> tuple[Any, Any, RunManifest, RunManifest]:
+    store = Store(root)
+    return store.read(a), store.read(b), store.manifest(a), store.manifest(b)
+
+
+# ---------- the order of the rows ----------
+
+
+def test_check_gives_one_answer_whatever_order_the_imported_rows_are_in(imported: Path) -> None:
+    codes = {o: _run(imported, "check", "before", o, "--event", "missed", "--fail-on", "higher")[0] for o in ORDERS}
+    assert codes == dict.fromkeys(ORDERS, 4), codes
+
+
+@pytest.mark.parametrize("argv", [["diff"], ["serve", "--x", "case"]], ids=["diff", "serve"])
+def test_the_whole_comparison_is_the_same_in_every_order(argv: list[str], imported: Path) -> None:
+    """Every number of every condition, not only the verdict: no number is read off the rows'
+    order."""
+    documents = []
+    for order in ORDERS:
+        code, out, err = _run(imported, argv[0], "before", order, "--event", "missed", "--json", *argv[1:])
+        assert code == 0, err
+        payload = json.loads(out)
+        payload = payload.get("diff", payload)
+        documents.append({key: payload[key] for key in ("method", "seed_identity_match", "unpaired_analysis", "n_tests")})
+    assert documents == [{"method": "fisher_bh", "seed_identity_match": False, "unpaired_analysis": False, "n_tests": 4}] * 3
+    results = []
+    for order in ORDERS:
+        a, b, ma, mb = _arms(imported, "before", order)
+        results.append(multi_diff(a, b, events=["missed"], method=None, manifest_a=ma, manifest_b=mb))
+    first = results[0]
+    for other in results[1:]:
+        assert other.comparison_verdict() == first.comparison_verdict() == "higher"
+        assert other.by_event["missed"].cells.to_dict("records") == first.by_event["missed"].cells.to_dict("records")
+
+
+# ---------- the test that runs, and what is said about it ----------
+
+
+def test_the_default_test_takes_two_imported_runs_as_separate_samples_and_no_line_says_seeds(imported: Path) -> None:
+    for argv in (["diff"], ["check", "--fail-on", "higher"]):
+        _, out, err = _run(imported, argv[0], "before", "sorted", "--event", "missed", *argv[1:])
+        assert out.splitlines()[0].endswith("(two separate samples)"), out
+        assert "two separate samples (Fisher), the default for runs not paired at sweep time" in out
+        assert "seeds" not in out + err and "note:" not in err, out + err
+
+
+@pytest.mark.parametrize("method", ["fisher_bh", "logrank_bh"])
+def test_naming_a_test_for_separate_samples_warns_of_no_shared_seeds(method: str, imported: Path) -> None:
+    a, b, ma, mb = _arms(imported, "before", "sorted")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UnpairedAnalysis)
+        many = multi_diff(a, b, events=["missed"], method=method, manifest_a=ma, manifest_b=mb)  # type: ignore[arg-type]
+        one = diff(censor(a, "missed"), censor(b, "missed"), event="missed", method=method, manifest_a=ma, manifest_b=mb)  # type: ignore[arg-type]
+    for result in (many, one):
+        assert (result.seed_identity_match, result.unpaired_analysis) == (False, False)
+
+
+def test_report_and_serve_say_two_separate_samples_and_never_shared_seeds(imported: Path, tmp_path: Path) -> None:
+    code, _, err = _run(imported, "report", "before", "sorted", "--event", "missed", "--x", "case", "--out", str(tmp_path / "out"))
+    assert code == 0, err
+    for name in ("report.md", "receipt.html"):
+        text = (tmp_path / "out" / name).read_text(encoding="utf-8")
+        assert "mcnemar" not in text.lower() and "share their seeds" not in text, name
+    code, out, err = _run(imported, "serve", "before", "sorted", "--event", "missed", "--x", "case", "--json")
+    assert code == 0 and "note:" not in err, err
+    assert json.loads(out)["summary"]["pairing"]["line"] is None
+
+
+def test_the_conversations_block_makes_no_pairs_of_imported_rows(imported: Path) -> None:
+    code, out, err = _run(imported, "diff", "before", "sorted", "--event", "missed", "--json", "--conversations")
+    assert code == 0, err
+    document = json.loads(out)
+    assert "conversations" in document and document["conversations"] is None
+
+
+# ---------- the paired test asked for by name ----------
+
+
+@pytest.mark.parametrize("argv", [
+    ["diff"], ["check", "--fail-on", "higher"], ["serve", "--x", "case", "--json"], ["report", "--x", "case"],
+])
+def test_the_paired_test_on_imported_runs_is_refused_with_the_reason(argv: list[str], imported: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    code, out, err = _run(imported, argv[0], "before", "sorted", "--event", "missed", "--method", "mcnemar_bh", *argv[1:])
+    assert code == 1, (out, err)
+    said = err if err else out
+    assert "before (import:table) and sorted (import:table)" in said, said
+    assert "holds no seeds" in said and "the order its file lists them" in said, said
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_both_entry_points_refuse_the_paired_test_on_imported_runs(imported: Path) -> None:
+    a, b, ma, mb = _arms(imported, "before", "sorted")
+    with pytest.raises(NotPairable, match="holds no seeds"):
+        multi_diff(a, b, events=["missed"], method="mcnemar_bh", manifest_a=ma, manifest_b=mb)
+    with pytest.raises(NotPairable, match="holds no seeds"):
+        diff(censor(a, "missed"), censor(b, "missed"), event="missed", method="mcnemar_bh", manifest_a=ma, manifest_b=mb)
+
+
+# ---------- an imported run beside one that is not ----------
+
+
+@pytest.mark.parametrize("salt", ["9f4a1c62d08e5b37", "import"], ids=["its own salt", "the imports' salt"])
+def test_an_imported_run_against_a_run_of_this_store_is_two_samples(salt: str, tmp_path: Path) -> None:
+    """Whichever of the two is imported, and even when the other took the imports' salt, as a sweep
+    asked to pair with an imported run does. The refusal names the imported run alone."""
+    store = Store(tmp_path)
+    _write(store, "old", _table(BEFORE), day=1)
+    _write(store, "swept", _table(AFTER), day=2, backend="local", salt=salt)
+    for one, two in (("old", "swept"), ("swept", "old")):
+        a, b, ma, mb = _arms(tmp_path, one, two)
+        result = multi_diff(a, b, events=["missed"], method=None, manifest_a=ma, manifest_b=mb)
+        assert (result.method, result.seed_identity_match, result.unpaired_analysis) == ("fisher_bh", False, False)
+        with pytest.raises(NotPairable) as refused:
+            multi_diff(a, b, events=["missed"], method="mcnemar_bh", manifest_a=ma, manifest_b=mb)
+        if salt == "import":
+            assert "old (import:table)" in str(refused.value) and "swept" not in str(refused.value)
+        else:
+            assert "needs matching run_salt" in str(refused.value)
+
+
+@pytest.mark.parametrize("backend", ["local", "poisson-tasks", "import", "imported", "my-import:table"])
+def test_runs_written_on_one_salt_by_anything_but_an_import_are_still_paired(backend: str, tmp_path: Path) -> None:
+    """A tool that writes two runs of the same jobs through ``Store`` on one salt and the same seeds
+    pairs them on purpose. Only a backend that starts with ``import:`` is an import."""
+    store = Store(tmp_path)
+    _write(store, "one", _table(BEFORE), day=1, backend=backend, salt="jobs", seed=None)
+    _write(store, "two", _table(AFTER), day=2, backend=backend, salt="jobs", seed=None)
+    a, b, ma, mb = _arms(tmp_path, "one", "two")
+    result = multi_diff(a, b, events=["missed"], method=None, manifest_a=ma, manifest_b=mb)
+    assert (result.method, result.seed_identity_match) == ("mcnemar_bh", True)
+    _, out, _ = _run(tmp_path, "diff", "one", "two", "--event", "missed")
+    assert out.splitlines()[0].endswith(f"({PAIRED_WORDS})"), out
+    assert core.view(core.open_store(str(tmp_path)), "runs/two.html").document["paired_with"] == "one"
+
+
+# ---------- the dashboard and the terminal app ----------
+
+
+def test_the_dashboard_pairs_no_imported_run_with_another(imported: Path) -> None:
+    opened = core.open_store(str(imported))
+    for run in ("before", *ORDERS):
+        document = core.view(opened, f"runs/{run}.html").document
+        assert document["paired_with"] is None and "paired_with_name" not in document, run
+    assert core.view(opened, "home").document["latest_run"]["paired_with"] is None
+
+
+def test_a_run_is_paired_with_the_newest_run_on_its_salt_that_is_not_an_import(tmp_path: Path) -> None:
+    store = Store(tmp_path)
+    _write(store, "swept", _table(BEFORE), day=1, backend="local")
+    _write(store, "read-in", _table(BEFORE), day=2)
+    _write(store, "again", _table(AFTER), day=3, backend="local")
+    opened = core.open_store(str(tmp_path))
+    assert core.view(opened, "runs/again.html").document["paired_with"] == "swept"
+
+
+@pytest.mark.parametrize("backend, says", [
+    ("import:table", "no: an imported run holds no seeds"),
+    ("local", "yes: the two runs share their seeds"),
+])
+def test_the_terminal_apps_compare_screen_says_whether_the_two_runs_pair(backend: str, says: str, tmp_path: Path) -> None:
+    store = Store(tmp_path / "store")
+    _write(store, "one", _table(BEFORE), day=1, backend=backend)
+    _write(store, "two", _table(AFTER), day=2, backend=backend)
+
+    async def scenario(s: Any) -> str:
+        await s.press("c")
+        text = (await s.wait_title("compare")).text()
+        await s.press("q")
+        return str(text)
+
+    _, text = drive(scenario, cwd=tmp_path, store="store", size=(120, 40))
+    assert says in text, text

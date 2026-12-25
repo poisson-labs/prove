@@ -55,6 +55,12 @@ class NamesError(Exception):
         self.nexts = list(nexts)
 
 
+def imported(backend: str) -> bool:
+    """Whether a run's ``backend`` says it was read in from another tool's results
+    (``import:TOOL``)."""
+    return backend.startswith(IMPORTED)
+
+
 # ---------- a name alone ----------
 
 
@@ -264,7 +270,7 @@ class Named:
 
     @property
     def imported(self) -> bool:
-        return self.backend.startswith(IMPORTED)
+        return imported(self.backend)
 
     @property
     def complete(self) -> bool:

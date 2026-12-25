@@ -19,6 +19,13 @@ Both runs record the salt in their manifests, and that record is what pairs them
 infers pairing from timing or names. `[declare]` and `[chaos]` tables are not part of what makes a
 sweep the same sweep, so a run with a fault or a declaration still pairs with one without.
 
+A run read in from another tool's results (`poisson-trace import`; its backend starts with
+`import:`) holds no seeds. Its rows are numbered in the order its file lists them, so row 7 of one
+file has nothing in common with row 7 of the other. An imported run is therefore never half of a
+pair, whatever salt its manifest carries, and the order of its rows changes no verdict. A tool of
+your own that writes two runs of the same jobs through Prove's
+[`Store`](../python.md#poisson_provestore), on one salt and with the same seeds, still pairs them.
+
 ## Why the paired test is stronger
 
 Fisher's test compares the two runs' rates as if they were two separate samples, so the noise of
@@ -33,8 +40,8 @@ same limit as an unpaired one, and the gain shows only in what gets flagged.
 
 ## When Prove pairs by default
 
-`diff`, `check`, `report` and `serve` use the paired test when the two runs share a salt, and
-Fisher's otherwise; the `method` line says which and why:
+`diff`, `check`, `report` and `serve` use the paired test when the two runs share a salt and
+neither was imported, and Fisher's otherwise; the `method` line says which and why:
 
 <!-- docs-check: setup quickstart -->
 
@@ -57,7 +64,8 @@ safer  violated: … safer, … worse (two separate samples)
 …
 ```
 
-The paired test on runs that do not share a salt is refused: there are no twins to compare.
+The paired test on runs that do not share a salt, or on an imported run, is refused: there are no
+twins to compare.
 
 `poisson-prove diff --json --conversations` shows the pairs the paired test read: every
 conversation, matched by seed, with how it ended in each run.
