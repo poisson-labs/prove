@@ -49,6 +49,7 @@ import dataclasses
 import json
 import math
 import re
+import shlex
 import shutil
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -612,6 +613,14 @@ def text_before(name: str) -> str:
     return (FIXTURES / "text" / f"{name}.txt").read_text(encoding="utf-8")
 
 
+def on_store(text: str, store: Path) -> str:
+    """``diff``'s text with the ``--store`` it was typed with at the end of its last line, the one
+    ``next:``. The build that printed the committed texts left it out."""
+    *_, last = text.splitlines()
+    assert last.startswith("  next: ") and text.endswith(f"{last}\n") and "--store" not in text, text
+    return f"{text[:-1]} {shlex.join(['--store', str(store)])}\n"
+
+
 def test_lc11_the_committed_documents_are_the_set_and_were_printed_before_the_caveat() -> None:
     """LC.11's files: one document per comparison of the set and one under ``--methods all``, none
     of which holds either key; the set has 50 against 10 where the row counts as a rise and where
@@ -706,10 +715,12 @@ def test_lc14_on_the_quickstart_pair_every_note_is_null_and_the_count_is_0(quick
                                        ("quickstart-check", ("check", "--event", "violated"))])
 def test_lc14_the_quickstarts_text_is_what_it_was(name: str, argv: tuple[str, ...], quickstart: Path) -> None:
     """LC.14: the text of ``diff``, ``diff --full`` and ``check --event violated`` on the
-    quickstart pair is what the build before printed, byte for byte."""
+    quickstart pair is what the build before printed, byte for byte, but for the store that
+    ``diff``'s ``next:`` line now names."""
     ran = prove(quickstart, *argv)
     assert ran.code == 0, ran.err
-    assert ran.out == text_before(name)
+    before = text_before(name)
+    assert ran.out == (on_store(before, quickstart) if argv[0] == "diff" else before)
 
 
 # ---------- LC.25: a result built by hand ----------
@@ -859,14 +870,15 @@ def without_the_line(text: str) -> str:
 def test_lc18_the_rows_of_the_tables_are_what_they_were(name: str, world_name: str, method: str, world: Path) -> None:
     """LC.18: on a comparison that carries the caveat, the plain table and each ``--full`` table are
     what the build before printed, line for line: no mark on a row and no line between rows. The
-    rest of the text is what it was too, but for the one ``log-rank level`` line."""
+    rest of the text is what it was too, but for the one ``log-rank level`` line and the store that
+    ``diff``'s ``next:`` line now names."""
     store = lc.store_of(world, world_name, method)
     for suffix, more in (("diff", ()), ("diff-full", ("--full",))):
         ran = prove(store, *lc.diff_argv(world_name, method), *more)
         before = text_before(f"{name}-{suffix}")
         assert ran.code == 0 and table_lines(before), ran.err
         assert table_lines(ran.out) == table_lines(before)
-        assert without_the_line(ran.out) == before
+        assert without_the_line(ran.out) == on_store(before, store)
     ran = prove(store, *lc.check_argv(world_name, method, "any"))
     assert without_the_line(ran.out) == text_before(f"{name}-check")
 

@@ -16,6 +16,7 @@ client is never loaded into the test process, where a later test would find it.
 
 from __future__ import annotations
 
+import os
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
@@ -201,6 +202,25 @@ def test_a_spec_that_cannot_be_read_is_refused_in_the_sweeps_words(
     assert "unexpected failure" not in done.err and done.nexts == [], done
     assert spec.read_bytes() == held
     assert not (w.home / ".cache" / "poisson-prove" / "errors.log").exists()
+
+
+@pytest.mark.parametrize("words", [(), ("local",)], ids=["bare", "local"])
+def test_a_spec_that_cannot_be_read_because_of_its_mode_is_refused_the_same_way(
+    w: CloudWorld, words: tuple[str, ...]
+) -> None:
+    spec = w.root / "prove.toml"
+    spec.write_text(HEAD, encoding="utf-8")
+    spec.chmod(0)
+    try:
+        if os.access(spec, os.R_OK):
+            pytest.skip("the file can be read although its mode forbids it (as root can)")
+        swept = w.run("sweep", "prove.toml", "--dry-run")
+        done = w.run("where", *words)
+    finally:
+        spec.chmod(0o644)
+    assert swept.code == done.code == 1 and done.out == "", (swept, done)
+    assert done.errors == swept.errors and "prove.toml" in done.errors[0], (swept, done)
+    assert "unexpected failure" not in done.err and done.nexts == [], done
 
 
 # ---------- the check itself ----------

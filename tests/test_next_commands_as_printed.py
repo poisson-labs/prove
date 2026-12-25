@@ -296,7 +296,7 @@ def test_diffs_next_report_reads_the_store_diff_read(here: Path) -> None:
     compared = prove(here, "diff", "--store", "s", "--event", "bad")
     assert compared.code == 0, compared
     command = only(compared)
-    assert shlex.split(command)[-2:] == ["--store", "s"], command
+    assert shlex.split(command)[-2:] == ["--store", "s"] and command.count("--store") == 1, command
     document = prove(here, "diff", "--store=s", "--event", "bad", "--json")
     assert json.loads(document.out)["next"] == [command.removesuffix(" --store s")], document
     reported = follow(here, command, "--event", "bad", "--out", "out")
@@ -308,7 +308,7 @@ def test_a_saved_comparison_names_no_store_as_it_is_read_from_any_folder(here: P
     shown = prove(here, "diff", "--save", "--store", "s", "--event", "bad")
     files = (here / "s").rglob("comparison.json")
     saved = [json.loads(path.read_text(encoding="utf-8"))["next"] for path in files]
-    assert only(shown).endswith(" --store s"), shown
+    assert only(shown).endswith(" --store s") and only(shown).count("--store") == 1, shown
     assert saved == [[only(shown).removesuffix(" --store s")]], (saved, shown)
 
 
