@@ -52,7 +52,7 @@ from poisson_prove._compat import (
     retired_store_variable_note,
     version_as_recorded,
 )
-from poisson_prove._names import Index, NamesError, note_unfit, started, unfit
+from poisson_prove._names import Index, NamesError, note_unfit, reserved, started, unfit
 from poisson_prove._names import index as names_index
 from poisson_prove._resolve import resolve as _resolve_import
 from poisson_prove._resolve import split_import_path
@@ -93,6 +93,7 @@ from poisson_prove.diff import (
     declared_events,
     infer_events,
     multi_diff,
+    one_salt,
     outcomes_left_out,
 )
 from poisson_prove.executor import (
@@ -3167,9 +3168,14 @@ def _planned(
     except ExecutorError as exc:
         # What the executor's plan refuses is about the run named: one it cannot resume, or
         # cannot pair with.
-        raise _reason.tagged(
-            refusal(_with_names(_look.plain_words(str(exc)), idx)), _reason.of(exc) or "run"
-        ) from exc
+        message, nexts = _with_names(_look.plain_words(str(exc)), idx), []
+        partner = None if pair_with is None else idx.by_id(pair_with)
+        if partner is not None and partner.imported:
+            word = str(o["pair_with"]).strip()
+            if reserved(word):
+                message = f"--pair-with {word}: {message}"
+            nexts = _pair_instead(st, idx, spec, typed, word)
+        raise _reason.tagged(refusal(message, nexts), _reason.of(exc) or "run") from exc
     p = dataclasses.replace(
         p, name=name, note=note, produced_by=_produced_by(spec_path, target, backend, origin)
     )
@@ -3859,8 +3865,28 @@ def _carried(o: Mapping[str, Any], typed_target: str | None) -> tuple[list[str],
     return spec, [*options, *_typed_store(o)]
 
 
+def _pair_instead(
+    st: Store, idx: Index, spec: SweepSpec, typed: Sequence[str], word: str
+) -> list[str]:
+    """The sweeps to type in place of one paired with an imported run. ``latest`` and the other
+    words that count may have been meant for the last sweep, so the newest complete run of the same
+    target that was not imported comes first, where there is one; then the sweep paired with
+    nothing."""
+    alone = join([COMMAND, *drop_option(typed, "--pair-with")])
+    if not reserved(word):
+        return [alone]
+    for run in idx.complete:
+        if run.imported or run.target_id != spec.target_id:
+            continue
+        if st.manifest(run.run_id).t_unit == spec.t_unit:
+            pair = set_option(typed, "--pair-with", idx.word_for(run.run_id))
+            return [join([COMMAND, *pair]), alone]
+    return [alone]
+
+
 def _earlier_pair(st: Store, idx: Index, run_id: str) -> str | None:
-    """The run ``run_id`` shares its seeds with: the newest run made before it with its salt."""
+    """The run ``run_id`` shares its seeds with: the newest run made before it with its salt, and
+    never an imported one, which holds no seeds."""
     try:
         mine = st.manifest(run_id)
         earlier = []
@@ -3868,7 +3894,7 @@ def _earlier_pair(st: Store, idx: Index, run_id: str) -> str | None:
             if run.run_id == run_id:
                 continue
             other = st.manifest(run.run_id)
-            if other.run_salt == mine.run_salt and str(other.created_at) < str(mine.created_at):
+            if one_salt(other, mine) and str(other.created_at) < str(mine.created_at):
                 earlier.append((str(other.created_at), run.run_id))
     except StoreError:
         return None

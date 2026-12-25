@@ -33,6 +33,7 @@ from typing import Any
 from poisson_prove import __version__, _cost, _look, _reason, _stop, stats
 from poisson_prove import capture as capture_module
 from poisson_prove._limits import Design, design
+from poisson_prove._names import imported
 from poisson_prove.capture import CaptureSpec, CaptureStatus, Recorder, capture, install
 from poisson_prove.chaos import (
     ChaosError,
@@ -245,7 +246,8 @@ def plan(
 ) -> Plan:
     """Build the ordered list of (config, replicate, seed) pairs for a run.
 
-    pair_with=<run_id>: inherit that run's salt; t_unit must match.
+    pair_with=<run_id>: inherit that run's salt; t_unit must match, and the run cannot be one read
+    in from another tool's results: it holds no seeds, so no comparison would pair the two.
     resume=<run_id>: reuse that run's id + salt; pairs = store.missing(...). The spec may give
     more replicates than the run was asked for (the resume grows it) but not fewer.
     run_salt, pair_with, resume are mutually exclusive; none -> new salt.
@@ -300,6 +302,11 @@ def plan(
         resumed = True
     elif pair_with is not None:
         manifest = _manifest_or_raise(store, pair_with, PairMismatch)
+        if imported(manifest.backend):
+            raise PairMismatch(
+                f"run {pair_with!r} was imported ({manifest.backend}) and holds no seeds, so no "
+                "sweep can be paired with it; a comparison with it takes two separate samples"
+            )
         if manifest.t_unit != spec.t_unit:
             raise PairMismatch(
                 f"run {pair_with!r} uses t_unit {manifest.t_unit!r}, spec uses {spec.t_unit!r}"

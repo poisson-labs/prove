@@ -9,6 +9,9 @@ as separate samples, and the paired test on them is refused with the reason.
 Nothing else changes. Two runs written on one salt by anything that is not an import, through
 ``Store`` or by a sweep, are still paired.
 
+A sweep asked to pair with an imported run is refused while it is planned, before a rollout runs:
+its plan would be sized as a pair that no comparison could then read as one.
+
 The worked case is two tables of 800 results over four cases, 40 misses of 200 in each case before
 and 66 of 200 in one case after. The rows of the second table come in three orders.
 """
@@ -17,6 +20,8 @@ from __future__ import annotations
 
 import json
 import random
+import shlex
+import sys
 import warnings
 from collections.abc import Sequence
 from io import StringIO
@@ -28,8 +33,11 @@ import pytest
 import poisson_prove.cli as cli
 from pf6_support import drive
 from poisson_prove import core
+from poisson_prove.core import _ops
 from poisson_prove.diff import NotPairable, UnpairedAnalysis, diff, multi_diff
 from poisson_prove.episode import Episode
+from poisson_prove.executor import PairMismatch, plan
+from poisson_prove.sampler import SweepSpec
 from poisson_prove.store import EpisodeRecord, RunManifest, Store
 from poisson_prove.survival import censor
 
@@ -53,7 +61,7 @@ def _table(misses: dict[str, int], order: str = "sorted") -> list[tuple[str, str
 
 def _write(
     store: Store, run_id: str, rows: Sequence[tuple[str, str]], *, day: int,
-    backend: str = "import:table", salt: str = "import", seed: int | None = 0,
+    backend: str = "import:table", salt: str = "import", seed: int | None = 0, year: int = 2026,
 ) -> None:
     """``rows`` as one stored run: a condition's rows are numbered in the order given. ``seed`` is
     every row's seed, as an import writes it, or None for a seed of its own on each."""
@@ -61,7 +69,7 @@ def _write(
         RunManifest(
             run_id=run_id, target_id="import/table", t_unit="steps", run_salt=salt,
             axis_types={"case": "categorical"}, backend=backend, environment={},
-            created_at=f"2026-12-{day:02d}T09:00:00Z",
+            created_at=f"{year}-12-{day:02d}T09:00:00Z",
         )
     )
     seen = dict.fromkeys(CASES, 0)
@@ -271,3 +279,133 @@ def test_the_terminal_apps_compare_screen_says_whether_the_two_runs_pair(backend
 
     _, text = drive(scenario, cwd=tmp_path, store="store", size=(120, 40))
     assert says in text, text
+
+
+# ---------- a sweep asked to pair with an imported run ----------
+
+SPEC = """target_id = "{target_id}"
+target = "pairs_with_no_import:rollout"
+t_unit = "steps"
+replicates = 200
+
+[axes.case]
+type = "categorical"
+values = ["a", "b"]
+
+[declare]
+failures = ["missed"]
+"""
+ROLLOUT = """from pathlib import Path
+
+from poisson_prove import Episode
+
+
+def rollout(cfg, seed):
+    Path("called").touch()
+    return Episode(outcome="missed" if seed % 5 == 0 else "met", t=1, horizon=1)
+"""
+
+
+@pytest.fixture
+def agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A folder with a spec, a rollout that leaves the file ``called`` when it runs, and a store
+    whose one run is an imported table."""
+    folder = tmp_path / "agent"
+    folder.mkdir()
+    (folder / "prove.toml").write_text(SPEC.format(target_id="agent"), encoding="utf-8")
+    (folder / "pairs_with_no_import.py").write_text(ROLLOUT, encoding="utf-8")
+    _write(Store(folder / "prove-runs"), "table", _table(BEFORE), day=1)
+    monkeypatch.chdir(folder)
+    # Each test's rollout is a file of its own folder, under one module name.
+    monkeypatch.delitem(sys.modules, "pairs_with_no_import", raising=False)
+    return folder
+
+
+def _here(*argv: str) -> tuple[int, str, str]:
+    out, err = StringIO(), StringIO()
+    code = cli.main(list(argv), stdout=out, stderr=err, stdin=StringIO())
+    return code, out.getvalue(), err.getvalue()
+
+
+def _nexts(err: str) -> list[list[str]]:
+    """Each ``next:`` command of a refusal, as the words a shell passes."""
+    return [shlex.split(line.split("next: ", 1)[1])[1:] for line in err.splitlines() if line.startswith("  next: ")]
+
+
+def _stored(folder: Path) -> set[str]:
+    return {p.parent.name for p in (folder / "prove-runs").glob("*/manifest.json")}
+
+
+@pytest.mark.parametrize("ask", [["--dry-run"], ["--yes"], ["--dry-run", "--json"]], ids=" ".join)
+@pytest.mark.parametrize("pair", [["--pair-with", "table"], ["--pair-with", "latest"], ["--pair-with=latest"]], ids=" ".join)
+def test_a_sweep_paired_with_an_imported_run_is_refused_at_its_plan(agent: Path, ask: list[str], pair: list[str]) -> None:
+    """Exit 1 for the dry run and the sweep alike, whether the run is named or is what ``latest``
+    finds: the refusal names the run and why, nothing is stored and no rollout is called. Its
+    ``next:`` is the sweep as typed, paired with nothing, and it runs."""
+    code, out, err = _here("sweep", *pair, *ask)
+    assert code == 1, (out, err)
+    assert 'run "table" was imported (import:table) and holds no seeds' in err
+    assert ("--pair-with latest: run" in err) == ("latest" in pair[-1])
+    assert _stored(agent) == {"table"} and not (agent / "called").exists()
+    if "--json" in ask:
+        document = json.loads(out)
+        assert (document["verdict"], document["reason"]) == ("refused", "run")
+        assert [shlex.split(line)[1:] for line in document["next"]] == [["sweep", *ask]]
+    assert _nexts(err) == [["sweep", *ask]]
+    code, out, err = _here(*_nexts(err)[0])
+    assert code == 0, (out, err)
+    assert (agent / "called").exists() == ("--yes" in ask)
+
+
+def test_latest_finding_an_import_offers_the_last_sweep_that_can_be_paired(agent: Path) -> None:
+    """The newest run is an import and an older one is a sweep of the same target: the first
+    ``next:`` names that sweep, and the sweep it gives takes its salt. A sweep of another target,
+    newer than both, is not offered, and naming the import by its own name offers no other run."""
+    assert _here("sweep", "--yes", "--name", "baseline")[0] == 0
+    (baseline,) = _stored(agent) - {"table"}
+    (agent / "other.toml").write_text(SPEC.format(target_id="another"), encoding="utf-8")
+    assert _here("sweep", "other.toml", "--yes", "--name", "elsewhere")[0] == 0
+    store = Store(agent / "prove-runs")
+    _write(store, "newest", _table(BEFORE), day=1, year=2099)
+    before = _stored(agent)
+    code, _, err = _here("sweep", "--pair-with", "latest", "--yes")
+    assert code == 1 and 'run "newest" was imported' in err, err
+    assert _nexts(err) == [["sweep", "--pair-with", "baseline", "--yes"], ["sweep", "--yes"]]
+    code, _, named = _here("sweep", "--pair-with", "newest", "--yes")
+    assert code == 1 and _nexts(named) == [["sweep", "--yes"]]
+    assert _stored(agent) == before
+    assert _here(*_nexts(err)[0])[0] == 0
+    (paired,) = _stored(agent) - before
+    assert store.manifest(paired).run_salt == store.manifest(baseline).run_salt
+
+
+def test_latest_offers_no_sweep_that_counts_time_in_another_unit(agent: Path) -> None:
+    """A sweep in another ``t_unit`` cannot be paired with either, so it is not the ``next:``."""
+    (agent / "seconds.toml").write_text(SPEC.format(target_id="agent").replace('"steps"', '"seconds"'), encoding="utf-8")
+    assert _here("sweep", "seconds.toml", "--yes")[0] == 0
+    _write(Store(agent / "prove-runs"), "newest", _table(BEFORE), day=1, year=2099)
+    code, _, err = _here("sweep", "--pair-with", "latest", "--dry-run")
+    assert code == 1 and _nexts(err) == [["sweep", "--dry-run"]], err
+
+
+def test_the_executors_own_plan_refuses_an_imported_partner_and_no_other(tmp_path: Path) -> None:
+    """The rule is the plan's, so a caller of ``executor.plan`` meets it too; a run written on the
+    same salt by anything but an import is still a partner."""
+    store = Store(tmp_path / "store")
+    _write(store, "table", _table(BEFORE), day=1)
+    _write(store, "own", _table(BEFORE), day=2, backend="local")
+    spec = SweepSpec.build([{"case": "a"}], target_id="agent", t_unit="steps", replicates=5)
+    with pytest.raises(PairMismatch, match="was imported"):
+        plan(spec, store, pair_with="table")
+    assert plan(spec, store, pair_with="own").run_salt == "import"
+
+
+def test_a_resumed_sweep_takes_no_imported_run_for_its_pair(tmp_path: Path) -> None:
+    """A resumed sweep ends on the comparison with the run it was paired with, looked up by the
+    salt. An imported run on that salt, newer than the partner, is not it."""
+    store = Store(tmp_path / "store")
+    for day, (run, backend) in enumerate((("base", "local"), ("table", "import:table"), ("mine", "local")), start=1):
+        _write(store, run, _table(BEFORE), day=day, backend=backend, salt="shared")
+    index = _ops._index(_ops._opened(store))
+    assert _ops._earlier_pair(store, index, "mine") == "base"
+    assert _ops._earlier_pair(store, index, "table") is None
