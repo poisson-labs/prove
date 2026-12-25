@@ -946,8 +946,9 @@ def test_f6_the_cli_refuses_an_unknown_grouping_with_exit_one_and_no_traceback(s
 
 def test_f7_the_group_mde_and_the_resolvable_count_are_recomputed_on_every_fixture(every_tree: Any) -> None:
     """``n_a_g``, ``n_b_g`` summed from ``units`` over each group's cells (identical per event);
-    ``alpha_floor``; each group's limit one number on the grouping and on the group, a change
-    within the group's room, labelled unconditional; ``n_resolvable_groups`` as the count; and
+    ``alpha_floor``; each group's limit one number on the grouping and on the group, a rise
+    within the group's room or, past that room, a fall within its own, labelled unconditional;
+    ``n_resolvable_groups`` as the count; and
     for every ``underpowered`` refusal whose key the configs carry, its group count from the
     partition that key induces, fewer than two resolving, and an offer above the accepted value."""
     for name, multi, result in every_tree:
@@ -957,15 +958,17 @@ def test_f7_the_group_mde_and_the_resolvable_count_are_recomputed_on_every_fixtu
         # and group both rejecting), not S23's rule at 0.5; with no independent reference it is
         # read, and what is checked is that it is one number, a positive change within the room
         # of the group's cells (or the whole scale, 1, when no change within it is detectable),
-        # and labelled unconditional.
+        # and labelled unconditional. A group with no rise to catch is judged by its fall, so a
+        # limit past the room to rise is within the room to fall.
         assert fault_lines.mde_basis == "unconditional", name
         for index, label in enumerate(grouping.labels):
             sums = {e: (int(group_rows(units, e, grouping.groups[label])["n_a"].sum()), int(group_rows(units, e, grouping.groups[label])["n_b"].sum())) for e in result.root.events}
             assert len(set(sums.values())) == 1, (name, label, sums)
             n_a, n_b = sums[result.root.events[0]]
             rows = group_rows(units, result.root.events[0], grouping.groups[label])
-            room = float((1.0 - rows["events_a"] / rows["n_a"]).max())
-            assert 0.0 < grouping.group_mde[index] <= room + 1e-12 or grouping.group_mde[index] == 1.0, (name, label, grouping.group_mde[index], room)
+            share = rows["events_a"] / rows["n_a"]
+            limit, rise, fall = grouping.group_mde[index], float((1.0 - share).max()), float(share.max())
+            assert 0.0 < limit <= rise + 1e-12 or rise < limit <= fall + 1e-12 or limit == 1.0, (name, label, limit, rise, fall)
             group = fault_lines.groups[index]
             assert (group.label, group.key, group.n_a, group.n_b) == (label, grouping.key, n_a, n_b), (name, label)
             assert group.mde == grouping.group_mde[index], (name, label)

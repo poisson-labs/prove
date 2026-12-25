@@ -1176,17 +1176,43 @@ def group_limit(
     """One group's limit for one event: the smallest change ``delta`` such that, every condition
     of the group moved by ``delta`` from its own baseline (capped at its room) and nothing else
     moving, the tree flags the group with the root and the group both rejecting, unconditionally.
+    The change is a rise. A group with no rise to catch, because it has no room for one (every
+    condition starts at 100%) or too little, is judged by its fall, read the same way. 1.0 when
+    neither has a limit.
 
     A normal approximation to the tree's location statistics, cautious by construction: the
     dispersion statistics and the root's Westfall-Young gain are left out, the group's mean change
     is read at ``alpha`` (``q / G``), the root's mean over every condition at ``q / (2K)`` over its
     ``2K`` statistics, and the two are treated as independent, so the power is
-    their product. 1.0 when the group has no room or nothing within it reaches the target."""
+    their product."""
+    # A fall of the event is a rise of its not happening, whose share is one minus the event's.
+    for share in (p_a, 1.0 - p_a):
+        limit = _group_rise(
+            n_a, n_b, share, members, alpha=alpha, groups=groups, events=events, power=power
+        )
+        if limit is not None:
+            return limit
+    return 1.0
+
+
+def _group_rise(
+    n_a: NDArray[np.float64],
+    n_b: NDArray[np.float64],
+    p_a: NDArray[np.float64],
+    members: NDArray[np.int64],
+    *,
+    alpha: float,
+    groups: int,
+    events: int,
+    power: float,
+) -> float | None:
+    """``group_limit`` for a rise from ``p_a``: None when the group has no room to rise or nothing
+    within it reaches the target."""
     from scipy import stats
 
     rooms = 1.0 - p_a[members]
     if rooms.size == 0 or float(np.max(rooms)) <= 0.0:
-        return 1.0
+        return None
     q = alpha * groups
     z_group = float(stats.norm.isf(alpha / 2.0))
     z_root = float(stats.norm.isf(q / (2.0 * 2.0 * max(1, events))))
@@ -1213,5 +1239,4 @@ def group_limit(
         root_power = np.where(
             root_sd > 0, stats.norm.cdf(root_mean / root_sd - z_root), root_mean > 0
         )
-    found = _search(group_power * root_power, grid, power)
-    return 1.0 if found.value is None else found.value
+    return _search(group_power * root_power, grid, power).value
