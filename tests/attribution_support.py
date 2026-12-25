@@ -220,10 +220,13 @@ def write_arm(
     resumes: Sequence[Mapping[str, Any]] = (),
     complete: bool = True,
     reverse: bool = False,
+    backend: str = "local",
+    seed: int | None = None,
 ) -> str:
     """One run written through the store's own writer; returns its id. ``t`` is when each
     conversation ended (a number, or one per outcome); ``cases`` names a case per replicate index;
-    ``reverse`` writes the conversations in the opposite order."""
+    ``reverse`` writes the conversations in the opposite order; ``seed`` is every conversation's
+    seed, as an import writes it, or None for a seed of its own on each."""
     run_id, created_at = stamp(index)
     environment: dict[str, Any] = {"import_path": "written:rollout"}
     if resumes:
@@ -233,7 +236,7 @@ def write_arm(
         RunManifest(
             run_id=run_id, target_id="written", t_unit=t_unit, run_salt=salt,
             axis_types={key: "categorical" if isinstance(value, str) else "continuous" for key, value in first.items()},
-            backend="local", environment=environment, created_at=created_at,
+            backend=backend, environment=environment, created_at=created_at,
             declared=Declaration(outcomes=tuple(outcomes), failures=tuple(failures), successes=tuple(successes)), name=name,
         )
     )
@@ -244,7 +247,8 @@ def write_arm(
             when = None if outcome is None else (t[outcome] if isinstance(t, Mapping) else t)
             records.append(
                 EpisodeRecord(
-                    run_id=run_id, config_hash=config_hash(config), config=dict(config), seed=seed_of(config, k, seed_shift),
+                    run_id=run_id, config_hash=config_hash(config), config=dict(config),
+                    seed=seed_of(config, k, seed_shift) if seed is None else seed,
                     replicate_index=k, outcome=outcome, t=when, horizon=None if outcome is None else horizon, confidence=None,
                     meta={"case_id": cases[k]} if cases and k in cases else {},
                     error=None if outcome is not None else "ValueError: the rollout raised", wall_time=0.001, backend_meta={},

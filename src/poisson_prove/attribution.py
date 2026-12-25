@@ -994,10 +994,11 @@ class _Run:
     frame: pd.DataFrame
     ended: pd.DataFrame
 
-    @property
-    def horizon(self) -> float:
-        """The run's horizon: the largest its conversations carry, and no cut when none does."""
-        present = self.ended["horizon"].dropna()
+    def horizon(self, read: set[str]) -> float:
+        """The run's horizon over the conditions a comparison reads (``read``, their hashes): the
+        largest their conversations carry, and no cut when none does."""
+        inside = self.ended["config_hash"].astype(str).isin(read)
+        present = self.ended.loc[inside, "horizon"].dropna()
         return float(present.max()) if len(present) else math.inf
 
 
@@ -1012,12 +1013,12 @@ def _hashes(frame: pd.DataFrame) -> set[str]:
     return set(frame["config_hash"].astype(str))
 
 
-def _reached(*runs: _Run) -> bool:
-    """Whether the runs' horizons differ. A conversation that reached the shortest of them then
-    counts as still running there in every run, as a comparison of two runs reads it
-    (``diff._common_horizon``): an outcome a run gives at its own horizon is not one the others
-    could have given by then."""
-    return len({run.horizon for run in runs}) > 1
+def _reached(read: set[str], *runs: _Run) -> bool:
+    """Whether the runs' horizons over the conditions read differ. A conversation that reached the
+    shortest of them then counts as still running there in every run, as a comparison of two runs
+    reads it (``diff._common_horizon``): an outcome a run gives at its own horizon is not one the
+    others could have given by then."""
+    return len({run.horizon(read) for run in runs}) > 1
 
 
 def _outcomes(run: _Run, horizon: float, reached: bool = False) -> dict[str, dict[int, str | None]]:
@@ -1068,9 +1069,11 @@ def _comparable(
 ) -> float:
     """Check that the later arm can be compared with all-before over ``conditions``, the ones
     this comparison reads, as a paired comparison requires, in the order of ``REFUSALS``, and
-    return the comparison's horizon, the smaller of the two runs'. Raises the refusal otherwise.
-    What either run holds in any other condition refuses nothing. An arm that holds none of the
-    conditions is refused as missing them, there being nothing in it to check."""
+    return the comparison's horizon, the smaller of the two runs' over those conditions. Raises the
+    refusal otherwise. What either run holds in any other condition refuses nothing and moves no
+    horizon. An arm that holds none of the conditions is refused as missing them, there being
+    nothing in it to check. An arm read in from another tool's results is not paired, whatever its
+    salt and seeds say (``diff.one_salt``)."""
     one, two = before.manifest, later.manifest
     if one.run_salt != two.run_salt:
         raise _Refusal("salt_mismatch", later.arm)
@@ -1083,15 +1086,15 @@ def _comparable(
         raise _Refusal("event_kind_conflict")
     if one.t_unit != two.t_unit:
         raise _Refusal("unit_mismatch", later.arm)
-    read = {condition.config_hash for condition in conditions}
+    read = _config_hashes(conditions)
     for run in (before, later):
         if len(run.ended) == 0 or (read & _hashes(run.frame) and not read & _hashes(run.ended)):
             raise _Refusal("arm_empty", run.arm)
     for run in (before, later):
         if not read & _hashes(run.frame):
             raise _Refusal("conditions_missing", run.arm)
-    horizon = min(before.horizon, later.horizon)
-    reached = _reached(before, later)
+    horizon = min(before.horizon(read), later.horizon(read))
+    reached = _reached(read, before, later)
     by_then = [
         run.ended.loc[~_diff._past(run.ended["t"].to_numpy(dtype=np.float64), horizon, reached)]
         for run in (before, later)
@@ -1103,6 +1106,8 @@ def _comparable(
         raise _Refusal("mixed_cases", before.arm)
     if _cases([before, later], shared):
         raise _Refusal("mixed_cases", later.arm)
+    if not _diff.one_salt(one, two):
+        raise _Refusal("not_paired", later.arm)
     if any("seed" not in run.ended.columns for run in (before, later)):
         raise _Refusal("not_paired", later.arm)
     if _repeated(before, shared) or _repeated(later, shared):
@@ -1119,6 +1124,10 @@ class _Condition:
     config_hash: str
     config: Mapping[str, Any]
     scenario: str
+
+
+def _config_hashes(conditions: Sequence[_Condition]) -> set[str]:
+    return {condition.config_hash for condition in conditions}
 
 
 def _conditions(before: _Run, plan: Mapping[str, Any]) -> list[_Condition]:
@@ -1206,7 +1215,7 @@ def _read_gate(store: Store, read: Mapping[str, Any], all_before: str, all_after
     if set(read["scenarios"]) - {condition.scenario for condition in conditions}:
         raise _Refusal("conditions_missing", before.arm)
     _require(conditions, after)
-    reached = _reached(before, after)
+    reached = _reached(_config_hashes(conditions), before, after)
     cut = [_outcomes(run, horizon, reached) for run in (before, after)]
     rows = list(_rows(conditions, events, cut[0], cut[1]))
     return _Gate(before, after, conditions, rows)
@@ -1513,12 +1522,13 @@ def _own_rows(
 ) -> list[Counts]:
     """One tested change's rows: its own arm against all-before over the conditions it reaches,
     cut at that comparison's horizon. The naming limit's pairs are the replicates that ended in
-    all three arms, each cut at the smallest of the three horizons."""
+    all three arms, each cut at the smallest of the three horizons over those conditions."""
     horizon = _comparable(found.before, own, kinds, reached)
     _require(reached, own)
-    shortest = min(horizon, found.after.horizon)
+    read = _config_hashes(reached)
+    shortest = min(horizon, found.after.horizon(read))
     arms = (found.before, found.after, own)
-    in_all = [_outcomes(run, shortest, _reached(*arms)) for run in arms]
+    in_all = [_outcomes(run, shortest, _reached(read, *arms)) for run in arms]
     naming = {
         condition.config_hash: {
             replicate: outcome
@@ -1527,7 +1537,7 @@ def _own_rows(
         }
         for condition in reached
     }
-    differ = _reached(found.before, own)
+    differ = _reached(read, found.before, own)
     before = _outcomes(found.before, horizon, differ)
     later = _outcomes(own, horizon, differ)
     return list(_rows(reached, events, before, later, naming))
