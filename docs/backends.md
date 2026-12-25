@@ -358,6 +358,9 @@ exit 1. Mend the file and run `poisson-prove where`, which closes the line if it
 When Prove cannot confirm that the nodes stopped, it exits 3, says they may still be running, and
 names `poisson-prove where` as the next command.
 
+`where` looks for what was left only on the account its spec names. When the sweep's spec is not
+`./prove.toml`, name it: `poisson-prove where --spec SPEC`, as the lines Prove prints here do.
+
 What Prove started is recorded under `$XDG_STATE_HOME/poisson-prove/cloud/` (`~/.local/state` when
 the variable is unset), beside the cluster software's log.
 
