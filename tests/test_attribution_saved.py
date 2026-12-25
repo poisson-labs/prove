@@ -454,6 +454,23 @@ def test_a_condition_outside_the_plans_scenarios_is_not_a_row_and_two_conditions
     assert [r["config_hash"] for r in result["gate"]["rows"]] == sorted(r["config_hash"] for r in result["gate"]["rows"])
 
 
+@pytest.mark.parametrize(("accepted", "word", "limit"), [("0.5", "too small to tell", None), ("0.6", "no significant change", 0.5055)])
+def test_the_plans_accepted_change_decides_what_a_quiet_candidate_reads(tmp_path: Path, accepted: str, word: str, limit: float | None) -> None:
+    """The worked example under a plan that accepts another change: at 24 pairs the decoy could have
+    been named from a rise of 0.5055, so it reads ``too small to tell`` when 0.5 is accepted and ``no
+    significant change``, with that limit, when 0.6 is. The answer, the saved entry, its rows and its
+    statement say so, and the result carries the accepted change it was read at."""
+    store, _, answer = run_example(tmp_path, support.plan(accepted_change=accepted))
+    assert answer.candidates == (("pricing", "worse", None), ("decoy", word, None))
+    result = saved(store, answer)
+    assert (result["accepted_change"], result["plan"]["accepted_change"]) == (float(accepted), accepted)
+    entry = result["candidates"][1]
+    wanted = None if limit is None else pytest.approx(limit, abs=1e-9)
+    assert (entry["key"], entry["word"], entry["verdict_limit"]) == ("decoy", word, wanted)
+    assert [(r["asked_rise"], r["asked_fall"], r["could_tell"]) for r in entry["rows"]] == [(True, False, limit is not None)] * 8
+    assert {"code": "not_named", "candidate": "decoy", "word": word, "limit": wanted} in result["statements"]
+
+
 def test_two_events_are_two_rows_a_condition_in_the_plans_order(tmp_path: Path) -> None:
     """With two events, a failure and a success, each condition has two rows, the events in the
     plan's order; a rise of the success reads ``safer`` and the families count both events."""
