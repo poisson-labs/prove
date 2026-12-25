@@ -65,6 +65,17 @@ run, with an outcome in at least one episode, does not fail it. And an event tha
 no episode ended in is compared, at a rate of 0, where 0.7.4 refused it with exit 1. The comparison
 itself is unchanged in both cases.
 
+After 0.7.5 four kinds of value can differ, with no key renamed, removed or changed in type, and no
+verdict, exit code or condition's p-value moves. `fragility` can be smaller, or a number where it was null, and
+`fragility_flips` with it, which no longer names one episode twice when two or more events are
+compared; `fragility_note` has a second sentence, for a search that is not exhaustive and found
+none. `mde_moves_with` is null in a condition whose episodes all ended in one of three or more
+compared events, where it named one of the others, and that condition's limits and `flaggable`
+follow it; under the paired test it can name an event where it was null, because an episode outside
+the matched pairs no longer counts. And in the fault lines a group that could be told nothing about
+a rise has the limit of a fall where its `mde` was 1, so a grouping that was refused as
+`underpowered` can be the one used, and the groups, their p-values and what they reject follow.
+
 ## The named keys
 
 How to read the tables. A type is JSON's. "Number or null" means null where Prove has no value,
