@@ -129,7 +129,11 @@ way records a limit just under the change it accepted. The paired test showed no
 designs measured and is read at its own number.
 
 **The fragility** is how many episodes would have to have ended differently for the verdict word
-to change. A small number means the word rests on a few episodes.
+to change. A small number means the word rests on a few episodes. With one event compared, under
+Fisher's test or the paired test, it is the fewest there are: every way the counts could have
+fallen is covered, one condition moving the other way included. With two or more events, or under
+log-rank, the search does not cover everything. The line then says that it may be fewer, or, when
+the search found none, that it is not exhaustive.
 
 ## The verdict words
 
