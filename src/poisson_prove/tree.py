@@ -1508,8 +1508,8 @@ def _group_mdes(
     no other condition, the tree would flag with the root and the group both rejecting, at the
     stated power, unconditionally (``_limits.group_limit``). With several events it is the largest
     over the events, from each event's own baselines, so whichever event moves the group can tell
-    it and the order the events were named in does not matter. 1.0 when a group
-    has no room or nothing within its room is detectable.
+    it and the order the events were named in does not matter. An event with no rise to catch, one
+    that every run of the group ended in, is judged by its fall. 1.0 when neither has a limit.
     """
     sizes_a, sizes_b = table.n_a.astype(np.float64), table.n_b.astype(np.float64)
     events = len(table.baselines)
@@ -1553,7 +1553,7 @@ def _underpowered_detail(
     checked rather than argued: ``_offered_override`` rounds up, because rounding to nearest is
     the trap that makes a message whose one instruction refuses the same grouping again.
     """
-    # A group with no room, or none detectable, has a limit of 1, which no
+    # A group with no detectable change either way has a limit of 1, which no
     # --max-group-mde admits (the flag refuses 1), so none is offered.
     admits = (
         "No --max-group-mde below 1 admits this grouping."

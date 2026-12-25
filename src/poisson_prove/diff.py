@@ -2097,6 +2097,16 @@ class _Arms:
             out["both" if in_a and in_b else kind].append(int(rep))
         return out
 
+    def ended(self, *, matched: bool) -> set[Any]:
+        """The outcomes the condition's episodes ended in, both runs together; with ``matched``,
+        only of the episodes whose replicate is in both runs."""
+        both = np.intersect1d(*self.reps) if matched else None
+        return {
+            outcome
+            for outcomes, reps in zip(self.outcomes, self.reps, strict=True)
+            for outcome in (outcomes if both is None else outcomes[np.isin(reps, both)]).tolist()
+        }
+
     def outside(self, compared: Sequence[str]) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
         """The runs of each arm that ended in an outcome outside the compared events: the only
         runs a flip may make end in the event."""
@@ -2183,9 +2193,13 @@ def _peeking(
 
 
 def _complements(rows: Sequence[Mapping[str, Any]], method: str) -> dict[tuple[str, str], str]:
-    """Under Fisher and the paired test, each row whose condition's runs, in
-    both runs, all ended in its event or one other compared event: the two rows' p-values are
-    identical, so a lone change moves both. Maps the row to the other event."""
+    """Under Fisher and the paired test, each row whose condition's episodes, in both runs, all
+    ended in its event or one other compared event: the two rows' p-values are identical, so a
+    lone change moves both. Maps the row to the other event, and the other's row to it.
+
+    The episodes read are the ones the test reads: every one with an outcome under Fisher, the
+    matched pairs' under the paired test. When they all ended in one event and more than two are
+    compared, a change could move into any of the others, so no row is known to move with it."""
     if method not in ("fisher_bh", "mcnemar_bh"):
         return {}
     by_condition: dict[str, list[str]] = {}
@@ -2195,11 +2209,11 @@ def _complements(rows: Sequence[Mapping[str, Any]], method: str) -> dict[tuple[s
         arms[r["config_hash"]] = r["_arms"]
     out: dict[tuple[str, str], str] = {}
     for h, events in by_condition.items():
-        ended = {o for outcomes in arms[h].outcomes for o in outcomes.tolist()}
-        for i, first in enumerate(events):
-            for second in events[i + 1 :]:
-                if ended <= {first, second}:
-                    out[(h, first)], out[(h, second)] = second, first
+        ended = arms[h].ended(matched=method == "mcnemar_bh")
+        pair = [event for event in events if event in ended] if len(events) > 2 else events
+        if len(pair) == 2 and ended <= set(pair):
+            first, second = pair
+            out[(h, first)], out[(h, second)] = second, first
     return out
 
 
