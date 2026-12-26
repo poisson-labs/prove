@@ -12,7 +12,7 @@ Prove replays the same cases before and after a change, on the same seeds, and t
 
     python3 -m venv .venv && source .venv/bin/activate
     pip install poisson-prove
-    poisson-prove init --example
+    poisson-prove init --example --runs-on local
     poisson-prove sweep --yes
     poisson-prove sweep --yes --target poisson_prove.examples.mock_agent:rollout_patched --pair-with latest
     poisson-prove diff

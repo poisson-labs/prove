@@ -84,6 +84,12 @@ file. It takes a comparison's horizon from the conditions the comparison reads, 
 from every condition the runs hold, so an answer can differ when a condition outside the plan, or
 one a candidate does not reach, ran with another horizon.
 
+From 0.7.5 two commands exit 0 where they exited 1. `sweep --dry-run`, on this machine, of a spec
+with `[capture]` where the `agent` extra is not installed prints its plan, as the sweep itself does,
+and the plan's `capture` line names the extra; 0.7.4 refused it with `reason` `setup`. `--try` of
+such a spec is still refused. And `init --demo --with-setup` beside the demo's own three files,
+unchanged, adds the two files that are missing, and `wrote` lists those two; 0.7.4 refused it.
+
 ## The named keys
 
 How to read the tables. A type is JSON's. "Number or null" means null where Prove has no value,

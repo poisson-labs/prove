@@ -187,7 +187,8 @@ error: check requires --event NAME, which was not given; a gate whose meaning ch
 - `0`: the gate passed.
 - `1`: refused, and nothing was compared: no `--event`, an event neither run declares or
   holds, no condition with an outcome in both runs, `--fail-on worse` on an event whose kind
-  neither the runs nor the command line give, or any refusal of `diff`.
+  neither the runs nor the command line give, or any refusal of `diff`. With one complete run in
+  the store the `next:` line is the sweep to pair with it, as for `diff`.
 - `2`: the command line is wrong.
 - `3`: an unexpected failure; `--debug` prints its traceback.
 - `4`: the gate failed: a condition changed the way `--fail-on` names, a condition is lost, or

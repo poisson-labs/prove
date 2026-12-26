@@ -78,7 +78,7 @@ A store that does not exist is refused, as `runs` refuses it:
 ```console
 $ poisson-prove --store nowhere ui  # exits 1
 error: no store at nowhere. …
-  next: poisson-prove --store nowhere sweep SPEC.toml --target pkg.module:rollout
+  next: poisson-prove --store nowhere sweep
 …
 ```
 

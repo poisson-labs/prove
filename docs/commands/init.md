@@ -103,7 +103,8 @@ examples:
 - `--with-setup`, with `--demo`, also writes the two files a coding agent would write for the demo:
   `prove_rollout.py` and `prove.toml`, three tickets at two temperatures, 194 replicates each. The
   demo then sweeps as it is, for someone with no coding agent. Its spec declares that a rollout
-  costs nothing (`usd_per_rollout = 0` under `[cost]`), so its plan reads `$0`.
+  costs nothing (`usd_per_rollout = 0` under `[cost]`), so its plan reads `$0`. Where the demo's
+  own files are there and unchanged, it adds these two and leaves the rest.
 - `--json` prints what was written as one JSON document.
 - `--store PATH`, `--plain` and `--debug` are the options every verb takes: the store folder
   (`init` reads none), plain text on a terminal too, and the traceback of an unexpected failure.
@@ -256,18 +257,18 @@ ok  wrote the demo agent, a support bot that needs no key (3 files)
   wrote  support-bot/prompts.py
   wrote  support-bot/demo.md
   next: poisson-prove init --agent --repo support-bot
-$ poisson-prove init --demo --with-setup --repo support-bot  # exits 1
-error: support-bot/support_bot.py, support-bot/prompts.py and support-bot/demo.md already exist; init --demo replaces them only with --force
-  next: poisson-prove init --demo --with-setup --repo support-bot --force
-$ poisson-prove init --demo --with-setup --repo support-bot --force
-ok  wrote the demo agent, a support bot that needs no key (5 files)
-  wrote  support-bot/support_bot.py
-  wrote  support-bot/prompts.py
-  wrote  support-bot/demo.md
+$ poisson-prove init --demo --with-setup --repo support-bot
+ok  wrote the two files that set Prove up on the demo agent, whose own files are here
   wrote  support-bot/prove_rollout.py
   wrote  support-bot/prove.toml
   next: poisson-prove sweep support-bot/prove.toml
+$ poisson-prove init --demo --with-setup --repo support-bot  # exits 1
+error: support-bot/support_bot.py, support-bot/prompts.py, support-bot/demo.md, support-bot/prove_rollout.py and support-bot/prove.toml already exist; init --demo replaces them only with --force
+  next: poisson-prove init --demo --with-setup --repo support-bot --force
 ```
+
+A file of the demo that you have changed is never replaced without `--force`: the command is refused
+and writes nothing.
 
 Without `--repo` the files go into this folder, and the `next:` lines are
 `poisson-prove init --agent` and, with `--with-setup`, `poisson-prove sweep`.

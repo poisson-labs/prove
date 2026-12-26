@@ -195,6 +195,9 @@ examples:
   imports the rollout from the bundle it would send, as a worker would (see
   [Backends](../backends.md#what-is-checked-before-anything-starts)), and does not call it
   either: a dry run, a sweep that is refused and a sweep declined at its question call nothing.
+  On this machine a spec with `[capture]` is not refused when the `agent` extra is not installed: the
+  sweep runs without spans, and its plan, its dry run's plan and its `done` line say so and name
+  the extra to install. Before 0.7.5 the dry run was refused, exit 1.
 - `--try` calls the rollout once, for real, on this machine, on the spec's first condition, and
   says how the call ended. It stores nothing. See [The trial call](#the-trial-call---try).
 - `--config JSON` and `--seed N`, with `--try`, name the one case to call: the condition, as a
@@ -752,7 +755,7 @@ where a sweep is refused (exit 1). `--max-cost` holds a sweep's
 estimate, so the one call is made whatever the cap is, with or without `[cost]` in the spec, and
 a `note:` line says so. No trial applies the spec's `[chaos]` fault. A plain trial calls the
 rollout with no `[capture]` recording; a named case records it as the sweep does. A spec with a
-`[capture]` table needs the `agent` extra installed for either, as for `--dry-run`.
+`[capture]` table needs the `agent` extra installed for either, and is refused without it.
 
 ### A call that was made and failed, with `--json`
 
@@ -981,7 +984,10 @@ partial. It prints `stopped  every rollout of the first batch had no outcome, so
 after …`, the commonest error, one `next:` line that inspects three of the errored episodes, and
 an `error:` line, and exits 3. There is no resume line: resuming would run the same broken target.
 A first batch with one outcome in it does not stop the sweep, and errors in later batches never
-do. A local sweep is not stopped this way.
+do. A local sweep is not stopped this way. It runs to the end, and when every rollout errored it
+prints `stopped  every rollout errored in run …`, the commonest error in the error's own words, and
+the same kind of `next:` line, and exits 3. An error's text can hold whatever your agent put in it;
+it is printed there and is not in the `--json` document.
 
 ## Exit codes
 

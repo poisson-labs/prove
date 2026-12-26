@@ -100,13 +100,15 @@ $ poisson-prove runs --json
 }
 ```
 
-A store that does not exist is refused, with the command that would make one:
+A store that does not exist is refused, with the command that would make one: here the sweep of this
+folder's `prove.toml`, and in a folder with none a form to fill in, `sweep SPEC.toml --target
+pkg.module:rollout`.
 
 <!-- docs-check: run -->
 ```console
 $ poisson-prove --store nowhere runs  # exits 1
 error: no store at nowhere. …
-  next: poisson-prove --store nowhere sweep SPEC.toml --target pkg.module:rollout
+  next: poisson-prove --store nowhere sweep
 ```
 
 ## Exit codes

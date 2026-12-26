@@ -259,6 +259,8 @@ class Site:
     #: Whether the same refusal is met without ``--dry-run`` and under ``--try``.
     started: bool = True
     tried: bool = True
+    #: Whether the dry run is refused. Where it is not, the trial alone is.
+    dry: bool = True
     #: A refusal the dry run did not make before: the value was checked only once the sweep
     #: started, or not at all.
     added: bool = False
@@ -486,7 +488,7 @@ SITES: tuple[Site, ...] = (
     Site("setup-cloud-extra-not-installed", "setup", argv=("FILE", "--backend", "cloud"), before=_no_module("burla"), tried=False),
     Site("setup-modal-extra-not-installed", "setup", file=modal_file(), before=_no_module("modal"), tried=False),
     Site("setup-agent-extra-not-installed", "setup", file=sweep_file("\n[capture]\nmax_observation_bytes = 100\n"),
-         before=_no_module("opentelemetry.sdk"), started=False),
+         before=_no_module("opentelemetry.sdk"), started=False, dry=False),
     Site("setup-modal-not-signed-in", "setup", file=modal_file(), modal="out", tried=False),
     # the cost
     Site("cost-over-the-cap", "cost", file=PRICED, argv=("FILE", "--max-cost", "1"), plan=True, tried=False),
@@ -628,7 +630,7 @@ def test_sr32_a_refused_dry_run_prints_one_document_with_its_reason(site: Site, 
 # ---------- every refusal a dry run can reach ----------
 
 
-@pytest.mark.parametrize("site", cases(SITES))
+@pytest.mark.parametrize("site", cases(SITES, lambda site: site.dry))
 def test_sr33_each_refusal_on_this_machine_prints_its_word(site: Site, scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
     r = dry_run(site, scene, monkeypatch)
     refused_document(r, site.word)
@@ -643,7 +645,7 @@ def test_sr33_each_refusal_of_a_cloud_sweep_prints_its_word(site: CloudSite, w: 
 # ---------- what a refused document never carries ----------
 
 
-@pytest.mark.parametrize("site", cases(SITES))
+@pytest.mark.parametrize("site", cases(SITES, lambda site: site.dry))
 def test_sr34_a_refused_document_names_no_run_and_carries_the_gates_keys_only_for_the_gate(
     site: Site, scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -789,6 +791,22 @@ def test_sr37_the_same_refusal_of_a_trial_leaves_stdout_empty(site: Site, scene:
     r = scene.run(*site.words(), "--try", "--json")
     assert (r.code, r.out) == (1, ""), r
     error_line(r)
+
+
+@pytest.mark.parametrize("site", cases(SITES, lambda site: not site.dry))
+def test_what_a_trial_alone_is_refused_for_is_said_on_the_dry_runs_plan(site: Site, scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sweep goes on without the "agent" extra and says that it records no spans, so its dry
+    run prints the plan with the same line and the install, and leaves the store as it was."""
+    arrange(site, scene, monkeypatch)
+    before = scene.files()
+    r = scene.run(*site.words(), "--dry-run", "--json")
+    assert r.code == 0, r
+    document = json.loads(r.out)
+    (line,) = [line for line in document["plan"]["lines"] if line.startswith("capture  ")]
+    assert document["verdict"] == "plan" and 'pip install "poisson-prove[agent]"' in line, document
+    assert scene.files() == before
+    swept = scene.run(*site.words(), "--yes")
+    assert swept.code == 0 and f"  {line}" in swept.out.splitlines(), swept
 
 
 @pytest.mark.parametrize("site", cases(CLOUD_SITES, lambda site: site.name in (
@@ -1010,7 +1028,7 @@ def test_sr38_a_wrong_command_line_exits_2_and_leaves_stdout_empty(argv: tuple[s
 # ---------- stderr ----------
 
 
-@pytest.mark.parametrize("site", cases(SITES, lambda site: not site.added))
+@pytest.mark.parametrize("site", cases(SITES, lambda site: site.dry and not site.added))
 def test_sr39_stderr_says_the_same_with_json_and_without_and_stdout_holds_no_document_without(
     site: Site, scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1045,7 +1063,7 @@ def test_sr39_stderr_of_a_refused_cloud_dry_run_says_the_same_with_json_and_with
 # ---------- nothing is written ----------
 
 
-@pytest.mark.parametrize("site", cases(SITES, lambda site: not site.added))
+@pytest.mark.parametrize("site", cases(SITES, lambda site: site.dry and not site.added))
 def test_sr40_a_refused_dry_run_leaves_the_stores_files_as_they_were(site: Site, scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
     arrange(site, scene, monkeypatch)
     before = scene.files()

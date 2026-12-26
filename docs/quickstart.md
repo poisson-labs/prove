@@ -26,10 +26,11 @@ Install them in an environment of their own.
 
 `init --example` writes `prove.toml`, the spec of the example sweep: the keyless mock agent over
 three tasks and three tool failure rates, 194 replicates of each of the nine conditions.
+`--runs-on local` answers the one question it would ask on a terminal, where sweeps run.
 
 <!-- docs-check: run -->
 ```console
-$ poisson-prove init --example
+$ poisson-prove init --example --runs-on local
 ok  wrote prove.toml: a sweep of the keyless mock agent, 9 conditions x 194 replicates
   next: poisson-prove sweep
 ```
