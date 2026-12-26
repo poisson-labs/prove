@@ -141,10 +141,14 @@ examples:
   both tables is refused unless `--backend` is given. See [Backends](../backends.md).
 - `--salt HEX` sets the run salt every seed is derived from; two runs with one salt share their
   seeds. `--pair-with RUN` takes another run's salt, which is how you pair a run with an earlier
-  one: `--pair-with latest`. `--resume [RUN]` continues a partial run where it stopped, with its
-  salt and its replicates; alone, the latest partial run. A resume runs no fewer replicates than the
-  run was asked for, whatever the spec gives: a spec or a `--replicates` that gives more grows the
-  run, and a `--replicates` that gives fewer is refused. Only one of the three may be given.
+  one: `--pair-with latest`. A run [imported from another tool](../concepts/pairing.md) holds no
+  seeds, so a sweep paired with one is refused before anything runs. `latest` is the newest complete
+  run, an import included: when it is one, the sweep is refused rather than paired with an older run,
+  and the `next:` line names the last sweep of the same target. `--resume [RUN]` continues a partial
+  run where it stopped, with its salt and its replicates; alone, the latest partial run. A resume
+  runs no fewer replicates than the run was asked for, whatever the spec gives: a spec or a
+  `--replicates` that gives more grows the run, and a `--replicates` that gives fewer is refused.
+  Only one of the three may be given.
 - `--name TEXT` names the run. Without it the run is named by its target, the date and a letter,
   such as `mock-agent 2026-10-26 a`; every verb accepts the name in place of the run's id.
 - `--note TEXT` records what changed for this run, such as `--note "retry each tool call once"`,
@@ -987,18 +991,18 @@ do. A local sweep is not stopped this way.
 - `1`: refused before anything ran, and nothing was written: the store's path is a file, is
   under one or cannot be written, the spec or the rollout is wrong, the
   target's import raised an error (on Modal, the import of the package the target sits in: the
-  target's own module is imported only in the container), an option is out of range (but for the two under `2`), the
-  design is underpowered, the backend's extra is missing, the estimate is above `--max-cost`
-  (or, on this machine, `--max-cost` was given and the spec declares no `[cost]`), or the
-  question cannot be asked (piped, without `--yes`). Declining the question also writes
-  nothing. On a cloud account one refusal comes after two calls of the rollout: once the sweep
-  is confirmed, and before a node starts, the first rollout is run twice on this machine, and
-  the sweep is refused when the two results differ, an error the rollout raises counting as a
-  result (`job 0 differs`), when the call cannot be made in one of the two views or ends the
-  code that makes it, as `sys.exit` does without an episode timeout (`job 0 does not run in`),
-  and when the process running it ends without a reply or the call runs past 600 seconds (`the
-  rehearsal of job 0`). Nothing is written, and on `--resume`
-  nothing is added to the run. With `--try`, also a call that was made and did not end in an Episode the sweep could
+  target's own module is imported only in the container), an option is out of range (but for the two under `2`),
+  the run `--pair-with` names was imported from another tool, the design is underpowered, the
+  backend's extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost`
+  was given and the spec declares no `[cost]`), or the question cannot be asked (piped, without
+  `--yes`). Declining the question also writes nothing. On a cloud account one refusal comes after
+  two calls of the rollout: once the sweep is confirmed, and before a node starts, the first rollout
+  is run twice on this machine, and the sweep is refused when the two results differ, an error the
+  rollout raises counting as a result (`job 0 differs`), when the call cannot be made in one of the
+  two views or ends the code that makes it, as `sys.exit` does without an episode timeout (`job 0
+  does not run in`), and when the process running it ends without a reply or the call runs past 600
+  seconds (`the rehearsal of job 0`). Nothing is written, and on `--resume` nothing is added to the
+  run. With `--try`, also a call that was made and did not end in an Episode the sweep could
   store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
   not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints
   its document on stdout, verdict `refused`, and a trial's call that was made and failed prints

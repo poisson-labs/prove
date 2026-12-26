@@ -33,6 +33,8 @@ The script's keys:
 - ``head_fails``: ``ensure_local_head`` raises ``LocalHeadError`` with this text.
 - ``shutdown_s``: seconds a deleted node's instance stays ``shutting-down`` in the cloud, still
   counted against the quota, before it is ``terminated`` (default 0; ``fake_ec2.py``).
+- ``shutdown_from_read``: those seconds start when the cloud is first read after the stop, not at
+  the stop, so that read finds the instance ``shutting-down`` however late it comes.
 - ``quota_vcpus``: the account's vCPU quota as RunInstances enforces it: cluster start launches
   nodes while the instances pending, running or shutting down leave room, and answers
   ``PROVIDER_ERROR`` with EC2's ``VcpuLimitExceeded`` text for the first that does not fit (the

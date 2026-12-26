@@ -192,7 +192,10 @@ def test_aws2_the_wait_is_up_to_120_seconds() -> None:
 
 
 def test_aws2_the_stop_returns_once_the_sweeps_instances_are_terminated(w: CloudWorld) -> None:
-    w.script_cluster(shutdown_s=1.5)
+    # The 1.5 s start at the stop's first read of the cloud. Counted from the software's stop they
+    # could be over by then: the coordinator stops and the AWS CLI starts in between, which takes a
+    # busy machine longer than that, and one read was then all the stop needed.
+    w.script_cluster(shutdown_s=1.5, shutdown_from_read=True)
     w.write_spec(table=cloud_table(nodes=2))
     done = w.sweep()
     assert done.code == 0, done

@@ -24,14 +24,16 @@ Every arm runs the same conditions on the same seeds, so a conversation in one a
 counterpart in every other, and each later arm is compared with `all-before` as matched pairs.
 
 A run may hold conditions a comparison does not read: a scenario outside the plan, or one a
-candidate does not reach. They are no row, and what is wrong in them refuses nothing. Over the
-conditions it does read (the plan's for the gate, those a candidate reaches for that candidate), a
+candidate does not reach. They are no row, what is wrong in them refuses nothing, and how long their
+conversations could run moves nothing. Over the conditions it does read (the plan's for the gate,
+those a candidate reaches for that candidate), a
 comparison is refused when an arm has no conversation that ended, or neither has one that ended by
 the comparison's horizon (`arm_empty`); when a condition ran more than one case, in one arm or over
-the two (`mixed_cases`); when matched conversations have different seeds, or none match at all
-(`not_paired`); and when an arm lacks one of the conditions (`conditions_missing`). A candidate's
-refusal refuses the whole attribution. The comparison's horizon is the shorter of the two runs',
-and a run's is the longest any of its conversations carries, in any condition.
+the two (`mixed_cases`); when either arm was read in from another tool's results, which hold no
+seeds, or matched conversations have different seeds, or none match at all (`not_paired`); and when
+an arm lacks one of the conditions (`conditions_missing`). A candidate's refusal refuses the whole
+attribution. The comparison's horizon is the shorter of the two runs', and a run's is the longest
+any of its conversations carries in the conditions the comparison reads.
 
 ## What is computed
 

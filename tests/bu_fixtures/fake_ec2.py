@@ -12,6 +12,9 @@ state folder, under its lock (``cluster.lock``). Each node is one instance tagge
 - ``id``: the instance id, ``i-`` and 17 hex digits;
 - ``launched_at``: the instance's ``LaunchTime``;
 - ``ended_at``: when it was deleted by the software's stop or terminated by the AWS CLI;
+- ``unread``: true from the software's stop until ``describe-instances`` next shows it, under the
+  script's ``shutdown_from_read``: it is ``shutting-down`` until then, and that read sets
+  ``ended_at``;
 - ``hidden``: true while ``describe-instances`` does not show it yet (a test reveals it);
 - ``refused``: true when the launch was refused but the software still lists the node: no
   instance, whatever the software's status says.
@@ -103,6 +106,8 @@ def cloud_state(node: dict[str, Any], now: float, shutdown_s: float) -> str | No
         return "running"
     if status in ("DELETED", "TERMINATED"):
         ended = float(node.get("ended_at") or 0.0)
+        if node.get("unread"):
+            return "shutting-down"
         return "shutting-down" if now < ended + shutdown_s else "terminated"
     return None
 
@@ -137,6 +142,8 @@ def describe(state_dir: str, region: str) -> dict[str, Any]:
             shown = cloud_state(node, now, shutdown_s)
             if shown is None:
                 continue
+            if node.pop("unread", False):
+                node["ended_at"] = now
             reservations.append({
                 "ReservationId": "r-" + node["id"][2:],
                 "OwnerId": "603052864933",

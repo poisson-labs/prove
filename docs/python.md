@@ -270,6 +270,9 @@ A stored trace, as a dict, has `spans`, a list in the order the rollout recorded
 has `span_id`, `parent_id`, `kind`, `name`, `start_ns`, `end_ns`, `input`, `output`, `tokens`,
 `confidence`, `error`, `code`, `attrs`, `operation`, `step_name`, `outcome`, `outcome_by`,
 `attempt`, `gate`, `truncated` and `bytes_original`, the fields of `poisson_prove.trace.Span`.
+Times are nanoseconds. An outermost span that Prove records opens on the machine's wall clock, and
+the spans inside it are timed from there by a clock that is never set, so each lies inside its
+parent even when the wall clock is changed while they run.
 
 Where the facts a tool usually wants are in a row:
 

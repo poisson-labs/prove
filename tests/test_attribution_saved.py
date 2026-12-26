@@ -926,6 +926,43 @@ def test_two_arms_that_are_not_the_same_conversations_by_seed_are_refused(tmp_pa
     refused_by_both(store, support.plan(), four_arms(store, all_after={"cells": apart}), "not_paired", "all-after")
 
 
+#: An arm read in from another tool's results: one salt and the seed 0 on every row, whatever was
+#: read, and a condition's rows numbered in the order its file lists them.
+READ_IN: dict[str, Any] = {"backend": "import:table", "salt": "import", "seed": 0}
+
+
+@pytest.mark.parametrize("order", ["as listed", "reversed"])
+def test_arms_read_in_from_another_tool_are_refused_in_any_order_of_their_rows(tmp_path: Path, order: str) -> None:
+    """Two imported tables, 20 of 100 results the event in each condition before and 36 of 100 in
+    one after. Taken as pairs by their place in the file, the same rows were ``worse`` in one order
+    and ``too small to tell`` in the other. They hold no seeds, so no arm is paired with another:
+    ``not_paired``, with the later arm."""
+    one, two = two_conditions()
+    later = [(condition(one), ended(36, 100)), (condition(two), ended(20, 100))]
+    if order == "reversed":
+        later = [(config, how[::-1]) for config, how in later]
+    store = Store(tmp_path / "runs")
+    arms = {
+        "all-before": whole(write_arm(store, 1, "all-before", arm(20, 20, replicates=100), **READ_IN)),
+        "all-after": whole(write_arm(store, 2, "all-after", later, **READ_IN)),
+    }
+    refused_by_both(store, support.plan(["pricing"], scenario_names=[one, two]), arms, "not_paired", "all-after")
+
+
+@pytest.mark.parametrize("imported", [("all-before",), ("all-after",), ("only-decoy",), tuple(support.EXAMPLE)], ids="+".join)
+def test_one_imported_arm_is_enough_to_refuse_the_comparison_that_reads_it(tmp_path: Path, imported: tuple[str, ...]) -> None:
+    """Whichever arm of a comparison was imported, though the salt and every seed agree. A gate that
+    does not read the imported arm is answered."""
+    store = Store(tmp_path / "runs")
+    arms = four_arms(store, **{name.replace("-", "_"): {"backend": "import:table"} for name in imported})
+    if imported == ("only-decoy",):
+        assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="not_paired", detail="only-decoy")
+        answer = gate(store, plan=support.plan(), all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"])
+        assert answer == GateAnswer(moved=True, word="worse")
+    else:
+        refused_by_both(store, support.plan(), arms, "not_paired", "all-after")
+
+
 def test_every_condition_the_rows_need_must_be_in_both_arms(tmp_path: Path) -> None:
     """A condition of the arm with no change that the arm with every change lacks, a scenario of
     the plan that no condition runs, and a condition a candidate reaches that its own whole arm
@@ -949,8 +986,8 @@ def test_every_condition_the_rows_need_must_be_in_both_arms(tmp_path: Path) -> N
 
 def write_arm_of_parts(store: Store, index: int, name: str, *parts: tuple[support.Cells, Mapping[str, Any]], **more: Any) -> dict[str, Any]:
     """One whole arm whose conditions are written in different ways: each part is its conditions
-    and how they are written, with ``seed_shift``, ``cases`` (a case per replicate index) and ``t``
-    (when each conversation ended)."""
+    and how they are written, with ``seed_shift``, ``cases`` (a case per replicate index), ``t``
+    (when each conversation ended) and ``horizon``."""
     run = write_arm(store, index, name, parts[0][0], complete=False, **parts[0][1], **more)
     for cells, how in parts[1:]:
         cases = how.get("cases", {})
@@ -958,7 +995,8 @@ def write_arm_of_parts(store: Store, index: int, name: str, *parts: tuple[suppor
             EpisodeRecord(
                 run_id=run, config_hash=config_hash(config), config=dict(config),
                 seed=support.seed_of(config, k, how.get("seed_shift", 0)), replicate_index=k, outcome=outcome,
-                t=None if outcome is None else how.get("t", 1.0), horizon=None if outcome is None else more.get("horizon", 10.0),
+                t=None if outcome is None else how.get("t", 1.0),
+                horizon=None if outcome is None else how.get("horizon", more.get("horizon", 10.0)),
                 confidence=None, meta={"case_id": cases[k]} if k in cases else {},
                 error=None if outcome is not None else "ValueError: the rollout raised", wall_time=0.001, backend_meta={},
             )
@@ -1029,6 +1067,116 @@ def test_a_condition_a_candidate_does_not_reach_refuses_no_attribution(tmp_path:
     assert saved(store, answer) == saved(clean, attribute(clean, plan=plan, arms=alone))
     reaching = support.plan(scenario_names=[one, two])
     assert attribute(store, plan=reaching, arms=arms) == Refused(reason=reason, detail="only-decoy")
+
+
+#: Conversations that ran their whole budget, 10 of 10 steps, and those of a longer one.
+AT_THE_END: dict[str, Any] = {"t": 10.0, "horizon": 10.0}
+LONGER: dict[str, Any] = {"t": 1.0, "horizon": 20.0}
+
+
+@pytest.mark.parametrize("longer", [("all-before",), ("all-after",), ("all-before", "all-after")], ids="+".join)
+def test_a_condition_outside_the_plan_moves_no_horizon(tmp_path: Path, longer: tuple[str, ...]) -> None:
+    """All-after ends 20 of 24 conversations of one condition in the event, on the last of their 10
+    steps. A condition outside the plan ran with a budget of 20 steps in one arm or both. The gate
+    and the saved attribution are those of the same runs without it. A plan that names the condition
+    reads its horizon: when one arm alone has it, the endings on step 10 are then not yet endings."""
+    one, two = two_conditions()
+    outside = [(condition("elsewhere"), ended(0))]
+    plan = support.plan(["pricing"], scenario_names=[one, two])
+
+    def arms_of(store: Store, *with_it: str) -> dict[str, Any]:
+        return {
+            name: write_arm_of_parts(
+                store, i, name, (arm(count, 0), AT_THE_END), *([(outside, LONGER if name in with_it else {})] if with_it else [])
+            )
+            for i, (name, count) in enumerate((("all-before", 0), ("all-after", 20)), start=1)
+        }
+
+    clean, store = Store(tmp_path / "clean"), Store(tmp_path / "outside")
+    alone, arms = arms_of(clean), arms_of(store, *longer)
+    before, after = arms["all-before"]["run"], arms["all-after"]["run"]
+    assert gate(store, plan=plan, all_before=before, all_after=after) == GateAnswer(moved=True, word="worse")
+    answer = attribute(store, plan=plan, arms=arms)
+    assert saved(store, answer) == saved(clean, attribute(clean, plan=plan, arms=alone))
+    named = support.plan(["pricing"], scenario_names=[one, two, "elsewhere"])
+    read = gate(store, plan=named, all_before=before, all_after=after)
+    assert read == (GateAnswer(moved=True, word="worse") if len(longer) == 2 else GateAnswer(moved=False, word="too small to tell"))
+
+
+def test_a_longer_condition_outside_the_plan_in_both_arms_lets_no_later_ending_count(tmp_path: Path) -> None:
+    """All-before's conversations could run for 10 steps and all-after's for 20, where 20 of 24 of
+    one condition end in the event on step 15: past the comparison's horizon of 10, so none counts.
+    A condition outside the plan that both arms ran for 20 steps leaves that horizon at 10."""
+    one, two = two_conditions()
+    plan = support.plan(["pricing"], scenario_names=[one, two])
+    answers = []
+    for name, outside in (("clean", []), ("outside", [([(condition("elsewhere"), ended(0))], LONGER)])):
+        store = Store(tmp_path / name)
+        before = write_arm_of_parts(store, 1, "all-before", (arm(0, 0), {"t": 1.0, "horizon": 10.0}), *outside)
+        after = write_arm_of_parts(store, 2, "all-after", (arm(20, 0), {"t": 15.0, "horizon": 20.0}), *outside)
+        answers.append(gate(store, plan=plan, all_before=before["run"], all_after=after["run"]))
+    assert answers == [GateAnswer(moved=False, word="too small to tell")] * 2
+
+
+def own_row_of(tmp_path: Path, name: str, reaches: list[str], arms: Mapping[str, tuple[Any, Any]]) -> dict[str, Any]:
+    """The saved row of ``decoy``, which reaches ``reaches``, in the first condition. ``arms`` gives
+    each arm's two conditions as ``(events, how they are written)``."""
+    one, two = two_conditions()
+    store = Store(tmp_path / name)
+    written = {
+        arm_name: write_arm_of_parts(
+            store, i, arm_name, *(([(condition(scenario), ended(events))], how) for scenario, (events, how) in zip((one, two), cells, strict=True))
+        )
+        for i, (arm_name, cells) in enumerate(arms.items(), start=1)
+    }
+    result = saved(store, attribute(store, plan=support.plan(scenario_names=[one, two], reaches={"decoy": reaches}), arms=written))
+    row: dict[str, Any] = next(entry for entry in result["candidates"] if entry["key"] == "decoy")["rows"][0]
+    assert row["scenario"] == one
+    return row
+
+
+def test_a_condition_a_candidate_does_not_reach_moves_no_horizon_of_its_rows(tmp_path: Path) -> None:
+    """``decoy`` reaches the first of two conditions, and its own arm ends 22 of 24 conversations
+    there in the event, on the last of their 10 steps. That arm ran the second condition with a
+    budget of 20 steps: the row is the one a budget of 10 gives, and names the change. A candidate
+    that reaches both is cut below step 10, where none of them has ended."""
+    one, two = two_conditions()
+
+    def arms(second: Mapping[str, Any]) -> dict[str, tuple[Any, Any]]:
+        quiet = ((0, AT_THE_END), (0, {}))
+        return {"all-before": quiet, "all-after": ((22, AT_THE_END), (0, {})), "only-pricing": quiet, "only-decoy": ((22, AT_THE_END), (0, second))}
+
+    alike = own_row_of(tmp_path, "alike", [one], arms({}))
+    row = own_row_of(tmp_path, "longer", [one], arms(LONGER))
+    assert row == alike
+    assert (row["n01"], row["word"]) == (22, "worse")
+    both = own_row_of(tmp_path, "both", [one, two], arms(LONGER))
+    assert (both["n01"], both["word"]) == (0, None)
+
+
+@pytest.mark.parametrize(
+    ("t", "first", "second", "counted", "counted_when_both_are_reached"),
+    [
+        (10.0, {"horizon": 10.0}, {"horizon": 20.0}, 6, 0),
+        (10.0, {"horizon": 5.0}, {"horizon": 10.0}, 0, 6),
+        (7.0, {"horizon": 5.0}, {"horizon": 10.0}, 0, 6),
+    ],
+    ids=["longer where it is not reached", "shorter where it is reached", "shorter, and the events between the two"],
+)
+def test_the_naming_limit_is_cut_at_the_horizons_of_the_conditions_reached(
+    tmp_path: Path, t: float, first: Mapping[str, Any], second: Mapping[str, Any], counted: int, counted_when_both_are_reached: int
+) -> None:
+    """All-before ends six conversations of the first condition in the event on step ``t`` of their
+    10. The arm with every change gave the two conditions budgets of their own. The naming
+    limit of ``decoy``, which reaches the first condition alone, counts all-before's events by the
+    shortest of the three arms' budgets there, not by the longest that arm gave anywhere."""
+    one, two = two_conditions()
+    earlier = ((6, {"t": t, "horizon": 10.0}), (0, {}))
+    arms = {"all-before": earlier, "all-after": ((24, first), (24, second)), "only-pricing": earlier, "only-decoy": earlier}
+    row = own_row_of(tmp_path, "reaches-one", [one], arms)
+    assert (row["naming_pairs"], row["naming_events_before"], row["events_before"]) == (24, counted, 6)
+    row = own_row_of(tmp_path, "reaches-both", [one, two], arms)
+    assert (row["naming_pairs"], row["naming_events_before"], row["events_before"]) == (24, counted_when_both_are_reached, 6)
 
 
 def test_an_arm_with_nothing_to_read_in_the_conditions_read_is_refused_whatever_else_it_ran(tmp_path: Path) -> None:
@@ -1109,6 +1257,9 @@ def test_runs_with_two_defects_are_refused_with_the_earlier_word(tmp_path: Path)
         ({"cells": raised[:7], "seed_shift": 1}, "arm_empty"),
         ({"cells": support.example_cells("all-after")[:7], "seed_shift": 1}, "not_paired"),
         ({"cases": {k: f"case-{k % 2}" for k in range(24)}, "seed_shift": 1}, "mixed_cases"),
+        ({"backend": "import:table", "salt": "another"}, "salt_mismatch"),
+        ({"backend": "import:table", "cases": {k: f"case-{k % 2}" for k in range(24)}}, "mixed_cases"),
+        ({"backend": "import:table", "cells": support.example_cells("all-after")[:7]}, "not_paired"),
     ]
     for i, (how, reason) in enumerate(cases):
         store = Store(tmp_path / f"runs-{i}")
