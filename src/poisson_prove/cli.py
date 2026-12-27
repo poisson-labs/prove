@@ -1974,12 +1974,13 @@ def _with_saved(doc: Mapping[str, Any], saved: core.ArtifactRef | None) -> dict[
 
 def _method_markdown(markdown: str, line: str, pair: Sequence[str] = ()) -> str:
     """``report.md`` with the method's line as a paragraph of its own at the end of the header,
-    just before the first section, and the two runs by name and id before it; the lines under
-    the title keep their places."""
+    just before the picture or the first section, and the two runs by name and id before it; the
+    lines under the title keep their places."""
     block = "".join(f"{entry}\n" for entry in pair) + ("\n" if pair else "") + f"method: {line}\n"
-    at = markdown.find("\n\n## ")
-    if at < 0:
+    ends = [at for mark in ("\n\n![", "\n\n## ") if (at := markdown.find(mark)) >= 0]
+    if not ends:
         return f"{markdown.rstrip(chr(10))}\n\n{block}"
+    at = min(ends)
     return f"{markdown[: at + 2]}{block}\n{markdown[at + 2 :]}"
 
 

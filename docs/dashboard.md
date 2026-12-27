@@ -49,7 +49,8 @@ method, the two runs), then the heatmaps, one per event, so the shape of the cha
 first screen; under them what the verdict rests on (the verdict rule, the limits, the intervals,
 the fragility), a count per event of the conditions that got worse, got safer, did not move, or
 could not tell (the columns say `flagged` where some of those that moved do not count for the
-verdict), the trades, every condition with its change, and the other charts. Each chart's
+verdict), the trades, every condition with its change and its verdict beside it, in the order of the
+axes' values, and the other charts. Each chart's
 own page and the could-not-detect page are linked from it.
 
 ## Condition

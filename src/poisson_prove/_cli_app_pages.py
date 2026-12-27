@@ -1990,14 +1990,17 @@ _FLAG_COUNTS = (
 def _verdict_block(doc: Mapping[str, Any], *, saved: bool) -> list[Detail]:
     """``diff``'s verdict block, in ``diff``'s order: the method, the threshold when the words say
     nothing moved, the two runs, a line per traded condition, then the facts the save recorded
-    (the rules, the limits, the intervals, the fragility, peeking, errors); then what the app adds:
-    the family, the save, and the way to what it could not detect."""
+    (the rules, the limits, the fragility, peeking, errors); then what the app adds: the family,
+    the save, and the way to what it could not detect. How the intervals are computed is on a
+    condition's own screen, which shows them."""
     if not saved:
-        return [Detail(str(label), str(text)) for label, text in doc.get("_detail", [])] + [
-            Detail("saved", "not saved: the store cannot be written")
-        ]
+        return [
+            Detail(str(label), str(text))
+            for label, text in doc.get("_detail", [])
+            if label != "intervals"
+        ] + [Detail("saved", "not saved: the store cannot be written")]
     method = doc.get("method") or {}
-    facts = list(doc.get("facts") or [])
+    facts = [f for f in doc.get("facts") or [] if f["label"] != "intervals"]
     early = [f for f in facts if f["label"] in ("comparison", "threshold")]
     # The notes are among the facts, and shown under their runs below instead, as diff does.
     placed = ("comparison", "threshold", "before note", "after note")
@@ -2087,7 +2090,8 @@ def _rows_of(doc: Mapping[str, Any]) -> list[dict[str, Any]]:
         return [dict(r) for r in doc["rows"]]
     out = []
     for name, ev in (doc.get("by_event") or {}).items():
-        for c in ev.get("cells") or []:
+        cells = sorted(ev.get("cells") or [], key=lambda c: _look.axis_order(c.get("config") or {}))
+        for c in cells:
             sa, sb = c.get("share_a") or {}, c.get("share_b") or {}
             out.append(
                 {

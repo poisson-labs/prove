@@ -91,6 +91,9 @@ td [data-fact] + .dim{white-space:nowrap}
 th:first-child,td:first-child{padding-left:18px}
 td > .dim:only-child,td.cond,td.cond *{white-space:nowrap}
 td.cond > .mono.dim{display:block}
+/* a long condition breaks inside its column, so the columns beside it stay in view */
+td.cond > a,td.cond > [data-fact]:not(.dim){display:inline-block;width:max-content;max-width:40ch}
+td.cond > a,td.cond > a *,td.cond > [data-fact]:not(.dim),td.cond > [data-fact]:not(.dim) *{white-space:normal;overflow-wrap:break-word}
 /* the first column stays in view while a wide table scrolls inside its panel */
 td.cond,th:first-child{position:sticky;left:0;z-index:1;background:var(--bg)}
 th:first-child{background:var(--surface)}
@@ -171,6 +174,7 @@ th:first-child,td:first-child{padding-left:14px}
 th:last-child,td:last-child{padding-right:14px}
 figcaption{padding:10px 14px}
 th{white-space:nowrap}
+td.cond > a,td.cond > [data-fact]:not(.dim){max-width:20ch}
 figure svg{--side:10px;padding:12px var(--side) 10px}
 ul.plain li{padding:10px 14px}
 .store{margin-left:0}

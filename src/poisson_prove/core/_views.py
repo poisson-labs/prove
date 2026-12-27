@@ -165,6 +165,12 @@ def _in_order(cells: Sequence[Mapping[str, Any]], axes: Sequence[str]) -> list[A
     return list(dict.fromkeys(_rest_label(c["config"], axes) for c in sorted(cells, key=place)))
 
 
+def _by_axes(cells: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The conditions in the order of their axes' values, the one order every table and chart
+    lists them in: numbers as numbers and words alphabetically."""
+    return sorted(cells, key=lambda c: _look.axis_order(c["config"]))
+
+
 def _share_of(cell: Mapping[str, Any], arm: str) -> dict[str, Any]:
     """One run's share in a condition, every part of it None but its level and method when the
     condition has none: under the paired test, when no replicate has an outcome in both runs."""
@@ -197,8 +203,7 @@ def comparison_charts(
     horizon = _number(doc.get("horizon")) or 0.0
     arms = [_by_hash(f) for f in frames] if frames is not None else None
     for event, entry in doc["by_event"].items():
-        # Every chart lists the conditions in one order, the comparison's own: numbers as numbers.
-        cells = sorted(entry["cells"], key=lambda c: _look.axis_order(c["config"]))
+        cells = _by_axes(entry["cells"])
         axes = list(cells[0]["config"]) if cells else []
         x_axis = axes[0] if axes else "condition"
         rest = axes[1:]
@@ -968,7 +973,7 @@ def run_view(ctx: _Context, run: str) -> View:
         for cid, (d, r, _) in ctx.comparisons.items()
         if run in d["inputs"]["runs"]
     ]
-    fields["cells"] = cells
+    fields["cells"] = _by_axes(cells)
     fields["events"] = events
     if events is None:
         fields["events_note"] = (
@@ -1037,11 +1042,6 @@ def comparison_view(ctx: _Context, cid: str) -> View:
     q, m = result["q"], result["n_tests"]
     threshold = float(result["threshold"])
     cells = [c for e in result["by_event"].values() for c in e["cells"]]
-    level = (
-        _look.level_label(result["interval_level"])
-        if result.get("interval_level") is not None
-        else None
-    )
     wilson = (
         _look.level_label(_share_of(cells[0], "a")["level"])
         if cells
@@ -1049,7 +1049,7 @@ def comparison_view(ctx: _Context, cid: str) -> View:
     )
     rows = []
     for event, entry in result["by_event"].items():
-        for c in entry["cells"]:
+        for c in _by_axes(entry["cells"]):
             before, after = _share_of(c, "a"), _share_of(c, "b")
             rows.append(
                 _without_empty_notes(
@@ -1162,7 +1162,7 @@ def comparison_view(ctx: _Context, cid: str) -> View:
         "rows_rule": (
             f"before and after: {arms}, with a {wilson} "
             "Wilson interval per condition, not adjusted for the number of conditions; change: "
-            f"after minus before, with its {level or 'no'} interval; p is {test}'s, q its "
+            f"after minus before; p is {test}'s, q its "
             f"Benjamini-Hochberg adjustment at the false discovery rate q {q:g} over {m} "
             f"{_look.noun(m, 'test')}; "
             "rise and fall: the smallest rise and the smallest fall one condition alone would be "
@@ -1309,7 +1309,7 @@ def could_not_detect_view(ctx: _Context, cid: str) -> View:
     q, m = result["q"], result["n_tests"]
     rows = []
     for event, entry in result["by_event"].items():
-        for c in entry["cells"]:
+        for c in _by_axes(entry["cells"]):
             if c["verdict"] != "unchanged":
                 continue
             rows.append(

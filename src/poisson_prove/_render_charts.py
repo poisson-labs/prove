@@ -41,6 +41,8 @@ DARK = {
     "after": "#9085e9",
 }
 _FONT = "ui-monospace,Menlo,Consolas,monospace"
+_CHAR = 6.7  # px a character of the charts' 11 px monospace takes, rounded up
+_LINE = 13  # px from one line of a wrapped label to the next
 
 
 def _esc(text: Any) -> str:
@@ -88,6 +90,26 @@ def _text(
     attrs = f' class="{cls}"' if cls else ""
     anchor_attr = f' text-anchor="{anchor}"' if anchor != "start" else ""
     return f'<text x="{x:.1f}" y="{y:.1f}"{attrs}{anchor_attr}{extra}>{_esc(text)}</text>'
+
+
+def _px(text: Any) -> float:
+    """The width ``text`` takes in a chart."""
+    return len(str(text)) * _CHAR
+
+
+def _lines(text: str, px: float) -> list[str]:
+    """``text`` in lines no wider than ``px``: broken after a space, or after a ``_``, ``-``,
+    ``/`` or ``.`` where a word is wider than that, or anywhere where it has none."""
+    room = max(1, int(px / _CHAR))
+    out = []
+    while len(text) > room:
+        head = text[: room + 1]
+        at = head.rfind(" ")
+        if at <= 0:
+            at = max(head[:room].rfind(mark) for mark in "_-/.") + 1
+        out.append(text[: at or room].rstrip())
+        text = text[at or room :].lstrip()
+    return [*out, text]
 
 
 def _f(value: Any) -> str:
@@ -145,24 +167,33 @@ def heatmap(chart: Mapping[str, Any]) -> str:
     if not y_axis and len(x_values) > 6:
         # One axis, many conditions: the cells wrap into rows of six, each cell labelled.
         return _heatmap_wrapped(chart, rows)
-    cw, ch, x0, y0 = 140, 80, 110 if y_axis else 24, 30
-    width = x0 + cw * max(len(x_values), 1) + 12
-    height = y0 + ch * max(len(y_values), 1) + 52
+    cw, ch = 140, 80
+    heads = [_lines(_look.axis_value(x), cw - 6) for x in x_values]
+    sides = [_lines(_look.axis_value(y), cw - 6) for y in y_values] if y_axis else []
+    side_w = math.ceil(max((_px(line) for side in sides for line in side), default=0))
+    x0 = max(110, side_w + 36) if y_axis else 24
+    grid_w, grid_h = cw * max(len(x_values), 1), ch * max(len(y_values), 1)
+    # The names of the axes are centred on the grid, and may be longer than it is.
+    y0 = 30 + _LINE * (max((len(head) for head in heads), default=1) - 1)
+    y0 = max(y0, math.ceil((_px(y_axis) - grid_h) / 2) + 4)
+    legend_w = 2 * _LEGEND_STEP + 18 + _px(_LEGEND[-1][0])
+    width = x0 + max(grid_w + 12, legend_w + 4, math.ceil((grid_w + _px(x_axis)) / 2) + 4)
+    x0 = max(x0, math.ceil((_px(x_axis) - grid_w) / 2) + 4)
+    height = y0 + grid_h + 52
     body: list[str] = []
-    for i, x in enumerate(x_values):
-        body.append(
-            _text(x0 + i * cw + cw / 2, y0 - 10, _look.axis_value(x), cls="dimt", anchor="middle")
-        )
+    for i, head in enumerate(heads):
+        for k, line in enumerate(head):
+            y = y0 - 10 - _LINE * (len(head) - 1 - k)
+            body.append(_text(x0 + i * cw + cw / 2, y, line, cls="dimt", anchor="middle"))
     largest = (
         max((abs(float(c["delta"])) for c in rows if c["delta"] is not None), default=0.0) or 1.0
     )
     for j, y in enumerate(reversed(list(y_values))):
         if y_axis:
-            body.append(
-                _text(
-                    x0 - 10, y0 + j * ch + ch / 2 + 4, _look.axis_value(y), cls="dimt", anchor="end"
-                )
-            )
+            side = sides[len(sides) - 1 - j]
+            first = y0 + j * ch + ch / 2 + 4 - _LINE * (len(side) - 1) / 2
+            for k, line in enumerate(side):
+                body.append(_text(x0 - 10, first + _LINE * k, line, cls="dimt", anchor="end"))
         for i, x in enumerate(x_values):
             cell = by_key.get((x, y))
             if cell is None:
@@ -224,19 +255,7 @@ def heatmap(chart: Mapping[str, Any]) -> str:
                 extra=f' transform="rotate(-90 14 {mid:.1f})"',
             )
         )
-    lx = x0
-    for label, cls in (
-        ("▲ rose, flagged", "rise cell"),
-        ("▼ fell, flagged", "fall cell"),
-        ("not flagged", "empty cell"),
-    ):
-        body.append(
-            f'<rect class="{cls}" x="{lx}" y="{height - 16}" width="12" height="12" rx="2" '
-            f'fill-opacity="0.6">'
-            f"<title>{_esc(label)}</title></rect>"
-        )
-        body.append(_text(lx + 18, height - 6, label))
-        lx += 150
+    body.extend(_legend(x0, height))
     return _svg(chart["id"], chart["title"], chart["desc"], width, height, body)
 
 
@@ -279,27 +298,34 @@ def _cell_body(
     return out
 
 
+_LEGEND = (
+    ("▲ rose, flagged", "rise cell"),
+    ("▼ fell, flagged", "fall cell"),
+    ("not flagged", "empty cell"),
+)
+_LEGEND_STEP = 150
+
+
 def _legend(x0: float, height: float) -> list[str]:
     out = []
     lx = x0
-    for label, cls in (
-        ("▲ rose, flagged", "rise cell"),
-        ("▼ fell, flagged", "fall cell"),
-        ("not flagged", "empty cell"),
-    ):
+    for label, cls in _LEGEND:
         out.append(
             f'<rect class="{cls}" x="{_n(lx)}" y="{height - 16}" width="12" height="12" rx="2" '
             f'fill-opacity="0.6"><title>{_esc(label)}</title></rect>'
         )
         out.append(_text(lx + 18, height - 6, label))
-        lx += 150
+        lx += _LEGEND_STEP
     return out
 
 
 def _heatmap_wrapped(chart: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> str:
     """A one-axis comparison with many conditions: the cells in rows of six, in the axis's
     order, each labelled with its value above the cell."""
-    cw, ch, per_row, x0, y0 = 140, 96, 6, 24, 30
+    cw, per_row, x0, y0 = 140, 6, 24, 30
+    heads = [_lines(_look.axis_value(c["x"]), cw - 14) for c in rows]
+    head_h = _LINE * (max((len(head) for head in heads), default=1) - 1)
+    ch = 96 + head_h
     largest = (
         max((abs(float(c["delta"])) for c in rows if c["delta"] is not None), default=0.0) or 1.0
     )
@@ -310,8 +336,11 @@ def _heatmap_wrapped(chart: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
     for i, cell in enumerate(rows):
         px = x0 + (i % per_row) * cw + 1
         py = y0 + (i // per_row) * ch + 1
-        body.append(_text(px + 10, py + 12, _look.axis_value(cell["x"]), cls="dimt"))
-        body.extend(_cell_body(cell, px, py + 16, cw, ch - 16, largest, str(chart["event"])))
+        for k, line in enumerate(heads[i]):
+            y = py + 12 + head_h - _LINE * (len(heads[i]) - 1 - k)
+            body.append(_text(px + 10, y, line, cls="dimt"))
+        cell_y, cell_h = py + 16 + head_h, ch - 16 - head_h
+        body.extend(_cell_body(cell, px, cell_y, cw, cell_h, largest, str(chart["event"])))
     body.append(
         _text(x0 + cw * per_row / 2, height - 30, str(chart["x_axis"]), cls="dimt", anchor="middle")
     )
@@ -322,12 +351,28 @@ def _heatmap_wrapped(chart: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
 # ---------- per-condition differences ----------
 
 
+def _names(rows: Sequence[Mapping[str, Any]]) -> tuple[float, int, list[list[str]]]:
+    """The conditions' names at the left of a chart that lists them, whole: the room they take,
+    the height of a row, and each name's lines, more than one where it is wider than the room."""
+    label_w = min(max((len(str(c["condition"])) for c in rows), default=10) * 6.6 + 20, 300)
+    names = [_lines(str(c["condition"]), label_w - 10) for c in rows]
+    return label_w, max(26, _LINE * max(map(len, names), default=1) + 8), names
+
+
+def _name(x: float, y: float, lines: Sequence[str], cls: str) -> list[str]:
+    """One name's lines, ending at ``x``, centred on its row."""
+    first = y + 4 - _LINE * (len(lines) - 1) / 2
+    return [
+        _text(x, first + _LINE * k, line, cls=cls, anchor="end") for k, line in enumerate(lines)
+    ]
+
+
 def differences(chart: Mapping[str, Any]) -> str:
     """Each condition's change, after minus before, with its interval at the level the
     comparison recorded; a flagged row in its direction's colour and bold, an unflagged row dim."""
     rows: Sequence[Mapping[str, Any]] = chart["cells"]
-    label_w = min(max((len(str(c["condition"])) for c in rows), default=10) * 6.6 + 20, 300)
-    rowh, top = 26, 40
+    label_w, rowh, names = _names(rows)
+    top = 40
     x0 = label_w + 10
     x1 = x0 + 400
     width = x1 + 240
@@ -369,9 +414,7 @@ def differences(chart: Mapping[str, Any]) -> str:
             f"{c['condition']}: change {_signed(delta)} [{_signed(c['lo'])}, {_signed(c['hi'])}], "
             f"{chart['level']} interval; q {_p(c['q'])}; {c['verdict']}"
         )
-        body.append(
-            _text(x0 - 10, y + 4, str(c["condition"]), cls="bold" if flagged else "", anchor="end")
-        )
+        body.extend(_name(x0 - 10, y, names[i], "bold" if flagged else ""))
         if c["lo"] is not None and c["hi"] is not None:
             body.append(
                 f'<line class="{line_cls}" x1="{_n(at(float(c["lo"])))}" '
@@ -407,16 +450,19 @@ def limits(chart: Mapping[str, Any]) -> str:
     threshold, written on its line; the unchanged rows, which the verdict asks about, are bold."""
     rows: Sequence[Mapping[str, Any]] = chart["cells"]
     threshold = float(chart["threshold"])
-    label_w = min(max((len(str(c["condition"])) for c in rows), default=10) * 6.6 + 20, 300)
-    rowh, top = 26, 40
-    x0 = label_w + 10
-    x1 = x0 + 500
-    width = x1 + 20
-    height = top + rowh * len(rows) + 60
+    label_w, rowh, names = _names(rows)
+    top = 40
     extent = max(
         [threshold, *(abs(float(v)) for c in rows for v in (c["rise"], c["fall"]) if v is not None)]
     )
     limit, ticks = _ticks(extent)
+    # The threshold's label stands outside its line, at the axis's end when the line is there.
+    words = f"threshold {_look.fmt_rate(threshold)}"
+    past = max(0.0, _px(words) + 8 - 250 * (1 - threshold / limit))
+    x0 = max(label_w + 10, past)
+    x1 = x0 + 500
+    width = x1 + max(20, math.ceil(past))
+    height = top + rowh * len(rows) + 60
     at = _scale(-limit, limit, x0, x1)
     body: list[str] = []
     for t in ticks:
@@ -430,7 +476,6 @@ def limits(chart: Mapping[str, Any]) -> str:
         body.append(
             f'<line class="thr" x1="{_n(x)}" x2="{_n(x)}" y1="{top - 8}" y2="{height - 40}"/>'
         )
-    words = f"threshold {_look.fmt_rate(threshold)}"
     body.append(_text(at(threshold) + 4, top - 14, words))
     body.append(_text(at(-threshold) - 4, top - 14, words, anchor="end"))
     body.append(
@@ -445,15 +490,7 @@ def limits(chart: Mapping[str, Any]) -> str:
         if unchanged:
             told = "yes" if c["could_tell"] else "no"
             tip += f"; could tell a change of {_look.fmt_rate(threshold)}: {told}"
-        body.append(
-            _text(
-                x0 - 10,
-                y + 4,
-                str(c["condition"]),
-                cls="bold" if unchanged else "dimt",
-                anchor="end",
-            )
-        )
+        body.extend(_name(x0 - 10, y, names[i], "bold" if unchanged else "dimt"))
         for way, sign, glyph in (("rise", 1, "▲"), ("fall", -1, "▼")):
             value = c[way]
             opacity = "1" if unchanged else "0.45"
