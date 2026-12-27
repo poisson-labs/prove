@@ -169,10 +169,19 @@ def run_job(workflow: str, folder: Path, cache: Path, github: Mapping[str, Any],
     def wanted(condition: str | None) -> bool:
         if condition is None:
             return ran.green
-        known = {"!cancelled()": True, "!github.event.pull_request.head.repo.fork": not github.get("fork", False)}
         parts = condition.removeprefix("${{").removesuffix("}}").strip().split(" && ")
-        assert set(parts) <= set(known), parts
-        return all(known[part] for part in parts)
+
+        def holds(part: str) -> bool:
+            if part == "!cancelled()":
+                return True
+            one, equals, other = part.partition(" == ")
+            for name in (one, other) if equals else (part.removeprefix("!"),):
+                assert name in github, f"the workflow uses an expression this runner does not know: {part}"
+            if equals:
+                return bool(github[one] == github[other])
+            return bool(github[part]) if part in github else not github[part.removeprefix("!")]
+
+        return all([holds(part) for part in parts])
 
     for n, step in enumerate(job["steps"]):
         outcome, outputs = "success", {}
@@ -270,15 +279,24 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> World:
     return built
 
 
-def gate(world: World, pull: str, main: str, folder: Path, *, cache: Path | None = None, comments: Path | None = None, fork: bool = False) -> Job:
-    """The page's gate on the pull request, as GitHub runs it once main is at ``main``."""
+def head_repo(source: str | None, *, is_a_fork: bool) -> dict[str, Any]:
+    """What GitHub says of the repository a pull request comes from: its name, and whether it is a
+    fork of any other. A deleted one is null, and an expression reads its fields as null."""
+    head = "github.event.pull_request.head.repo"
+    return {f"{head}.full_name": source, f"{head}.fork": None if source is None else is_a_fork}
+
+
+def gate(world: World, pull: str, main: str, folder: Path, *, cache: Path | None = None, comments: Path | None = None,
+         source: str | None = "you/agent", is_a_fork: bool = False) -> Job:
+    """The page's gate on the pull request from the repository ``source`` into ``you/agent``, as
+    GitHub runs it once main is at ``main``."""
     repo = folder.parent / f"{folder.name}-repo"
     git(folder.parent, "clone", "-q", "--no-local", str(world.repo), str(repo))
     sha = merged(repo, world.mains[main], f"origin/{pull}")
     github = {
         "github.sha": sha, "github.ref": "refs/pull/7/merge", "github.token": "a-token", "github.server_url": "https://github.com",
         "github.repository": "you/agent", "github.run_id": 11, "job.check_run_id": 22, "github.event.pull_request.number": 7,
-        "github.event.pull_request.base.sha": world.mains["opened on"], "fork": fork,
+        "github.event.pull_request.base.sha": world.mains["opened on"], **head_repo(source, is_a_fork=is_a_fork),
     }
     return run_job(FILES[GATE], checkout(repo, sha, folder), cache or world.cache, github, comments=comments)
 
@@ -396,16 +414,22 @@ def test_a_job_that_never_reached_the_sweep_says_so(world: World, tmp_path: Path
     broken = changed(FILES[GATE], lambda text: text.replace("pip install poisson-prove", "pip install poisson-prove -e ."))
     folder = checkout(world.repo, world.mains["worse"], tmp_path / "work")
     github = {"github.token": "a-token", "github.server_url": "https://github.com", "github.repository": "you/agent",
-              "github.run_id": 11, "job.check_run_id": 22, "github.event.pull_request.number": 7}
+              "github.run_id": 11, "job.check_run_id": 22, "github.event.pull_request.number": 7, **head_repo("you/agent", is_a_fork=False)}
     ran = run_job(broken, folder, world.cache, github, comments=tmp_path / "comments.json")
     assert (ran.green, ran.outcome("base"), ran.outcome("check")) == (False, "skipped", "skipped")
     assert "nothing was compared" in comment_of(tmp_path / "comments.json")
 
 
-def test_a_fork_has_its_comment_on_the_summary_page_only(world: World, tmp_path: Path) -> None:
-    ran = gate(world, "harmless", "opened on", tmp_path / "work", comments=tmp_path / "comments.json", fork=True)
+@pytest.mark.parametrize("source", ["someone/agent", None], ids=["a fork", "a fork deleted since"])
+def test_a_fork_has_its_comment_on_the_summary_page_only(world: World, tmp_path: Path, source: str | None) -> None:
+    ran = gate(world, "harmless", "opened on", tmp_path / "work", comments=tmp_path / "comments.json", source=source, is_a_fork=True)
     assert ran.green and "Prove: passed" in ran.summary
     assert not (tmp_path / "comments.json").exists()
+
+
+def test_a_repository_that_is_itself_a_fork_has_its_own_pull_requests_comments(world: World, tmp_path: Path) -> None:
+    ran = gate(world, "harmless", "opened on", tmp_path / "work", comments=tmp_path / "comments.json", is_a_fork=True)
+    assert ran.green and "Prove: passed" in comment_of(tmp_path / "comments.json")
 
 
 def test_a_newer_push_stops_the_job_of_the_one_before() -> None:
@@ -448,7 +472,8 @@ def limits(document: Mapping[str, Any], *sizes: float | None) -> None:
     cells = [cell for event in document["by_event"].values() for cell in event["cells"]]
     for n, cell in enumerate(cells):
         size = sizes[n % len(sizes)]
-        cell.update(mde_rise_verdict=size, mde_rise=None if size is None else size / 2, mde_fall_verdict=0.9, mde_fall=0.9)
+        cell.update(mde_rise_verdict=size, mde_rise=None if size is None else size / 2, mde_fall_verdict=0.9, mde_fall=0.9,
+                    mde_rise_note="none detectable" if size is None else None, mde_fall_note=None)
 
 
 def test_a_pass_says_in_plain_words_what_it_could_have_missed(passed: dict[str, Any], tmp_path: Path) -> None:
@@ -475,21 +500,44 @@ def test_a_condition_in_which_no_rise_is_caught_is_named(passed: dict[str, Any],
     said = said_of(passed, tmp_path)
     assert "10 to 20 percentage points" in said
     where = f"{blind[0]} in " + " · ".join(f"{axis} {value}" for axis, value in blind[1].items())
-    assert re.search(rf"No rise[^.]*for: {re.escape(where)}\.\n", said), said
+    assert re.search(rf"No change for the worse[^.]*for: {re.escape(where)}\.\n", said), said
 
 
 def test_a_pass_that_could_catch_nothing_gives_no_size(passed: dict[str, Any], tmp_path: Path) -> None:
     limits(passed, None)
     said = said_of(passed, tmp_path)
-    assert "No rise, however large" in said and "percentage points" not in said, said
+    assert "however large" in said and "percentage points" not in said, said
     assert not STATISTICS.search(said), said
+
+
+def cells_of(document: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [cell for event in document["by_event"].values() for cell in event["cells"]]
+
+
+@pytest.mark.parametrize("kind,way", [("failure", "rise"), ("success", "fall")])
+def test_a_condition_that_cannot_get_worse_is_not_said_to_be_missed(passed: dict[str, Any], tmp_path: Path, kind: str, way: str) -> None:
+    """One that fails every time already has no room for a change for the worse, so none is missed
+    there. One where a change could come and none is caught is still named, and it alone."""
+    limits(passed, 0.1)
+    for event in passed["by_event"].values():
+        event["kind"] = kind
+    full, blind = cells_of(passed)[:2]
+    full.update({f"mde_{way}_verdict": None, f"mde_{way}": None, f"mde_{way}_note": "no room"})
+    assert "however large" not in said_of(passed, tmp_path)
+    blind.update({f"mde_{way}_verdict": None, f"mde_{way}": None, f"mde_{way}_note": "none detectable"})
+    (line,) = re.findall(r"No change for the worse, however large.*", said_of(passed, tmp_path))
+    assert line.count(" in ") - line.count(" in 5") == 1, line
+    assert " · ".join(f"{axis} {value}" for axis, value in blind["config"].items()) in line, line
 
 
 def test_an_event_that_is_a_success_is_judged_by_its_fall(passed: dict[str, Any], tmp_path: Path) -> None:
     limits(passed, 0.1)
     for event in passed["by_event"].values():
         event["kind"] = "success"
-    assert "90 percentage points" in said_of(passed, tmp_path)
+    cells_of(passed)[0].update(mde_fall_verdict=None, mde_fall=None, mde_fall_note="none detectable")
+    said = said_of(passed, tmp_path)
+    assert "90 percentage points" in said and "however large" in said
+    assert not re.search(r"\brises?\b", said), said
 
 
 def test_a_document_without_the_gates_own_limit_gives_the_flags(passed: dict[str, Any], tmp_path: Path) -> None:
