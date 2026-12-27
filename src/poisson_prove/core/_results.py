@@ -419,7 +419,8 @@ class CheckResult(Comparison):
     def failed_for(self) -> tuple[str, ...]:
         """Why it failed, empty when it passed: ``change``, a condition counted as a change
         ``fail_on`` names; ``no_outcome``, a condition has no outcome in one of the runs or in
-        both."""
+        both, or one run lacks it; ``no_pairs``, the paired test found no replicate of a condition
+        with an outcome in both runs."""
         return tuple(self.payload["failed_for"])
 
 

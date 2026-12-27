@@ -404,6 +404,21 @@ def test_the_promised_rates_stay_each_runs_over_every_episode(errored: Path) -> 
         assert (cell["share_a"]["value"], cell["share_b"]["value"], cell["delta"]) == (0.0, 0.05, pytest.approx(0.05))
 
 
+def test_a_pair_with_no_outcome_on_one_side_is_in_neither_the_shares_nor_the_tests(errored: Path, tmp_path: Path) -> None:
+    whole = {"x": arm(200), "y": arm(220)}, {"x": _ends((10, EVENT), (190, "ok")), "y": arm(220)}
+    only_pairs = write_pair(tmp_path / "pairs", *whole, shared=True)
+    cells = []
+    for root in (errored, only_pairs):
+        doc = strict(_run(root, "diff", "--json").out)
+        assert doc["method"] == "mcnemar_bh"
+        cells += [c for c in doc["by_event"][EVENT]["cells"] if c["config"] == {"cell": "x"}]
+    read = ("pairs", "n01", "n10", "share_a", "share_b", "delta", "stat", "p", "q", "ci_lo", "ci_hi", "verdict")
+    assert [cells[0][key] for key in read] == [cells[1][key] for key in read]
+    assert cells[0]["pairs"] == 200
+    said = _line(_run(errored, "diff").out, "no outcome")
+    assert said == "0 episodes of the first run and 20 of the second ended with none, and are in neither the shares nor the tests"
+
+
 def test_the_report_shows_the_shares_the_paired_test_compared(errored: Path, tmp_path: Path) -> None:
     out = tmp_path / "report"
     assert _run(errored, "report", "--x", "cell", "--out", str(out)).code == 0

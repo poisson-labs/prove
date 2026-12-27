@@ -99,8 +99,8 @@ along which task; the `cells` ask which conditions, within the tasks that change
 caps the false discoveries of the whole procedure. [The layered report](../concepts/the-layered-report.md)
 explains each.
 
-**The next command.** `next:` lines are whole commands. This one,
-`poisson-prove report --x task_id --y tool_fail_rate`, writes the comparison as a report folder
+**The next command.** The `next:` line here is a whole command, to run as it is:
+`poisson-prove report --x task_id --y tool_fail_rate`. It writes the comparison as a report folder
 with a heatmap, task across and tool failure rate down; [`report`](../commands/report.md) shows it.
 
 ## What this does not tell you

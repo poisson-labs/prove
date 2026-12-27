@@ -17,7 +17,8 @@ two by position, in that order, so your parameters can have other names, such as
 [`inspect`](commands/inspect.md) prints, which pass it by name:
 
 - `cfg` is the condition: a dictionary with one value per axis of the sweep spec, such as
-  `{"ticket": "refund", "temperature": 0.7}`.
+  `{"ticket": "refund", "temperature": 0.7}`. Each rollout gets its own copy of it, so your agent
+  may change it.
 - `seed` is an integer. Seed every random choice your agent makes from it (a model's `seed`, a
   sampler, your own `random.Random(seed)`). Two runs paired with `--pair-with` get the same seeds,
   which is what lets Prove compare each episode with its twin.
@@ -232,6 +233,24 @@ error: condition temperature 0.0 ran 3 cases (password, refund, shipping); each 
 Nothing is compared and nothing is written. Episodes that record no `case_id` are not counted, so
 a rollout with one case per condition and no ids is compared as before; recording the id is what
 lets Prove catch the mistake.
+
+There is one other right use. A condition may hold many fixed jobs, a set you chose once and run
+whole each time, when all four of these are true:
+
+1. Both runs hold the same jobs, each at the same replicate.
+2. The two runs share a salt and their seeds, so the paired test runs. A sweep given `--pair-with`
+   does, and so do two runs another program writes through [`Store`](python.md#poisson_provestore)
+   with one `run_salt` and one seed for each job in both. A run imported from another tool's table
+   does not, and is never paired.
+3. There is one row for each independent request. Jobs that share a request, and several attempts at
+   one job, move together, so fold them into one row. In a simulation where nothing had changed, 110
+   jobs made from 40 requests gave a false call 26 times in 100 with a row for each job, and 4 times
+   in 100 with a row for each request.
+4. Whoever writes the rows refuses a pair whose jobs differ, since Prove cannot see that. Store each
+   job's id in `meta` under a name other than `case_id`: a condition whose rows hold several
+   `case_id`s is refused.
+
+The answer is then about that fixed set of jobs, not about others like them.
 
 ## A traced agent: `[capture]`
 

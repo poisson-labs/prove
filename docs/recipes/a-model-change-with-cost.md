@@ -9,7 +9,9 @@ reads: cheaper model, same failure rate within the detectable change.
 
 Put the model on an axis and one sweep runs both, on the same cases. The rollout reads it from
 `cfg`, and a `[capture]` table stores each request's spans, with the token usage the provider
-reported:
+reported. The table needs the `agent` extra and the instrumentor for your client, here
+`pip install "poisson-prove[agent]" opentelemetry-instrumentation-openai-v2`; without them the sweep
+goes on, says so on its `capture` line, and stores no spans and no tokens:
 
 <!-- docs-check: file models.toml -->
 ```toml

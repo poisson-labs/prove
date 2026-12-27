@@ -182,6 +182,13 @@ A resume from 0.7.2 that asks for more replicates than the run records writes th
 started with stays in `environment.sweep.replicates`. A run no resume grew has no such key, and a
 reader that does not know it ignores it.
 
+`environment.max_mde_accepted` is the size of change the run was asked to be able to catch, a
+fraction: `--max-mde`, or 0.2 when none was given. `diff` and `check` read it as the comparison's
+`threshold`, the size a condition must have been able to catch for the word to be `no significant
+change` and not `too small to tell`; of two runs that recorded different ones the smaller is read,
+and 0.2 when neither did. A tool that writes its own runs through `Store.create_run` may set it to a
+number above 0 and at most 1, and the key keeps this meaning.
+
 Two optional keys follow, which a reader that does not know them ignores.
 
 #### `produced_by`
@@ -383,7 +390,8 @@ The tree holds `root`, `grouping`, `fault_lines`, `leaves`, `bound` and `agreeme
 
 A check carries the comparison's top level and `by_event` with `passed` (whether the gate passed),
 `fail_on` (`worse`, `any`, `higher` or `lower`) and, from 0.7.5, `failed_for` (why it failed, empty
-when it passed: `change`, `no_outcome`), and neither `omnibus` nor `tree`.
+when it passed: `change`, `no_outcome`, `no_pairs`, as
+[`check`](commands/check.md) says), and neither `omnibus` nor `tree`.
 
 ### An attribution: `attribution.json` (`poisson-prove.attribution/1`)
 

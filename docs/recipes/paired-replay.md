@@ -32,8 +32,8 @@ poisson-prove sweep grading.toml --yes --pair-with replay-a --name replay-b
 ## Declare it
 
 The declaration is written before you read any result, and every key is checked: an unknown one
-is refused, and none of the required ones has a default. The `sweeps` table names the arms by
-their run ids, from `poisson-prove runs`.
+is refused, and none of the required ones has a default. The `sweeps` table names each arm
+by its run's id or its name, both listed by `poisson-prove runs`.
 
 <!-- docs-check: file replay.toml -->
 ```toml
@@ -59,8 +59,8 @@ comparison = "ge"                  # the decision is score >= 0.60
 
 [[sweeps]]
 name = "replay"
-a = "the run id of replay-a"
-b = "the run id of replay-b"
+a = "replay-a"                     # a run's name or its id
+b = "replay-b"
 ```
 
 Each item is analysed under the cut whose `name` equals its value of the `stratum_key` axis, so

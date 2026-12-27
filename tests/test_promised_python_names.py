@@ -69,6 +69,8 @@ KEPT = (
     # The trace import another tool reads spans through.
     "poisson_prove.trace.from_otel",
     "poisson_prove.trace.KINDS",
+    # What a run declares, which a tool that writes its own runs puts in the manifest.
+    "poisson_prove.trace.Declaration",
     # Amended 2026-12-14: what a rollout returns, and the warning category a reader may filter on
     # (the page's cell for it opens "kept as a warning category").
     "poisson_prove.Episode",
@@ -90,6 +92,7 @@ CALLS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "poisson_prove.store.Store.create_run": (("manifest",), ("produced_by",)),
     "poisson_prove.chaos.position": (("name",), ("attempt",)),
     "poisson_prove.trace.from_otel": (("payload",), ()),
+    "poisson_prove.trace.Declaration": ((), ("steps", "outcomes", "gates", "failures", "successes")),
     # Amended 2026-12-14: building the Episode a rollout returns is a promised call.
     "poisson_prove.Episode": (("outcome", "t", "horizon"), ("confidence", "meta")),
 }
