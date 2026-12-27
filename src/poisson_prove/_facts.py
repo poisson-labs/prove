@@ -453,7 +453,7 @@ def _fragility_text(multi: MultiDiffResult) -> str:
         parts.append(f"{episodes} of the {run} run in {where} {made}")
     flips = f": {'; '.join(parts)}" if parts else ""
     word = multi._fragility.word  # noqa: SLF001
-    turned = "" if word is None else f' from "{multi.word}" to "{word}"'
+    turned = "" if word is None else f' to "{word}"'
     outcomes = _look.counted(multi.fragility, "outcome")
     return f"{outcomes} would change the word{turned}{exact}{flips}"
 

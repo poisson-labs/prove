@@ -65,7 +65,7 @@ from poisson_prove.survival import censor
 
 import lc_support as lc
 from lc_support import A_ID, B_ID, EVENT, HORIZON, arm, prove, strict, write_pair
-from wording_support import one_of_each
+from wording_support import block_since, one_of_each
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -719,7 +719,8 @@ def test_lc14_the_quickstarts_text_is_what_it_was(name: str, argv: tuple[str, ..
     quickstart pair is what the build before printed, byte for byte, apart from the two places where
     ``diff --full`` now says that one of the two flagged falls of ``timeout`` does not count, the
     store that ``diff``'s ``next:`` line now names, the ``fragility`` line's conditions, which are
-    now named as the tables name them, and the caption's words for what the paired test compares."""
+    now named as the tables name them, the caption's words for what the paired test compares, and the
+    lines under the verdict's that ``block_since`` names."""
     ran = prove(quickstart, *argv)
     assert ran.code == 0, ran.err
     out = ran.out
@@ -731,6 +732,7 @@ def test_lc14_the_quickstarts_text_is_what_it_was(name: str, argv: tuple[str, ..
                      ("task_id refund, tool_fail_rate 0.0 ", "task_id refund · tool_fail_rate 0 "),
                      ("; the tests compare the rates, and ", "; the tests compare the matched pairs' shares, and ")):
         before = before.replace(old, new)
+    before = block_since(before, out, argv[0], full="--full" in argv)
     assert out == (on_store(before, quickstart) if argv[0] == "diff" else before)
 
 
@@ -881,17 +883,17 @@ def without_the_line(text: str) -> str:
 def test_lc18_the_rows_of_the_tables_are_what_they_were(name: str, world_name: str, method: str, world: Path) -> None:
     """LC.18: on a comparison that carries the caveat, the plain table and each ``--full`` table are
     what the build before printed, line for line: no mark on a row and no line between rows. The
-    rest of the text is what it was too, but for the one ``log-rank level`` line and the store that
-    ``diff``'s ``next:`` line now names."""
+    rest of the text is what it was too, but for the one ``log-rank level`` line, the store that
+    ``diff``'s ``next:`` line now names, and the lines ``block_since`` names."""
     store = lc.store_of(world, world_name, method)
     for suffix, more in (("diff", ()), ("diff-full", ("--full",))):
         ran = prove(store, *lc.diff_argv(world_name, method), *more)
         before = text_before(f"{name}-{suffix}")
         assert ran.code == 0 and table_lines(before), ran.err
         assert table_lines(ran.out) == table_lines(before)
-        assert without_the_line(ran.out) == on_store(before, store)
+        assert without_the_line(ran.out) == on_store(block_since(before, ran.out, "diff", full=bool(more)), store)
     ran = prove(store, *lc.check_argv(world_name, method, "any"))
-    assert without_the_line(ran.out) == text_before(f"{name}-check")
+    assert without_the_line(ran.out) == block_since(text_before(f"{name}-check"), ran.out, "check")
 
 
 def test_lc18_the_committed_texts_have_tables_and_no_line() -> None:

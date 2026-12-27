@@ -2038,8 +2038,11 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
             continue
         x = left + i * cell_w + cell_w // 2
         if columns.turned:
-            at = f'transform="translate({x + (font - 2) // 2 - 1} {grid_end + 6}) rotate(-90)"'
-            out.append(f'<text {at} text-anchor="end">{_xml_escape(label)}</text>')
+            tx, ty = x + (font - 2) // 2 - 1, grid_end + 6
+            out.append(
+                f'<text x="{tx}" y="{ty}" text-anchor="end" transform="rotate(-90 {tx} {ty})">'
+                f"{_xml_escape(label)}</text>"
+            )
             continue
         out.append(
             f'<text x="{x}" y="{grid_end + 14}" text-anchor="middle">{_xml_escape(label)}</text>'

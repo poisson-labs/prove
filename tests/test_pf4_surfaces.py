@@ -1771,7 +1771,8 @@ def test_pf4_42_with_nothing_flagged_the_intervals_are_simultaneous(tmp_path: Pa
     doc = _json(_cli(root, "diff", A_ID, B_ID, "--event", "fell", "--method", "fisher_bh", "--json"))
     assert doc["n_rejected"] == 0 and doc["interval_rule"] == "bonferroni"
     assert abs(doc["interval_level"] - (1 - Q / 2)) <= 1e-15 and len(doc["intervals"]) == 2
-    text = _cli(root, "diff", A_ID, B_ID, "--event", "fell", "--method", "fisher_bh").out
+    # The line that says it stands where the intervals are printed, in the full reading.
+    text = _cli(root, "diff", A_ID, B_ID, "--event", "fell", "--method", "fisher_bh", "--full").out
     assert _says(text, "simultaneous") and _says(text, "Bonferroni")
 
 

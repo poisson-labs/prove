@@ -908,6 +908,11 @@ def test_pf0_7_report_on_the_0_0_1_pair_gives_0_0_1s_tables_and_bound(method: st
     # PF4.3: report.md gains a Shares section, which 0.0.1 did not print; the rows compared
     # are those of every section 0.0.1 had.
     got = got.replace(section(got, "## Shares"), "")
+    # The figure and the tables come first since, and the four sections of statistics follow them:
+    # the rows are read in 0.0.1's order.
+    statistics = "".join(section(got, f"## {name}") for name in ("Omnibus", "Fault lines", "Cells", "Bound"))
+    assert got.count(statistics) == 1 and got.index(statistics) > got.index("\n![")
+    got = got.replace(statistics, "").replace("\n![", f"{statistics}\n![", 1)
     # PF4.20: a 0.0.1 run records no kind, so a row's verdict is the direction word.
     want = re.sub(r"\b(safer|worse)\b", lambda m: DIRECTION_OF[m.group(1)], want)
     # PF4.18: a fault-line row's p and q (its last-but-two and last-but-one cells) are the

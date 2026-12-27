@@ -15,9 +15,9 @@ poisson-prove · could not detect  mock-agent@v0 2026-10-14 a → b      prove-r
   5 more lines above the table: m shows them                                    
   task_id · tool_fail_rate  event     before  rise   fall             could tell
 › checkout · 0.3            timeout    0.010  0.146  none detectable  no        
-  search · 0.55             timeout    0.010  0.146  none detectable  no        
   checkout · 0.55           timeout    0.040  0.183  none detectable  no        
-  refund · 0                violated   0.000  0.123  no room          yes       
+  search · 0.55             timeout    0.010  0.146  none detectable  no        
+  checkout · 0              violated   0.000  0.123  no room          yes       
   ↓ 10 more                                                                     
                                                                                 
 ────────────────────────────────────────────────────────────────────────────────

@@ -1850,9 +1850,10 @@ def test_l20_check_and_serve_on_the_lattice_carry_the_flat_familys_counts_and_ce
     assert f"{n_lower:,} lower, {n_higher:,} higher" in out, out
     assert any(EVENT in line and f"{n_lower:,} lower" in line and f"{n_higher:,} higher" in line for line in check_lines), out
     assert f"{multi.n_tests:,} tests" in out, out
-    # The line naming the comparison: the estimator, the method, the unpaired test, the family's size and q.
+    # The line naming the comparison: the method in ``diff``'s words, which say it is unpaired, the
+    # family's size and q.
     assert any(
-        "aalen_johansen" in line and "fisher_bh" in line and "unpaired" in line
+        line.startswith("method: two separate samples (Fisher)")
         and re.search(rf"(?<![\d,.]){multi.n_tests:,}(?![\d,])", line) and re.search(r"(?<![\d.])0\.050?(?!\d)", line)
         for line in check_lines
     ), out

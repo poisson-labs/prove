@@ -48,10 +48,10 @@ def _failing(k: int, n: int) -> list[str]:
     return ["fail"] * k + ["ok"] * (n - k)
 
 
-def _turned(result: MultiDiffResult) -> tuple[str, str]:
-    said = re.match(r'[\d,]+ outcomes? would change the word from "([^"]+)" to "([^"]+)"', _facts._fragility_text(result))  # noqa: SLF001
+def _turned(result: MultiDiffResult) -> str:
+    said = re.match(r'[\d,]+ outcomes? would change the word to "([^"]+)"', _facts._fragility_text(result))  # noqa: SLF001
     assert said is not None, _facts._fragility_text(result)  # noqa: SLF001
-    return said.group(1), said.group(2)
+    return said.group(1)
 
 
 @pytest.mark.parametrize("method", ["fisher_bh", "mcnemar_bh"])
@@ -69,9 +69,9 @@ def test_the_fragility_names_the_word_the_flips_turn_it_into(method: str) -> Non
         result = _compare(a, b, method)
         if result.fragility is None:
             continue
-        before, after = _turned(result)
-        assert (before, after) == (result.comparison_verdict(), assert_the_flips_change_the_word(a, b, result, kinds={"fail": "failure"}))
-        assert before in WORDS and after in WORDS
+        after = _turned(result)
+        assert after == assert_the_flips_change_the_word(a, b, result, kinds={"fail": "failure"})
+        assert after in WORDS and after != result.comparison_verdict()
         seen.add(after)
     assert len(seen) >= 2, seen
 
@@ -81,7 +81,7 @@ def test_worse_that_would_turn_into_trade_says_so() -> None:
     a = {"x": _failing(0, 40), "y": _failing(0, 20)}
     b = {"x": _failing(30, 40), "y": _failing(7, 20)}
     text = _facts._fragility_text(_compare(a, b, "mcnemar_bh"))  # noqa: SLF001
-    assert text.startswith('13 outcomes would change the word from "worse" to "trade": '), text
+    assert text.startswith('13 outcomes would change the word to "trade": '), text
     assert re.search(r"\d+ episodes of the before run in ", text) and re.search(r"\d+ episodes of the after run in ", text), text
     assert not re.search(r"\bruns? of [AB]\b", text), text
 
@@ -91,7 +91,7 @@ def test_every_command_prints_the_same_fragility(verb: str, reading_world: dict[
     more = {"diff": (), "check": ("--fail-on", "worse", "--event", "timeout", "--event", "violated"), "report": ("--x", "task_id", "--y", "tool_fail_rate", "--out", str(tmp_path / "out"))}[verb]
     result = cli(reading_world["kinds"], verb, *more)
     text = result.out if verb != "report" else (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
-    assert re.search(r'would change the word from "trade" to "(safer|worse)"', text), text[:1500]
+    assert re.search(r'would change the word to "(safer|worse)"', text), text[:1500]
     assert "runs of B" not in text and "runs of A" not in text
 
 

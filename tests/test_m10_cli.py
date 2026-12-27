@@ -1054,7 +1054,8 @@ def test_i14_check_fixture_passes(lattice_store: Store) -> None:
     # PF4 (PF4.20): with tripped's kind unknown the counts read 22 lower, 0 higher, as the reference gives.
     assert fisher_reference_counts() == (22, 0)
     assert "tripped: 22 lower, 0 higher" in r.out, r.out
-    assert "fisher_bh" in r.out and f"over {lattice.CELLS} tests" in r.out and "over 72 tests" in r.out, r.out
+    # The method is named in the words ``diff`` has for it, not by the estimators' own names.
+    assert "method: two separate samples (Fisher)" in r.out and f"over {lattice.CELLS} tests" in r.out and "over 72 tests" in r.out, r.out
 
 
 def test_i14_check_fail_on_any_fails_the_fixture(lattice_store: Store) -> None:
