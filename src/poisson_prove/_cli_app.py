@@ -288,11 +288,14 @@ class ProveApp(App[int], Screens):
         page = Page("compare", "pick two runs", keys=[BACK])
         try:
             doc = self.runs_view() if Path(self.store.root).is_dir() else {"runs": []}
+            # With one complete run home names the sweep that makes the second.
+            one = [r["status"] for r in doc["runs"]].count("complete") == 1
+            second = core.view(self.store, "home").to_json()["next"] if one else None
         except core.Refusal as exc:
             self.push(self.refused(page, exc))
             return
         chosen: dict[str, str | None] = {}
-        page = self.compare_page(doc, chosen, lambda: self._compare(chosen))
+        page = self.compare_page(doc, chosen, lambda: self._compare(chosen), second)
         if after is not None:
             chosen["after"] = after
             names = [
@@ -948,7 +951,8 @@ class ProveApp(App[int], Screens):
                     break
                 kept += g
             hidden = sum(len(g) for g in groups[len(page.top) - len(page.more) :])
-            hint = f"  {_look.fmt_count(hidden)} more lines above the table: m shows them"
+            shows = "m shows it" if hidden == 1 else "m shows them"
+            hint = f"  {_look.counted(hidden, 'more line')} above the table: {shows}"
             top = [*kept, (Line(hint, [(2, len(hint), "dim")]), False)]
         if page.show_second and page.second:
             second = [x for line in page.second for x in wrap_line(line, w, False)]

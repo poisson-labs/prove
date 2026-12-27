@@ -804,7 +804,7 @@ def test_i15_preflight_fresh_plan_with_and_without_estimate(tmp_path: Path) -> N
     text = preflight_modal(p, target, options)
 
     sweep_line = _line_with(text, "Sweep:")
-    for token in ("1 axes", f"{len(spec.configs)} cells", f"N={REPLICATES}", f"{TOTAL} rollouts"):
+    for token in ("1 axis", f"{len(spec.configs)} cells", f"N={REPLICATES}", f"{TOTAL} rollouts"):
         assert token in sweep_line, (token, sweep_line)
     backend_line = _line_with(text, "Backend: modal")
     assert TARGET in backend_line and T_UNIT in backend_line

@@ -1601,7 +1601,7 @@ def test_pf5_10_cancel_leaves_what_ctrl_c_leaves_and_resume_finishes_the_run(
 def test_pf5_11_the_plain_commands_and_the_core_give_equal_results_and_see_each_others_runs(tmp_path: Path) -> None:
     """PF5.11 and reading u: sweep, sweep paired, compare and check, once by the plain commands in
     child processes and once through the core in this process, from one salt: the comparison and
-    the check are the same documents, the runs the same but for their ids and times; and each
+    the check are the same documents, the runs the same but for their ids, names and times; and each
     face, on the other's store, sees its runs and gives the same comparison."""
     c = core()
     plain_root, core_root = tmp_path / "plain", tmp_path / "core"
@@ -1633,21 +1633,33 @@ def test_pf5_11_the_plain_commands_and_the_core_give_equal_results_and_see_each_
         plain_store_seen = c.runs(c.open_store(plain_root / "prove-runs"))
         crossed = inner(c.compare(c.open_store(plain_root / "prove-runs")))
 
+    # A run goes by its target, the UTC day it started and a letter for its place in that day, so a
+    # pair swept on either side of midnight has other names in the two stores: each name is held to
+    # its own run's start, and left out of what is equal.
+    plain_runs = child("runs", "--json")["runs"]
+    core_runs = runs_doc(core_root / "prove-runs")
+    goes_by: dict[str, str] = {}
+    for entries in (plain_runs, core_runs):
+        started = sorted(entries, key=lambda e: str(e["created_at"]))
+        days = [e["created_at"][:10] for e in started]
+        for i, entry in enumerate(started):
+            goes_by[entry["run_id"]] = f"mock-agent {days[i]} {'ab'[days[:i].count(days[i])]}"
+            assert entry["run_name"] == goes_by[entry["run_id"]], entries
+
     # Moved by LR-29 (Lab Release Spec section 5.1): from 0.6.0 a comparison and a check name
     # their two runs by id, and the two stores' runs have ids of their own; all else is equal.
     def but_ids(document: Mapping[str, Any]) -> dict[str, Any]:
         assert set(document["runs"]) == {"a", "b"}
-        return {k: v for k, v in document.items() if k != "runs"}
+        assert document["run_names"] == {side: goes_by[run_id] for side, run_id in document["runs"].items()}
+        return {k: v for k, v in document.items() if k not in ("runs", "run_names")}
 
     assert but_ids(plain_diff) == but_ids({**core_diff, "schema": "poisson-prove.diff/1"})
     assert but_ids(plain_check) == but_ids({**core_check, "schema": "poisson-prove.check/1"})
     assert but_ids(crossed) == but_ids(core_diff) and crossed["runs"] == plain_diff["runs"] != core_diff["runs"]
 
     def without_identity(entries: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        return [{k: v for k, v in e.items() if k not in ("run_id", "created_at")} for e in entries]
+        return [{k: v for k, v in e.items() if k not in ("run_id", "run_name", "created_at")} for e in entries]
 
-    plain_runs = child("runs", "--json")["runs"]
-    core_runs = runs_doc(core_root / "prove-runs")
     assert without_identity(plain_runs) == without_identity(core_runs)
     assert [run.run_id for run in plain_store_seen] == [e["run_id"] for e in plain_runs]
     seen_by_plain = subprocess.run(

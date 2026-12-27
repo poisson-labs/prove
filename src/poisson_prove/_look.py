@@ -67,6 +67,17 @@ def fmt_count(value: Any) -> str:
     return f"{int(value):,}"
 
 
+def noun(n: Any, word: str) -> str:
+    """``word`` as a count of ``n`` takes it: ``condition`` after 1, ``conditions`` after any other
+    number."""
+    return word if n == 1 else f"{word}s"
+
+
+def counted(n: Any, word: str) -> str:
+    """A count with what it counts: ``1 condition``, ``1,200 conditions``."""
+    return f"{fmt_count(n)} {noun(n, word)}"
+
+
 def fmt_rate(value: Any) -> str:
     """A rate, share, delta or detection limit: a fraction to three decimals."""
     x = float(value)
@@ -125,13 +136,21 @@ def fmt_signed(value: Any) -> str:
     return f"+{text}" if x > 0 else f"-{text}" if x < 0 else text
 
 
+def axis_value(value: Any) -> str:
+    """One value of a condition, as every name of the condition prints it. A number is printed as
+    rule 10 prints it where that text reads back as the number; a longer one is printed whole,
+    since two values of an axis may differ in any of its digits: ``0.5``, ``10,000``, ``0.0001``."""
+    value = native(value)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return str(value)
+    text = fmt_num(value)
+    return text if float(text.replace(",", "")) == value else repr(value)
+
+
 def condition_words(config: Mapping[str, Any]) -> str:
-    """A condition as its axis values, ``gain 0.5 · load 10``, each number as rule 10 prints it."""
-    parts = []
-    for key, value in config.items():
-        number = isinstance(value, (int, float)) and not isinstance(value, bool)
-        parts.append(f"{key} {fmt_num(value) if number else value}")
-    return " · ".join(parts)
+    """A condition's name, its axis values: ``gain 0.5 · load 10``. The one function that names a
+    condition, so it goes by one name everywhere and no two conditions of numbers share one."""
+    return " · ".join(f"{key} {axis_value(value)}" for key, value in config.items())
 
 
 def axis_order(config: Mapping[str, Any]) -> tuple[tuple[int, float, str], ...]:

@@ -24,6 +24,7 @@ whose difference is the change. ``rate_a`` and ``rate_b`` stay each run's rate o
 
 from __future__ import annotations
 
+import html
 import re
 import subprocess
 import sys
@@ -236,7 +237,7 @@ def test_nothing_is_called_flagged_when_every_flag_counts(tmp_path: Path) -> Non
     assert f"\n{said}\n" in _run(root, "check").out
     page = strict(_run(root, "serve", "--x", "cell", "--json").out)
     assert page["headline"].splitlines()[0] == page["panels"][0]["caption"] == said
-    assert page["summary"]["events"][0]["line"].endswith("and 1 were not flagged at q = 0.05.")
+    assert page["summary"]["events"][0]["line"].endswith("and 1 was not flagged at q = 0.05.")
     assert '"1 worse"' in page["panels"][0]["honesty"]
     table = _run(root, "diff", "--methods", "all", "--full").out
     assert "| method | event | pairing | safer | worse | unchanged | max_mde |" in table
@@ -294,7 +295,7 @@ def test_the_report_counts_a_condition_errored_in_both_runs_among_those_not_comp
     a, b = {"x": moved_a, "y": moved_a, "dead": DEAD}, {"x": moved_b, "y": moved_b, "dead": DEAD}
     root = write_pair(tmp_path / "store", a, b, shared=True)
     page = strict(_run(root, "serve", "--x", "cell", "--json").out)
-    said = "All 2 compared conditions moved significantly; 1 were not compared."
+    said = "All 2 compared conditions moved significantly; 1 was not compared."
     assert page["panels"][0]["honesty"].splitlines()[0] == said
     assert page["summary"]["events"][0]["limit"]["line"] == said
 
@@ -426,6 +427,27 @@ def test_the_report_shows_the_shares_the_paired_test_compared(errored: Path, tmp
     assert re.search(r"\| x \| 220/200 \| 0\.0+ \| (5\.0|0\.050) \| ", text), text
     assert "rate_a" not in text and "share_a" in text
     assert f"{EVENT}: share of matched pairs' runs that ended in {EVENT}" in text
+
+
+@pytest.mark.parametrize("method,compared", [("mcnemar_bh", "matched pairs' shares"), ("fisher_bh", "rates"), ("logrank_bh", "rates")])
+def test_the_captions_say_what_the_test_compares(method: str, compared: str, errored: Path, tmp_path: Path) -> None:
+    """Where the second run errored the row's rate is 0.082 and its share 0.000, with no mark, since the
+    mark is for a censored run: the caption is what says which of the two the test read."""
+    full = _run(errored, "diff", "--full", "--method", method).out
+    (caption,) = [line for line in full.splitlines() if line.startswith("share_a and share_b are each condition's share of ")]
+    assert caption.endswith(
+        f"not adjusted for the number of conditions; the tests compare the {compared}, and * marks a share that is not its rate "
+        "(a run censored before the horizon)."
+    ), caption
+    if method == "mcnemar_bh":
+        (row,) = [line for line in full.splitlines() if '{"cell":"x"}' in line and "0.082" in line]
+        assert "| 0.000 [0.000, 0.019] |" in row and "*" not in row, row
+    out = tmp_path / "report"
+    assert _run(errored, "report", "--x", "cell", "--method", method, "--out", str(out)).code == 0
+    for name in ("report.md", "receipt.html"):
+        text = html.unescape((out / name).read_text(encoding="utf-8"))
+        assert text.count(f"not adjusted for the number of conditions, unlike the verdicts; the tests compare the {compared}.") == 1, name
+        assert text.count("the tests compare the ") == 1, name
 
 
 def test_runs_with_no_errored_episode_read_as_they_did(tmp_path: Path) -> None:

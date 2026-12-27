@@ -146,6 +146,7 @@ import pytest
 from poisson_prove import cli
 from poisson_prove.executor import derive_seed
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
+from wording_support import one_of_each
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -1126,7 +1127,7 @@ def test_o11_a_plain_trial_in_text_prints_mains_bytes_but_for_the_duration(here:
 def test_o11_a_plain_trial_of_a_refused_design_prints_mains_document(here: Here) -> None:
     now, then = print_main(here), kept()
     assert now["refused"]["code"] == then["refused"]["code"] == 1
-    assert strict(now["refused"]["out"]) == strict(then["refused"]["out"])
+    assert strict(now["refused"]["out"]) == strict(one_of_each(then["refused"]["out"]))
 
 
 # ---------- O12: inspect's next: line ----------

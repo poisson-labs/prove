@@ -65,6 +65,7 @@ from poisson_prove.survival import censor
 
 import lc_support as lc
 from lc_support import A_ID, B_ID, EVENT, HORIZON, arm, prove, strict, write_pair
+from wording_support import one_of_each
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -606,11 +607,11 @@ def without_the_caveat(node: Any) -> Any:
 
 
 def printed_before(name: str) -> dict[str, Any]:
-    return strict((FIXTURES / "documents" / f"{name}.json").read_text(encoding="utf-8"))
+    return strict(one_of_each((FIXTURES / "documents" / f"{name}.json").read_text(encoding="utf-8")))
 
 
 def text_before(name: str) -> str:
-    return (FIXTURES / "text" / f"{name}.txt").read_text(encoding="utf-8")
+    return one_of_each((FIXTURES / "text" / f"{name}.txt").read_text(encoding="utf-8"))
 
 
 def on_store(text: str, store: Path) -> str:
@@ -717,8 +718,8 @@ def test_lc14_the_quickstarts_text_is_what_it_was(name: str, argv: tuple[str, ..
     """LC.14: the text of ``diff``, ``diff --full`` and ``check --event violated`` on the
     quickstart pair is what the build before printed, byte for byte, apart from the two places where
     ``diff --full`` now says that one of the two flagged falls of ``timeout`` does not count, the
-    store that ``diff``'s ``next:`` line now names, and the ``fragility`` line's conditions, which are
-    now named as the tables name them."""
+    store that ``diff``'s ``next:`` line now names, the ``fragility`` line's conditions, which are
+    now named as the tables name them, and the caption's words for what the paired test compares."""
     ran = prove(quickstart, *argv)
     assert ran.code == 0, ran.err
     out = ran.out
@@ -727,7 +728,8 @@ def test_lc14_the_quickstarts_text_is_what_it_was(name: str, argv: tuple[str, ..
         out = out.replace(mark, "")
     before = text_before(name)
     for old, new in (("task_id refund, tool_fail_rate 0.55", "task_id refund · tool_fail_rate 0.55"),
-                     ("task_id refund, tool_fail_rate 0.0 ", "task_id refund · tool_fail_rate 0 ")):
+                     ("task_id refund, tool_fail_rate 0.0 ", "task_id refund · tool_fail_rate 0 "),
+                     ("; the tests compare the rates, and ", "; the tests compare the matched pairs' shares, and ")):
         before = before.replace(old, new)
     assert out == (on_store(before, quickstart) if argv[0] == "diff" else before)
 

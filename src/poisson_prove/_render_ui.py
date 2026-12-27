@@ -187,13 +187,14 @@ class _Page:
         return relative(self.address, target)
 
     def config(self, ptr: str) -> str:
-        """A condition as its axis values, each value a fact, wrapped in the config's own fact."""
+        """A condition by its name, each value a fact, wrapped in the config's own fact."""
         config = self.value(ptr)
         self.shown.add(ptr)
         inner = (
             " · ".join(
-                f"{_esc(k)} {self.fact(f'{ptr}/{_escape_token(str(k))}', kind='num')}"
-                for k in config
+                f"{_esc(k)} "
+                f"{self.fact(f'{ptr}/{_escape_token(str(k))}', text=_look.axis_value(value))}"
+                for k, value in config.items()
             )
             or "the one condition"
         )
@@ -377,7 +378,8 @@ def _arm(page: _Page, p: str, arm: str, index: int) -> str:
         f"{_share(page, s)} {page.fact(f'{s}/level', kind='level')} "
         f"{page.fact(f'{s}/method', kind='plain')} interval{over}; "
         f"{page.fact(f'{p}/k/{arm}')} of "
-        f"{page.fact(f'{p}/n/{arm}')} episodes · {page.link(f'{e}/address', 'list them')} "
+        f"{page.fact(f'{p}/n/{arm}')} {_look.noun(page.value(f'{p}/n/{arm}'), 'episode')} · "
+        f"{page.link(f'{e}/address', 'list them')} "
         f"({page.fact(f'{e}/run', kind='plain')}, "
         f'<span class="mono">{page.fact(f"{e}/run_id", kind="plain")}</span>)'
     )
@@ -484,13 +486,14 @@ def _run(page: _Page) -> None:
     page.add(page.verdict())
     if v["total"] is None:
         status = (
-            f"{page.fact('/status', kind='plain')}: {page.fact('/done')} rollouts "
+            f"{page.fact('/status', kind='plain')}: {page.fact('/done')} "
+            f"{_look.noun(v['done'], 'rollout')} "
             f"(planned total {page.fact('/total')})"
         )
     else:
         status = (
             f"{page.fact('/status', kind='plain')}: {page.fact('/done')} of "
-            f"{page.fact('/total')} rollouts"
+            f"{page.fact('/total')} {_look.noun(v['total'], 'rollout')}"
         )
     target = f"{page.fact('/target', kind='plain')}, on {page.fact('/backend', kind='plain')}"
     unit = f"{page.fact('/t_unit', kind='plain')}, horizon {page.fact('/horizon')}"
@@ -506,7 +509,10 @@ def _run(page: _Page) -> None:
         )
         or "none"
     )
-    conditions = f"{page.fact('/conditions')} ({axes}), {page.fact('/replicates')} replicates each"
+    conditions = (
+        f"{page.fact('/conditions')} ({axes}), {page.fact('/replicates')} "
+        f"{_look.noun(v['replicates'], 'replicate')} each"
+    )
     outcomes = (
         ", ".join(page.fact(f"/outcomes/{i}", kind="plain") for i in range(len(v["outcomes"])))
         or '<span class="dim">none</span>'
@@ -744,10 +750,6 @@ def _test_words(key: str) -> str:
         return key
 
 
-def _plural(count: Any, word: str) -> str:
-    return word if count == 1 else f"{word}s"
-
-
 def _kind_words(page: _Page, ptr: str) -> str:
     value = page.value(ptr)
     if value is None:
@@ -842,11 +844,11 @@ def _comparison(page: _Page) -> None:
                 ),
                 (
                     "tests",
-                    f"{page.fact('/family/tests')} {_plural(v['family']['tests'], 'test')} over "
+                    f"{page.fact('/family/tests')} {_look.noun(v['family']['tests'], 'test')} over "
                     f"{page.fact('/family/conditions')} "
-                    f"{_plural(v['family']['conditions'], 'condition')} and "
-                    f"{page.fact('/family/events')} {_plural(v['family']['events'], 'event')}, q "
-                    f"{page.fact('/family/q')}",
+                    f"{_look.noun(v['family']['conditions'], 'condition')} and "
+                    f"{page.fact('/family/events')} "
+                    f"{_look.noun(v['family']['events'], 'event')}, q {page.fact('/family/q')}",
                 ),
                 (
                     "saved",
@@ -906,7 +908,8 @@ def _comparison(page: _Page) -> None:
         f'<p class="note">Could not tell: unchanged conditions with a limit larger than the '
         f"threshold, or with none. "
         f"{page.link('/could_not_detect/address', 'What this comparison could not detect')}: "
-        f"{page.fact('/could_not_detect/n_could_not_tell')} such conditions.</p>"
+        f"{page.fact('/could_not_detect/n_could_not_tell')} such "
+        f"{_look.noun(v['could_not_detect']['n_could_not_tell'], 'condition')}.</p>"
     )
     page.add('<h2 id="trades">Trades</h2>')
     trades = v["trades"]
@@ -1052,7 +1055,8 @@ def _condition(page: _Page) -> None:
                 )
         else:
             pairs_text = (
-                f"{page.fact(f'{p}/test/n01')} pairs had the event only after, "
+                f"{page.fact(f'{p}/test/n01')} "
+                f"{_look.noun(page.value(f'{p}/test/n01'), 'pair')} had the event only after, "
                 f"{page.fact(f'{p}/test/n10')} only before"
             )
         test = (
@@ -1072,7 +1076,8 @@ def _condition(page: _Page) -> None:
         )
         limits = (
             f"computed by {page.fact(f'{p}/mde_test', kind='plain', text=test_words)} at level "
-            f"{page.fact(f'{p}/mde_level', kind='p')} over {page.fact(f'{p}/mde_family')} tests, "
+            f"{page.fact(f'{p}/mde_level', kind='p')} over {page.fact(f'{p}/mde_family')} "
+            f"{_look.noun(block.get('mde_family'), 'test')}, "
             f"power {page.fact(f'{p}/mde_power', text=power_words)}, from the "
             f"{page.fact(f'{p}/mde_anchor', kind='plain')}; the smallest possible p here is "
             f"{page.fact(f'{p}/p_min', kind='p')}, so this condition "
@@ -1135,14 +1140,15 @@ def _could_not_detect(page: _Page) -> None:
             "answer",
             f"{page.fact('/answer', kind='plain')} <span "
             f'class="dim">({page.fact("/n_could_not_tell")} '
-            f"of {page.fact('/n_unchanged')} unchanged rows)</span>",
+            f"of {page.fact('/n_unchanged')} "
+            f"{_look.noun(v['n_unchanged'], 'unchanged row')})</span>",
         ),
         (
             "flaggable",
             f'{page.fact("/flaggable", kind="plain")} <span class="dim">(smallest p '
             f"{page.fact('/p_min', kind='p')}; a flag needs less than "
             f"{page.fact('/level', kind='p')} "
-            f"over {page.fact('/family')} tests)</span>",
+            f"over {page.fact('/family')} {_look.noun(v['family'], 'test')})</span>",
         ),
         (
             "threshold",
@@ -1256,6 +1262,8 @@ def _chart(page: _Page) -> None:
         (page.fact(f"/data/columns/{j}", kind="plain", tag="span"), "")
         for j in range(len(v["data"]["columns"]))
     ]
+    # A heat map's columns are the condition's name, its axes' values and five measures.
+    axes = range(1, len(columns) - 5) if v["kind"] == "heatmap" else range(0)
     rows = []
     for i, row in enumerate(v["data"]["rows"]):
         cells = []
@@ -1272,7 +1280,9 @@ def _chart(page: _Page) -> None:
             )
             cells.append(
                 page.fact(
-                    f"/data/rows/{i}/{j}", kind=kind if not isinstance(value, str) else "plain"
+                    f"/data/rows/{i}/{j}",
+                    kind=kind if not isinstance(value, str) else "plain",
+                    text=_look.axis_value(value) if j in axes else None,
                 )
             )
         rows.append(cells)

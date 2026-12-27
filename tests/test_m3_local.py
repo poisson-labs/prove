@@ -536,7 +536,7 @@ def test_i12_preflight_fresh_plan(tmp_path: Path) -> None:
     p = plan(spec, _store(tmp_path))
     text = preflight(p)
     sweep_line = _line_with(text, "cells")
-    for token in ("1 axes", f"{len(spec.configs)} cells", f"N={REPLICATES}", f"{TOTAL} rollouts"):
+    for token in ("1 axis", f"{len(spec.configs)} cells", f"N={REPLICATES}", f"{TOTAL} rollouts"):
         assert token in sweep_line, (token, sweep_line)
     backend_line = _line_with(text, "Backend: local")
     assert TARGET in backend_line and T_UNIT in backend_line

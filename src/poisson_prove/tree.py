@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from poisson_prove import stats
+from poisson_prove import _look, stats
 from poisson_prove._limits import group_limit
 from poisson_prove.diff import (
     DiffError,
@@ -273,11 +273,11 @@ class RootResult:
         """
         verdict = "rejected" if self.rejects else "not rejected"
         sign = "<" if self.rejects else ">="
-        events = "event" if len(self.events) == 1 else "events"
+        events = _look.noun(len(self.events), "event")
         return (
             f'"no cell changed" is {verdict} '
             f"(p = {self.p_omnibus:g} {sign} q {self.q:g}) "
-            f"over {self.n_cells} cells x {len(self.events)} {events}"
+            f"over {self.n_cells} {_look.noun(self.n_cells, 'cell')} x {len(self.events)} {events}"
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -1561,10 +1561,10 @@ def _underpowered_detail(
         else f"--max-group-mde {offered:.4f} admits this grouping as it stands."
     )
     return (
-        f"{n_resolvable} of {n_groups} groups can resolve a change of {accepted * 100:.1f} "
-        f"points in a group's event rate (group MDE {mde:.4f} at {n_a} and {n_b} units per arm, "
-        f"alpha {alpha:.3g} = q/{n_groups}), and you accepted {accepted * 100:.1f} points "
-        f"(--max-group-mde {accepted:.4f}). {admits}"
+        f"{n_resolvable} of {n_groups} {_look.noun(n_groups, 'group')} can resolve a change of "
+        f"{accepted * 100:.1f} points in a group's event rate (group MDE {mde:.4f} at {n_a} and "
+        f"{n_b} units per arm, alpha {alpha:.3g} = q/{n_groups}), and you accepted "
+        f"{accepted * 100:.1f} points (--max-group-mde {accepted:.4f}). {admits}"
     )
 
 
@@ -1585,7 +1585,8 @@ def _consider(
             rung=rung,
             reason="one_group",
             detail=(
-                f"the grouping has one group over {len(request.table.hashes)} cells, which is "
+                f"the grouping has one group over {len(request.table.hashes)} "
+                f"{_look.noun(len(request.table.hashes), 'cell')}, which is "
                 "the whole family restated rather than a family of groups."
             ),
             next_rung=next_rung,

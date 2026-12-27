@@ -31,7 +31,9 @@ test at the end (reading L3).
   not terminals gives the same bytes with and without ``--plain`` and with Rich unimportable, each
   variant running the whole corpus through the command's own entry point in a process of its own; a
   sweep's new run id, the times and the durations are replaced before comparing, since they differ
-  from one run to the next by design, and so is the folder the variant ran in; a sweep's progress
+  from one run to the next by design, and so is the folder the variant ran in; a sweep's own run is
+  named after the UTC day it started, so that day is held equal in the name when it is one the sweep
+  ran on (``_own_day``), and any other date is compared as printed; a sweep's progress
   lines on stderr are left out, since how many come (one per tenth, from events at most once a
   second) depends on how fast the rollouts ran.
 - L3 PF6.2 and PF6.3 "over the corpus": PF6's corpus above in the code suite; PF1's whole corpus
@@ -77,8 +79,10 @@ import json
 import re
 import shutil
 import sys
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -274,43 +278,84 @@ def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return shared_world(tmp_path_factory, "pretty-template", _build_template)[0]
 
 
+def _days(since: datetime, until: datetime) -> tuple[str, ...]:
+    """The UTC days from ``since`` to ``until`` as a run's name writes them: one, or two when
+    midnight fell between."""
+    return tuple(sorted({f"{since:%Y-%m-%d}", f"{until:%Y-%m-%d}"}))
+
+
+def _own_day(argv: str, text: str, days: Sequence[str]) -> str:
+    """What the command ``argv`` printed, the day in its own run's name held equal: a sweep names
+    its run after the UTC day it starts, so the same sweep on either side of midnight prints two
+    dates. Only a day the sweep ran on (``days``) is replaced, in a name and at its own width; a
+    name with any other date, and every date another command prints, is left to be compared."""
+    if "sweep" not in argv.split():
+        return text
+    for day in days:
+        text = re.sub(rf"\b{re.escape(day)}(?=\s+[a-z]+\b)", "YYYY-MM-DD", text)
+    return text
+
+
 #: The piped variants run every call of the corpus in one process each, through the command's own
 #: entry point with streams that are not terminals: what a pipe gives it, at one import's cost.
+#: ``PF6_CLOCK`` is a UTC time Prove's clock starts at, for a test that needs a certain one.
 _PIPED = r"""
 import json, os, sys
+from datetime import UTC, datetime
 from io import StringIO
 if os.environ.get("PF6_WITHOUT_RICH"):
     sys.modules["rich"] = None
 from poisson_prove import cli
+clock = datetime
+if os.environ.get("PF6_CLOCK"):
+    import poisson_prove.core._ops, poisson_prove.executor, poisson_prove.store
+    ahead = datetime.fromisoformat(os.environ["PF6_CLOCK"]) - datetime.now(UTC)
+    class clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + ahead
+    for name, module in list(sys.modules.items()):
+        if name.startswith("poisson_prove") and getattr(module, "datetime", None) is datetime:
+            module.datetime = clock
 out = []
 for job in json.loads(sys.stdin.read()):
     os.chdir(job["cwd"])
     o, e = StringIO(), StringIO()
+    since = clock.now(UTC)
     code = cli.main(job["argv"], stdout=o, stderr=e, stdin=StringIO())
+    until = clock.now(UTC)
     texts = [o.getvalue(), e.getvalue()]
     for where in sorted({job["cwd"], os.path.realpath(job["cwd"])}, key=len, reverse=True):
         texts = [text.replace(where, "<folder>") for text in texts]
-    out.append({"code": code, "out": texts[0], "err": texts[1]})
+    out.append({"code": code, "out": texts[0], "err": texts[1], "ran": [since.isoformat(), until.isoformat()]})
 sys.stdout.write(json.dumps(out))
 """
 
 
-def _piped(variant: str, folder: Path, home: Path) -> dict[str, dict[str, Any]]:
+def _piped(variant: str, folder: Path, home: Path, calls: Sequence[Call] = CORPUS, clock: str | None = None) -> dict[str, dict[str, Any]]:
     import subprocess
 
     from pf6_support import child_env
 
-    jobs = [{"cwd": str(folder), "argv": (["--plain"] if variant == "pipe-plain" else []) + c.argv.split()} for c in CORPUS]
+    jobs = [{"cwd": str(folder), "argv": (["--plain"] if variant == "pipe-plain" else []) + c.argv.split()} for c in calls]
     extra = {"PF6_WITHOUT_RICH": "1"} if variant == "pipe-norich" else {}
+    if clock is not None:
+        extra["PF6_CLOCK"] = clock
     done = subprocess.run([sys.executable, "-c", _PIPED], input=json.dumps(jobs), cwd=folder, env=child_env(home, **extra),
                           capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stderr[-2000:]
-    return {c.name: r for c, r in zip(CORPUS, json.loads(done.stdout))}
+    ran: dict[str, dict[str, Any]] = {}
+    for c, r in zip(calls, json.loads(done.stdout)):
+        days = _days(*(datetime.fromisoformat(at) for at in r.pop("ran")))
+        ran[c.name] = {**r, "out": _own_day(c.argv, r["out"], days), "err": _own_day(c.argv, r["err"], days)}
+    return ran
 
 
 def _on_terminals(call: Call, folder: Path, home: Path, paths: tuple[Path, ...]) -> dict[str, Any]:
+    since = datetime.now(UTC)
     t = run_pty(call.argv.split(), home=home, cwd=folder, paths=paths, cols=COLS, rows=ROWS, stdin="null", stdout="pty", stderr="own")
-    out, err = t.out, t.err
+    days = _days(since, datetime.now(UTC))
+    out, err = _own_day(call.argv, t.out, days), _own_day(call.argv, t.err, days)
     for where in sorted({str(folder), str(folder.resolve())}, key=len, reverse=True):
         out, err = out.replace(where, "<folder>"), err.replace(where, "<folder>")
     return {"code": t.code, "out": out, "err": err}
@@ -340,7 +385,9 @@ def corpus(tmp_path_factory: pytest.TempPathFactory, template: Path) -> dict[str
 
 def _same_bytes(text: str) -> str:
     """Text with what differs between two runs of the same sweep by design replaced (reading L2):
-    run ids, UTC times and durations, in text and in JSON.
+    run ids, UTC times and durations, in text and in JSON. The day in the name of a sweep's own run
+    is held equal where the output is taken (``_own_day``), since only there is it known which day
+    the sweep ran on; a bare date that reaches here is compared as printed.
 
     Moved by LR-18 (2026-11-28): from 0.6.0 a sweep's document carries ``run_salt``, and a sweep
     given no salt draws a new one each time, as it draws a new run id; it is replaced with them."""
@@ -454,6 +501,30 @@ def test_pf6_2_piped_every_call_prints_the_same_bytes_with_plain_asked_for_or_ri
         assert a["code"] == b["code"], (call.name, other)
         assert _same_bytes(a["out"]) == _same_bytes(b["out"]), (call.name, other)
         assert _without_progress(_same_bytes(a["err"])) == _without_progress(_same_bytes(b["err"])), (call.name, other)
+
+
+def test_pf6_2_a_sweep_on_either_side_of_midnight_prints_the_same_bytes_and_a_wrong_day_does_not(template: Path, tmp_path: Path) -> None:
+    """A run is named after the UTC day it started. Two renderings of the corpus's sweeps, one taken
+    a minute before midnight and one a minute after, are the same bytes, a planned run's name in
+    ``--json`` included. A name with a day its sweep did not run on is not held equal, nor is a date
+    any other command prints."""
+    home = tmp_path / "home"
+    home.mkdir()
+    sweeps = [c for c in CORPUS if "sweep" in c.argv.split()]
+    assert {"sweep-done", "sweep-stopped", "json-plan"} <= {c.name for c in sweeps}
+    late = _piped("pipe", shutil.copytree(template, tmp_path / "late"), home, sweeps, "2026-03-01T23:59:00+00:00")
+    early = _piped("pipe-plain", shutil.copytree(template, tmp_path / "early"), home, sweeps, "2026-03-02T00:01:00+00:00")
+    for call in sweeps:
+        a, b = late[call.name], early[call.name]
+        assert a["code"] == b["code"] == call.code, (call.name, a["err"][-500:], b["err"][-500:])
+        assert _same_bytes(a["out"]) == _same_bytes(b["out"]), call.name
+        assert _without_progress(_same_bytes(a["err"])) == _without_progress(_same_bytes(b["err"])), call.name
+    names = {name: re.findall(r"mock-agent (\S+) a\b", late[name]["out"]) for name in ("sweep-done", "sweep-stopped", "json-plan")}
+    assert all(found and set(found) == {"YYYY-MM-DD"} for found in names.values()), names
+    line = 'done  120 rollouts in run "mock-agent 2026-03-01 a" (complete)'
+    assert _own_day("sweep small.toml", line, ("2026-03-01", "2026-03-02")) == line.replace("2026-03-01", "YYYY-MM-DD")
+    assert _own_day("sweep small.toml", line, ("2026-03-02",)) == line
+    assert _own_day("runs", line, ("2026-03-01",)) == line
 
 
 # ---------- PF6.3 in a terminal, the same verdict line, exit code and JSON ----------
@@ -584,7 +655,10 @@ def test_pf6_6_tables_fit_the_terminal_and_no_command_to_copy_is_broken(
         folder = tmp_path / name
         shutil.copytree(switch_folder, folder)
         argv = call.argv.split() if rendering == "pretty" else ["--plain", *call.argv.split()]
+        since = datetime.now(UTC)
         run = run_pty(argv, home=home, cwd=folder, stdin="null", stdout="pty", stderr="own", cols=cols, rows=ROWS)
+        days = _days(since, datetime.now(UTC))
+        run.out, run.err = _own_day(call.argv, run.out, days), _own_day(call.argv, run.err, days)
         assert run.code == call.code, (name, run.err[-500:])
         piped = corpus["pipe"][name]
         commands = _commands(piped)
@@ -714,13 +788,16 @@ def test_pf6_2_and_6_3_over_pf1s_corpus_both_ways(tmp_path_factory: pytest.TempP
                 argv = ["--plain", *argv]
             if variant == "pipe-norich":
                 paths = (*paths, norich)
+            since = datetime.now(UTC)
             if variant == "pty":
                 if call.name in interactive:
                     return call.name, {}
                 r: Any = run_pty(argv, home=world.home, cwd=cwd, paths=paths, stdin="null", stdout="pty", stderr="own", cols=COLS, rows=ROWS, timeout=300)
             else:
                 r = prove(argv, home=world.home, cwd=cwd, paths=paths, timeout=300)
-            return call.name, {"code": r.code, "out": masked(r.out, world.base), "err": masked(r.err, world.base)}
+            days = _days(since, datetime.now(UTC))
+            out, err = (_own_day(call.argv, masked(text, world.base), days) for text in (r.out, r.err))
+            return call.name, {"code": r.code, "out": out, "err": err}
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             results[variant] = dict(pool.map(one, pf1.CORPUS))

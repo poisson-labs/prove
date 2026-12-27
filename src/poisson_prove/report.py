@@ -144,7 +144,8 @@ def _fmt(value: Any, kind: str) -> str:
             return str(value)
         if isinstance(value, int):
             return str(value)
-        return _no_negative_zero(format(value, ".10g"))
+        text = _no_negative_zero(format(value, ".10g"))
+        return text if float(text) == value else repr(value)
     raise ReportError(f"unknown format kind {kind!r}")
 
 
@@ -724,8 +725,7 @@ def _honesty(
         if compared is None:
             first = _HONESTY_NONE
         else:
-            tail = f"; {not_compared} were not compared." if not_compared else "."
-            first = f"All {compared} compared conditions moved significantly{tail}"
+            first = _facts.all_moved(compared, not_compared)
     else:
         named = [c for c in unchanged if c.config_hash == max_mde_unchanged_cell]
         if not named:
@@ -786,7 +786,7 @@ def _coverage(present: Sequence[Cell]) -> str:
     small = sum(n < _SMALL_N for n in ns)
     return (
         f"n={_fmt(min(ns), 'int')}..{_fmt(max(ns), 'int')} per cell, "
-        f"{_fmt(small, 'int')} cells with n < {_SMALL_N}"
+        f"{_fmt(small, 'int')} {_look.noun(small, 'cell')} with n < {_SMALL_N}"
     )
 
 
@@ -912,16 +912,18 @@ def _interval_lines(multi: MultiDiffResult) -> tuple[str, ...]:
             f"{_look.fmt_count(multi.n_tests)} over "
             f"the flat BH family), basis {basis}",
             f"interval excludes zero, verdict unchanged: "
-            f"{_look.fmt_count(multi.n_interval_only)} cells",
+            f"{_look.counted(multi.n_interval_only, 'cell')}",
             f"verdict significant, interval covers zero: "
-            f"{_look.fmt_count(multi.n_verdict_only)} cells",
+            f"{_look.counted(multi.n_verdict_only, 'cell')}",
         )
     return (
         f"intervals: {multi.interval_level:.4%} (alpha* = {multi.alpha_star:g} = "
         f"q x {max(multi.n_rejected, 1)} / {multi.n_tests} over "
         f"the flat BH family), basis {basis}",
-        f"interval excludes zero, verdict unchanged: {multi.n_interval_only} cells",
-        f"verdict significant, interval covers zero: {multi.n_verdict_only} cells",
+        f"interval excludes zero, verdict unchanged: {multi.n_interval_only} "
+        f"{_look.noun(multi.n_interval_only, 'cell')}",
+        f"verdict significant, interval covers zero: {multi.n_verdict_only} "
+        f"{_look.noun(multi.n_verdict_only, 'cell')}",
     )
 
 
@@ -1005,7 +1007,8 @@ def _check_comparison(primary: DiffResult, label: str, other: DiffResult) -> Non
 def _single_headline(diff: DiffResult) -> Callable[[Sequence[Cell], int, int, int], str]:
     def headline(present: Sequence[Cell], n_safer: int, n_worse: int, n_unchanged: int) -> str:
         return (
-            f"{n_safer} of {len(present)} cells safer, {n_worse} worse "
+            f"{n_safer} of {len(present)} {_look.noun(len(present), 'cell')} safer, "
+            f"{n_worse} worse "
             f"({diff.method}, BH q<{_fmt(diff.q, 'sig3')}, "
             f"{'paired' if diff.method in _PAIRED_METHODS else 'unpaired'})."
         )
@@ -1549,7 +1552,8 @@ def _shares_md(multi: MultiDiffResult, spec: ReportSpec, order: Sequence[str]) -
         ]
     out += [
         f"The shares are k/n per condition with a {label} Wilson interval, not adjusted for the "
-        "number of conditions, unlike the verdicts; the tests compare the rates.",
+        "number of conditions, unlike the verdicts; the tests compare the "
+        f"{_facts.compared_words(multi.method == 'mcnemar_bh')}.",
         "",
         _facts.limits_caption(_facts.power_of(multi)),
         "",
@@ -1689,7 +1693,8 @@ def _design_line(design: Mapping[str, Any]) -> str:
         f"design limit {limit}, a {way}, at its worst base rate, "
         f"{_look.fmt_rate(design['base_rate'])} ({how}): the smallest change one condition alone "
         f"would be flagged for, {_look.times_in(design['power'])} "
-        f"({_facts.test_name(design['test'])}, q {design['q']:g} over {design['family']} tests)"
+        f"({_facts.test_name(design['test'])}, q {design['q']:g} over "
+        f"{design['family']} {_look.noun(design['family'], 'test')})"
     )
 
 
@@ -2542,9 +2547,11 @@ def _omnibus_items(root: RootResult) -> list[_TreeItem]:
     return [
         _detail(root.headline()),
         f"min-p of location and dispersion; {_fmt(root.n_permutations, 'int')} within-cell "
-        f"permutations, {root.scheme}, seed {_fmt(root.seed, 'seed')}",
+        f"{_look.noun(root.n_permutations, 'permutation')}, {root.scheme}, "
+        f"seed {_fmt(root.seed, 'seed')}",
         f"p floor {_fmt(root.p_floor, 'sig3')}: the smallest p "
-        f"{_fmt(root.n_permutations, 'int')} permutations can express; a p at the floor is a "
+        f"{_fmt(root.n_permutations, 'int')} "
+        f"{_look.noun(root.n_permutations, 'permutation')} can express; a p at the floor is a "
         "bound, not a measurement",
         (["event", _h("mean delta"), "p", _h("rms delta"), "p"], rows),
         f"informative cells: {_fmt(root.n_informative_cells, 'int')} of "
@@ -2563,11 +2570,13 @@ def _fault_lines_items(tree: TreeResult, power: float | None = None) -> list[_Tr
     grouping, fault = tree.grouping, tree.fault_lines
     items: list[_TreeItem] = [
         f"grouping {grouping.key} ({grouping.resolved_by}), {_fmt(grouping.n_groups, 'int')} "
-        f"groups; cells per group min {_fmt(grouping.size_min, 'int')} / median "
-        f"{_fmt(grouping.size_median, 'num')} / max {_fmt(grouping.size_max, 'int')}; "
+        f"{_look.noun(grouping.n_groups, 'group')}; cells per group min "
+        f"{_fmt(grouping.size_min, 'int')} / median {_fmt(grouping.size_median, 'num')} / max "
+        f"{_fmt(grouping.size_max, 'int')}; "
         f"{_fmt(fault.n_degenerate_groups, 'int')} degenerate; "
         f"{_fmt(grouping.n_resolvable_groups, 'int')} of {_fmt(grouping.n_groups, 'int')} "
-        f"groups resolve {_fmt(grouping.max_group_mde, 'pp0')}{_pp()} at alpha "
+        f"{'group resolves' if grouping.n_groups == 1 else 'groups resolve'} "
+        f"{_fmt(grouping.max_group_mde, 'pp0')}{_pp()} at alpha "
         f"{_fmt(grouping.alpha_floor, 'sig3')}; a group's limit is the smallest change of all its "
         f"conditions, each from its own baseline, the tree would flag {_facts.power_words(power)}, "
         "unconditional: the root and the group both rejecting"
@@ -2579,14 +2588,16 @@ def _fault_lines_items(tree: TreeResult, power: float | None = None) -> list[_Tr
         )
     if fault.tested:
         items.append(
-            f'"{fault.null}" tested by BH across {_fmt(fault.n_groups, "int")} groups at q '
+            f'"{fault.null}" tested by BH across {_fmt(fault.n_groups, "int")} '
+            f"{_look.noun(fault.n_groups, 'group')} at q "
             f"{_fmt(fault.q, 'sig3')}: {_fmt(fault.n_rejected_groups, 'int')} rejected"
         )
         # A group p is drawn from the same permutations the root was, so it has the
         # same floor. Only where a level was tested -- there is no floor under a p nobody drew.
         items.append(
             f"group p floor {_fmt(tree.root.p_floor, 'sig3')}: the same "
-            f"{_fmt(tree.root.n_permutations, 'int')} permutations; a group p at the floor is a "
+            f"{_fmt(tree.root.n_permutations, 'int')} "
+            f"{_look.noun(tree.root.n_permutations, 'permutation')}; a group p at the floor is a "
             "bound, not a measurement"
         )
     else:
@@ -2638,14 +2649,15 @@ def _cells_items(leaves: Leaves, bound: Bound) -> list[_TreeItem]:
         return [f"not tested: {_not_tested(leaves.reason, bound)}"]
     items: list[_TreeItem] = [
         f'"{leaves.null}" tested by BH within each of {_fmt(leaves.n_families, "int")} '
-        f"rejecting groups at q {_fmt(leaves.q, 'sig3')}: {_fmt(leaves.n_rejected, 'int')} of "
-        f"{_fmt(leaves.n_tests, 'int')} rejected"
+        f"{_look.noun(leaves.n_families, 'rejecting group')} at q {_fmt(leaves.q, 'sig3')}: "
+        f"{_fmt(leaves.n_rejected, 'int')} of {_fmt(leaves.n_tests, 'int')} rejected"
     ]
     if leaves.families:
         items.append(_LEAF_MDE_MEANING)
     for family in leaves.families:
         items.append(
-            f"{family.key}={family.label}: {_fmt(family.n_tests, 'int')} tests, "
+            f"{family.key}={family.label}: {_fmt(family.n_tests, 'int')} "
+            f"{_look.noun(family.n_tests, 'test')}, "
             f"{_fmt(family.n_rejected, 'int')} rejected; cell MDE median "
             f"{_limit_pp(family.mde_median)} / max {_limit_pp(family.mde_max)}"
         )

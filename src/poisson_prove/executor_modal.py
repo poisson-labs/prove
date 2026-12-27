@@ -56,6 +56,7 @@ from poisson_prove.executor import (
     _episode_id,
     _mp_context,
     _spec_declared,
+    _sweep_line,
     _with_capture_envelope,
 )
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, StoreError
@@ -1030,7 +1031,6 @@ def preflight_modal(p: Plan, target: ModalTarget, options: ModalOptions) -> str:
     """Text block describing the run. Non-interactive; the caller prints it and asks."""
     spec = p.spec
     image = target.image
-    total = spec.total_rollouts()
     estimate = estimate_cost(p, options, image)
     gpu = "none" if image.gpu is None else image.gpu
     timeout = "none" if options.episode_timeout is None else f"{options.episode_timeout:g}s"
@@ -1055,8 +1055,7 @@ def preflight_modal(p: Plan, target: ModalTarget, options: ModalOptions) -> str:
         cap_shown=False,
     )
     lines = [
-        f"Sweep: {len(spec.axis_types)} axes · {len(spec.configs)} cells · "
-        f"N={spec.replicates} → {total} rollouts",
+        _sweep_line(spec),
         f"Backend: {_BACKEND} · target: {spec.target_id} · t_unit: {spec.t_unit}",
         f"Image: python {image.python} · {len(image.pip)} pip · gpu: {gpu} · "
         f"import: {target.import_path}",

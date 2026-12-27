@@ -151,7 +151,7 @@ def heatmap(chart: Mapping[str, Any]) -> str:
     body: list[str] = []
     for i, x in enumerate(x_values):
         body.append(
-            _text(x0 + i * cw + cw / 2, y0 - 10, _esc_plain(x), cls="dimt", anchor="middle")
+            _text(x0 + i * cw + cw / 2, y0 - 10, _look.axis_value(x), cls="dimt", anchor="middle")
         )
     largest = (
         max((abs(float(c["delta"])) for c in rows if c["delta"] is not None), default=0.0) or 1.0
@@ -159,7 +159,9 @@ def heatmap(chart: Mapping[str, Any]) -> str:
     for j, y in enumerate(reversed(list(y_values))):
         if y_axis:
             body.append(
-                _text(x0 - 10, y0 + j * ch + ch / 2 + 4, _esc_plain(y), cls="dimt", anchor="end")
+                _text(
+                    x0 - 10, y0 + j * ch + ch / 2 + 4, _look.axis_value(y), cls="dimt", anchor="end"
+                )
             )
         for i, x in enumerate(x_values):
             cell = by_key.get((x, y))
@@ -308,19 +310,13 @@ def _heatmap_wrapped(chart: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
     for i, cell in enumerate(rows):
         px = x0 + (i % per_row) * cw + 1
         py = y0 + (i // per_row) * ch + 1
-        body.append(_text(px + 10, py + 12, _esc_plain(cell["x"]), cls="dimt"))
+        body.append(_text(px + 10, py + 12, _look.axis_value(cell["x"]), cls="dimt"))
         body.extend(_cell_body(cell, px, py + 16, cw, ch - 16, largest, str(chart["event"])))
     body.append(
         _text(x0 + cw * per_row / 2, height - 30, str(chart["x_axis"]), cls="dimt", anchor="middle")
     )
     body.extend(_legend(x0, height))
     return _svg(chart["id"], chart["title"], chart["desc"], width, height, body)
-
-
-def _esc_plain(value: Any) -> str:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return _look.fmt_num(value)
-    return str(value)
 
 
 # ---------- per-condition differences ----------

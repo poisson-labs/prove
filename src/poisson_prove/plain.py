@@ -20,7 +20,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from poisson_prove import _facts
+from poisson_prove import _facts, _look
 
 # The two constants are public (docs/python.md); ``build_summary`` is what the serve page calls, and
 # private.
@@ -58,16 +58,18 @@ def _counts(panel: Mapping[str, Any], q: str) -> str:
     """The event's counts: worse and safer when its kind is known, else what rose and what fell;
     the rest were not flagged. Where some of the flagged do not count for the verdict, how many
     do is said after them."""
+    conditions = _look.noun(panel["n_present"], "condition")
+    were = "was" if panel["n_unchanged"] == 1 else "were"
     if panel.get("kind") is None:
         line = (
-            f"{panel['event']}: rose in {panel['n_higher']} of {panel['n_present']} conditions, "
-            f"fell in {panel['n_lower']}, and {panel['n_unchanged']} were not flagged "
+            f"{panel['event']}: rose in {panel['n_higher']} of {panel['n_present']} {conditions}, "
+            f"fell in {panel['n_lower']}, and {panel['n_unchanged']} {were} not flagged "
             f"at q = {q}."
         )
     else:
         line = (
-            f"{panel['event']}: {panel['n_worse']} of {panel['n_present']} conditions got worse, "
-            f"{panel['n_safer']} got safer, and {panel['n_unchanged']} were not flagged "
+            f"{panel['event']}: {panel['n_worse']} of {panel['n_present']} {conditions} got worse, "
+            f"{panel['n_safer']} got safer, and {panel['n_unchanged']} {were} not flagged "
             f"at q = {q}."
         )
     flagged = [c for c in panel["cells"] if c["verdict"] != "unchanged"]
@@ -144,13 +146,14 @@ def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
             )
             return {"label": _TOO_SMALL_LABEL, "mde": None, "where": cell["coords"], "line": line}
         if panel["n_unchanged"]:
+            one = panel["n_unchanged"] == 1
             line = (
-                f"{panel['n_unchanged']} of {panel['n_present']} compared conditions were not "
-                "flagged, and this view holds no limit for them."
+                f"{panel['n_unchanged']} of {panel['n_present']} compared "
+                f"{_look.noun(panel['n_present'], 'condition')} {'was' if one else 'were'} not "
+                f"flagged, and this view holds no limit for {'it' if one else 'them'}."
             )
             return {"label": None, "mde": None, "where": None, "line": line}
-        tail = f"; {not_compared} were not compared." if not_compared else "."
-        line = f"All {panel['n_present']} compared conditions moved significantly{tail}"
+        line = _facts.all_moved(panel["n_present"], not_compared)
         return {"label": None, "mde": None, "where": None, "line": line}
     cell = next(c for c in panel["cells"] if c["coords"] == block["where"])
     where, n_a, n_b, mde = block["where"], cell["n_a"], cell["n_b"], block["text"]
