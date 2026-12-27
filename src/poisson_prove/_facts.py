@@ -64,11 +64,9 @@ def power_words(power: float | None = None) -> str:
 
 
 def condition_text(config: Any) -> str:
-    """A condition as its axis values: ``cell up`` or ``mu 0.7, push 130``."""
-    try:
-        return ", ".join(f"{key} {value}" for key, value in sorted(dict(config).items()))
-    except (TypeError, ValueError):
-        return str(config)
+    """A condition as the tables name it, ``mu 0.7 · push 130``, so a list of conditions, which has
+    commas, reads as that many. A condition known by its hash alone is named by it."""
+    return _look.condition_words(config) if isinstance(config, Mapping) else str(config)
 
 
 #: How a condition with nothing to compare is named, by the cause ``coverage`` gives it.
