@@ -66,11 +66,12 @@ def check(
 ) -> CheckResult:
     """A gate over two runs: ``passed`` unless a condition counted as a change of the kind
     ``fail_on`` names (``worse``, ``any``, ``higher`` or ``lower``) in one of ``events``, or a
-    condition is lost: its episodes all errored in one of the runs or in both, or only the first
-    run has it. One the second run adds is lost only when no episode of it has an outcome or the
-    first run is partial. ``failed_for`` says which. Its
-    ``to_json()`` is the document ``poisson-prove check --json`` prints, under the check's own
-    schema; ``passed`` says how it went."""
+    condition is lost: its episodes all errored in one of the runs or in both, or only the
+    first run has it. One the second run adds is lost only when no episode of it has an outcome
+    or the first run is partial. Under the paired test it also fails on a condition with no
+    replicate that has an outcome in both runs. ``failed_for`` says which. Its ``to_json()`` is
+    the document ``poisson-prove check --json`` prints, under the check's own schema;
+    ``passed`` says how it went."""
     result: CheckResult = core.check(
         _opened(store, "check"), a, b, events=events, fail_on=fail_on, method=method, q=q
     )

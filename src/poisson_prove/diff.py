@@ -2199,7 +2199,8 @@ def _complements(rows: Sequence[Mapping[str, Any]], method: str) -> dict[tuple[s
 
     The episodes read are the ones the test reads: every one with an outcome under Fisher, the
     matched pairs' under the paired test. When they all ended in one event and more than two are
-    compared, a change could move into any of the others, so no row is known to move with it."""
+    compared, a change could move into any of the others, so no row is known to move with it. Nor
+    is one where the test reads no episode."""
     if method not in ("fisher_bh", "mcnemar_bh"):
         return {}
     by_condition: dict[str, list[str]] = {}
@@ -2211,7 +2212,7 @@ def _complements(rows: Sequence[Mapping[str, Any]], method: str) -> dict[tuple[s
     for h, events in by_condition.items():
         ended = arms[h].ended(matched=method == "mcnemar_bh")
         pair = [event for event in events if event in ended] if len(events) > 2 else events
-        if len(pair) == 2 and ended <= set(pair):
+        if len(pair) == 2 and ended and ended <= set(pair):
             first, second = pair
             out[(h, first)], out[(h, second)] = second, first
     return out

@@ -17,6 +17,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -1217,19 +1218,36 @@ def test_an_arm_with_nothing_to_read_in_the_conditions_read_is_refused_whatever_
 def test_an_arm_that_ran_only_other_conditions_is_missing_the_plans(tmp_path: Path) -> None:
     """An arm whose conversations are all of a condition outside the plan has none of the plan's
     conditions: ``conditions_missing``, with that arm, whether or not the other arm ran that
-    condition too."""
+    condition too, and whether its conversations there ended or all raised. So for a candidate's own
+    arm over what it reaches. An arm with no conversation at all is ``arm_empty``."""
     one, two = two_conditions()
-    outside = [(condition("elsewhere"), ended(0))]
+    ran, raised = [(condition("elsewhere"), ended(0))], [(condition("elsewhere"), [None] * 24)]
     plan = support.plan(["pricing"], scenario_names=[one, two])
-    for name, before, after, detail in (
-        ("after", [*arm(0, 0), *outside], outside, "all-after"),
-        ("after-alone", arm(0, 0), outside, "all-after"),
-        ("before", outside, [*arm(0, 0), *outside], "all-before"),
-        ("both", outside, outside, "all-before"),
-    ):
-        store = Store(tmp_path / name)
-        arms = {"all-before": whole(write_arm(store, 1, "all-before", before)), "all-after": whole(write_arm(store, 2, "all-after", after))}
-        refused_by_both(store, plan, arms, "conditions_missing", detail)
+    for how, outside in (("ran", ran), ("raised", raised)):
+        for name, before, after, detail in (
+            ("after", [*arm(0, 0), *outside], outside, "all-after"),
+            ("after-alone", arm(0, 0), outside, "all-after"),
+            ("before", outside, [*arm(0, 0), *outside], "all-before"),
+            ("both", outside, outside, "all-before"),
+        ):
+            store = Store(tmp_path / f"{name}-{how}")
+            arms = {"all-before": whole(write_arm(store, 1, "all-before", before)), "all-after": whole(write_arm(store, 2, "all-after", after))}
+            refused_by_both(store, plan, arms, "conditions_missing", detail)
+        store = Store(tmp_path / f"own-{how}")
+        arms = {
+            "all-before": whole(write_arm(store, 1, "all-before", arm(0, 0))),
+            "all-after": whole(write_arm(store, 2, "all-after", arm(24, 0))),
+            "only-pricing": whole(write_arm(store, 3, "only-pricing", arm(24, 0))),
+            "only-decoy": whole(write_arm(store, 4, "only-decoy", outside)),
+        }
+        both = support.plan(scenario_names=[one, two])
+        assert attribute(store, plan=both, arms=arms) == Refused(reason="conditions_missing", detail="only-decoy")
+    store = Store(tmp_path / "nothing")
+    before = write_arm(store, 1, "all-before", arm(0, 0))
+    empty = replace(store.manifest(before), run_id=support.stamp(2)[0])
+    store.create_run(empty)
+    store.mark_complete(empty.run_id)
+    refused_by_both(store, plan, {"all-before": whole(before), "all-after": whole(empty.run_id)}, "arm_empty", "all-after")
 
 
 def test_an_arm_that_did_not_end_whole_is_read_for_nothing(tmp_path: Path) -> None:

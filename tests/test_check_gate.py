@@ -46,6 +46,9 @@ A, B = "20261020T100000Z-aaaa", "20261020T100100Z-bbbb"
 #: How a condition's episodes ended: an outcome, or None for one that errored, to how many.
 Ends = Mapping[str | None, int]
 DECLARED = Declaration(outcomes=("fail", "ok"), failures=("fail",), successes=("ok",))
+#: The conditions of a test that needs two axes, by the name its cells give them; any other name is
+#: the one value of ``case``.
+TWO_AXES = {f"{task} at {rate}": {"rate": rate, "task": task} for task in ("a", "b") for rate in (0.0, 0.1, 0.5)}
 
 
 def _write(
@@ -59,7 +62,7 @@ def _write(
             target_id="gate-target",
             t_unit="steps",
             run_salt="gate-salt",
-            axis_types={"case": "categorical"},
+            axis_types={"rate": "continuous", "task": "categorical"} if set(cells) <= set(TWO_AXES) else {"case": "categorical"},
             backend="local",
             environment={"max_mde_accepted": 0.2, **(environment or {})},
             created_at="2026-10-20T10:00:00Z" if run_id == A else "2026-10-20T10:01:00Z",
@@ -68,7 +71,7 @@ def _write(
     )
     records = []
     for name, ends in cells.items():
-        config = {"case": name}
+        config = TWO_AXES.get(name, {"case": name})
         outcomes = [outcome for outcome, n in ends.items() for _ in range(n)]
         for rep, outcome in enumerate(outcomes):
             errored = outcome is None
@@ -261,6 +264,22 @@ def test_conditions_lost_in_different_ways_are_each_named_once_under_their_own_r
     for name in ("gone 1", "gone 2", "new and off", "off", "dead"):
         assert reasons.count(f"case {name}") == 1, (name, sentence)
     assert document["failed_for"] == ["no_outcome"]
+
+
+def test_a_condition_with_two_axes_is_named_as_the_tables_name_it(tmp_path: Path) -> None:
+    """A dot between a condition's axes and a comma between conditions, so two lost conditions read
+    as two; and in every line under the verdict that names a condition."""
+    a: dict[str, Ends] = {"a at 0.0": HELD, "a at 0.1": HELD, "a at 0.5": HELD, "b at 0.1": HELD, "b at 0.5": HELD}
+    b: dict[str, Ends] = {"a at 0.0": {"fail": 70, "ok": 30}, "a at 0.1": {"fail": 5, "ok": 35, None: 60}, "a at 0.5": HELD,
+                          "b at 0.1": CRASHED, "b at 0.5": CRASHED, "b at 0.0": HELD}
+    text, document = _check(_pair(tmp_path / "store", a, b))
+    sentence = document["sentence"]
+    assert "; failed in rate 0 · task a; " in sentence, sentence
+    assert "2 conditions with no outcome in the second run: rate 0.1 · task b, rate 0.5 · task b; " in sentence, sentence
+    assert f"{NEW_ONE}: rate 0 · task b (" in sentence, sentence
+    lines = {line.split()[0]: line for line in text.out.splitlines()[1:] if line.strip()}
+    assert "(largest rate 0.1 · task a: 0 of 100 against 60 of 100)" in lines["errors"], text.out
+    assert " in rate 0.1 · task a that ended in fail " in lines["fragility"], text.out
 
 
 @pytest.mark.parametrize("ends", [HELD, {"ok": 1, None: 99}], ids=["healthy", "one outcome left"])

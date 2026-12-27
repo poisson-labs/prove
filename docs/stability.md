@@ -61,9 +61,18 @@ From 0.7.5 a check fails, and exits 4, when a condition's episodes all errored i
 in both, when only the first run has a condition, or when only the second run has one and the first
 is partial, where 0.7.4's compared the other conditions and could pass; its `failed_for` holds
 `no_outcome`, and `fail_on` does not change it. A condition the second run adds to a complete first
-run, with an outcome in at least one episode, does not fail it. And an event that a run declares and
-no episode ended in is compared, at a rate of 0, where 0.7.4 refused it with exit 1. The comparison
-itself is unchanged in both cases.
+run, with an outcome in at least one episode, does not fail it. A check also fails, with `no_pairs`
+in `failed_for`, when the paired test finds a condition whose two runs share no replicate with an
+outcome in both, where 0.7.4's could pass. And an event that a run declares and no episode ended in
+is compared, at a rate of 0, where 0.7.4 refused it with exit 1. The comparison itself is unchanged
+in each case. A check's `sentence` counts the conditions that count for the verdict, and says after
+them how many more were flagged; 0.7.4's counted every flagged one.
+
+From 0.7.5 two runs imported from another tool are compared as two separate samples, by Fisher's
+test unless `--method` names another, where 0.7.4 paired them by the place of their rows in the
+file. For two such runs `method`, `seed_identity_match`, the p-values, the limits, the verdict and a
+check's exit code can all differ, and `--method mcnemar_bh`, `diff --methods all` and
+`report --methods all` are refused with exit 1.
 
 From 0.7.5 four kinds of value can differ, with no key renamed, removed or changed in type, and no
 verdict, exit code or condition's p-value moves. `fragility` can be smaller, or a number where it was null, and
@@ -72,23 +81,29 @@ compared; `fragility_note` has a second sentence, for a search that is not exhau
 none. `mde_moves_with` is null in a condition whose episodes all ended in one of three or more
 compared events, where it named one of the others, and that condition's limits and `flaggable`
 follow it; under the paired test it can name an event where it was null, because an episode outside
-the matched pairs no longer counts. And in the fault lines a group that could be told nothing about
-a rise has the limit of a fall where its `mde` was 1, so a grouping that was refused as
-`underpowered` can be the one used, and the groups, their p-values and what they reject follow.
+the matched pairs no longer counts, and it is null in a condition with no matched pair, where it
+could name the other event and double `mde_level`. And in the fault lines a group that could be told
+nothing about a rise has the limit of a fall where its `mde` was 1, so a grouping that was refused
+as `underpowered` can be the one used, and the groups, their p-values and what they reject follow.
 
 From 0.7.5 a sweep whose `--pair-with` finds a run imported from another tool is refused with exit
 1, for a dry run and a sweep alike. 0.7.4 planned it as a pair and ran it, and `diff` then refused
 the two runs unless it was given an unpaired `--method`. And `poisson_prove.attribution` refuses an
-imported arm as `not_paired`, where 0.7.4 paired two imported arms by the place of their rows in the
-file. It takes a comparison's horizon from the conditions the comparison reads, where 0.7.4 took it
-from every condition the runs hold, so an answer can differ when a condition outside the plan, or
-one a candidate does not reach, ran with another horizon.
+imported arm as `not_paired`, where 0.7.4 paired two such arms by the place of their rows too. It
+takes a comparison's horizon from the conditions the comparison reads, where 0.7.4 took it from
+every condition the runs hold, so an answer can differ when a condition outside the plan, or one a
+candidate does not reach, ran with another horizon.
 
 From 0.7.5 two commands exit 0 where they exited 1. `sweep --dry-run`, on this machine, of a spec
 with `[capture]` where the `agent` extra is not installed prints its plan, as the sweep itself does,
 and the plan's `capture` line names the extra; 0.7.4 refused it with `reason` `setup`. `--try` of
 such a spec is still refused. And `init --demo --with-setup` beside the demo's own three files,
 unchanged, adds the two files that are missing, and `wrote` lists those two; 0.7.4 refused it.
+
+From 0.7.5 a sweep refuses, with exit 1 and before anything runs, a rollout that a call with two
+values by position does not fit, or whose first parameter is named `seed`. 0.7.4 ran it, stored an
+error for every rollout and exited 3. Any other names for the two parameters are taken, by the dry
+run too, which refused all but `cfg` and `seed`.
 
 ## The named keys
 
@@ -107,9 +122,10 @@ and `saved` under `--save`. Every other key named here is under each method's na
 `method_chosen` is in the first method's alone.
 
 A command interrupted under `--json` before it wrote anything prints its schema with the verdict
-`stopped` and no key but `schema`, `verdict`, `sentence`, `next` and, for `sweep`, `stopped_by`
-and, when a signal caused it, `signal`, and exits 130. A sweep interrupted after its run was
-written prints the keys of a stopped sweep. "Always" does not reach the first of those documents.
+`stopped` and no key but `schema`, `verdict`, `sentence`, `next` and, for `sweep`, `stopped_by`,
+`signal` when a signal caused it, and `cluster` when nodes had been started, and exits 130. A
+sweep interrupted after its run was written prints the keys of a stopped sweep. "Always" does not
+reach the first of those documents.
 
 ### `poisson-prove.diff/1`
 
@@ -269,6 +285,11 @@ refused at its start ([#142](https://github.com/poisson-labs/prove/issues/142); 
 | `outcomes` | object: how the kept conversations ended, as in `poisson-prove.runs/1` | when `verdict` is `done`, and in a sweep stopped or failed after its run was written; from 0.6.0 |
 | `outcomes.by_name` | object: each outcome's name to its count, declared ones first | always |
 | `outcomes.successes`, `.failures` | whole number or null: null when the run declares none of that kind | always |
+| `cluster` | object: the nodes a cloud sweep started and how long they were up | only for a sweep on a cloud account whose nodes started and were confirmed stopped; from 0.3.0, and from 0.7.5 also when it ended at `stop_cost`, on an error or on an interrupt |
+| `cluster.provider`, `.region`, `.machine_type` | string | always |
+| `cluster.nodes` | whole number: the nodes that started; before 0.7.5, the nodes asked for | always |
+| `cluster.started`, `.stopped` | string: UTC, ending `Z` | always |
+| `cluster.up_seconds` | number: the seconds between the two | always |
 | `baseline` | object: as `runs --json --baseline` gives it for the run | only for a complete run that declares a failure or a success and holds an outcome, when `verdict` is `done`; from 0.6.0 |
 
 `reason` says what a refusal is about, which is where its fix is; the exact cause is in
@@ -314,7 +335,7 @@ Printed by `poisson-prove runs --json`.
 | entry `number` | whole number, or null for a partial run | always |
 | entry `status` | one of `partial`, `complete` | always |
 | entry `stopped_by` | string | only for a run whose manifest records why it stopped |
-| entry `backend` | one of `local`, `modal`, `cloud` | always |
+| entry `backend` | one of `local`, `modal`, `cloud`; for a run imported from another tool, `import:` and the tool's name | always |
 | entry `target_id`, `t_unit` | string | always |
 | entry `note` | string | only for a run with a note |
 | entry `rows`, `no_outcome` | whole number | always |
@@ -441,6 +462,8 @@ Its wording is not, as for `sentence` everywhere on this page.
 `seed_identity_match` is true exactly when the two runs' manifests carry the same salt, neither run was imported from another tool (its `backend` starts with `import:`), at least one row of one run matched a row of the other at the same condition and replicate, inside the conditions both runs have, and every matched pair stores the same seed. It is false otherwise, never an error. Before 0.7.5 it was true for two imported runs, whose rows hold no seeds. It does not say that every conversation of one run has a twin in the other: conditions only one run has are counted in `dropped_a` and `dropped_b`, conditions that could not be compared in `n_not_comparable` and `coverage`, and a replicate one side lacks is simply not matched. A tool that needs "every conversation has its twin" reads those beside it.
 
 `unpaired_analysis` is true exactly when `seed_identity_match` is true and the test that ran treated the two runs as separate samples.
+
+Under the paired test a pair counts only when both of its episodes have an outcome. When one side has none, the pair is in neither the shares (`share_a`, `share_b` and their difference, `delta`) nor the tests, and `diff` prints how many episodes of each run ended with none. `rate_a` and `rate_b` are each run's own, over every episode of it that has an outcome.
 
 `q` is the level the comparison was read at: the false discovery rate of the flags and the family-wise level of the verdict.
 
@@ -699,6 +722,7 @@ lands. `sampler`, `executor` and `diff` are otherwise private modules.
 | `poisson_prove.chaos.position` | kept |
 | `poisson_prove.trace.from_otel` | kept |
 | `poisson_prove.trace.KINDS` | kept |
+| `poisson_prove.trace.Declaration` | kept |
 | `poisson_prove.executor.plan` | warned: stays where it is; a move or rename is warned of one release before it lands |
 | `poisson_prove.Episode` | kept |
 | `poisson_prove.diff.UnpairedAnalysis` | kept as a warning category: a reader that calls `poisson_prove.diff.multi_diff` itself may filter on it (`warnings.simplefilter("error", UnpairedAnalysis)`). The command line and `poisson_prove.core` show it as a note whatever filter is set. The wording of its message is not promised |
@@ -719,6 +743,7 @@ A bare name is given by place, a name with `=` by keyword.
 | `poisson_prove.store.Store.create_run(manifest, produced_by=)` | a `RunManifest` and what made the run | the run opened, `partial` |
 | `poisson_prove.chaos.position(name, attempt=)` | a step's name and its 1-based attempt | a block every call inside is keyed on |
 | `poisson_prove.Episode(outcome, t, horizon, confidence=, meta=)` | an outcome's name, the time it ended at, the horizon, and optionally a confidence and a mapping | an `Episode`; raises `EpisodeValidationError` for one that cannot be |
+| `poisson_prove.trace.Declaration(steps=, outcomes=, gates=, failures=, successes=)` | lists or tuples of names, at least one of them not empty | a `Declaration`, a run manifest's `declared`; raises `TraceValidationError` for one that cannot be |
 | `poisson_prove.trace.from_otel(payload)` | an OpenTelemetry trace parsed from JSON: an OTLP/JSON mapping, or a list of span mappings. JSON text (`str` or `bytes`) is refused with `TypeError` | a `Trace` |
 
 ### Stored spans

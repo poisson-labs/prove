@@ -152,7 +152,8 @@ quickstart run's manifest, less its `environment`:
 }
 ```
 
-`backend` is where the run's rollouts ran: `"local"`, `"modal"` or `"cloud"`. A run made on your
+`backend` is where the run's rollouts ran: `"local"`, `"modal"` or `"cloud"`. A run imported from
+another tool ran nothing here, and has `"import:"` and the tool's name. A run made on your
 own cloud account records `"cloud"`, and its placement, where and on what it ran, as a `cloud`
 object under the manifest's `environment` (the key is `environment.cloud`; no key is named
 `placement`):
@@ -181,6 +182,13 @@ A resume from 0.7.2 that asks for more replicates than the run records writes th
 `environment.replicates_asked`, a whole number, before it runs anything; the number the run was
 started with stays in `environment.sweep.replicates`. A run no resume grew has no such key, and a
 reader that does not know it ignores it.
+
+`environment.max_mde_accepted` is the size of change the run was asked to be able to catch, a
+fraction: `--max-mde`, or 0.2 when none was given. `diff` and `check` read it as the comparison's
+`threshold`, the size a condition must have been able to catch for the word to be `no significant
+change` and not `too small to tell`; of two runs that recorded different ones the smaller is read,
+and 0.2 when neither did. A tool that writes its own runs through `Store.create_run` may set it to a
+number above 0 and at most 1, and the key keeps this meaning.
 
 Two optional keys follow, which a reader that does not know them ignores.
 
@@ -362,7 +370,7 @@ saves what `diff --save` saves.
 | `ci_lo`, `ci_hi`, `ci_level`, `ci_method` | the interval on the change, its level and its method (`tango` for the paired test, `miettinen-nurminen` otherwise) |
 | `mde_rise`, `mde_fall`, `mde_rise_note`, `mde_fall_note` | the smallest rise and the smallest fall this condition alone would be flagged for, each with the reason when it has none (`no room`, `none detectable`) |
 | `mde_rise_verdict`, `mde_fall_verdict` | the same limits at the verdict's level |
-| `mde`, `mde_note`, `mde_test`, `mde_basis`, `mde_level`, `mde_family`, `mde_power`, `mde_anchor`, `mde_hr`, `mde_moves_with` | the limit as one number where the two agree, its note, the test, basis, level, family and power it was computed at, where it was anchored (`observed baseline`), the hazard ratio form under log-rank, and `mde_moves_with`: the one other event whose row has the same p-value, because every episode the test read in the condition ended in one of the two; null when there is none, and when three or more events are compared and those episodes all ended in one |
+| `mde`, `mde_note`, `mde_test`, `mde_basis`, `mde_level`, `mde_family`, `mde_power`, `mde_anchor`, `mde_hr`, `mde_moves_with` | the limit as one number where the two agree, its note, the test, basis, level, family and power it was computed at, where it was anchored (`observed baseline`), the hazard ratio form under log-rank, and `mde_moves_with`: the one other event whose row has the same p-value, because every episode the test read in the condition ended in one of the two; null when there is none, when the test read no episode there, and when three or more events are compared and those episodes all ended in one |
 | `p_min`, `flaggable` | the smallest p this condition could reach, and whether that is under the flag's level |
 | `competing_shift` | under log-rank, the other outcomes whose share changed too |
 
@@ -383,7 +391,8 @@ The tree holds `root`, `grouping`, `fault_lines`, `leaves`, `bound` and `agreeme
 
 A check carries the comparison's top level and `by_event` with `passed` (whether the gate passed),
 `fail_on` (`worse`, `any`, `higher` or `lower`) and, from 0.7.5, `failed_for` (why it failed, empty
-when it passed: `change`, `no_outcome`), and neither `omnibus` nor `tree`.
+when it passed: `change`, `no_outcome`, `no_pairs`, as
+[`check`](commands/check.md) says), and neither `omnibus` nor `tree`.
 
 ### An attribution: `attribution.json` (`poisson-prove.attribution/1`)
 

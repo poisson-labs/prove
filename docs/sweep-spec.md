@@ -298,7 +298,7 @@ printf '\n[burla]\nhead_url = "http://127.0.0.1:5001"\n' >> old.toml
 <!-- docs-check: run -->
 ~~~console
 $ poisson-prove sweep old.toml --dry-run  # exits 1
-error: old.toml, line 25: [burla] is now [cloud]; rename the table, delete head_url, and add provider and region (Prove now starts the cluster on your cloud account and stops it after)
+error: old.toml, line 30: [burla] is now [cloud]; rename the table, delete head_url, and add provider and region (Prove now starts the cluster on your cloud account and stops it after)
   next: poisson-prove where cloud --spec old.toml
 ~~~
 

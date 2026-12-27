@@ -31,7 +31,7 @@ unexpected failure.
 `--json` prints the same result as one document. `make_comment.py`, at the root of your repository,
 turns it into the comment: the verdict, its sentence, and the conditions that counted, each with the
 share of either run's episodes that ended in the event (under the paired test, of the matched pairs).
-A pass says how large a rise it would have caught, and a job that compared nothing says what to do.
+A pass says what size of change it would have caught, and a job that compared nothing what to do.
 No comment repeats an error's own text: GitHub hides secrets in a job's log, and not in a comment.
 
 <!-- docs-check: file make_comment.py -->
@@ -48,22 +48,22 @@ def name(cell):
 
 
 def could_miss(events):
-    """The rise a pass would have caught 4 times in 5, in points, and where it catches none that often."""
+    """The change for the worse a pass would have caught 4 times in 5, in points, and where it catches none."""
     points, blind = set(), []
     for event, e in events.items():
         key = "mde_fall" if e["kind"] == "success" else "mde_rise"
         for cell in e["cells"]:
             size = cell.get(f"{key}_verdict", cell[key])
-            if size is None:
-                blind.append(f"{event} in {name(cell)}")
-            else:
+            if size is not None:
                 points.add(math.ceil(round(size * 100, 6)))
+            elif cell.get(f"{key}_note") != "no room":  # where every episode failed already, nothing can get worse
+                blind.append(f"{event} in {name(cell)}")
     if points:
-        rise = f"{min(points)} to {max(points)}" if len(points) > 1 else f"{min(points)}"
+        size = f"{min(points)} to {max(points)}" if len(points) > 1 else f"{min(points)}"
         which = ", depending on the condition," if len(points) > 1 else ""
-        yield f"This check would catch one condition failing {rise} percentage points more often{which} 4 times in 5. A smaller rise can pass."
+        yield f"This check would catch one condition failing {size} percentage points more often{which} 4 times in 5. A smaller change can pass."
     if blind:
-        yield f"No rise, however large, is caught 4 times in 5 for: {'; '.join(blind)}."
+        yield f"No change for the worse, however large, is caught 4 times in 5 for: {'; '.join(blind)}."
 
 
 path = sys.argv[1]
@@ -110,7 +110,7 @@ timeout: … worse, … safer in 9 conditions; fail on worse; failed in task_id 
 $ poisson-prove check --event violated --json > check.json
 $ python make_comment.py check.json
 **Prove: passed**
-No condition counted as worse. This check would catch one condition failing … to … percentage points more often, depending on the condition, 4 times in 5. A smaller rise can pass.
+No condition counted as worse. This check would catch one condition failing … to … percentage points more often, depending on the condition, 4 times in 5. A smaller change can pass.
 violated: … worse, … safer in 9 conditions; fail on worse
 …
 $ poisson-prove check --event unresolved --json > check.json  # exits 1
@@ -204,7 +204,7 @@ jobs:
         env:
           LOG: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ job.check_run_id }}
           STEPS: ${{ toJSON(steps) }}
-      - if: ${{ !cancelled() && !github.event.pull_request.head.repo.fork }}
+      - if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
         run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md --edit-last --create-if-none
         env:
           GH_TOKEN: ${{ github.token }}
@@ -253,9 +253,9 @@ its own conditions need to leave room.
 
 ## What this does not tell you
 
-That nothing got worse. `passed` says no condition counted as worse, and the comment how large a rise
-in one condition would have been caught 4 times in 5. Runs too small to see much pass too: where
-`diff` says [`too small to tell`](when-it-says-too-small-to-tell.md), go by that size.
+That nothing got worse. `passed` says no condition counted as worse, and the comment what size of
+change in one condition would have been caught 4 times in 5. Runs too small to see much pass too:
+where `diff` says [`too small to tell`](when-it-says-too-small-to-tell.md), go by that size.
 
 Nor whether main's run is still a fair baseline. A model's answers drift with its version and its
 provider's load, so a baseline swept weeks ago differs from today's run in more than your change.

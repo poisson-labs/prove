@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import shlex
 import sys
 import warnings
@@ -196,6 +197,31 @@ def test_the_paired_test_on_imported_runs_is_refused_with_the_reason(argv: list[
     assert "before (import:table) and sorted (import:table)" in said, said
     assert "holds no seeds" in said and "the order its file lists them" in said, said
     assert list(tmp_path.iterdir()) == []
+
+
+#: The commands that run every method, the paired test among them.
+EVERY_METHOD = [["diff"], ["report", "--x", "case"]]
+
+
+@pytest.mark.parametrize("argv", EVERY_METHOD)
+def test_every_method_at_once_is_refused_on_imported_runs_too(argv: list[str], imported: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    code, out, err = _run(imported, argv[0], "before", "sorted", "--event", "missed", "--methods", "all", *argv[1:])
+    assert code == 1 and "holds no seeds" in err + out, (out, err)
+
+
+@pytest.mark.parametrize("page,places", [("CHANGELOG.md", 2), ("docs/stability.md", 1)])
+def test_the_pages_name_every_command_that_stops_on_two_imported_runs(page: str, places: int) -> None:
+    """Each paragraph that says two imported runs are two separate samples, and that ``--method
+    mcnemar_bh`` stops on them, says it of the commands that run every method too."""
+    text = (Path(__file__).resolve().parents[1] / page).read_text(encoding="utf-8")
+    if page == "CHANGELOG.md":
+        text = text.partition("\n## 0.7.5")[2].partition("\n## ")[0]
+    parts = [" ".join(part.split()) for part in re.split(r"\n\n|\n- ", text)]
+    said = [part for part in parts if "separate samples" in part and "`--method mcnemar_bh`" in part]
+    assert len(said) == places, said
+    for part in said:
+        assert "`diff --methods all`" in part and "`report --methods all`" in part, part
 
 
 def test_both_entry_points_refuse_the_paired_test_on_imported_runs(imported: Path) -> None:

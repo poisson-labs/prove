@@ -52,6 +52,7 @@ from rb_cloud_support import (
     wait_for,
     world,
 )
+from test_lr_m1_contract import SWEEP, page_rows, problems
 
 DURATION = r"(?:\d+\.\d s|\d+ min \d+ s|\d+ h \d+ min)"
 DOLLARS = r"\$(?:0|\d{1,3}(?:,\d{3})*\.\d\d|0\.0\d+)"
@@ -233,6 +234,9 @@ def test_v2_json_carries_the_cluster_and_the_plans_cloud_object(w: CloudWorld) -
     assert set(cluster) == {"provider", "region", "machine_type", "nodes", "started", "stopped", "up_seconds"}, cluster
     assert (cluster["provider"], cluster["region"], cluster["machine_type"], cluster["nodes"]) == (
         "aws", REGION, MACHINE, 2), cluster
+    promised = {path: row for path, row in page_rows(SWEEP).items() if path[0] == "cluster"}
+    assert {path[1] for path in promised if len(path) == 2} == set(cluster), "docs/stability.md names each key"
+    assert problems(json.loads(done.out), promised) == []
     for key in ("started", "stopped"):
         assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", cluster[key]), cluster
     assert isinstance(cluster["up_seconds"], (int, float)) and cluster["up_seconds"] >= 0, cluster
