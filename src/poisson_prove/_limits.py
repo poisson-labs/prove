@@ -19,7 +19,7 @@ report's design limit and the fault-line groups (``tree``) all read their number
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -156,6 +156,67 @@ def _search_reached(reached: NDArray[np.bool_], grid: NDArray[np.float64]) -> Li
     return Limit(float(grid[index]), None)
 
 
+# ---------- the chances of a count of events ----------
+#
+# A power is a sum over the chances of each count of events in an arm, and there are two ways to
+# work those out. scipy's own binomial is the reference: every limit is the one its chances give.
+# Importing it (``scipy.stats``) is slow, though, and a sweep works a plan out at every start. The
+# quick chances need no such import and take every base rate at once, but differ from scipy's in
+# the last digits. So they decide a comparison only where that difference cannot turn it, and
+# scipy's own decide the rest.
+
+#: How far a power from the quick chances must be from the value it is compared with to decide the
+#: comparison: about a hundred times the largest difference from scipy's own power measured at up
+#: to ``_MEASURED_TO`` runs a side, which was 1e-11 under Fisher's test and less under the paired
+#: one.
+_GUARD = 1e-9
+#: The most runs a side the quick chances are used for. The difference grows with the count, as the
+#: rounding of the log-factorials does, and was measured up to this one. Nothing bounds a design's
+#: replicates, so above it scipy's own chances work everything out.
+_MEASURED_TO = 5000
+
+
+@lru_cache(maxsize=64)
+def _log_choose(n: int) -> NDArray[np.float64]:
+    """The log of ``C(n, k)`` for each ``k`` from 0 to ``n``. Read-only: every call shares it."""
+    from scipy import special
+
+    log_factorial = special.gammaln(np.arange(n + 1) + 1.0)
+    out: NDArray[np.float64] = log_factorial[n] - log_factorial - log_factorial[::-1]
+    out.flags.writeable = False
+    return out
+
+
+def _chances(n: int, rates: float | NDArray[np.float64], exact: bool) -> NDArray[np.float64]:
+    """The chance of each count of events from 0 to ``n``, a row for each rate: scipy's own when
+    ``exact``, the quick ones from log-factorials otherwise."""
+    p = np.clip(np.asarray(rates, dtype=np.float64), 0.0, 1.0)[..., None]
+    if exact:
+        from scipy import stats
+
+        return np.asarray(stats.binom.pmf(np.arange(n + 1), n, p), dtype=np.float64)
+    from scipy import special
+
+    # xlogy and xlog1py read 0 log 0 as 0, so a rate of exactly 0 or 1 needs no case of its own.
+    k = np.arange(n + 1.0)
+    return np.asarray(np.exp(_log_choose(n) + special.xlogy(k, p) + special.xlog1py(n - k, -p)))
+
+
+def _reaches(
+    power: Callable[[bool], NDArray[np.float64]], n: int, target: float
+) -> NDArray[np.bool_]:
+    """Whether each value of a power reaches the target, as scipy's own chances answer it.
+    ``power`` works the values out, from scipy's own chances when called with True and from the
+    quick ones when called with False, and ``n`` is the largest count it takes chances of. The
+    quick values answer when every one of them is more than ``_GUARD`` from the target and ``n``
+    is at most ``_MEASURED_TO``."""
+    if n <= _MEASURED_TO:
+        quick = power(False)
+        if np.all(np.abs(quick - target) > _GUARD):
+            return np.asarray(quick >= target)
+    return np.asarray(power(True) >= target)
+
+
 # ---------- Fisher's exact test ----------
 
 
@@ -211,33 +272,29 @@ def _fisher_region(n_a: int, n_b: int, level: float, rise: bool) -> NDArray[np.b
 
 
 def _fisher_weights(
-    p_a: float, n_a: int, n_b: int, level: float, rise: bool
+    p_a: float | NDArray[np.float64], n_a: int, n_b: int, level: float, rise: bool, exact: bool
 ) -> NDArray[np.float64]:
     """For each count of events in B, the chance over A ~ Binomial(n_a, p_a) that the table is in
-    the rejection region; summed in blocks of A's counts so a large arm stays small in memory."""
-    from scipy import stats
-
+    the rejection region, a row for each share when ``p_a`` holds several; summed in blocks of A's
+    counts so a large arm stays small in memory. ``exact`` is ``_chances``'s."""
     region = _fisher_region(n_a, n_b, level, rise)
-    pmf_a = stats.binom.pmf(np.arange(n_a + 1), n_a, p_a)
-    weights = np.zeros(n_b + 1, dtype=np.float64)
+    pmf_a = _chances(n_a, p_a, exact)
+    weights = np.zeros((*pmf_a.shape[:-1], n_b + 1), dtype=np.float64)
     block = max(1, _BLOCK // (n_b + 1))
     for start in range(0, n_a + 1, block):
-        weights += pmf_a[start : start + block] @ region[start : start + block]
+        weights += pmf_a[..., start : start + block] @ region[start : start + block]
     return weights
 
 
 def _binomial_mean(
-    weights: NDArray[np.float64], n: int, rates: NDArray[np.float64]
+    weights: NDArray[np.float64], n: int, rates: NDArray[np.float64], exact: bool
 ) -> NDArray[np.float64]:
-    """``E[weights[X]]`` for ``X ~ Binomial(n, rate)`` at each rate, in blocks of the rates."""
-    from scipy import stats
-
-    counts = np.arange(n + 1)
+    """``E[weights[X]]`` for ``X ~ Binomial(n, rate)`` at each rate, in blocks of the rates.
+    ``exact`` is ``_chances``'s."""
     out = np.empty(rates.size, dtype=np.float64)
     block = max(1, _BLOCK // (n + 1))
     for start in range(0, rates.size, block):
-        chunk = np.clip(rates[start : start + block], 0.0, 1.0)
-        out[start : start + block] = stats.binom.pmf(counts[None, :], n, chunk[:, None]) @ weights
+        out[start : start + block] = _chances(n, rates[start : start + block], exact) @ weights
     return out
 
 
@@ -245,16 +302,51 @@ def fisher_power(
     p_a: float, n_a: int, n_b: int, level: float, changes: NDArray[np.float64], rise: bool
 ) -> NDArray[np.float64]:
     """With A ~ Binomial(n_a, p_a) and B ~ Binomial(n_b, p_a +- change), the chance that
-    Fisher's p is below the level and B's share moved the way of the change."""
-    weights = _fisher_weights(p_a, n_a, n_b, level, rise)
+    Fisher's p is below the level and B's share moved the way of the change, from scipy's own
+    chances."""
+    weights = _fisher_weights(p_a, n_a, n_b, level, rise, exact=True)
     rates = p_a + changes if rise else p_a - changes
-    return _binomial_mean(weights, n_b, np.asarray(rates, dtype=np.float64))
+    return _binomial_mean(weights, n_b, np.asarray(rates, dtype=np.float64), exact=True)
 
 
-def _never_falls(weights: NDArray[np.float64], rise: bool, slack: float = 1e-15) -> bool:
+def _never_falls(weights: NDArray[np.float64], rise: bool, slack: float) -> bool:
     """Whether the chance of rejecting only grows as B's count moves the way of the change, a step
     back of up to ``slack`` read as rounding."""
     return bool(np.all((np.diff(weights) if rise else -np.diff(weights)) >= -slack))
+
+
+class _FisherFrom:
+    """Fisher's test from one share of A's, asked about many changes in B's. What the change does
+    not enter, the weights of B's counts, is worked out once for each kind of chances, and only
+    when it is needed: scipy's own import ``scipy.stats``."""
+
+    def __init__(self, p_a: float, n_a: int, n_b: int, level: float, rise: bool) -> None:
+        self._p_a, self._n_a, self._n_b, self._level, self._rise = p_a, n_a, n_b, level, rise
+        #: Chances of both arms' counts enter the power, so the larger arm is the one the quick
+        #: chances must have been measured at.
+        self._largest = max(n_a, n_b)
+        self._weights: dict[bool, NDArray[np.float64]] = {}
+
+    def _weights_of(self, exact: bool) -> NDArray[np.float64]:
+        if exact not in self._weights:
+            self._weights[exact] = _fisher_weights(
+                self._p_a, self._n_a, self._n_b, self._level, self._rise, exact
+            )
+        return self._weights[exact]
+
+    def never_falls(self, slack: float) -> bool:
+        """``_never_falls`` of the weights, the quick ones where the count allows them."""
+        exact = self._largest > _MEASURED_TO
+        return _never_falls(self._weights_of(exact), self._rise, slack)
+
+    def reaches(self, changes: NDArray[np.float64], target: float) -> NDArray[np.bool_]:
+        """Whether the power reaches the target at each change."""
+        rates = self._p_a + changes if self._rise else self._p_a - changes
+        return _reaches(
+            lambda exact: _binomial_mean(self._weights_of(exact), self._n_b, rates, exact),
+            self._largest,
+            target,
+        )
 
 
 def _fisher_search(
@@ -270,21 +362,15 @@ def _fisher_search(
     way of the change, the power is monotone in the change (a binomial mean of a monotone
     function is monotone in its rate), so the first grid point that reaches the target stays and
     a bisection finds it; otherwise every grid point is evaluated."""
-    weights = _fisher_weights(p_a, n_a, n_b, level, rise)
-    if not _never_falls(weights, rise):
-        rates = p_a + grid if rise else p_a - grid
-        return _search(_binomial_mean(weights, n_b, rates), grid, target)
-
-    def power_at(index: int) -> float:
-        rate = p_a + grid[index] if rise else p_a - grid[index]
-        return float(_binomial_mean(weights, n_b, np.array([rate]))[0])
-
-    if grid.size == 0 or power_at(grid.size - 1) < target:
+    fisher = _FisherFrom(p_a, n_a, n_b, level, rise)
+    if not fisher.never_falls(1e-15):
+        return _search_reached(fisher.reaches(grid, target), grid)
+    if grid.size == 0 or not fisher.reaches(grid[-1:], target)[0]:
         return Limit(None, NONE_DETECTABLE)
     lo, hi = 0, grid.size - 1
     while lo < hi:
         middle = (lo + hi) // 2
-        if power_at(middle) >= target:
+        if fisher.reaches(grid[middle : middle + 1], target)[0]:
             hi = middle
         else:
             lo = middle + 1
@@ -331,25 +417,52 @@ def paired_p_min(pairs: int) -> float:
 @lru_cache(maxsize=256)
 def _paired_critical(pairs: int, level: float) -> NDArray[np.int64]:
     """For each count of discordant pairs ``d``, the smallest larger count whose paired p is
-    below the level (``d + 1`` when none is)."""
-    from scipy import stats
+    below the level (``d + 1`` when none is). Read-only: the gate, the rows and a run's baseline
+    figure share it.
 
+    The p of a smaller count ``j`` is ``2 (C(d, 0) + ... + C(d, j)) / 2**d``. The sums are whole
+    numbers and the level is the exact fraction its float stands for, so the comparison has no
+    rounding, at any count or level. The smaller counts whose p is below the level are the first
+    ``counts`` of them, from 0 up. One more discordant pair lowers the p of each and lets in one
+    more at most, so a single walk over ``d`` finds them all."""
+    numerator, denominator = float(level).as_integer_ratio()
     critical = np.empty(pairs + 1, dtype=np.int64)
+    # At each d: tail is C(d, 0) + ... + C(d, counts - 1), and following is C(d, counts).
+    counts, tail, following = 0, 0, 1
     for d in range(pairs + 1):
-        larger = np.arange((d // 2) + 1, d + 1)
-        p = np.minimum(1.0, 2.0 * stats.binom.cdf(d - larger, d, 0.5))
-        hits = np.nonzero(p < level)[0]
-        critical[d] = int(larger[hits[0]]) if hits.size else d + 1
+        if 2 * counts < d and 2 * (tail + following) * denominator < numerator << d:
+            tail += following
+            following = following * (d - counts) // (counts + 1)
+            counts += 1
+        critical[d] = d + 1 - counts
+        # To d + 1 by Pascal's rule, C(d + 1, j) = C(d, j - 1) + C(d, j).
+        last = following * counts // (d + 1 - counts)  # C(d, counts - 1)
+        tail, following = 2 * tail - last, following + last
+    critical.flags.writeable = False
     return critical
 
 
 def paired_power(
-    p_a: float, pairs: int, level: float, changes: NDArray[np.float64], rise: bool
+    p_a: float | NDArray[np.float64],
+    pairs: int,
+    level: float,
+    changes: NDArray[np.float64],
+    rise: bool,
+    exact: bool = True,
 ) -> NDArray[np.float64]:
-    """The two arms independent within a pair at A's share, B's moved by the change; the
-    chance that the paired p is below the level and the larger discordant count is the
-    direction's. The pairs' multinomial is enumerated through the discordant total."""
-    from scipy import stats
+    """The two arms independent within a pair at A's share (one share, or one for each change),
+    B's moved by the change; the chance that the paired p is below the level and the larger
+    discordant count is the direction's. The pairs' multinomial is enumerated through the
+    discordant total. ``exact`` is ``_chances``'s, and the tails of the direction's count go with
+    it."""
+    if exact:
+        from scipy import stats
+
+        upper_tail = stats.binom.sf
+    else:
+        from scipy import special
+
+        upper_tail = special.bdtrc
 
     changes = np.asarray(changes, dtype=np.float64)
     if rise:
@@ -368,8 +481,8 @@ def paired_power(
     block = max(1, _BLOCK // (pairs + 1))
     for start in range(0, changes.size, block):
         stop = start + block
-        p_total = stats.binom.pmf(totals[None, :], pairs, discordant[start:stop, None])
-        p_tail = stats.binom.sf(critical[None, :] - 1, totals[None, :], share[start:stop, None])
+        p_total = _chances(pairs, discordant[start:stop], exact)
+        p_tail = upper_tail(critical[None, :] - 1, totals[None, :], share[start:stop, None])
         p_tail[:, critical > totals] = 0.0
         out[start:stop] = np.sum(p_total * p_tail, axis=1)
     return out
@@ -457,13 +570,16 @@ def _paired_reaches(
     p_a: float, pairs: int, level: float, grid: NDArray[np.float64], rise: bool, target: float
 ) -> NDArray[np.bool_]:
     """Whether ``paired_power`` reaches ``target`` at each grid value, the same answer at every
-    value: the quick power answers where it is more than ``_PAIRED_GUARD`` from the target, and
-    ``paired_power`` itself, over those values alone, everywhere else."""
+    value: the walk's power answers where it is more than ``_PAIRED_GUARD`` from the target, and
+    ``paired_power`` itself, over those values alone and by ``_reaches``'s rule, everywhere else."""
     quick, usable = _paired_power_quick(p_a, pairs, level, grid, rise)
     reached = quick >= target
     unsure = ~usable | (np.abs(quick - target) <= _PAIRED_GUARD)
     if unsure.any():
-        reached[unsure] = paired_power(p_a, pairs, level, grid[unsure], rise) >= target
+        near = grid[unsure]
+        reached[unsure] = _reaches(
+            lambda exact: paired_power(p_a, pairs, level, near, rise, exact), pairs, target
+        )
     return reached
 
 
@@ -980,10 +1096,52 @@ def _hold_target(power: float, n: int) -> float:
 def _worst(
     n_a: int, n_b: int, level: float, change: float, test: str, flaggable: bool
 ) -> tuple[float, float, bool]:
-    """The lowest power at exactly ``change`` over the base rates with room for it, with the base
-    rate and direction it is at: ties within 1e-12 go to the lower base rate and a rise before a
-    fall. The rate a design names is not this one but the one with the largest limit
-    (``_largest_limit``)."""
+    """The lowest power at exactly ``change`` over the base rates with room for it, with a base
+    rate and direction it is at. The power is ``_worst_exact``'s to about 1e-11, from the quick
+    chances and every base rate at once; a caller that compares it with a value within ``_GUARD``
+    asks ``_worst_exact``.
+
+    Only rises are worked out: a fall from a rate is the rise of the event's absence from one minus
+    it, with the same power, and the grid of base rates is the same from both ends. That needs the
+    tables that reject a fall to be the mirror of those that reject a rise (``_mirrored``).
+    ``_worst_exact`` answers where they are not, where the count is above ``_MEASURED_TO`` and
+    where nothing can be flagged."""
+    pairs = min(n_a, n_b)
+    # The paired test takes chances of its pairs alone, Fisher's of both arms' counts.
+    largest = pairs if test == "mcnemar" else max(n_a, n_b)
+    if not flaggable or largest > _MEASURED_TO:
+        return _worst_exact(n_a, n_b, level, change, test, flaggable)
+    if test != "mcnemar" and not _mirrored(n_a, n_b, level):
+        return _worst_exact(n_a, n_b, level, change, test, flaggable)
+    bases = _BASE_RATES[_BASE_RATES <= 1.0 - change + 1e-9]
+    if test == "mcnemar":
+        changes = np.full(bases.size, change)
+        powers = paired_power(bases, pairs, level, changes, True, exact=False)
+    else:
+        weights = _fisher_weights(bases, n_a, n_b, level, True, exact=False)
+        powers = np.sum(weights * _chances(n_b, bases + change, exact=False), axis=1)
+    lowest = int(np.argmin(powers))
+    return float(powers[lowest]), float(bases[lowest]), True
+
+
+def _mirrored(n_a: int, n_b: int, level: float) -> bool:
+    """Whether the tables that reject a fall are the mirror images of those that reject a rise,
+    events for the lack of them. In exact arithmetic they are. A table and its mirror are added up
+    in a different order, though, so their p can differ in the last digit, and a level between the
+    two rejects one and not the other."""
+    rises = _fisher_region(n_a, n_b, level, True)
+    falls = _fisher_region(n_a, n_b, level, False)
+    return np.array_equal(rises, falls[::-1, ::-1])
+
+
+@lru_cache(maxsize=1 << 12)
+def _worst_exact(
+    n_a: int, n_b: int, level: float, change: float, test: str, flaggable: bool
+) -> tuple[float, float, bool]:
+    """The lowest power at exactly ``change`` over the base rates with room for it, from scipy's
+    own chances and one base rate at a time, with the base rate and direction it is at: ties within
+    1e-12 go to the lower base rate and a rise before a fall. The rate a design names is not this
+    one but the one with the largest limit (``_largest_limit``)."""
     worst_power, worst_base, worst_rise = 2.0, 0.0, True
     if not flaggable:
         return 0.0, worst_base, worst_rise
@@ -1044,19 +1202,21 @@ def _limit_in_steps(
     short, enough = max(least - 1, 0), int(grid.size)
     if enough <= short:
         return None
-    weights = None if test == "mcnemar" else _fisher_weights(p_a, n_a, n_b, level, True)
-    if weights is not None and not _never_falls(weights, True, 1e-13):
+    fisher = None if test == "mcnemar" else _FisherFrom(p_a, n_a, n_b, level, True)
+    if fisher is not None and not fisher.never_falls(1e-13):
         value = _fisher_search(p_a, n_a, n_b, level, grid, True, target).value
         steps = 0 if value is None else int(round(value / GRID_STEP))
         return steps if steps >= max(least, 1) else None
+    pairs = min(n_a, n_b)
 
     def reaches(steps: int) -> bool:
         change = grid[steps - 1 : steps]
-        if weights is None:
-            at = paired_power(p_a, min(n_a, n_b), level, change, True)
-        else:
-            at = _binomial_mean(weights, n_b, p_a + change)
-        return bool(at[0] >= target)
+        if fisher is not None:
+            return bool(fisher.reaches(change, target)[0])
+        reached = _reaches(
+            lambda exact: paired_power(p_a, pairs, level, change, True, exact), pairs, target
+        )
+        return bool(reached[0])
 
     # The step under ``least`` first: it answers for most rates.
     if (short > 0 and reaches(short)) or not reaches(enough):
@@ -1077,15 +1237,19 @@ def _falls_short_above(n_a: int, n_b: int, level: float, change: float, power: f
     ``_HOLD_MARGIN / sqrt(N)``, past which no larger count has been seen to fall back under it, or
     most of the way from the target to 1 where the margin asks for more than a power can be. A
     larger count has a smaller smallest p, so it stays flaggable. ``power`` is under 1 (``design``
-    refuses any other), so the read ends."""
+    refuses any other), so the read ends. A worst power within ``_GUARD`` of either value is
+    worked out again from scipy's own chances."""
     step = 0
     while True:
         step += 1
         more_a, more_b = n_a + step, n_b + step
         worst_power = _worst(more_a, more_b, level, change, "fisher", True)[0]
+        hold = _hold_target(power, min(more_a, more_b))
+        if min(abs(worst_power - power), abs(worst_power - hold)) <= _GUARD:
+            worst_power = _worst_exact(more_a, more_b, level, change, "fisher", True)[0]
         if worst_power < power - 1e-12:
             return more_b
-        if worst_power >= _hold_target(power, min(more_a, more_b)):
+        if worst_power >= hold:
             return None
 
 
@@ -1129,6 +1293,9 @@ def design(
     flaggable = bool(p_min < level)
     change = min(threshold, 1.0)
     worst_power = _worst(n_a, n_b, level, change, test, flaggable)[0]
+    if abs(worst_power - power) <= _GUARD:
+        # Too near the target for the quick chances to say which side of it the power is on.
+        worst_power = _worst_exact(n_a, n_b, level, change, test, flaggable)[0]
     mde: float | None = None
     worst_base = 0.0
     if flaggable:

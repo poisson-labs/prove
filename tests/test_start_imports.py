@@ -9,8 +9,10 @@ that use them, so:
   It reads the columns it counts through ``pyarrow.parquet.ParquetFile``, because
   ``pyarrow.parquet.read_table`` goes through pyarrow's dataset module, which imports pandas itself
   when pandas is installed;
-- ``sweep --dry-run`` loads no ``pandas``: a plan reads no rows. It does load ``scipy.stats``: a
-  plan prints the smallest change the design could flag, which is worked out with it.
+- ``sweep --dry-run`` loads neither: a plan reads no rows, and the smallest change the design could
+  flag is worked out without ``scipy.stats``. Two plans do load ``scipy.stats``: one with a power
+  almost exactly on the target, and one that reads a count above 5,000 replicates a side. A design
+  that passes Fisher's test is read at one larger count at least, so one of 5,000 a side loads it.
 
 Every case runs in an interpreter of its own, because the test process has both modules loaded
 already. The probe runs the command through the installed entry point's function and then writes the
