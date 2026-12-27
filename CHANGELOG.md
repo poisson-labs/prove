@@ -4,6 +4,236 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.7.5 — 2026-12-26
+
+### What can turn a build red
+
+Read these before you upgrade a gate in CI.
+
+- **The CI recipe compared a pull request with an old main. If you copied `prove.yml` from
+  `docs/recipes/in-ci.md`, change it, whichever version you run.** It took the baseline of
+  `github.event.pull_request.base.sha`, which can stay at the commit the pull request was opened
+  on, so a change for the worse could pass once main had improved, and a harmless one could fail
+  once main had got worse. Add this step before the restore, and make the restore's key
+  `prove-baseline-${{ steps.base.outputs.sha }}`:
+
+  ```yaml
+  - id: base
+    run: |
+      set -- $(git cat-file -p HEAD | sed -n '/^$/q; s/^parent //p')
+      if [ $# -ne 2 ]; then echo "::error::not the pull request's merge commit: $# parents, expected 2"; exit 1; fi
+      echo "sha=$1" >> "$GITHUB_OUTPUT"
+  ```
+
+  The files on the page work with 0.7.4 too. Taken whole, they also need no `pyproject.toml`, keep
+  one comment on a pull request, leave a comment when nothing was compared, and say how large a
+  rise a pass would have caught. ([#246](https://github.com/poisson-labs/prove/pull/246))
+- `check` now fails, exit 4, on a condition with nothing to compare: every episode errored in one
+  of the runs or in both, only the first run has it, or the paired test found no replicate with an
+  outcome in both runs. It passed before.
+- `sweep --pair-with` a run imported from another tool is refused, exit 1. So is
+  `--pair-with latest` when the newest run is an import.
+- `diff` and `check` no longer pair two imported runs. They are compared as two separate samples,
+  so the verdict and the gate's exit code can differ, and `--method mcnemar_bh` on them exits 1.
+- A sweep whose rollout cannot be called exits 1, before anything runs. It exited 3.
+- Also new: `--max-cost inf` on this machine exits 2, a fault that cannot be applied ends a sweep on
+  Modal or a cloud account with exit 3, and `where` on a sweep file it cannot read exits 1 where it
+  exited 3.
+
+Each is given in full below.
+
+### Added
+
+- `docs/stability.md` promises more. The `cluster` object of a cloud sweep's document is in its
+  table. So is `poisson_prove.trace.Declaration`, what a run declares. And it says what the paired
+  test does with a pair that has no outcome on one side: the pair is in neither the shares nor the
+  tests, and `diff` says how many episodes ended with none. All three were so before.
+- `docs/artifact-format.md` documents `max_mde_accepted`, a key a tool that writes its own runs may
+  set in a manifest's `environment`.
+- `docs/your-own-agent.md` says when one condition may hold many fixed jobs.
+
+### Changed
+
+- `check` fails, with exit 4, when a condition's episodes all errored in one of the runs or in both,
+  or when only the first run has it, and names every such condition on its first line. Before, a
+  gate passed when a change crashed some of its conditions, because only the others were compared.
+  A condition only the second run has is named as not compared and does not fail the gate, unless
+  none of its episodes has an outcome or the first run is partial. No value of `--fail-on` lets a
+  lost condition pass. ([#214](https://github.com/poisson-labs/prove/issues/214))
+- `check` also fails when the paired test finds a condition whose two runs share no replicate with
+  an outcome in both. It passed before, whatever had happened there. `--method fisher_bh` compares
+  such runs as two separate samples.
+  ([#224](https://github.com/poisson-labs/prove/issues/224))
+- `check --json` gains `failed_for`, every reason the gate failed: `change`, a condition counted as
+  a change `--fail-on` names; `no_outcome`, a lost condition; `no_pairs`, a condition with no pair
+  to read. It is empty when the gate passed. The Python `check` result has it too.
+  ([#214](https://github.com/poisson-labs/prove/issues/214),
+  [#224](https://github.com/poisson-labs/prove/issues/224))
+- `check`'s first line, and `sentence` in its JSON, count the changes the gate read, those that hold
+  at the family-wise level. How many more were flagged is said after them.
+  ([#220](https://github.com/poisson-labs/prove/issues/220))
+- Every other line and table that counts flagged conditions says so where fewer of them count for
+  the verdict: `fail: 0 safer, 5 worse flagged (0 safer, 2 worse counted)`. That is `headline` in
+  the JSON, the report, `serve`, the dashboard, the terminal app and the `--methods all` table.
+  ([#220](https://github.com/poisson-labs/prove/issues/220))
+- Two runs read in from another tool's table are compared as two separate samples, with Fisher's
+  test, whatever order their rows are in. They were paired by row order, so the same rows in
+  another order could turn `check` from exit 4 to exit 0. `seed_identity_match` is false for them.
+  `--method mcnemar_bh`, and `report --methods all`, stop with exit 1 on two such runs. A saved
+  comparison keeps the result it was saved with until it is run again.
+  ([#239](https://github.com/poisson-labs/prove/issues/239))
+- `sweep --pair-with` refuses a run imported from another tool, with exit 1, before anything is
+  spent. Its rows hold no seeds, so the paired test the plan promised could never run.
+  `--pair-with latest` is refused too when the newest run is an import, and names the last sweep
+  that can be paired with. ([#244](https://github.com/poisson-labs/prove/issues/244))
+- A rollout's two parameters can have any names, as Prove passes them by position. `sweep
+  --dry-run` used to refuse `def rollout(config, seed)`, which the sweep ran. A rollout that a call
+  with two values does not fit, or whose first parameter is named `seed`, is now refused by the
+  sweep too, exit 1, before anything runs; it used to store a run of `TypeError`s and exit 3.
+  ([#232](https://github.com/poisson-labs/prove/issues/232))
+- `poisson_prove.attribution` reads only the conditions its question is about. `gate` and
+  `attribute` checked seeds, cases and the horizon in every condition the runs held, so one outside
+  the plan's scenarios, or one a candidate does not reach, could refuse the attribution as
+  `not_paired` or `mixed_cases`, or change its answer when it ran with another horizon. An arm in
+  which no conversation ended in the conditions read is now refused with `arm_empty`, and one that
+  shares no replicate there with `not_paired`, also when the run holds other conditions that are
+  fine; both read `too small to tell`, and for a candidate's own arm this refuses the attribution.
+  An arm that ran none of the conditions is `conditions_missing`, also when the other arm did not
+  run what it did. An imported arm is refused as `not_paired`: two of them were paired by the order
+  of their rows. ([#116](https://github.com/poisson-labs/prove/issues/116),
+  [#242](https://github.com/poisson-labs/prove/issues/242),
+  [#243](https://github.com/poisson-labs/prove/issues/243))
+- A paired sweep whose runs declare no failure or success, with one outcome or a tie, ends on
+  `diff --event NAME` and says what a `[declare]` table would add. The `diff` it printed before was
+  refused. ([#229](https://github.com/poisson-labs/prove/issues/229))
+- `sweep --dry-run`, on this machine, of a spec with `[capture]` where the `agent` extra is not
+  installed exits 0 and prints its plan, as the sweep does. It exited 1. The plan and the sweep's
+  `done` line name the extra and how to install it. `--try` is still refused.
+- `init --demo --with-setup` beside the demo's own files, unchanged, adds the two files that are
+  missing. It was refused. A file you changed is still replaced only with `--force`.
+- The `cluster` line and object count the nodes that started, as the `stopped` line does, not the
+  nodes asked for. ([#204](https://github.com/poisson-labs/prove/issues/204))
+
+### Fixed
+
+- An agent that changes a list or a table in its config in place, such as one that appends its reply
+  to `messages`, no longer changes what later rollouts start from. Every rollout now gets its own
+  full copy of its condition, on this machine, on Modal and on a cloud account. Before, unless the
+  sweep set an episode timeout, later rollouts of the condition on this machine, and later rollouts
+  of the same batch on Modal or a cloud account, started from the changed list. On this machine the
+  stored condition and its `config_hash` changed too, and the sweep ended with exit 0 and wrong
+  rows, or with exit 3 and `duplicate (config_hash, replicate_index)`. Earlier runs of such an agent
+  may hold wrong rows: sweep again rather than resume them.
+  ([#190](https://github.com/poisson-labs/prove/issues/190))
+- `check`, `diff`, `report` and `serve` now take an outcome a run declares when no episode ended in
+  it, at a rate of 0. Before, `check A B --event failed` was refused when neither run had failed, so
+  two flawless versions stopped a pipeline. `report` on one run without its first declared failure
+  no longer stops with an error. A name no run declares or holds is still refused.
+  ([#215](https://github.com/poisson-labs/prove/issues/215))
+- `diff` and `report` name every condition they did not compare, with the reason, those that errored
+  in both runs included. ([#223](https://github.com/poisson-labs/prove/issues/223))
+- `report`, `serve`, `diff --save` and `check --save` no longer stop with a `TypeError` on a
+  condition whose runs share no pair. ([#224](https://github.com/poisson-labs/prove/issues/224))
+- Under the paired test the serve page, the report and the CI recipe's comment show the matched
+  pairs' shares, whose difference is the change beside them. `rate_a` and `rate_b` are still each
+  run's rate over every episode. The report's columns are named `share_a` and `share_b` where the
+  two differ. If you copied `make_comment.py`, copy it again.
+  ([#221](https://github.com/poisson-labs/prove/issues/221))
+- The detection limit is no longer worded as if a smaller change could not be seen: it is caught 4
+  times in 5, and a smaller one less often.
+  ([#222](https://github.com/poisson-labs/prove/issues/222))
+- The detection limit in a sweep's plan and in a refusal is now the largest over every base rate,
+  and "its worst base rate" is the one it is at. The limit was read at the base rate where the
+  change you accept is caught least often, which could give a number that was too small: 0.007 for
+  one condition of 1,100 replicates, where it is 0.060; 0.064 for the quickstart with `--max-mde
+  1`, where it is 0.199; and 0.568 for a refused sweep of 20 replicates over 18 tests, where it is
+  0.661. The limit no longer depends on `--max-mde`. `design_mde` and `design_paired` in `sweep
+  --json` change with it: `mde` is null only when no lone condition can be flagged, and `direction`
+  is always `rise`. Which sweeps are refused does not change, nor what a refusal offers, and no
+  verdict of `diff` or `check` does. A run already stored keeps the limit it recorded; a dry run of
+  the same spec prints the right one. ([#209](https://github.com/poisson-labs/prove/issues/209))
+- `fragility` is the fewest outcomes that would change the word, with one event under Fisher's test
+  or the paired test. It could be too large, or none, and still say the search was exhaustive. With
+  two or more events no episode is named twice, and under log-rank or with several events a search
+  that finds none now says it is not exhaustive.
+  ([#113](https://github.com/poisson-labs/prove/issues/113))
+- A grouping is no longer refused as `underpowered` because a compared event starts at or near 100%:
+  a group with no rise to catch is judged by the smallest fall it would show.
+  ([#114](https://github.com/poisson-labs/prove/issues/114))
+- `mde_moves_with` is null in a condition whose episodes all ended in one of three or more compared
+  events, where it named one of the others and its limits were too small. Under the paired test it
+  reads the matched pairs only. ([#115](https://github.com/poisson-labs/prove/issues/115))
+- `stop_cost` holds while a cloud sweep's nodes start. A start that reaches it ends as the job's own
+  spend stop does, exit 3, and the run can be resumed. With the boot and idle allowances already at
+  the stop, no node is started. ([#201](https://github.com/poisson-labs/prove/issues/201))
+- A cloud sweep that a script starts in the background (`poisson-prove sweep --yes &`) holds
+  `stop_cost` when the spend reaches it before the job has begun. It used to run on for up to a
+  minute, or to its end with `done` and exit 0. A `kill` that comes then ends it at once too.
+  ([#217](https://github.com/poisson-labs/prove/issues/217))
+- `poisson-prove where` and the next cloud sweep stop the nodes an earlier sweep left before they
+  read its spend ledger. A ledger with a line cut short, or that could not be opened, used to leave
+  the nodes up. `where` then names the file and what is wrong with it and exits 3; a sweep is
+  refused, exit 1. ([#200](https://github.com/poisson-labs/prove/issues/200))
+- After a coordinator restart that failed, the next `where` or cloud sweep stops that coordinator
+  and the nodes. It used to refuse, calling it one Prove did not start.
+  ([#205](https://github.com/poisson-labs/prove/issues/205))
+- A caller's own time limit that ends a cloud sweep no longer leaves one of the cluster software's
+  commands running. ([#202](https://github.com/poisson-labs/prove/issues/202),
+  [#203](https://github.com/poisson-labs/prove/issues/203))
+- A cloud sweep that reaches `stop_cost`, fails or is interrupted after its nodes started prints the
+  `cluster` line, and carries the `cluster` object with `--json`, as a finished one does.
+  ([#204](https://github.com/poisson-labs/prove/issues/204))
+- A cloud launcher that cannot start leaves no file open.
+  ([#233](https://github.com/poisson-labs/prove/issues/233))
+- A cloud sweep is refused on Windows also when the spec, not `--backend`, chooses the cloud.
+  ([#195](https://github.com/poisson-labs/prove/issues/195))
+- An agent kept in single files is told how to reach a cloud account: put the files in one package
+  folder. ([#197](https://github.com/poisson-labs/prove/issues/197))
+- A fault that cannot be applied ends a sweep on Modal and a cloud account, exit 3, as on this
+  machine. It was run again and stored as an infrastructure failure.
+  ([#194](https://github.com/poisson-labs/prove/issues/194))
+- A refusal or a stop over money on Modal and a cloud account prints small amounts as the plan does,
+  not as `$0`. ([#192](https://github.com/poisson-labs/prove/issues/192))
+- `--max-cost inf` on this machine is refused, exit 2, as `nan` is.
+  ([#193](https://github.com/poisson-labs/prove/issues/193))
+- `where` reads the spec back before it writes it, and refuses, naming the line, a `[modal]` or
+  `[cloud]` table in a form it does not change. It could leave a file that no longer parsed.
+  ([#196](https://github.com/poisson-labs/prove/issues/196))
+- `where` on a spec that is not TOML or cannot be read says so and exits 1. It used to fail as an
+  unexpected error, exit 3. ([#231](https://github.com/poisson-labs/prove/issues/231))
+- The pages give `--max-cost`'s exit code under `where` (2) and name the launcher's log a cloud
+  sweep writes beside its ledger. ([#198](https://github.com/poisson-labs/prove/issues/198),
+  [#199](https://github.com/poisson-labs/prove/issues/199))
+- The `next:` command after a sweep of the example carries the `--replicates` and `--max-mde` you
+  typed, and runs. ([#227](https://github.com/poisson-labs/prove/issues/227))
+- `next:` commands keep the spec, the target and the `--store` you typed: after a `[burla]` refusal,
+  `diff`, `runs --baseline`, `--try`, a resumed sweep, and in the terminal app. When a cloud sweep
+  could not check for nodes left running, its message now gives `poisson-prove where --spec SPEC`
+  for a spec other than `./prove.toml`; a bare `where` did not look at that account.
+  ([#228](https://github.com/poisson-labs/prove/issues/228))
+- A refusal that sends you to a docs page gives its address on the site, not a file pip does not
+  install. ([#230](https://github.com/poisson-labs/prove/issues/230))
+- With `prove.toml` in the folder, "no store" is followed by `poisson-prove sweep`, not by a form to
+  fill in.
+- `diff`, `check`, `report` and `serve` on a store with one complete run name the sweep to pair with
+  it. They pointed at `runs`.
+- A sweep in which every rollout errored prints the commonest error in its own words.
+- A sweep in the terminal app that reaches `stop_cost`, or fails on an error Prove names, says what
+  the command line says: `stopped` or `failed`, the rollouts kept, the `cluster` line and the
+  command that resumes the run. It used to say "an unexpected failure".
+  ([#218](https://github.com/poisson-labs/prove/issues/218))
+- The terminal app says what an unexpected failure kept and how to resume the run, and stays open
+  when a target calls `sys.exit`. ([#234](https://github.com/poisson-labs/prove/issues/234),
+  [#235](https://github.com/poisson-labs/prove/issues/235))
+- A saved comparison's heat map, and its table, have number axes in the order of the numbers.
+- A span recorded inside another stays inside it when the machine's clock is changed between the
+  two. ([#237](https://github.com/poisson-labs/prove/issues/237))
+- The README's first block runs when it is pasted whole: `init --example --runs-on local` asks
+  nothing. The question took the next line as its answer.
+- Four pages said what no longer holds: the line a `[burla]` table is refused at, the `agent` extra
+  a `[capture]` table needs, which `next:` lines are whole commands, and that a paired replay's
+  declaration takes a run's name as well as its id.
+
 ## 0.7.4 — 2026-12-23
 
 ### Added
