@@ -30,7 +30,8 @@ options:
                      (omitted: lists the events the run carries; no default)
   --where KEY=VALUE  keep only episodes whose config has this value;
                      repeatable (default: all)
-  --limit N          show at most N episodes (default: all)
+  --limit N          show at most N episodes (default: all; on a terminal, the
+                     first 3)
   --json             print the episodes as one JSON document instead of text
   --store PATH       the store folder (default: $POISSON_PROVE_STORE when set,
                      else ./prove-runs)
@@ -50,7 +51,10 @@ examples:
   stored. Without it the refusal lists the events the run carries.
 - `--where KEY=VALUE` keeps only the episodes whose condition has that value; repeat it to narrow
   further. The value is read as TOML, so a word is quoted: `--where 'task_id="refund"'`.
-- `--limit N` prints at most `N` episodes; `N` is 1 or more. A count under a traceback is of
+- `--limit N` prints at most `N` episodes; `N` is 1 or more. Without it, a terminal shows the first
+  three, then one line with how many more there are and the command that prints them all; a pipe,
+  `--plain` and `--json` print every one. The first line counts them all either way. A count under a
+  traceback is of
   every episode with that error, listed or not; an error none of the listed episodes has is
   counted in one line.
 - `--json` prints the episodes and the snippet's parts as one JSON document,
@@ -95,15 +99,21 @@ rollout_patched({"task_id": "refund", "tool_fail_rate": 0.3}, seed=1181467602)
 ```
 
 The `next:` line is `poisson-prove sweep --try` with the spec when the run was swept from a spec
-file other than `prove.toml` (named by its file name), `--target` with the run's own target, so a
+file other than a `prove.toml` in this folder, `--target` with the run's own target, so a
 run swept with `--target` is called on that target, `--config` with the episode's config, `--seed`
 with its seed, and `--store` when you typed one. It has no `--yes` and no `--json`: it is for you
 at a terminal, and asks before the call. Its config is compact JSON with every character outside
 ASCII written as a `\u` escape, and each word is quoted for a POSIX shell (double quotes, with
 `"`, `\`, `$` and the backquote escaped, and `!` written outside them), as every `next:` line
 Prove prints is; on Windows, run it from a POSIX shell such as Git Bash or WSL. The line is never
-broken on a terminal. Run it from the folder the sweep was run in, the folder with the store and
-the spec:
+broken on a terminal.
+
+Run it from the folder you ran `inspect` in. A run records its spec's file name and the file's
+SHA-256, not its folder, so `inspect` looks for that file in this folder and then beside the store,
+and names it by its path from here (`example-store/sweep.toml`). When it is in neither, a `first`
+line above `next:` says which file to go to. The same line says when Python does not find the
+target's module from here: the run records the module's name and not its folder, so put that folder
+on `PYTHONPATH`.
 
 <!-- docs-check: run -->
 ```bash

@@ -127,6 +127,11 @@ WARNING = (
 # 0 higher, over the design's 72), which Y8 asserts beside the literal.
 LATTICE_LOWER, LATTICE_HIGHER, LATTICE_TESTS = 22, 0, 72
 LATTICE_HEADLINE = "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)\n(aalen_johansen + fisher_bh, BH q<0.05 over 72 tests, unpaired)"
+#: What ``report`` and ``check`` print of it: the counts, and the method in ``diff``'s words.
+LATTICE_PRINTED = (
+    "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)\n"
+    "method: two separate samples (Fisher), named with --method; flags by Benjamini-Hochberg, q 0.05 over 72 tests\n"
+)
 LATTICE_SINGLE_HEADLINE = "22 of 72 cells safer, 0 worse (fisher_bh, BH q<0.05, unpaired)."
 #: Y7. ``to_markdown()``'s parameter line on the lattice starts with these tokens.
 LATTICE_PARAMETER_LINE_PREFIX = "method=fisher_bh, seed_identity_match=True, unpaired_analysis=True, q=0.05, t_unit=seconds, horizon=5.0, n_tests=72, "
@@ -785,8 +790,9 @@ def test_y8_the_headline_states_the_requested_methods_pairing_on_every_surface_a
     # starts with the headline.
     assert lattice_cli["diff"].partition("\n\n")[2].startswith(LATTICE_HEADLINE.splitlines()[0]) and said in lattice_cli["diff"].splitlines()[0] and LATTICE_HEADLINE in lattice_cli["diff"]
     # check's verdict is its first stdout line, passed or failed.
-    assert lattice_cli["check"].startswith("passed  ") and LATTICE_HEADLINE in lattice_cli["check"], lattice_cli["check"]
-    assert LATTICE_HEADLINE in lattice_cli["report"] and LATTICE_HEADLINE in lattice_cli["report.md"] and LATTICE_HEADLINE in lattice_built.md
+    assert lattice_cli["check"].startswith("passed  ") and LATTICE_PRINTED in lattice_cli["check"], lattice_cli["check"]
+    assert LATTICE_PRINTED in lattice_cli["report"], lattice_cli["report"]
+    assert LATTICE_HEADLINE in lattice_cli["report.md"] and LATTICE_HEADLINE in lattice_built.md
     assert html_mod.escape(LATTICE_HEADLINE.splitlines()[1]) in lattice_cli["receipt.html"]
     assert lattice_cli["serve json"]["headline"] == LATTICE_HEADLINE == lattice_built.structure["headline"]
     a, b, ma, mb = read_pair(LATTICE_ROOT, LATTICE_A, LATTICE_B)
@@ -1158,7 +1164,7 @@ def test_y17_the_floor_line_follows_the_method_line_and_the_group_floor_line_fol
     check = lattice_cli["check"]
     assert "p =" not in check and "p floor" not in check and "not a measurement" not in check, check
     # check's verdict is its first stdout line, passed or failed.
-    assert check.startswith("passed  ") and LATTICE_HEADLINE in check, check
+    assert check.startswith("passed  ") and LATTICE_PRINTED in check, check
 
 
 def test_y18_p_floor_reads_as_sig3_and_the_tree_round_trips_through_strict_json(lattice_built: Built, k2: Built, same: Built) -> None:

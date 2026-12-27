@@ -364,11 +364,12 @@ def flipped(cells: Mapping[str, Sequence[str]], flips: Sequence[Mapping[str, Any
 
 
 def assert_the_flips_change_the_word(a: Mapping[str, Sequence[str]], b: Mapping[str, Sequence[str]], result: MultiDiffResult, **how: Any) -> str:
-    """The flips the result names, made, give another word; returns it."""
+    """The flips the result names, made, give another word, the one the result says; returns it."""
     flips = result.fragility_flips
     assert result.fragility == len(flips) and result.fragility_note is None
     word = compare(flipped(a, flips, "a"), flipped(b, flips, "b"), result.method, **how).comparison_verdict()
     assert word != result.comparison_verdict()
+    assert result._fragility.word == word  # noqa: SLF001
     return word
 
 

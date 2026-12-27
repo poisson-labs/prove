@@ -255,6 +255,9 @@ class InspectResult(Result):
     #: config and seed), printed under the Python lines; None when no episode is listed or the
     #: run recorded no target.
     try_line: str | None = None
+    #: What to do before ``try_line`` when it cannot run from this folder as it stands: the spec
+    #: file or the target's module that is not found here. None when nothing is missing.
+    try_first: str | None = None
 
 
 @dataclass(frozen=True, eq=False)

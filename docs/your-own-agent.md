@@ -165,15 +165,16 @@ done  1,200 rollouts in run "support-bot 2026-10-26 b" (complete) in … s, pair
 …
   next: poisson-prove diff
 $ poisson-prove diff
-safer  unresolved: … safer, … worse · timeout: … safer, … worse (paired test on shared seeds); …
+safer  resolved: … safer, … worse · unresolved: … safer, … worse · timeout: … safer, … worse (paired test on shared seeds); …
   method  paired test on shared seeds (McNemar), the default for runs paired at sweep time
   before  support-bot 2026-10-26 a
   after  support-bot 2026-10-26 b
 …
 ```
 
-`safer`: the new prompt left fewer tickets unresolved, and no condition got worse. To stop a build
-on a change for the worse instead, `check` exits 4 when it fails; see [In CI](recipes/in-ci.md).
+`safer`: the new prompt resolved more tickets and left fewer unresolved, and no condition got
+worse. To stop a build on a change for the worse instead, `check` exits 4 when it fails; see
+[In CI](recipes/in-ci.md).
 
 ## One case per condition
 

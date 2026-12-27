@@ -871,6 +871,8 @@ class Fragility:
     flips: tuple[Mapping[str, Any], ...] = ()
     note: str | None = None
     exact: bool = True
+    #: The word the flips turn the comparison's into.
+    word: str | None = None
 
 
 #: A set of flips: each row it moves, by its index in the pass, as the search moved it, and how.
@@ -884,6 +886,8 @@ class _Search:
         self.rows, self.q, self.threshold = rows, q, threshold
         self.before = decide([row.facts for row in rows], q, threshold)
         self.best: tuple[int, Plan] | None = None
+        #: The word the best set gives.
+        self.word: str | None = None
         #: How many flips in one row this pass looks at.
         self.bound = _OUT_OF_REACH - 1
         self._costs: dict[tuple[str | None, int], NDArray[np.int64]] = {}
@@ -944,6 +948,7 @@ class _Search:
         decided = decide([row.facts for row in moved], self.q, self.threshold, word_only=True)
         if decided.word != self.before.word:
             self.best = (cost, plan)
+            self.word = decided.word
 
 
 def fragility(rows: Sequence[Row], *, q: float, threshold: float, events: int) -> Fragility:
@@ -980,7 +985,7 @@ def fragility(rows: Sequence[Row], *, q: float, threshold: float, events: int) -
         proven = exact or all(row.facts.limits.p_min >= search.levels[0] for row in rows)
         return Fragility(None, (), NO_FLIPS if proven else NONE_FOUND, exact)
     flips = [flip for _, row, move in search.best[1] for flip in row.flips(move)]
-    return Fragility(len(flips), tuple(flips), None, exact)
+    return Fragility(len(flips), tuple(flips), None, exact, search.word)
 
 
 def _present(search: _Search, kinds_known: bool) -> set[str]:

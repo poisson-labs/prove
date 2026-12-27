@@ -652,8 +652,10 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
             f"base rate, {named.base_rate:.3f}"
         )
     lone = named.passes_alone and named.refused_above is not None
+    # A person who set no --max-mde accepted nothing: the number is the default.
+    accepts = "the most accepted by default is" if max_mde is None else "you accept"
     raise UnderpoweredDesign(
-        f"underpowered design: {sentence}" + ("" if lone else f", and you accept {accepted:.3f}"),
+        f"underpowered design: {sentence}" + ("" if lone else f", and {accepts} {accepted:.3f}"),
         mde=named.mde,
         accepted=accepted,
         replicates=n,

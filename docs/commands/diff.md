@@ -117,7 +117,7 @@ examples:
   per-event tables by hash (each condition's counts, rates, shares with their intervals, the change
   with its interval, the statistic, p and q), the trades, the coverage table (conditions one run
   lacks, episodes with no outcome), the intervals, the omnibus, the fault lines, the cells and the
-  bound. An option that shapes one of those sections (`--by`, `--depth`, `--permutations`,
+  bound; and, among the detail lines, `intervals`, how the intervals are computed. An option that shapes one of those sections (`--by`, `--depth`, `--permutations`,
   `--seed`, `--max-group-mde`) prints them too.
 - `--json` prints the comparison as one JSON document, `poisson-prove.diff/1`. A tool that reads
   `diff` reads this, not the text. Its optional `left_out` list holds the names of the outcomes
@@ -202,7 +202,6 @@ trade  timeout: … safer, … worse · violated: … safer, … worse (paired t
   verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 36 one-sided tests, a rise and a fall for each of the 18 rows); a condition's flag is Benjamini-Hochberg's, at the false discovery rate q 0.05 over 18 tests
 …
   limits  the smallest change one condition alone would be flagged for, 4 times in 5, if it alone changed, from where the condition was (the paired test (McNemar), q 0.05 over 18 tests); …
-  intervals  on each condition's change: Tango at 97.5%, false coverage (Benjamini-Yekutieli) over the … flagged; …
 …
   next: poisson-prove report --x task_id --y tool_fail_rate
 ```

@@ -37,7 +37,6 @@ trade  timeout: … safer, … worse · violated: … safer, … worse (paired t
   verdict rule  the verdict counts changes at the family-wise level (Holm, q 0.05 over 36 one-sided tests, a rise and a fall for each of the 18 rows); …
 …
   limits  the smallest change one condition alone would be flagged for, 4 times in 5, …
-  intervals  on each condition's change: Tango at 97.5%, …
 …
 inferred: no event was given, so the event set is timeout, violated, the failures and successes the runs declared; left out: completed, declared neither (compare one with --event NAME)
 …
@@ -56,9 +55,8 @@ word counts the changes that hold at the family-wise level (Holm, over a rise an
 row, so over twice as many tests as there are rows), while each condition's flag is
 held to the false discovery rate (Benjamini-Hochberg); a `flagged only` line counts the
 conditions that are flagged and not counted. `limits` says what the detection limits mean, and
-names the rows that have none. `intervals` says how the interval on each condition's change is
-computed. `fragility` says how many episodes would have to have ended differently for the word to
-change.
+names the rows that have none. `fragility` says how many episodes would have to have ended
+differently for the word to change, and which word it would become.
 
 **The events.** `inferred` says which outcomes were compared: none was named, so the failures the
 spec's `[declare]` table names, `timeout` and `violated`. It also names what was left out,

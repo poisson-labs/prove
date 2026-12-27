@@ -499,6 +499,18 @@ def floats_apart(lines: list[str]) -> tuple[list[str], list[float]]:
     return words, floats
 
 
+def said_since(lines: list[str], typed: bool) -> list[str]:
+    """0.7.5's lines, with the two texts that name the accepted number as they read when none was typed."""
+    if typed:
+        return lines
+    return [
+        line.replace("and you accept 0.200", "and the most accepted by default is 0.200").replace(
+            "you accept up to 0.200)", "the most accepted by default is 0.200)"
+        )
+        for line in lines
+    ]
+
+
 def test_the_kept_outputs_are_of_every_command() -> None:
     assert list(PRINTED) == list(printed.COMMANDS)
 
@@ -506,12 +518,14 @@ def test_the_kept_outputs_are_of_every_command() -> None:
 @pytest.mark.parametrize("name", list(printed.COMMANDS))
 def test_a_command_prints_what_0_7_5_printed(world: Path, name: str) -> None:
     """The exit code, stdout and stderr, but for a run's own id, salt, day and place. The floats of a
-    document are held to one part in 1e9, since a p's last digit is the machine's."""
+    document are held to one part in 1e9, since a p's last digit is the machine's. A command that
+    typed no ``--max-mde`` is told since that 0.200 is the default and not what the person accepts."""
     folder, words = printed.COMMANDS[name]
     ran, kept = printed.run(world / folder, words), PRINTED[name]
+    typed = "--max-mde" in words
     assert ran.code == kept["exit"], ran.stderr
-    assert printed.shown(ran.stderr) == kept["stderr"]
-    now, then = printed.shown(ran.stdout), kept["stdout"]
+    assert printed.shown(ran.stderr) == said_since(kept["stderr"], typed)
+    now, then = printed.shown(ran.stdout), said_since(kept["stdout"], typed)
     if "--json" in words:
         (now, now_floats), (then, then_floats) = floats_apart(now), floats_apart(then)
         assert now == then
