@@ -152,7 +152,8 @@ quickstart run's manifest, less its `environment`:
 }
 ```
 
-`backend` is where the run's rollouts ran: `"local"`, `"modal"` or `"cloud"`. A run made on your
+`backend` is where the run's rollouts ran: `"local"`, `"modal"` or `"cloud"`. A run imported from
+another tool ran nothing here, and has `"import:"` and the tool's name. A run made on your
 own cloud account records `"cloud"`, and its placement, where and on what it ran, as a `cloud`
 object under the manifest's `environment` (the key is `environment.cloud`; no key is named
 `placement`):

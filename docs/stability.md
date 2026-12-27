@@ -333,7 +333,7 @@ Printed by `poisson-prove runs --json`.
 | entry `number` | whole number, or null for a partial run | always |
 | entry `status` | one of `partial`, `complete` | always |
 | entry `stopped_by` | string | only for a run whose manifest records why it stopped |
-| entry `backend` | one of `local`, `modal`, `cloud` | always |
+| entry `backend` | one of `local`, `modal`, `cloud`; for a run imported from another tool, `import:` and the tool's name | always |
 | entry `target_id`, `t_unit` | string | always |
 | entry `note` | string | only for a run with a note |
 | entry `rows`, `no_outcome` | whole number | always |
