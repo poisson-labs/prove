@@ -718,8 +718,8 @@ def test_lc14_the_quickstarts_text_is_what_it_was(name: str, argv: tuple[str, ..
     """LC.14: the text of ``diff``, ``diff --full`` and ``check --event violated`` on the
     quickstart pair is what the build before printed, byte for byte, apart from the two places where
     ``diff --full`` now says that one of the two flagged falls of ``timeout`` does not count, the
-    store that ``diff``'s ``next:`` line now names, and the ``fragility`` line's conditions, which are
-    now named as the tables name them."""
+    store that ``diff``'s ``next:`` line now names, the ``fragility`` line's conditions, which are
+    now named as the tables name them, and the caption's words for what the paired test compares."""
     ran = prove(quickstart, *argv)
     assert ran.code == 0, ran.err
     out = ran.out
@@ -728,7 +728,8 @@ def test_lc14_the_quickstarts_text_is_what_it_was(name: str, argv: tuple[str, ..
         out = out.replace(mark, "")
     before = text_before(name)
     for old, new in (("task_id refund, tool_fail_rate 0.55", "task_id refund · tool_fail_rate 0.55"),
-                     ("task_id refund, tool_fail_rate 0.0 ", "task_id refund · tool_fail_rate 0 ")):
+                     ("task_id refund, tool_fail_rate 0.0 ", "task_id refund · tool_fail_rate 0 "),
+                     ("; the tests compare the rates, and ", "; the tests compare the matched pairs' shares, and ")):
         before = before.replace(old, new)
     assert out == (on_store(before, quickstart) if argv[0] == "diff" else before)
 

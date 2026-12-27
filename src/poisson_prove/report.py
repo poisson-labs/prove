@@ -1552,7 +1552,8 @@ def _shares_md(multi: MultiDiffResult, spec: ReportSpec, order: Sequence[str]) -
         ]
     out += [
         f"The shares are k/n per condition with a {label} Wilson interval, not adjusted for the "
-        "number of conditions, unlike the verdicts; the tests compare the rates.",
+        "number of conditions, unlike the verdicts; the tests compare the "
+        f"{_facts.compared_words(multi.method == 'mcnemar_bh')}.",
         "",
         _facts.limits_caption(_facts.power_of(multi)),
         "",
