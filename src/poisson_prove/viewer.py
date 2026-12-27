@@ -986,7 +986,8 @@ def _holes_html(holes: Sequence[Mapping[str, Any]]) -> list[str]:
     off_grid = sum(1 for hole in holes if hole["coords"] is None)
     causes = Counter(str(hole["cause"]) for hole in holes)
     summary = (
-        f"{len(holes)} holes: {on_grid} on the grid, {off_grid} off it (a condition "
+        f"{len(holes)} {_look.noun(len(holes), 'hole')}: {on_grid} on the grid, {off_grid} off "
+        "it (a condition "
         "whose axis value no comparable condition has, so it is on no heatmap). "
         + ", ".join(f"{cause} {count}" for cause, count in sorted(causes.items()))
     )
@@ -1100,7 +1101,8 @@ def _omnibus_html(root: Mapping[str, Any]) -> list[str]:
         for event in root["events"]
     ]
     method_line = (
-        f"min-p of location and dispersion; {root['n_permutations']} within-cell permutations, "
+        f"min-p of location and dispersion; {root['n_permutations']} within-cell "
+        f"{_look.noun(root['n_permutations'], 'permutation')}, "
         f"{root['scheme']}, seed {root['seed']}"
     )
     informative = (
@@ -1108,8 +1110,9 @@ def _omnibus_html(root: Mapping[str, Any]) -> list[str]:
         f"{root['n_uninformative_cells']} unchanged by every exchange"
     )
     floor = (
-        f"p floor {text['p_floor']}: the smallest p {root['n_permutations']} permutations can "
-        "express; a p at the floor is a bound, not a measurement"
+        f"p floor {text['p_floor']}: the smallest p {root['n_permutations']} "
+        f"{_look.noun(root['n_permutations'], 'permutation')} can express; a p at the floor is a "
+        "bound, not a measurement"
     )
     return [
         f"<h2>{_OMNIBUS_HEADING}</h2>",
@@ -1148,10 +1151,12 @@ def _fault_lines_html(tree: Mapping[str, Any]) -> list[str]:
     grouping, fault, root = tree["grouping"], tree["fault_lines"], tree["root"]
     grouping_text = grouping["text"]
     head = (
-        f"grouping {grouping['key']} ({grouping['resolved_by']}), {grouping['n_groups']} groups; "
+        f"grouping {grouping['key']} ({grouping['resolved_by']}), {grouping['n_groups']} "
+        f"{_look.noun(grouping['n_groups'], 'group')}; "
         f"cells per group min {grouping['size_min']} / median {grouping_text['size_median']} / "
         f"max {grouping['size_max']}; {fault['n_degenerate_groups']} degenerate; "
-        f"{grouping['n_resolvable_groups']} of {grouping['n_groups']} groups resolve "
+        f"{grouping['n_resolvable_groups']} of {grouping['n_groups']} "
+        f"{'group resolves' if grouping['n_groups'] == 1 else 'groups resolve'} "
         f"{grouping_text['max_group_mde']}pp at alpha {grouping_text['alpha_floor']}"
     )
     parts = [f"<h2>{_FAULT_LINES_HEADING}</h2>", _paragraph(head)]
@@ -1164,7 +1169,8 @@ def _fault_lines_html(tree: Mapping[str, Any]) -> list[str]:
         )
     if fault["tested"]:
         null = (
-            f'"{fault["null"]}" tested by BH across {fault["n_groups"]} groups at q '
+            f'"{fault["null"]}" tested by BH across {fault["n_groups"]} '
+            f"{_look.noun(fault['n_groups'], 'group')} at q "
             f"{fault['text']['q']}: {fault['n_rejected_groups']} rejected"
         )
     else:
@@ -1175,8 +1181,9 @@ def _fault_lines_html(tree: Mapping[str, Any]) -> list[str]:
         parts.append(
             _paragraph(
                 f"group p floor {root['text']['p_floor']}: the same "
-                f"{root['n_permutations']} permutations; a group p at the floor is a bound, "
-                "not a measurement"
+                f"{root['n_permutations']} "
+                f"{_look.noun(root['n_permutations'], 'permutation')}; a group p at the floor is a "
+                "bound, not a measurement"
             )
         )
     pair_swap = root["scheme"] == _PAIR_SWAP
@@ -1230,8 +1237,9 @@ def _cells_html(leaves: Mapping[str, Any], bound: Mapping[str, Any]) -> list[str
         parts.append(_paragraph(f"not tested: {_not_tested_text(leaves['reason'], bound)}"))
         return parts
     head = (
-        f'"{leaves["null"]}" tested by BH within each of {leaves["n_families"]} rejecting '
-        f"groups at q {leaves['text']['q']}: {leaves['n_rejected']} of {leaves['n_tests']} "
+        f'"{leaves["null"]}" tested by BH within each of {leaves["n_families"]} '
+        f"{_look.noun(leaves['n_families'], 'rejecting group')} at q {leaves['text']['q']}: "
+        f"{leaves['n_rejected']} of {leaves['n_tests']} "
         "rejected"
     )
     parts.append(_paragraph(head))
@@ -1241,7 +1249,8 @@ def _cells_html(leaves: Mapping[str, Any], bound: Mapping[str, Any]) -> list[str
         family_text = family["text"]
         parts.append(
             _paragraph(
-                f"{family['key']}={family['label']}: {family['n_tests']} tests, "
+                f"{family['key']}={family['label']}: {family['n_tests']} "
+                f"{_look.noun(family['n_tests'], 'test')}, "
                 f"{family['n_rejected']} rejected; cell MDE median "
                 f"{_pp_or_none(family_text, 'mde_median')} / max "
                 f"{_pp_or_none(family_text, 'mde_max')}"

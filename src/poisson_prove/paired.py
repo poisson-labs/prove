@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from poisson_prove import _look
 from poisson_prove.diff import _discordant, _mcnemar
 from poisson_prove.store import Store
 from poisson_prove.trace import Trace, TraceValidationError
@@ -2315,6 +2316,10 @@ def _artifact_text(tree: Mapping[str, Any]) -> str:
     return json.dumps(tree, indent=2, ensure_ascii=False)
 
 
+def _counted(value: Any, word: str) -> str:
+    return f"{_num(value)} {_look.noun(value, word)}"
+
+
 def _num(value: Any) -> str:
     """A number as the artifact carries it: the JSON value's own text, a literal verbatim, so
     every number printed is a byte of an artifact. The renderer computes nothing."""
@@ -2384,7 +2389,8 @@ def _sections(bundle: _Bundle) -> list[tuple[str, list[str]]]:
         flip = i_block["flip_rate"]
         swing = i_block["net_swing"]
         lines.append(
-            f"- pooled over {_num(n['items'])} items and {_num(n['sweeps'])} sweeps: flip rate "
+            f"- pooled over {_counted(n['items'], 'item')} and "
+            f"{_counted(n['sweeps'], 'sweep')}: flip rate "
             f"{_num(flip['estimate'])} {_interval(flip)}, net swing {_num(swing['estimate'])} "
             f"{_interval(swing)} (b minus a){beside}"
         )
@@ -2424,7 +2430,8 @@ def _sections(bundle: _Bundle) -> list[tuple[str, list[str]]]:
             latency_text = (
                 "; no per-call latency recorded"
                 if latency is None
-                else f"; latency median {_num(latency['median'])} s over {_num(latency['n'])} calls"
+                else f"; latency median {_num(latency['median'])} s over "
+                f"{_counted(latency['n'], 'call')}"
             )
             lines.append(
                 f"- {entry['sweep']}: timing available; realized span "
@@ -2514,7 +2521,8 @@ def _replicates_lines(bundle: _Bundle, beside: str) -> list[str]:
         pairs = ", ".join(f"{s} {_num(n)}" for s, n in counts["sweep_pairs"].items())
         ties = ", ".join(f"arm-{label} {_num(n)}" for label, n in counts["ties"].items())
         lines.append(
-            f"- {_num(counts['items'])} items over {_num(counts['sweeps'])} sweeps; eligible "
+            f"- {_counted(counts['items'], 'item')} over "
+            f"{_counted(counts['sweeps'], 'sweep')}; eligible "
             f"sets per sweep: {eligible}; items with both sets eligible per sweep pair: "
             f"{pairs or 'none'}; ties per arm: {ties}; the majority curve stops at "
             f"j = {_num(counts['majority_stops_at'])}"

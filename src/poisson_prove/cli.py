@@ -2092,15 +2092,16 @@ def _omnibus_block(dual_root: Any) -> str:
     n, p_ = _look.fmt_count, _look.fmt_p
     verdict = "rejected" if dual_root.rejects else "not rejected"
     sign = "<" if dual_root.rejects else ">="
-    events = "event" if len(dual_root.events) == 1 else "events"
     lines = [
         f'omnibus: "no cell changed" is {verdict} (p = {p_(dual_root.p_omnibus)} {sign} q '
-        f"{p_(dual_root.q)}) over {n(dual_root.n_cells)} cells x {n(len(dual_root.events))} "
-        f"{events}",
-        f"  min-p of location and dispersion; {n(dual_root.n_permutations)} within-cell "
-        f"permutations, {dual_root.scheme}, seed {dual_root.seed}",
-        f"  p floor {p_(dual_root.p_floor)}: the smallest p {n(dual_root.n_permutations)} "
-        f"permutations can express; a p at the floor is a bound, not a measurement",
+        f"{p_(dual_root.q)}) over {_look.counted(dual_root.n_cells, 'cell')} x "
+        f"{_look.counted(len(dual_root.events), 'event')}",
+        f"  min-p of location and dispersion; "
+        f"{_look.counted(dual_root.n_permutations, 'within-cell permutation')}, "
+        f"{dual_root.scheme}, seed {dual_root.seed}",
+        f"  p floor {p_(dual_root.p_floor)}: the smallest p "
+        f"{_look.counted(dual_root.n_permutations, 'permutation')} can express; a p at the floor "
+        "is a bound, not a measurement",
     ]
     for event in dual_root.events:
         lines.append(
@@ -2122,10 +2123,12 @@ def _omnibus_block(dual_root: Any) -> str:
 def _fault_lines_head(cut: Any, fault: Any) -> str:
     n = _look.fmt_count
     return (
-        f"fault lines: grouping {cut.key} ({cut.resolved_by}), {n(cut.n_groups)} groups; "
+        f"fault lines: grouping {cut.key} ({cut.resolved_by}), "
+        f"{_look.counted(cut.n_groups, 'group')}; "
         f"cells per group min {n(cut.size_min)} / median {_look.fmt_num(cut.size_median)} / "
         f"max {n(cut.size_max)}; {n(fault.n_degenerate_groups)} degenerate; "
-        f"{n(cut.n_resolvable_groups)} of {n(cut.n_groups)} groups resolve "
+        f"{n(cut.n_resolvable_groups)} of {_look.counted(cut.n_groups, 'group')} "
+        f"{'resolves' if cut.n_groups == 1 else 'resolve'} "
         f"{_look.fmt_rate(cut.max_group_mde)} at alpha {_look.fmt_p(cut.alpha_floor)}"
     )
 
@@ -2133,7 +2136,7 @@ def _fault_lines_head(cut: Any, fault: Any) -> str:
 def _fault_lines_null(fault: Any) -> str:
     if fault.tested:
         return (
-            f'  "{fault.null}" tested by BH across {_look.fmt_count(fault.n_groups)} groups at '
+            f'  "{fault.null}" tested by BH across {_look.counted(fault.n_groups, "group")} at '
             f"q {_look.fmt_p(fault.q)}: {_look.fmt_count(fault.n_rejected_groups)} rejected"
         )
     if fault.reason == "one_group":
@@ -2144,13 +2147,14 @@ def _fault_lines_null(fault: Any) -> str:
 def _fault_lines_group(key: str, group: Any) -> str:
     n = _look.fmt_count
     line = (
-        f"  {key}={group.label}  {n(group.n_cells)} cells, "
+        f"  {key}={group.label}  {_look.counted(group.n_cells, 'cell')}, "
         f"{n(group.n_informative_cells)} informative, "
         f"{n(group.n_uninformative_cells)} unchanged by every exchange; "
-        f"{n(group.n_a)} units in a, {n(group.n_b)} in b; group MDE {_look.fmt_rate(group.mde)}"
+        f"{_look.counted(group.n_a, 'unit')} in a, {n(group.n_b)} in b; "
+        f"group MDE {_look.fmt_rate(group.mde)}"
     )
     if group.n_discordant is not None:
-        line = f"{line}; {n(group.n_discordant)} discordant pairs"
+        line = f"{line}; {_look.counted(group.n_discordant, 'discordant pair')}"
     if group.p_group is None or group.q_group is None:
         return line
     verdict = "rejected" if group.rejects else "not rejected"
@@ -2168,7 +2172,7 @@ def _fault_lines_block(nested: Any) -> str:
     if nested.fault_lines.tested:
         lines.append(
             f"  group p floor {_look.fmt_p(nested.root.p_floor)}: the same "
-            f"{_look.fmt_count(nested.root.n_permutations)} permutations; a group p at the "
+            f"{_look.counted(nested.root.n_permutations, 'permutation')}; a group p at the "
             "floor is a bound, not a measurement"
         )
     for group in nested.fault_lines.groups:
@@ -2184,9 +2188,9 @@ def _cells_head(leaves: Any, bound: Any) -> str:
     n = _look.fmt_count
     if leaves.tested:
         return (
-            f'cells: "{leaves.null}" tested by BH within each of {n(leaves.n_families)} '
-            f"rejecting groups at q {_look.fmt_p(leaves.q)}: {n(leaves.n_rejected)} of "
-            f"{n(leaves.n_tests)} rejected"
+            f'cells: "{leaves.null}" tested by BH within each of '
+            f"{_look.counted(leaves.n_families, 'rejecting group')} at q "
+            f"{_look.fmt_p(leaves.q)}: {n(leaves.n_rejected)} of {n(leaves.n_tests)} rejected"
         )
     if leaves.reason == "depth":
         return f"cells: not tested: depth {n(bound.depth_configured)}"
@@ -2197,7 +2201,7 @@ def _cells_head(leaves: Any, bound: Any) -> str:
 
 def _cells_family(family: Any) -> str:
     return (
-        f"  {family.key}={family.label}  {_look.fmt_count(family.n_tests)} tests, "
+        f"  {family.key}={family.label}  {_look.counted(family.n_tests, 'test')}, "
         f"{_look.fmt_count(family.n_rejected)} rejected; cell MDE median "
         f"{_rate_or_none(family.mde_median)} / max {_rate_or_none(family.mde_max)}"
     )
@@ -2881,15 +2885,16 @@ def _plain_reading(io: _IO, result: core.Comparison) -> None:
         if before or after:
             io.detail(
                 "no outcome",
-                f"{n(before)} episodes of the first run and {n(after)} of the second ended with "
-                "none, and are in neither the shares nor the tests",
+                f"{_look.counted(before, 'episode')} of the first run and {n(after)} of the second "
+                "ended with none, and are in neither the shares nor the tests",
             )
     if multi.truncated:
         io.detail(
             "cut",
-            f"{n(multi.truncated)} episodes "
+            f"{_look.counted(multi.truncated, 'episode')} "
             f"{'reached or ran past' if getattr(multi, 'horizons_differ', False) else 'ran past'} "
-            f"the comparison's horizon of {_look.fmt_num(multi.horizon)} and count as not having "
+            f"the comparison's horizon of {_look.fmt_num(multi.horizon)} and "
+            f"{'counts' if multi.truncated == 1 else 'count'} as not having "
             "ended by it",
         )
     io.detail(
@@ -3500,7 +3505,8 @@ def _inspect_episode(io: _IO, row: Mapping[str, Any], result: Any, *, one_line: 
         sizes = [
             f"span {j}"
             if span.bytes_original is None
-            else f"span {j}: {span.bytes_original} bytes originally"
+            else f"span {j}: {span.bytes_original} "
+            f"{_look.noun(span.bytes_original, 'byte')} originally"
             for j, span in cut
         ]
         io.line(f"observation: cut ({'; '.join([f'limit {limit}', *sizes])})")
@@ -3553,7 +3559,7 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
         # Identical errors, byte for byte: the traceback once, with how many episodes have it
         # (every match, before --limit), then each listed episode on a line of its own.
         grouped.add(error)
-        io.line(f"error: {_look.fmt_count(counts[error])} episodes with this error")
+        io.line(f"error: {_look.counted(counts[error], 'episode')} with this error")
         io.line(error.rstrip("\n"))
         for same in result.rows:
             if same["error"] == error:
@@ -3563,11 +3569,8 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
     hidden = [(error, k) for error, k in result.errors if error not in listed]
     if hidden:
         total = sum(k for _, k in hidden)
-        kinds = (
-            "1 other error" if len(hidden) == 1 else f"{_look.fmt_count(len(hidden))} other errors"
-        )
-        noun = "episode" if total == 1 else "episodes"
-        io.line(f"{_look.fmt_count(total)} {noun} with {kinds}, not shown")
+        kinds = _look.counted(len(hidden), "other error")
+        io.line(f"{_look.counted(total, 'episode')} with {kinds}, not shown")
         io.line()
     reproduce = result.reproduce
     io.code(_SNIPPET_MARKER)

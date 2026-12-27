@@ -292,7 +292,8 @@ def plan(
         recorded_replicates = _resume_replicates(store, manifest)
         if recorded_replicates is not None and spec.replicates < recorded_replicates:
             raise NotResumable(
-                f"run {resume!r} has {recorded_replicates} replicates, spec gives "
+                f"run {resume!r} has {recorded_replicates} "
+                f"{_look.noun(recorded_replicates, 'replicate')}, spec gives "
                 f"{spec.replicates}; a resume runs no fewer"
             )
         run_id = resume
@@ -618,9 +619,11 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
         where = " in a sweep paired with this one" if named is paired else ""
         test = " of the paired test" if named is paired else ""
         raise UnderpoweredDesign(
-            f"no single condition of this design can be flagged{where}: with {n} replicates a "
-            f"side the smallest possible p{test} is {_look.fmt_p(named.p_min)}, and a flag needs "
-            f"less than {_look.fmt_p(named.level)} (q {_GATE_Q:g} over {named.family} tests)",
+            f"no single condition of this design can be flagged{where}: with {n} "
+            f"{_look.noun(n, 'replicate')} a side the smallest possible p{test} is "
+            f"{_look.fmt_p(named.p_min)}, and a flag needs less than "
+            f"{_look.fmt_p(named.level)} (q {_GATE_Q:g} over {named.family} "
+            f"{_look.noun(named.family, 'test')})",
             mde=math.nan,
             accepted=accepted,
             replicates=n,
@@ -633,7 +636,7 @@ def check_power(p: Plan, *, max_mde: float | None = None) -> None:
         # The count reaches the power and a larger one does not: its own limit is under the
         # accepted change, so the sentence names the count that falls short and not the limit.
         sentence = (
-            f"with {n} replicates a side one condition alone would be flagged "
+            f"with {n} {_look.noun(n, 'replicate')} a side one condition alone would be flagged "
             f"{_look.times_in(named.power)} for a change of {accepted:.3f}, but with "
             f"{named.refused_above} it would not, and a design passes only when every larger "
             "count passes too"
@@ -675,8 +678,9 @@ def _refuse_a_short_earlier_run(p: Plan, accepted: float) -> None:
     needed = _fewest(earlier, _passes_both(p.spec, accepted))
     stands = _design(p.spec, threshold=accepted, paired_replicates=earlier)
     raise UnderpoweredDesign(
-        f"underpowered design: run {p.paired_with!r} has {earlier} replicates, and a sweep paired "
-        f"with it needs {needed} on both sides",
+        f"underpowered design: run {p.paired_with!r} has {earlier} "
+        f"{_look.noun(earlier, 'replicate')}, and a sweep paired with it needs {needed} on both "
+        "sides",
         mde=math.nan if stands.mde is None else stands.mde,
         accepted=accepted,
         replicates=p.spec.replicates,
@@ -703,6 +707,15 @@ def _capture_line(spec: CaptureSpec | None) -> str | None:
     )
 
 
+def _sweep_line(spec: SweepSpec) -> str:
+    """A plan's ``Sweep:`` line: the axes, the cells they make, the replicates and the rollouts."""
+    axes, cells, total = len(spec.axis_types), len(spec.configs), spec.total_rollouts()
+    return (
+        f"Sweep: {axes} {'axis' if axes == 1 else 'axes'} · {cells} {_look.noun(cells, 'cell')} · "
+        f"N={spec.replicates} → {total} {_look.noun(total, 'rollout')}"
+    )
+
+
 def preflight(
     p: Plan,
     *,
@@ -716,12 +729,10 @@ def preflight(
     times the rollouts left (at most ``max_rollouts``), or the words that they are not priced;
     this machine adds nothing. ``max_cost`` is the cap the line names, when one was given."""
     spec = p.spec
-    total = spec.total_rollouts()
     if cost_estimate is None:
         cost_estimate = _cost.local_line(_cost.agent_of(spec, len(p.pairs), max_rollouts), max_cost)
     lines = [
-        f"Sweep: {len(spec.axis_types)} axes · {len(spec.configs)} cells · "
-        f"N={spec.replicates} → {total} rollouts",
+        _sweep_line(spec),
         f"Backend: {p.backend} · target: {spec.target_id} · t_unit: {spec.t_unit}",
         f"Cost: {cost_estimate}",
     ]

@@ -67,6 +67,10 @@ condition runs one case ([Your own agent](your-own-agent.md#one-case-per-conditi
 | `type` | `"categorical"` or `"continuous"` | no default, required | `continuous` for numbers whose order means something (a rate, a temperature), `categorical` for anything else |
 | `values` | non-empty list | no default, required | the axis's values, passed to the rollout as they are written (`5` stays an integer) |
 
+Every table, page and line names a condition by its axes' values, `lr 0.0001 · n 10,000`. A number is
+printed to three decimals, or whole where three would not read back as it, so no two numbers on an
+axis share a name.
+
 ## `scenarios`
 
 Each `scenarios` table is one more condition, with whatever keys it holds, added after the

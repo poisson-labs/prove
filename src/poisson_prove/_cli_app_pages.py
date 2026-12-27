@@ -323,7 +323,7 @@ _TESTS = {"mcnemar": "McNemar", "fisher": "Fisher"}
 
 
 def _plural(n: Any, word: str) -> str:
-    return f"{count(n)} {word}{'' if n == 1 else 's'}"
+    return f"{count(n)} {_look.noun(n, word)}"
 
 
 def design_lines(design: Mapping[str, Any] | None, sentence: str | None) -> list[Detail]:
@@ -337,7 +337,7 @@ def design_lines(design: Mapping[str, Any] | None, sentence: str | None) -> list
         f"{rate(design.get('base_rate'))}",
         f"{test} at the level {pv(design.get('level'))} per test",
         f"q {num(design.get('q'))} over a family of {count(design.get('family'))}"
-        f" ({count(design.get('conditions'))} conditions × "
+        f" ({_plural(design.get('conditions'), 'condition')} × "
         f"{_plural(design.get('events'), 'event')})",
         f"power {rate(design.get('power'))}",
     ]
@@ -912,7 +912,7 @@ class Screens:
                 Detail("id", str(doc["run_id"])),
                 Detail(
                     "status",
-                    f"{doc['status']}: {count(doc['done'])} of {count(doc['total'])} rollouts, "
+                    f"{doc['status']}: {count(doc['done'])} of {_plural(doc['total'], 'rollout')}, "
                     f"created {_look.fmt_time(doc['created_at'])}",
                 ),
                 Detail("target", f"{doc['target']}, backend {doc['backend']}"),
@@ -944,8 +944,8 @@ class Screens:
             details += [
                 Detail(
                     "conditions",
-                    f"{count(doc['conditions'])} ({axes}), {count(doc.get('replicates'))} "
-                    "replicates each",
+                    f"{count(doc['conditions'])} ({axes}), "
+                    f"{_plural(doc.get('replicates'), 'replicate')} each",
                 ),
                 Detail(
                     "t", f"in {words_of(str(doc.get('t_unit')))}, horizon {num(doc.get('horizon'))}"
@@ -1482,7 +1482,7 @@ class Screens:
             ci, test = b.get("ci") or {}, b.get("test") or {}
             k, n = b.get("k") or {}, b.get("n") or {}
             pairs = (
-                f"{count(test['n01'])} pairs had {b['event']} only after, {count(test['n10'])} "
+                f"{_plural(test['n01'], 'pair')} had {b['event']} only after, {count(test['n10'])} "
                 "only before"
                 if test.get("n01") is not None
                 else "its discordant pairs are not in the saved comparison"
@@ -1502,12 +1502,12 @@ class Screens:
                     Detail(
                         "before",
                         f"{interval(sa['value'], sa['lo'], sa['hi'])}{over}, "
-                        f"{count(k.get('a'))} of {count(n.get('a'))} episodes",
+                        f"{count(k.get('a'))} of {_plural(n.get('a'), 'episode')}",
                     ),
                     Detail(
                         "after",
                         f"{interval(sb['value'], sb['lo'], sb['hi'])}{over}, "
-                        f"{count(k.get('b'))} of {count(n.get('b'))} episodes",
+                        f"{count(k.get('b'))} of {_plural(n.get('b'), 'episode')}",
                     ),
                     Detail(
                         "",
@@ -1695,8 +1695,9 @@ class Screens:
         details.append(
             Detail(
                 "to run",
-                f"{count(inner.get('rollouts'))} rollouts; {count(inner.get('cells'))} conditions, "
-                f"{count(inner.get('replicates'))} replicates each",
+                f"{_plural(inner.get('rollouts'), 'rollout')}; "
+                f"{_plural(inner.get('cells'), 'condition')}, "
+                f"{_plural(inner.get('replicates'), 'replicate')} each",
             )
         )
         lines += [BLANK, *block(details)]
@@ -1970,7 +1971,7 @@ def _limit_words(b: Mapping[str, Any], side: str) -> str:
         f"{value}: the smallest {side} one condition alone would be flagged for, power "
         f"{rate(b.get('mde_power'))}, "
         f"from the {b.get('mde_anchor')} ({test}, level {pv(b.get('mde_level'))} over "
-        f"{count(b.get('mde_family'))} tests)"
+        f"{_plural(b.get('mde_family'), 'test')})"
     )
 
 
@@ -2022,9 +2023,9 @@ def _verdict_block(doc: Mapping[str, Any], *, saved: bool) -> list[Detail]:
     out.append(
         Detail(
             "tests",
-            f"{count(family.get('tests'))} in one pass ({count(family.get('conditions'))} "
-            "conditions × "
-            f"{count(family.get('events'))} events), q {num(family.get('q'))}",
+            f"{count(family.get('tests'))} in one pass "
+            f"({_plural(family.get('conditions'), 'condition')} × "
+            f"{_plural(family.get('events'), 'event')}), q {num(family.get('q'))}",
         )
     )
     out.append(
@@ -2035,8 +2036,8 @@ def _verdict_block(doc: Mapping[str, Any], *, saved: bool) -> list[Detail]:
         out.append(
             Detail(
                 "could not tell",
-                f"{count(cnd.get('n_could_not_tell'))} unchanged conditions; d shows what it could "
-                "not detect",
+                f"{_plural(cnd.get('n_could_not_tell'), 'unchanged condition')}; d shows what "
+                "it could not detect",
             )
         )
     return out

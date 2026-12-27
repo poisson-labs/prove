@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from poisson_prove import _limits, _verdict
+from poisson_prove import _limits, _look, _verdict
 from poisson_prove._names import imported
 from poisson_prove.store import RunManifest
 from poisson_prove.survival import aalen_johansen, competing_set
@@ -629,8 +629,6 @@ class DiffResult:
     max_mde_unchanged_cell: str | None = None  # config_hash attaining it; None if none unchanged
 
     def to_markdown(self) -> str:
-        from poisson_prove import _look
-
         look = _look.active()
         mde = _look.fmt_rate if look else (lambda x: f"{x:.4f}")
         count = _look.fmt_count if look else str
@@ -694,8 +692,6 @@ def _md_cell(value: Any, column: str | None = None) -> str:
     if isinstance(value, Mapping):
         return json.dumps(_native(value), sort_keys=True, separators=(",", ":"))
     if column is not None:
-        from poisson_prove import _look
-
         if _look.active():
             native = _native(value)
             if column in ("config_hash", "max_mde_unchanged_cell"):
@@ -1370,7 +1366,7 @@ class MultiDiffResult:
         pairing = "paired" if self.method in _PAIRED_METHODS else "unpaired"
         return (
             " · ".join(parts) + f"\n(aalen_johansen + {self._method_label()}, BH q<{self.q} over "
-            f"{self.n_tests} tests, {pairing})"
+            f"{self.n_tests} {_look.noun(self.n_tests, 'test')}, {pairing})"
         )
 
     def complementary_events(self) -> tuple[str, ...] | None:
@@ -1416,12 +1412,14 @@ class MultiDiffResult:
         if complement is not None:
             e1, e2 = complement
             cells = int(len(self.by_event[e1].cells))
+            where = "the one condition" if cells == 1 else f"all {cells} conditions"
+            moved = "condition" if n == 1 else "conditions"
             return (
-                f"{e1} and {e2} are complements here: in all {cells} conditions every trial "
+                f"{e1} and {e2} are complements here: in {where} every trial "
                 "recorded exactly one of the two, so each rate is one minus the other and each "
-                f"change is the other's with its sign flipped. The {n} conditions where {worse} "
-                f"rose are the {n} where {safer} fell: one finding, reported twice. Naming one of "
-                "the two shows it once."
+                f"change is the other's with its sign flipped. The {n} {moved} where {worse} "
+                f"rose {'is' if n == 1 else 'are'} the {n} where {safer} fell: one finding, "
+                "reported twice. Naming one of the two shows it once."
             )
         return f"Trade: {safer} {fell} in {n} {'cell' if n == 1 else 'cells'} where {worse} {rose}."
 
@@ -1442,7 +1440,7 @@ class MultiDiffResult:
         )
 
     def to_markdown(self) -> str:
-        from poisson_prove import _facts, _look
+        from poisson_prove import _facts
         from poisson_prove.stats import WILSON_LEVEL, level_label
 
         look = _look.active()
@@ -1616,8 +1614,6 @@ class MultiDiffResult:
     def _not_compared(self) -> list[dict[str, Any]]:
         """The conditions with nothing to compare, as their ``coverage`` rows, ordered as the
         plain table orders conditions."""
-        from poisson_prove import _look
-
         if self.coverage is None:
             return []
         rows = [r for r in self.coverage.to_dict(orient="records") if not r["comparable"]]
@@ -1648,8 +1644,6 @@ class MultiDiffResult:
         """The conditions the paired test could not read, each as its ``config_hash`` and
         ``config``: both runs have an outcome in them, and no replicate has one in both. Empty
         under the tests that compare the runs as two samples."""
-        from poisson_prove import _look
-
         found = {
             str(r["config_hash"]): {"config_hash": r["config_hash"], "config": r["config"]}
             for ev in self.by_event.values()
@@ -1722,14 +1716,15 @@ def infer_events(a: pd.DataFrame, b: pd.DataFrame) -> tuple[tuple[str, ...], str
     tied = [name for name, n in ordered if n == top]
     if len(tied) > 1:
         raise EventInferenceError(
-            f"most frequent outcome is tied between {tied} at {top} rows each; "
+            f"most frequent outcome is tied between {tied} at {top} {_look.noun(top, 'row')} each; "
             f"outcome counts: {dict(ordered)}; pass events= explicitly"
         )
     non_event = ordered[0][0]
     events = tuple(name for name, _ in ordered[1:])
     if not events:
         raise EventInferenceError(
-            f"only one outcome present ({non_event!r}, {top} rows); no events to infer"
+            f"only one outcome present ({non_event!r}, {top} "
+            f"{_look.noun(top, 'row')}); no events to infer"
         )
     if len(events) > _MAX_EVENTS:
         raise EventInferenceError(
@@ -1862,7 +1857,8 @@ def _seed_identity(
         if method in _PAIRED_METHODS:
             raise NotPairable(
                 f"mcnemar_bh needs matched rows to share their seed; {differ} of {n_matched} "
-                "rows matched at the same (config_hash, replicate_index) carry different seeds"
+                f"{_look.noun(n_matched, 'row')} matched at the same (config_hash, "
+                "replicate_index) carry different seeds"
             )
         return False, False
     if method in _PAIRED_METHODS:
@@ -2137,7 +2133,7 @@ def _require_one_case(a: pd.DataFrame, b: pd.DataFrame, common: Sequence[str]) -
         if len(seen[h]) > 1:
             cases = sorted(seen[h])
             shown = ", ".join(cases[:3]) + (", ..." if len(cases) > 3 else "")
-            condition = ", ".join(f"{k} {v}" for k, v in sorted(dict(configs[h]).items()))
+            condition = _look.condition_words(dict(sorted(dict(configs[h]).items())))
             raise MixedCases(
                 f"condition {condition} ran {len(cases)} cases ({shown}); each case must be its "
                 "own sweep axis"

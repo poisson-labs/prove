@@ -161,6 +161,14 @@ def shares_caption(event: str, level: float, *, paired: bool = False) -> str:
     )
 
 
+def all_moved(compared: int, not_compared: int) -> str:
+    """The sentence of a panel in which no condition is unchanged, so none has a limit to give."""
+    first = "The one compared condition" if compared == 1 else f"All {compared} compared conditions"
+    were = "was" if not_compared == 1 else "were"
+    tail = f"; {not_compared} {were} not compared." if not_compared else "."
+    return f"{first} moved significantly{tail}"
+
+
 def moved_words(
     flagged: tuple[int, int],
     counted: tuple[int, int],
@@ -193,7 +201,8 @@ def limit_clause(multi: MultiDiffResult) -> str | None:
         f"every condition that did not count could have shown a change of "
         f"{_look.fmt_rate(multi.threshold)}: the largest limit it read is "
         f"{multi.verdict_limit:.3f} "
-        f"({test_name(multi.method)}, Holm q {multi.q:g} over {multi.n_tests} tests, "
+        f"({test_name(multi.method)}, Holm q {multi.q:g} over {multi.n_tests} "
+        f"{_look.noun(multi.n_tests, 'test')}, "
         f"{power_words(power_of(multi))})"
     )
 
@@ -232,7 +241,7 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
             "verdict rule",
             f"the verdict counts changes at the family-wise level (Holm, q {q} over {2 * m} "
             f"one-sided tests, {each}); a condition's flag is Benjamini-Hochberg's, at the false "
-            f"discovery rate q {q} over {m} tests",
+            f"discovery rate q {q} over {m} {_look.noun(m, 'test')}",
         )
     ]
     if multi.n_flagged_only:
@@ -264,8 +273,9 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
             out.append(
                 (
                     "competing",
-                    f"in {len(shifted)} rows another outcome's share changed too, so the "
-                    "hazard test and the incidence need not agree: " + "; ".join(shifted),
+                    f"in {len(shifted)} {_look.noun(len(shifted), 'row')} another outcome's share "
+                    "changed too, so the hazard test and the incidence need not agree: "
+                    + "; ".join(shifted),
                 )
             )
     if multi.n_approximate_level:
@@ -276,7 +286,7 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
             "the smallest change one condition alone would be flagged for, "
             f"{power_words(power_of(multi))}, "
             f"if it alone changed, from where the condition was ({test_name(multi.method)}, "
-            f"q {q} over {m} tests){_without_limit(multi)}",
+            f"q {q} over {m} {_look.noun(m, 'test')}){_without_limit(multi)}",
         )
     )
     if multi.interval_level is not None:
@@ -287,7 +297,7 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
                 "unflagged row's interval is at the same level with no adjusted promise of its own"
             )
         else:
-            rule = f"simultaneous (Bonferroni) over the {m} tests"
+            rule = f"simultaneous (Bonferroni) over the {m} {_look.noun(m, 'test')}"
         out.append(
             (
                 "intervals",
@@ -330,10 +340,11 @@ def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> lis
             (
                 "errors",
                 f"errored episodes differ between the runs in {len(multi.errors_differ)} "
-                f"conditions (largest {condition_text(worst['config'])}: {worst['errored_a']} "
-                f"of {worst['rows_a']} against {worst['errored_b']} of {worst['rows_b']}); runs "
-                "that errored are in neither the shares nor the tests, so a change in errors can "
-                "hide or make a change in the outcomes",
+                f"{_look.noun(len(multi.errors_differ), 'condition')} (largest "
+                f"{condition_text(worst['config'])}: {worst['errored_a']} of {worst['rows_a']} "
+                f"against {worst['errored_b']} of {worst['rows_b']}); runs that errored are in "
+                "neither the shares nor the tests, so a change in errors can hide "
+                "or make a change in the outcomes",
             )
         )
     return out
@@ -356,7 +367,7 @@ def _approximate_level(multi: MultiDiffResult, q: str) -> str:
             )
     k = len(named)
     return (
-        f"approximate in {k} condition{'' if k == 1 else 's'}, where one run has far more "
+        f"approximate in {k} {_look.noun(k, 'condition')}, where one run has far more "
         f"episodes than the other: {', '.join(named.values())}; at sizes like these the log-rank "
         f"verdict can count a change that is not there more often than q {q} allows; nothing "
         "printed here is changed by it"
@@ -456,6 +467,6 @@ def counts_text(multi: MultiDiffResult, events: Sequence[str]) -> str:
         ev = multi.by_event[event]
         parts.append(
             f"{event} rose in {_look.fmt_count(ev.n_higher)} and fell in "
-            f"{_look.fmt_count(ev.n_lower)} of {_look.fmt_count(len(ev.cells))} conditions"
+            f"{_look.fmt_count(ev.n_lower)} of {_look.counted(len(ev.cells), 'condition')}"
         )
     return "; ".join(parts)

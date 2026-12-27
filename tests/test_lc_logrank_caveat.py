@@ -65,6 +65,7 @@ from poisson_prove.survival import censor
 
 import lc_support as lc
 from lc_support import A_ID, B_ID, EVENT, HORIZON, arm, prove, strict, write_pair
+from wording_support import one_of_each
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -606,11 +607,11 @@ def without_the_caveat(node: Any) -> Any:
 
 
 def printed_before(name: str) -> dict[str, Any]:
-    return strict((FIXTURES / "documents" / f"{name}.json").read_text(encoding="utf-8"))
+    return strict(one_of_each((FIXTURES / "documents" / f"{name}.json").read_text(encoding="utf-8")))
 
 
 def text_before(name: str) -> str:
-    return (FIXTURES / "text" / f"{name}.txt").read_text(encoding="utf-8")
+    return one_of_each((FIXTURES / "text" / f"{name}.txt").read_text(encoding="utf-8"))
 
 
 def on_store(text: str, store: Path) -> str:

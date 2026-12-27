@@ -180,6 +180,7 @@ def comparison_charts(
     out: list[tuple[str, str, dict[str, Any]]] = []
     method, q, m = str(doc["method"]), doc["q"], doc["n_tests"]
     test = _test_words(method)
+    tests = _look.noun(m, "test")
     hazard = f" ({_HAZARD})" if method == "logrank_bh" else ""
     threshold = float(doc["threshold"])
     level_words = (
@@ -226,7 +227,7 @@ def comparison_charts(
         ]
         title = (
             f"Verdict heatmap: {event} over the conditions ({test}, flags by Benjamini-Hochberg "
-            f"at the false discovery rate q {q:g} over {m} tests){hazard}"
+            f"at the false discovery rate q {q:g} over {m} {tests}){hazard}"
         )
         caption = (
             f"Each condition's verdict for {event} with the change in its share, after minus "
@@ -334,7 +335,7 @@ def comparison_charts(
             f"Limits against the threshold: {event}, the smallest rise ▲ and fall ▼ one "
             f"condition alone would be flagged for, {power}, if it alone changed, from where it "
             f"was, against the threshold {_look.fmt_rate(threshold)} ({test}, q {q:g} over {m} "
-            f"tests){hazard}"
+            f"{tests}){hazard}"
         )
         caption = (
             f"Each condition's detection limit in each direction for {event} beside the "
@@ -672,7 +673,8 @@ def _design_sentence(design: Mapping[str, Any] | None) -> str | None:
     at = "" if base is None else f", {_look.fmt_rate(base)}"
     return (
         f"{size} at its worst base rate{at} ({words}, q {q if q is not None else 'none'} over "
-        f"{design.get('family')} tests, {_look.times_in(stats.POWER if power is None else power)})"
+        f"{design.get('family')} {_look.noun(design.get('family'), 'test')}, "
+        f"{_look.times_in(stats.POWER if power is None else power)})"
     )
 
 
@@ -916,7 +918,7 @@ def run_view(ctx: _Context, run: str) -> View:
     )
     fields: dict[str, Any] = {
         "verdict": "ok",
-        "sentence": f'"{ctx.run_name(run)}": {m.status}, {_look.fmt_count(len(frame))} rows',
+        "sentence": f'"{ctx.run_name(run)}": {m.status}, {_look.counted(len(frame), "row")}',
         "name": ctx.run_name(run),
         "run_id": run,
         **_note_key(m),
@@ -989,7 +991,7 @@ def episodes_view(ctx: _Context, run: str, event: str, h: str) -> View:
     fields: dict[str, Any] = {
         "verdict": "ok",
         "sentence": (
-            f"{_look.fmt_count(len(hit))} of {_look.fmt_count(len(sub))} episodes with outcome "
+            f"{_look.fmt_count(len(hit))} of {_look.counted(len(sub), 'episode')} with outcome "
             f'{event} in run "{name}"'
         ),
         "run": name,
@@ -1153,7 +1155,8 @@ def comparison_view(ctx: _Context, cid: str) -> View:
             f"before and after: {arms}, with a {wilson} "
             "Wilson interval per condition, not adjusted for the number of conditions; change: "
             f"after minus before, with its {level or 'no'} interval; p is {test}'s, q its "
-            f"Benjamini-Hochberg adjustment at the false discovery rate q {q:g} over {m} tests; "
+            f"Benjamini-Hochberg adjustment at the false discovery rate q {q:g} over {m} "
+            f"{_look.noun(m, 'test')}; "
             "rise and fall: the smallest rise and the smallest fall one condition alone would be "
             f"flagged for, {_look.times_in(stats.POWER)}, if it alone changed, from where it was"
         ),
@@ -1326,22 +1329,22 @@ def could_not_detect_view(ctx: _Context, cid: str) -> View:
     level = q / m if m else q
     if rows:
         answer = (
-            f"{_look.fmt_count(told)} of {_look.fmt_count(len(rows))} unchanged rows could; "
+            f"{_look.fmt_count(told)} of {_look.counted(len(rows), 'unchanged row')} could; "
             f"{_look.fmt_count(len(rows) - told)} could not tell"
         )
     else:
         answer = "nothing is asked: every compared condition changed"
     pairs = cells[0].get("pairs") if cells else None
-    size = f"with {_look.fmt_count(pairs)} pairs " if isinstance(pairs, int) else ""
+    size = f"with {_look.counted(pairs, 'pair')} " if isinstance(pairs, int) else ""
     if p_min is not None:
         flaggable = (
-            f"{_look.fmt_count(flaggable_n)} of {_look.fmt_count(len(cells))} rows can be "
+            f"{_look.fmt_count(flaggable_n)} of {_look.counted(len(cells), 'row')} can be "
             f"flagged: {size}the smallest possible p is {_look.fmt_p(p_min)}, and a flag needs "
-            f"less than {_look.fmt_p(level)} (q {q:g} over {m} tests)"
+            f"less than {_look.fmt_p(level)} (q {q:g} over {m} {_look.noun(m, 'test')})"
         )
     else:
         flaggable = (
-            f"{_look.fmt_count(flaggable_n)} of {_look.fmt_count(len(cells))} rows can be flagged"
+            f"{_look.fmt_count(flaggable_n)} of {_look.counted(len(cells), 'row')} can be flagged"
         )
     b = descriptor["inputs"]["runs"][1]
     design = _recorded_design(ctx.manifest(b))
@@ -1370,7 +1373,8 @@ def could_not_detect_view(ctx: _Context, cid: str) -> View:
         "limits_rule": (
             "rise and fall: the smallest change each way this condition alone would be flagged "
             f"for, {_look.times_in(stats.POWER)}, if it alone changed, from where it was ({test}, "
-            f"Holm q {q:g} over {m} tests)" + (f"; {_HAZARD}" if method == "logrank_bh" else "")
+            f"Holm q {q:g} over {m} {_look.noun(m, 'test')})"
+            + (f"; {_HAZARD}" if method == "logrank_bh" else "")
         ),
         "facts": [f for f in ctx.detail(descriptor) if f["label"] in wanted],
         "rows": rows,

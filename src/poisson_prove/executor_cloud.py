@@ -75,6 +75,7 @@ from poisson_prove.executor import (
     Plan,
     RunSummary,
     _capture_line,
+    _sweep_line,
 )
 from poisson_prove.executor_modal import (
     FIRST_BATCH_ERRORED,
@@ -1139,14 +1140,14 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
     if resolved.disk_gb_priced is not None:
         source += f", each node's disk priced at {resolved.disk_gb_priced} GB"
     lines = [
-        f"Sweep: {len(spec.axis_types)} axes · {len(spec.configs)} cells · "
-        f"N={spec.replicates} → {spec.total_rollouts()} rollouts",
+        _sweep_line(spec),
         f"Backend: {_BACKEND} · {name} · target: {spec.target_id} · t_unit: {spec.t_unit}",
         f"Account: {name} {masked}, signed in with the {name} CLI",
         f"Cluster: Prove starts {n} × {options.machine_type} in {options.region} "
         f"({resolved.vcpus} vCPU each, {n * resolved.vcpus} in all, ceiling {resolved.max_vcpus}) "
         f"running {resolved.image}, and stops them when the sweep ends · "
-        f"{resolved.slots_per_node} slots each · {n * resolved.slots_per_node} at once · "
+        f"{resolved.slots_per_node} {_look.noun(resolved.slots_per_node, 'slot')} each · "
+        f"{n * resolved.slots_per_node} at once · "
         f"if this machine stops first, the nodes stop themselves within "
         f"{_bound_minutes(options.idle_minutes):g} min · this machine is kept from idle sleep "
         "while they run",

@@ -648,13 +648,9 @@ def resolve(store: Any, text: str, *, _notes: list[str]) -> str:
 
 
 def condition_text(config: Any) -> str:
+    """A condition's name (``_look.condition_words``), from its mapping or its JSON text."""
     cfg = json.loads(config) if isinstance(config, str) else config
-    if not isinstance(cfg, Mapping):
-        return str(config)
-    return " · ".join(
-        f"{key} {_look.fmt_num(value) if isinstance(value, float) else value}"
-        for key, value in cfg.items()
-    )
+    return _look.condition_words(cfg) if isinstance(cfg, Mapping) else str(config)
 
 
 def method_line(method: str, chosen: str) -> str:
@@ -845,7 +841,9 @@ def _typed_fix(items: Sequence[str], manifests: Sequence[RunManifest]) -> dict[s
                 bare = str(_parse_pairs([f"{key}={text}"], "--fix")[key])
             found = [v for v in values if str(v) == bare]
         if not found:
-            shown = ", ".join(_look.fmt_num(v) if isinstance(v, float) else str(v) for v in values)
+            shown = ", ".join(
+                _look.axis_value(v) if isinstance(v, float) else str(v) for v in values
+            )
             given = text.strip("\"'")
             raise refusal(f"--fix {key}={given}: {given} is not on the axis; {key} holds {shown}")
         out[key] = found[0]
@@ -1467,7 +1465,7 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
             flagged.append(f"{event} {' and '.join(more)}")
         parts.append(
             f"{event}: {_look.fmt_count(n_up)} {up}, {_look.fmt_count(n_down)} {down} in "
-            f"{_look.fmt_count(len(ev.cells))} conditions"
+            f"{_look.counted(len(ev.cells), 'condition')}"
         )
     failing: list[str] = []
     for event in multi.events:
@@ -1678,7 +1676,7 @@ def run(
     }
     return RunDetail(
         verdict="ok",
-        sentence=f'"{name}": {manifest.status}, {_look.fmt_count(st.count(run_id))} rows',
+        sentence=f'"{name}": {manifest.status}, {_look.counted(st.count(run_id), "row")}',
         payload=payload,
         run_id=run_id,
         run_name=name,
@@ -1790,7 +1788,7 @@ def episodes(
         "episodes": [_episode_json(row) for row in rows.itertuples(index=False)],
     }
     sentence = (
-        f"{_look.fmt_count(len(rows))} of {_look.fmt_count(total)} episodes with outcome or "
+        f"{_look.fmt_count(len(rows))} of {_look.counted(total, 'episode')} with outcome or "
         f'error "{event}" in run "{name}"'
     )
     return EpisodePage(verdict="ok", sentence=sentence, payload=payload)
@@ -1861,7 +1859,7 @@ def inspect(
     else:
         module, fn = "your_module", "rollout"
     sentence = (
-        f"{_look.fmt_count(len(full))} of {_look.fmt_count(total)} episodes with outcome or "
+        f"{_look.fmt_count(len(full))} of {_look.counted(total, 'episode')} with outcome or "
         f'error "{event}" in run "{name}"'
     )
     shown = []
@@ -1960,17 +1958,15 @@ def paired(
     if cap_check:
         report = paired_cost(st, decl, phases={s.name: s.arms for s in decl.sweeps})
         n = _look.fmt_count
-        tokens = n(report.input_tokens)
+        tokens = _look.counted(report.input_tokens, "input token")
         if report.token_cap is None:
-            verdict, sentence = "under cap", f"{tokens} input tokens recorded; no cap declared"
+            verdict, sentence = "under cap", f"{tokens} recorded; no cap declared"
         elif report.cap_reached:
             verdict = "at cap"
-            sentence = (
-                f"{tokens} input tokens recorded, at or above the cap of {n(report.token_cap)}"
-            )
+            sentence = f"{tokens} recorded, at or above the cap of {n(report.token_cap)}"
         else:
             verdict = "under cap"
-            sentence = f"{tokens} input tokens recorded, under the cap of {n(report.token_cap)}"
+            sentence = f"{tokens} recorded, under the cap of {n(report.token_cap)}"
         details = [
             ("output tokens", n(report.output_tokens)),
             ("request spans with usage", n(report.recorded_spans)),
@@ -1994,7 +1990,7 @@ def paired(
             f"eligible ({causes or 'nothing to pair'}); there is nothing to analyse, and nothing "
             "was written"
         )
-    sentence = f"{_look.fmt_count(len(bundle.artifacts))} files, written nowhere"
+    sentence = f"{_look.counted(len(bundle.artifacts), 'file')}, written nowhere"
     return PairedResult(
         verdict="ok",
         sentence=sentence,
@@ -2898,9 +2894,9 @@ def _plan_sentence(p: Any, block: str, as_is: str = "", *, short: str | None = N
     words; on Modal and a cloud account it is the ``Cost:`` line whole."""
     spec = p.spec
     return (
-        f"{_look.fmt_count(spec.total_rollouts())} rollouts of {spec.target_id}: "
-        f"{_look.fmt_count(len(spec.configs))} cells x {_look.fmt_count(spec.replicates)} "
-        f"replicates on {_where_words(p.backend, block)}, "
+        f"{_look.counted(spec.total_rollouts(), 'rollout')} of {spec.target_id}: "
+        f"{_look.counted(len(spec.configs), 'cell')} x "
+        f"{_look.counted(spec.replicates, 'replicate')} on {_where_words(p.backend, block)}, "
         f"{_cost_phrase(block, as_is) if short is None else short}"
     )
 
@@ -3173,7 +3169,8 @@ def _planned(
             raise _reason.tagged(
                 refusal(
                     f'--replicates {replicates}: the run "{idx.name_of(resume_id)}" has '
-                    f"{recorded_replicates} replicates, and a resume runs no fewer",
+                    f"{recorded_replicates} {_look.noun(recorded_replicates, 'replicate')}, and a "
+                    "resume runs no fewer",
                     [join([COMMAND, *drop_option(typed, "--replicates")])],
                 ),
                 "run",
@@ -3365,7 +3362,7 @@ def _planned(
             size = str(exc.replicates_needed)
             message = (
                 f'underpowered design: run "{idx.name_of(exc.earlier_run)}" has '
-                f"{_look.fmt_count(exc.earlier_replicates)} replicates, and a sweep paired with "
+                f"{_look.counted(exc.earlier_replicates, 'replicate')}, and a sweep paired with "
                 f"it needs {size} on both sides; sweep a new baseline at {size}, then your "
                 f"change with --pair-with latest --replicates {size}"
             )
@@ -3381,7 +3378,8 @@ def _planned(
             # When the earlier run is the short side its count is in the document only: the
             # next: line is the new baseline, and fewer conditions of this sweep would not help.
             nexts.append(
-                f"sweep fewer conditions: with {p.spec.replicates} replicates a side at most "
+                f"sweep fewer conditions: with {p.spec.replicates} "
+                f"{_look.noun(p.spec.replicates, 'replicate')} a side at most "
                 f"{_look.fmt_count(exc.most_conditions)} can each be flagged alone"
             )
         # Under --json the refusal is also one document: the plan's own keys, and the numbers
@@ -3422,7 +3420,8 @@ def _planned(
             f"  smallest {design.direction} one condition alone would be flagged for  "
             f"{_look.fmt_rate(design.mde)} at its worst base rate, "
             f"{_look.fmt_rate(design.base_rate)} "
-            f"({_facts.test_name(design.test)}, q {design.q:g} over {design.family} tests, "
+            f"({_facts.test_name(design.test)}, q {design.q:g} over {design.family} "
+            f"{_look.noun(design.family, 'test')}, "
             f"{_look.times_in(design.power)}; you accept up to {_look.fmt_rate(accepted)})"
         )
         if paired is not None and paired.mde is not None:
@@ -3431,20 +3430,21 @@ def _planned(
                 f"{_look.fmt_rate(paired.mde)} at its worst base rate, "
                 f"{_look.fmt_rate(paired.base_rate)} "
                 f"(paired test on shared seeds, McNemar, q {paired.q:g} over {paired.family} "
-                f"tests, {_look.times_in(paired.power)}; {NO_PILOT})"
+                f"{_look.noun(paired.family, 'test')}, {_look.times_in(paired.power)}; {NO_PILOT})"
             )
         elif paired is not None:
             _notes.append(
                 f"no single condition of this design can be flagged in a sweep paired with this "
                 f"one: the smallest possible p of the paired test is {_look.fmt_p(paired.p_min)}, "
                 f"and a flag needs less than {_look.fmt_p(paired.level)} (q {paired.q:g} over "
-                f"{paired.family} tests); you accepted that with --max-mde 1"
+                f"{_look.counted(paired.family, 'test')}); you accepted that with --max-mde 1"
             )
     else:
         _notes.append(
             f"no single condition of this design can be flagged: the smallest possible p is "
             f"{_look.fmt_p(design.p_min)}, and a flag needs less than {_look.fmt_p(design.level)} "
-            f"(q {design.q:g} over {design.family} tests); you accepted that with --max-mde 1"
+            f"(q {design.q:g} over {_look.counted(design.family, 'test')}); you "
+            "accepted that with --max-mde 1"
         )
     payload["design_mde"] = design.record()
     if paired is not None:
@@ -3676,7 +3676,7 @@ def _model_calls(
         (
             "at a sweep's size",
             f"{_look.fmt_count(rollouts)} {'rollout' if rollouts == 1 else 'rollouts'} like "
-            f"this one would make about {_look.fmt_count(rollouts * n)} model calls; other "
+            f"this one would make about {_look.counted(rollouts * n, 'model call')}; other "
             "conditions can differ",
         )
     )
@@ -4097,7 +4097,7 @@ def _kept(
     except Exception:  # noqa: BLE001
         name = run_id
     sentence = (
-        f"{_look.fmt_count(kept)} of {_look.fmt_count(planned)} rollouts kept in run "
+        f"{_look.fmt_count(kept)} of {_look.counted(planned, 'rollout')} kept in run "
         f'"{name}" (partial)'
     )
     return sentence, [resume]
@@ -4644,7 +4644,7 @@ def _sweep_result(
         if _capture_needs_extra(p.spec, p.backend):
             unrecorded = f'; no spans, the "agent" extra is not installed: {EXTRA_HINTS["agent"]}'
         sentence = (
-            f'{n(kept)} rollouts in run "{name}" ({status}) in '
+            f'{_look.counted(kept, "rollout")} in run "{name}" ({status}) in '
             f"{_look.fmt_duration(summary.wall_time)}{paired_clause}{unrecorded}"
         )
     details += [

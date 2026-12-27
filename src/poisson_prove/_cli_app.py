@@ -948,7 +948,8 @@ class ProveApp(App[int], Screens):
                     break
                 kept += g
             hidden = sum(len(g) for g in groups[len(page.top) - len(page.more) :])
-            hint = f"  {_look.fmt_count(hidden)} more lines above the table: m shows them"
+            shows = "m shows it" if hidden == 1 else "m shows them"
+            hint = f"  {_look.counted(hidden, 'more line')} above the table: {shows}"
             top = [*kept, (Line(hint, [(2, len(hint), "dim")]), False)]
         if page.show_second and page.second:
             second = [x for line in page.second for x in wrap_line(line, w, False)]

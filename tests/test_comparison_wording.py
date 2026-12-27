@@ -236,7 +236,7 @@ def test_nothing_is_called_flagged_when_every_flag_counts(tmp_path: Path) -> Non
     assert f"\n{said}\n" in _run(root, "check").out
     page = strict(_run(root, "serve", "--x", "cell", "--json").out)
     assert page["headline"].splitlines()[0] == page["panels"][0]["caption"] == said
-    assert page["summary"]["events"][0]["line"].endswith("and 1 were not flagged at q = 0.05.")
+    assert page["summary"]["events"][0]["line"].endswith("and 1 was not flagged at q = 0.05.")
     assert '"1 worse"' in page["panels"][0]["honesty"]
     table = _run(root, "diff", "--methods", "all", "--full").out
     assert "| method | event | pairing | safer | worse | unchanged | max_mde |" in table
@@ -294,7 +294,7 @@ def test_the_report_counts_a_condition_errored_in_both_runs_among_those_not_comp
     a, b = {"x": moved_a, "y": moved_a, "dead": DEAD}, {"x": moved_b, "y": moved_b, "dead": DEAD}
     root = write_pair(tmp_path / "store", a, b, shared=True)
     page = strict(_run(root, "serve", "--x", "cell", "--json").out)
-    said = "All 2 compared conditions moved significantly; 1 were not compared."
+    said = "All 2 compared conditions moved significantly; 1 was not compared."
     assert page["panels"][0]["honesty"].splitlines()[0] == said
     assert page["summary"]["events"][0]["limit"]["line"] == said
 

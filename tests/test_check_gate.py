@@ -193,7 +193,7 @@ def test_a_sweep_that_crashes_eight_of_nine_conditions_fails_the_gate_and_names_
     text = _run(swept, "check", "before", "crashed", "--event", "fail")
     assert text.returncode == 4, (text.stdout, text.stderr)
     first = text.stdout.splitlines()[0]
-    assert first.startswith("failed  fail: 0 worse, 0 safer in 1 conditions; fail on worse"), first
+    assert first.startswith("failed  fail: 0 worse, 0 safer in 1 condition; fail on worse"), first
     assert "failed for 8 conditions with no outcome in the second run: " in first, first
     assert [name for name in (f"case c{i}" for i in range(9)) if name in first] == [f"case c{i}" for i in range(1, 9)]
 
