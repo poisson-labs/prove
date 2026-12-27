@@ -323,9 +323,12 @@ def seed_of(key: tuple[tuple[str, Any], ...], replicate_index: int) -> int:
     return 1000 * (int(config_hash(dict(key))[:6], 16) % 100_000) + replicate_index
 
 
-def write_run(store: Store, run_id: str, *, salt: str, axis_types: Mapping[str, str], cells: Mapping[tuple[tuple[str, Any], ...], Sequence[str]]) -> None:
-    """A complete synthetic run over multi-key configs, one episode per outcome (S27's, restated)."""
-    store.create_run(manifest(run_id, salt, axis_types))
+def write_run(store: Store, run_id: str, *, salt: str, axis_types: Mapping[str, str], cells: Mapping[tuple[tuple[str, Any], ...], Sequence[str]],
+              created_at: str | None = None) -> None:
+    """A complete synthetic run over multi-key configs, one episode per outcome (S27's, restated).
+    ``created_at`` is its start; with none it starts now."""
+    made = manifest(run_id, salt, axis_types)
+    store.create_run(made if created_at is None else dataclasses.replace(made, created_at=created_at))
     records = []
     for key, outcomes in cells.items():
         for k, outcome in enumerate(outcomes):
@@ -2004,7 +2007,8 @@ def test_r14_the_single_run_report_writes_none_of_the_four_headings_and_the_latt
 def test_r15_identical_arguments_and_twin_stores_write_byte_identical_files(tmp_path: Path, synth_root: Path) -> None:
     """Two runs with identical arguments are byte-identical (I12 with the tree); the same pair
     written to two roots renders the same three files, so nothing in the sections echoes a
-    store path (R5 of ``test_m4_read.py`` runs the same verb on its poisoned twin)."""
+    store path (R5 of ``test_m4_read.py`` runs the same verb on its poisoned twin). A run's name
+    holds the UTC day it started, which the files print, so the same pair starts at the same time."""
     written = []
     for k in range(2):
         out = tmp_path / f"twice-{k}"
@@ -2016,8 +2020,8 @@ def test_r15_identical_arguments_and_twin_stores_write_byte_identical_files(tmp_
     for k in range(2):
         root = tmp_path / f"twin-{k}"
         store = Store(root)
-        write_run(store, "ov-a", salt=SALT, axis_types=AXES_TYPES_TASK_FIRST, cells=one_value_cells(False))
-        write_run(store, "ov-b", salt=SALT, axis_types=AXES_TYPES_TASK_FIRST, cells=one_value_cells(True))
+        write_run(store, "ov-a", salt=SALT, axis_types=AXES_TYPES_TASK_FIRST, cells=one_value_cells(False), created_at="2026-03-01T10:00:00Z")
+        write_run(store, "ov-b", salt=SALT, axis_types=AXES_TYPES_TASK_FIRST, cells=one_value_cells(True), created_at="2026-03-01T10:01:00Z")
         out = tmp_path / f"twin-out-{k}"
         code, stdout, stderr = run_cli(["--store", str(root), "report", "ov-a", "ov-b", "--event", "fail", "--x", "task", "--y", "temp", "--out", str(out)])
         assert code == 0, stdout + stderr
