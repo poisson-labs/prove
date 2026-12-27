@@ -1,0 +1,13 @@
+{
+ "plan": [
+  "work/prove.toml"
+ ],
+ "sweep": [
+  "work/prove-runs/.poisson/store.json",
+  "work/prove-runs/RUN/episodes/part-00000.parquet",
+  "work/prove-runs/RUN/episodes/part-00001.parquet",
+  "work/prove-runs/RUN/events.jsonl",
+  "work/prove-runs/RUN/manifest.json",
+  "work/prove.toml"
+ ]
+}
