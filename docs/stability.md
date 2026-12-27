@@ -71,7 +71,8 @@ them how many more were flagged; 0.7.4's counted every flagged one.
 From 0.7.5 two runs imported from another tool are compared as two separate samples, by Fisher's
 test unless `--method` names another, where 0.7.4 paired them by the place of their rows in the
 file. For two such runs `method`, `seed_identity_match`, the p-values, the limits, the verdict and a
-check's exit code can all differ, and `--method mcnemar_bh` is refused with exit 1.
+check's exit code can all differ, and `--method mcnemar_bh`, `diff --methods all` and
+`report --methods all` are refused with exit 1.
 
 From 0.7.5 four kinds of value can differ, with no key renamed, removed or changed in type, and no
 verdict, exit code or condition's p-value moves. `fragility` can be smaller, or a number where it was null, and
@@ -80,9 +81,10 @@ compared; `fragility_note` has a second sentence, for a search that is not exhau
 none. `mde_moves_with` is null in a condition whose episodes all ended in one of three or more
 compared events, where it named one of the others, and that condition's limits and `flaggable`
 follow it; under the paired test it can name an event where it was null, because an episode outside
-the matched pairs no longer counts. And in the fault lines a group that could be told nothing about
-a rise has the limit of a fall where its `mde` was 1, so a grouping that was refused as
-`underpowered` can be the one used, and the groups, their p-values and what they reject follow.
+the matched pairs no longer counts, and it is null in a condition with no matched pair, where it
+could name the other event and double `mde_level`. And in the fault lines a group that could be told
+nothing about a rise has the limit of a fall where its `mde` was 1, so a grouping that was refused
+as `underpowered` can be the one used, and the groups, their p-values and what they reject follow.
 
 From 0.7.5 a sweep whose `--pair-with` finds a run imported from another tool is refused with exit
 1, for a dry run and a sweep alike. 0.7.4 planned it as a pair and ran it, and `diff` then refused

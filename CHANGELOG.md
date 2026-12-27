@@ -4,7 +4,7 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.7.5 — 2026-12-26
+## 0.7.5 — 2026-12-27
 
 ### What can turn a build red
 
@@ -26,15 +26,17 @@ Read these before you upgrade a gate in CI.
   ```
 
   The files on the page work with 0.7.4 too. Taken whole, they also need no `pyproject.toml`, keep
-  one comment on a pull request, leave a comment when nothing was compared, and say how large a
-  rise a pass would have caught. ([#246](https://github.com/poisson-labs/prove/pull/246))
+  one comment on a pull request, leave a comment when nothing was compared and in a repository that
+  is itself a fork, and say how large a change for the worse a pass would have caught.
+  ([#246](https://github.com/poisson-labs/prove/pull/246))
 - `check` now fails, exit 4, on a condition with nothing to compare: every episode errored in one
   of the runs or in both, only the first run has it, or the paired test found no replicate with an
   outcome in both runs. It passed before.
 - `sweep --pair-with` a run imported from another tool is refused, exit 1. So is
   `--pair-with latest` when the newest run is an import.
 - `diff` and `check` no longer pair two imported runs. They are compared as two separate samples,
-  so the verdict and the gate's exit code can differ, and `--method mcnemar_bh` on them exits 1.
+  so the verdict and the gate's exit code can differ. `--method mcnemar_bh`, `diff --methods all`
+  and `report --methods all` on them exit 1.
 - A sweep whose rollout cannot be called exits 1, before anything runs. It exited 3.
 - Also new: `--max-cost inf` on this machine exits 2, a fault that cannot be applied ends a sweep on
   Modal or a cloud account with exit 3, and `where` on a sweep file it cannot read exits 1 where it
@@ -79,9 +81,11 @@ Each is given in full below.
 - Two runs read in from another tool's table are compared as two separate samples, with Fisher's
   test, whatever order their rows are in. They were paired by row order, so the same rows in
   another order could turn `check` from exit 4 to exit 0. `seed_identity_match` is false for them.
-  `--method mcnemar_bh`, and `report --methods all`, stop with exit 1 on two such runs. A saved
-  comparison keeps the result it was saved with until it is run again.
+  `--method mcnemar_bh`, `diff --methods all` and `report --methods all` stop with exit 1 on two
+  such runs. A saved comparison keeps the result it was saved with until it is run again.
   ([#239](https://github.com/poisson-labs/prove/issues/239))
+- The `fragility`, `errors` and `competing` lines under a verdict name a condition as the tables
+  do, `task_id refund · tool_fail_rate 0.55`. They put a comma between its axes.
 - `sweep --pair-with` refuses a run imported from another tool, with exit 1, before anything is
   spent. Its rows hold no seeds, so the paired test the plan promised could never run.
   `--pair-with latest` is refused too when the newest run is an import, and names the last sweep
@@ -162,7 +166,8 @@ Each is given in full below.
   ([#114](https://github.com/poisson-labs/prove/issues/114))
 - `mde_moves_with` is null in a condition whose episodes all ended in one of three or more compared
   events, where it named one of the others and its limits were too small. Under the paired test it
-  reads the matched pairs only. ([#115](https://github.com/poisson-labs/prove/issues/115))
+  reads the matched pairs only, and is null where there are none.
+  ([#115](https://github.com/poisson-labs/prove/issues/115))
 - `stop_cost` holds while a cloud sweep's nodes start. A start that reaches it ends as the job's own
   spend stop does, exit 3, and the run can be resumed. With the boot and idle allowances already at
   the stop, no node is started. ([#201](https://github.com/poisson-labs/prove/issues/201))
