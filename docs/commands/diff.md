@@ -274,7 +274,9 @@ $ poisson-prove diff --json
   which every episode errored has nothing to compare: `diff` names it, in plain words, and its
   `next:` line is `inspect` of that run's commonest error with `--limit 3`. Where the refusal is
   that no event can be inferred, the `next:` line is the command you typed with `--event` and an
-  outcome the runs hold.
+  outcome the runs hold. With no run named and one complete run in the store, the `next:` line is
+  the sweep to pair with that run, as that run's own sweep printed it; an imported run cannot be
+  paired with, and there, or in a folder without the run's spec, it is `runs`.
 - `2`: the command line is wrong, such as an unknown `--method`.
 - `3`: an unexpected failure; `--debug` prints its traceback.
 - `130`: interrupted with Ctrl-C.

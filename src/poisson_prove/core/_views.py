@@ -154,6 +154,16 @@ def _rest_label(config: Mapping[str, Any], rest: Sequence[str]) -> Any:
     return _look.condition_words({k: config.get(k) for k in rest})
 
 
+def _in_order(cells: Sequence[Mapping[str, Any]], axes: Sequence[str]) -> list[Any]:
+    """The conditions' labels on ``axes``, each once, in the order of their values there: numbers
+    as numbers and words alphabetically, as the comparison lists its conditions."""
+
+    def place(cell: Mapping[str, Any]) -> Any:
+        return _look.axis_order({axis: cell["config"].get(axis) for axis in axes})
+
+    return list(dict.fromkeys(_rest_label(c["config"], axes) for c in sorted(cells, key=place)))
+
+
 def _share_of(cell: Mapping[str, Any], arm: str) -> dict[str, Any]:
     """One run's share in a condition, every part of it None but its level and method when the
     condition has none: under the paired test, when no replicate has an outcome in both runs."""
@@ -190,8 +200,8 @@ def comparison_charts(
         x_axis = axes[0] if axes else "condition"
         rest = axes[1:]
         y_axis = " · ".join(rest)
-        x_values = list(dict.fromkeys(c["config"].get(x_axis) for c in cells))
-        y_values = list(dict.fromkeys(_rest_label(c["config"], rest) for c in cells))
+        x_values = _in_order(cells, [x_axis])
+        y_values = _in_order(cells, rest)
         methods = sorted(
             {
                 INTERVAL_WORDS.get(str(c["ci_method"]), str(c["ci_method"]))
@@ -212,7 +222,7 @@ def comparison_charts(
                 "verdict": c["verdict"],
                 "flagged": c["verdict"] != "unchanged",
             }
-            for c in cells
+            for c in sorted(cells, key=lambda c: _look.axis_order(c["config"]))
         ]
         title = (
             f"Verdict heatmap: {event} over the conditions ({test}, flags by Benjamini-Hochberg "
@@ -726,7 +736,7 @@ def runs_view(ctx: _Context) -> View:
         "comparisons": comparisons,
     }
     if not runs:
-        fields["first_run"] = f"{COMMAND} init --example\n{COMMAND} sweep"
+        fields["first_run"] = f"{COMMAND} init --example --runs-on local\n{COMMAND} sweep"
     if not comparisons:
         fields["no_comparison"] = (
             "No saved comparison yet. report and serve save the comparison they show; diff and "

@@ -1030,6 +1030,11 @@ def _one_traceback_in_the_log(child: Child) -> None:
     assert "Traceback" in logged and "ModuleNotFoundError" in logged, logged[-600:]
 
 
+def _the_extra_is_named(child: Child) -> None:
+    (line,) = [line for line in child.result.out.splitlines() if line.startswith("  capture  ")]
+    assert word("agent").search(line) and "poisson-prove[agent]" in line, line
+
+
 def _the_limit_is_kept(child: Child) -> None:
     assert 29 <= child.seconds < 60, child.seconds
 
@@ -1126,7 +1131,7 @@ ROWS: dict[str, Row] = {
                                              stderr=("poisson-prove[modal]",)),
     "[capture] without its extra": Row(
         (append("prove.toml", "\n[capture]\ninstrument = []\nmax_observation_bytes = 4096\n"),), hide=("opentelemetry",),
-        error=("[capture]", word("agent")), stderr=("poisson-prove[agent]",)),
+        code=0, check=_the_extra_is_named),
     "an underpowered design": Row(replicates=20, plan_first=True, check=_offers_replicates_and_max_mde),
     "a design that cannot flag a lone condition": Row(replicates=2, plan_first=True, check=_offers_replicates_and_not_max_mde),
     "everything right": Row(code=0, check=_right),

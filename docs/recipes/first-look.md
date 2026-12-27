@@ -7,7 +7,7 @@ no key.
 
 <!-- docs-check: run -->
 ```console
-$ poisson-prove init --example
+$ poisson-prove init --example --runs-on local
 ok  wrote prove.toml: a sweep of the keyless mock agent, 9 conditions x 194 replicates
   next: poisson-prove sweep
 $ poisson-prove sweep --yes

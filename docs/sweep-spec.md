@@ -156,7 +156,8 @@ refuse a spec that has a `[cost]` table.
 
 Turns on OpenTelemetry capture for a traced agent: the instrumentors you name are switched on in
 the process that runs the rollout, and each episode's spans are stored with it. It needs the
-`agent` extra, `pip install "poisson-prove[agent]"`.
+`agent` extra, `pip install "poisson-prove[agent]"`: without it a sweep on this machine and its
+`--dry-run` go on, name the extra and record no spans.
 
 | key | type | default | what it is |
 |---|---|---|---|

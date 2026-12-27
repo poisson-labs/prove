@@ -323,6 +323,12 @@ def _store_source(given: bool) -> str:
 
 
 def _first_sweep(root: Path) -> str:
+    """The sweep that would put the first run into the store at ``root``: with a spec in this
+    folder the plain one, which names the store only where it is not the default already, and
+    else a form to fill in."""
+    if Path(DEFAULT_SPEC).is_file():
+        store = [] if root == Path(os.environ.get(ENV_STORE) or DEFAULT_STORE) else [str(root)]
+        return join([COMMAND, *(["--store", *store] if store else []), "sweep"])
     return f"{COMMAND} --store {shlex.quote(str(root))} {SWEEP_NEXT}"
 
 
@@ -409,15 +415,77 @@ def _run_of(idx: Index, word: str, notes: list[str]) -> str:
 
 
 def _pair_of(
-    idx: Index, verb: str, a: str | None, b: str | None, notes: list[str]
+    store: OpenedStore,
+    idx: Index,
+    verb: str,
+    a: str | None,
+    b: str | None,
+    typed: Sequence[str],
+    notes: list[str],
 ) -> tuple[str, str]:
     if a is None and b is None:
+        if len(idx.complete) == 1:
+            _refuse_one_run(store, idx, verb, typed)
         return _run_of(idx, "previous", notes), _run_of(idx, "latest", notes)
     if a is None or b is None:
         raise refusal(
             f"{verb} takes two runs or none, got 1", [f"{COMMAND} {verb} --help"], usage=True
         )
     return _run_of(idx, a, notes), _run_of(idx, b, notes)
+
+
+def _refuse_one_run(store: OpenedStore, idx: Index, verb: str, typed: Sequence[str]) -> None:
+    """Refuse a comparison of the two newest complete runs in a store that holds one, with the
+    sweep that makes the second. Nothing is raised where that sweep would not run as printed: the
+    run was imported, and so holds no seeds to share, or its spec is not in this folder."""
+    (run,) = idx.complete
+    st = Store(store.root)
+    errored = _all_errored(st, idx, [run.run_id], verb, typed)
+    if errored is not None:
+        raise errored
+    if run.imported:
+        return
+    nexts, then = _second_sweep(st, idx, run.run_id, typed)
+    if nexts:
+        raise refusal(
+            f"{verb} with no run named compares the two newest complete runs, and the store holds "
+            f'one, "{run.name}"' + (f"; {then}" if then is not None else ""),
+            nexts,
+        )
+
+
+def _second_sweep(
+    st: Store, idx: Index, run_id: str, typed: Sequence[str]
+) -> tuple[list[str], str | None]:
+    """The sweep to pair with the run ``run_id`` and what to do first, as that run's own sweep
+    printed them (``_after_sweep``): its spec, and its target, size and accepted change where the
+    spec says something else. Nothing when the spec it was swept from is not in this folder or no
+    longer makes a run that can be paired with it."""
+    manifest = st.manifest(run_id)
+    name, target = _swept_spec_name(st, run_id), manifest.environment.get("import_path")
+    if name is None or not isinstance(target, str):
+        return [], None
+    try:
+        spec = SweepSpec.load(Path(name))
+    except SamplerError:
+        return [], None
+    if spec.t_unit != manifest.t_unit:
+        return [], None
+    asked_for: dict[str, str] = {}
+    replicates = _recorded_replicates(manifest)
+    if replicates is not None and replicates != spec.replicates:
+        asked_for["--replicates"] = str(replicates)
+    max_mde = _recorded_max_mde(st, run_id)
+    if max_mde is not None and max_mde != DEFAULT_MAX_MDE:
+        asked_for["--max-mde"] = f"{max_mde:g}"
+    options = {
+        "spec_typed": None if name == DEFAULT_SPEC else name,
+        "asked_for": asked_for,
+        "typed_named": typed,
+    }
+    return _after_sweep(
+        options, idx, run_id, target, typed_target=None if target == spec.target else target
+    )
 
 
 def join(words: Sequence[str]) -> str:
@@ -1236,7 +1304,7 @@ def compare(
     document also lists every conversation on both sides; the saved comparison never has it."""
     store = _opened(store)
     idx = _index(store)
-    run_a, run_b = _pair_of(idx, verb, a, b, _notes)
+    run_a, run_b = _pair_of(store, idx, verb, a, b, typed, _notes)
     st = Store(store.root)
     if require_events and verb == "serve":
         # A declared set does not change when a new outcome appears: serve shows it.
@@ -1445,7 +1513,7 @@ def check(
     (``MultiDiffResult.conditions_without_pairs``), which fails whatever ``fail_on`` is."""
     store = _opened(store)
     idx = _index(store)
-    run_a, run_b = _pair_of(idx, "check", a, b, _notes)
+    run_a, run_b = _pair_of(store, idx, "check", a, b, typed, _notes)
     st = Store(store.root)
     if events is None:
         raise _missing_flags_refusal(
@@ -2149,7 +2217,8 @@ def init_demo(
     """Write the demo agent into ``repo`` (the current folder by default; made when missing):
     the bot, its prompt and ``demo.md``, and with ``with_setup`` the rollout and the sweep spec a
     coding agent would write for it. An existing file of those is refused unless ``force``, which
-    replaces those files only. Each file is written whole or not at all."""
+    replaces those files only; but where the demo's own files are all there as the package ships
+    them, ``with_setup`` adds its two beside them. Each file is written whole or not at all."""
     from importlib import resources
 
     names = DEMO_FILES + (DEMO_SETUP_FILES if with_setup else ())
@@ -2172,7 +2241,13 @@ def init_demo(
             f"{'is a folder' if len(folders) == 1 else 'are folders'}; "
             "the demo writes a file there"
         )
+    source = resources.files("poisson_prove") / "demo"
+    files = [(name, (source / name).read_bytes()) for name in names]
     existing = [name for name in names if (folder / name).exists() or (folder / name).is_symlink()]
+    beside = tuple(existing) == DEMO_FILES and with_setup and not force
+    if beside and all(_holds(folder / name, data) for name, data in files if name in existing):
+        # What ``init --demo`` wrote and nobody has changed since: only the setup is missing.
+        existing, files = [], [(name, data) for name, data in files if name in DEMO_SETUP_FILES]
     if existing and not force:
         raise refusal(
             f"{_join_words([shown_as(n) for n in existing])} already "
@@ -2180,8 +2255,6 @@ def init_demo(
             f"init --demo replaces {'it' if len(existing) == 1 else 'them'} only with --force",
             [join([COMMAND, *typed, "--force"])],
         )
-    source = resources.files("poisson_prove") / "demo"
-    files = [(name, (source / name).read_bytes()) for name in names]
     # The folders this call makes, deepest first, so that an interrupt before any file is in
     # place can take them away again and leave nothing behind.
     made = [at for at in (folder, *folder.parents) if not at.exists()]
@@ -2202,7 +2275,7 @@ def init_demo(
                     with contextlib.suppress(OSError):
                         at.rmdir()
                 raise
-            left = [shown_as(n) for n in names if n not in written]
+            left = [shown_as(n) for n, _ in files if n not in written]
             raise Interrupted(
                 f"interrupted: wrote {_join_words([shown_as(n) for n in written])}, "
                 f"not {_join_words(left)}",
@@ -2211,10 +2284,10 @@ def init_demo(
         finally:
             staged.unlink(missing_ok=True)
         written.append(name)
-    shown = [shown_as(name) for name in names]
+    shown = [shown_as(name) for name in written]
     into = () if repo is None else ("--repo", str(repo))
     if with_setup:
-        spec = shown[names.index(DEFAULT_SPEC)]
+        spec = shown_as(DEFAULT_SPEC)
         nexts = [f"{COMMAND} sweep" if repo is None else join([COMMAND, "sweep", spec])]
     else:
         nexts = [join([COMMAND, "init", "--agent", *into])]
@@ -2223,11 +2296,21 @@ def init_demo(
         sentence=(
             "wrote the demo agent, a support bot that needs no key "
             f"({_look.fmt_count(len(names))} files)"
+            if len(written) == len(names)
+            else "wrote the two files that set Prove up on the demo agent, whose own files are here"
         ),
         payload={"wrote": shown},
         next=tuple(nexts),
         paths=tuple(shown),
     )
+
+
+def _holds(path: Path, data: bytes) -> bool:
+    """Whether ``path`` is a file, not a link to one, that holds ``data`` and nothing else."""
+    try:
+        return not path.is_symlink() and path.read_bytes() == data
+    except OSError:
+        return False
 
 
 def _join_words(items: Sequence[str]) -> str:
@@ -2619,9 +2702,22 @@ def _missing_instrumentors(spec: SweepSpec) -> tuple[str, ...]:
     return tuple(name for name in spec.capture.instrument if name not in installed)
 
 
-def _missing_line(missing: Sequence[str]) -> str:
-    """The plan's ``capture`` line when an instrumentor the spec names is not installed."""
+def _capture_needs_extra(spec: SweepSpec, backend: str) -> bool:
+    """Whether a sweep on this machine of a spec with ``[capture]`` records no span at all, the
+    "agent" extra not being installed."""
+    return backend == "local" and spec.capture is not None and not _has_module("opentelemetry.sdk")
+
+
+def _missing_line(missing: Sequence[str], extra: bool) -> str:
+    """The plan's ``capture`` line when an instrumentor the spec names is not installed, or, with
+    ``extra``, when the "agent" extra is not."""
     names = ", ".join(f'"{name}"' for name in missing)
+    if extra:
+        named = f" and {names}" if names else ""
+        return (
+            f'capture  not installed here: the "agent" extra{named}, so the sweep records no '
+            f"spans; the extra is {EXTRA_HINTS['agent']}"
+        )
     return f"capture  not installed here: {names}, so the sweep records no spans from it"
 
 
@@ -3105,7 +3201,7 @@ def _planned(
                 ),
                 "option",
             )
-    if checked and spec.capture is not None and not _has_module("opentelemetry.sdk"):
+    if trying and spec.capture is not None and not _has_module("opentelemetry.sdk"):
         raise _reason.tagged(
             refusal(
                 '[capture] needs the "agent" extra, which is not installed',
@@ -3123,6 +3219,7 @@ def _planned(
         )
     # Only a local run's instrumentors are this machine's to look for.
     missing = _missing_instrumentors(spec) if backend == "local" else ()
+    no_extra = _capture_needs_extra(spec, backend)
     # The spec's folder is first on the path while the sweep plans (Burla's bundle reads it) and,
     # in ``start``, while it runs, as the rollout may import more of the person's code.
     on_path.enter_context(_folder_first(folder))
@@ -3228,7 +3325,7 @@ def _planned(
     lines = (
         _target_line(target, params, backend),
         _outcomes_line(spec),
-        *([_missing_line(missing)] if missing else []),
+        *([_missing_line(missing, no_extra)] if missing or no_extra else []),
         *(_reprinted(line, as_is) for line in block.splitlines()),
     )
     payload: dict[str, Any] = {
@@ -4529,6 +4626,9 @@ def _sweep_result(
             f'every rollout errored in run "{name}": {n(no_outcome)} of {n(kept)}, '
             f"commonest {commonest or 'unknown'}"
         )
+        _, line, count = _commonest_error_line(st, run_id, kind=commonest)
+        if line is not None:
+            details.append(("the commonest error", f"{line} ({n(count)} of {n(kept)})"))
         if commonest is not None:
             inspect = [COMMAND, "inspect", "latest", "--event", commonest, "--limit", "3"]
             nexts.append(join([*inspect, *_typed_store(o)]))
@@ -4541,6 +4641,8 @@ def _sweep_result(
         nexts.extend(after)
         missing = ", ".join(f'"{m}"' for m in plan.missing_instrumentors)
         unrecorded = f"; no spans from {missing}, not installed" if missing else ""
+        if _capture_needs_extra(p.spec, p.backend):
+            unrecorded = f'; no spans, the "agent" extra is not installed: {EXTRA_HINTS["agent"]}'
         sentence = (
             f'{n(kept)} rollouts in run "{name}" ({status}) in '
             f"{_look.fmt_duration(summary.wall_time)}{paired_clause}{unrecorded}"
@@ -4586,9 +4688,12 @@ def _sweep_result(
     )
 
 
-def _commonest_error_line(st: Store, run_id: str) -> tuple[str | None, str | None, int]:
-    """The commonest error among the run's rows: its kind, its last line as stored (a
-    traceback's last line, the exception and its message), and how many rows end in that line."""
+def _commonest_error_line(
+    st: Store, run_id: str, *, kind: str | None = None
+) -> tuple[str | None, str | None, int]:
+    """The commonest error among the run's rows, or among those of ``kind``: its kind, its last
+    line as stored (a traceback's last line, the exception and its message), and how many rows
+    end in that line."""
     try:
         frame = st.read(run_id, meta=False)
     except StoreError:
@@ -4596,7 +4701,7 @@ def _commonest_error_line(st: Store, run_id: str) -> tuple[str | None, str | Non
     lines = Counter(
         next((ln.strip() for ln in reversed(e.splitlines()) if ln.strip()), e)
         for e in frame["error"].tolist()
-        if isinstance(e, str) and e
+        if isinstance(e, str) and e and kind in (None, _error_kind(e))
     )
     if not lines:
         return None, None, 0

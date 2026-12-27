@@ -120,7 +120,7 @@ VENV = re.compile(r"^python3?\s+-m\s+venv\s+(?P<venv>\S+)(?:\s*&&\s*(?:source|\.
 ACTIVATE = re.compile(r"^(?:source|\.)\s+\S+/bin/activate$")
 INSTALL = re.compile(r"^(?:pip3?|python3?\s+-m\s+pip|uv\s+pip|uv\s+tool|pipx)\s+install\s+(?P<reqs>.+)$")
 QUICKSTART = (
-    "poisson-prove init --example",
+    "poisson-prove init --example --runs-on local",
     "poisson-prove sweep --yes",
     "poisson-prove sweep --yes --target poisson_prove.examples.mock_agent:rollout_patched --pair-with latest",
 )

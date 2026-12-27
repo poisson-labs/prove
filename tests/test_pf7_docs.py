@@ -162,7 +162,7 @@ REPO_BLOB = re.compile(r"https://github\.com/poisson-labs/prove/(?:blob|tree)/ma
 FIRST_COMMANDS = [
     "python3 -m venv .venv && source .venv/bin/activate",
     "pip install poisson-prove",
-    "poisson-prove init --example",
+    "poisson-prove init --example --runs-on local",
     "poisson-prove sweep --yes",
     "poisson-prove sweep --yes --target poisson_prove.examples.mock_agent:rollout_patched --pair-with latest",
     "poisson-prove diff",
@@ -869,7 +869,7 @@ ok  the sentence is not compared
 #  name  a header's first field
 $ poisson-prove --store nowhere runs  # exits 1
 error: the words of a refusal are not compared
-  next: poisson-prove --store nowhere sweep SPEC.toml --target pkg.module:rollout
+  next: poisson-prove --store nowhere sweep
 $ poisson-prove runs --json
 {"schema": "poisson-prove.runs/1", "verdict": "ok", "runs": [{"run_id": "…", "run_name": "…"}]}
 $ poisson-prove runs --help
