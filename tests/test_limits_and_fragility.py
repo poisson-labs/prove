@@ -154,6 +154,24 @@ def test_under_the_paired_test_the_pairs_say_which_events_move_together() -> Non
     assert moves([*base, "other"], [*base, "timeout"], "mcnemar_bh")[0] is None
 
 
+@pytest.mark.parametrize("ending", ["completed", "other"])
+def test_a_condition_with_no_matched_pair_moves_with_none(ending: str) -> None:
+    """Two compared events, and a condition whose runs share no replicate: the paired test read
+    nothing there, so no row moves with another and the level is the verdict's, 5% over 4 rows,
+    however its episodes ended. The condition beside it, with its pairs, keeps its partner."""
+    base = ["completed"] * 30 + ["timeout"] * 30
+    a, b = (frame({"c": base, "d": [ending] * 4}) for _ in "ab")
+    a = a[(a["config_hash"] == "c") | (a["replicate_index"] < 2)]
+    b = b[(b["config_hash"] == "c") | (b["replicate_index"] >= 2)]
+    rows = rows_of(compare(a.reset_index(drop=True), b.reset_index(drop=True), "mcnemar_bh", ("completed", "timeout"), THREE_KINDS))
+    assert len(rows) == 4
+    for event, other in (("completed", "timeout"), ("timeout", "completed")):
+        assert (rows["d", event]["pairs"], rows["d", event]["mde_moves_with"]) == (0, None)
+        assert rows["d", event]["mde_level"] == pytest.approx(Q / 4, abs=1e-15)
+        assert rows["c", event]["mde_moves_with"] == other
+        assert rows["c", event]["mde_level"] == pytest.approx(2 * Q / 4, abs=1e-15)
+
+
 # ---------- a group that starts at 100% ----------
 
 
