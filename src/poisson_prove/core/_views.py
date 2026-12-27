@@ -30,6 +30,7 @@ from poisson_prove.core._ops import (
     _method_first,
     _note_key,
     _old_writer,
+    _one_run,
     _opened,
     _operation,
     _pair_notes,
@@ -196,7 +197,8 @@ def comparison_charts(
     horizon = _number(doc.get("horizon")) or 0.0
     arms = [_by_hash(f) for f in frames] if frames is not None else None
     for event, entry in doc["by_event"].items():
-        cells = entry["cells"]
+        # Every chart lists the conditions in one order, the comparison's own: numbers as numbers.
+        cells = sorted(entry["cells"], key=lambda c: _look.axis_order(c["config"]))
         axes = list(cells[0]["config"]) if cells else []
         x_axis = axes[0] if axes else "condition"
         rest = axes[1:]
@@ -223,7 +225,7 @@ def comparison_charts(
                 "verdict": c["verdict"],
                 "flagged": c["verdict"] != "unchanged",
             }
-            for c in sorted(cells, key=lambda c: _look.axis_order(c["config"]))
+            for c in cells
         ]
         title = (
             f"Verdict heatmap: {event} over the conditions ({test}, flags by Benjamini-Hochberg "
@@ -838,13 +840,19 @@ def home_view(ctx: _Context, shown: str) -> View:
 def _home_next(
     ctx: _Context, runs: Sequence[Mapping[str, Any]], comparisons: Sequence[Mapping[str, Any]]
 ) -> list[str]:
-    """The next thing to do from home: a first sweep; a second; the comparison of previous and
-    latest; or, once that is saved, what its result names next."""
+    """The next thing to do from home: a first sweep; a second, paired with the first as ``diff``
+    names it; the comparison of previous and latest; or, once that is saved, what its result names
+    next."""
     if not runs:
         return [f"{COMMAND} init --example", f"{COMMAND} sweep"]
     complete = [str(r["run_id"]) for r in runs if r["status"] == "complete"]
     if len(complete) < 2:
-        return [f"{COMMAND} sweep"]
+        idx = ctx.index
+        only = idx.by_id(complete[0]) if idx is not None and complete else None
+        if idx is None or only is None:
+            return [f"{COMMAND} sweep"]
+        one = _one_run(ctx.store, idx, only, "diff", [])
+        return [f"{COMMAND} sweep"] if one is None else one.next
     pair = [complete[1], complete[0]]
     for c in comparisons:
         descriptor, result, _ = ctx.comparisons[str(c["id"])]

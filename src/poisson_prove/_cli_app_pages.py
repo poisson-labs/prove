@@ -1149,8 +1149,13 @@ class Screens:
     # ---------- compare ----------
 
     def compare_page(
-        self, doc: dict[str, Any], chosen: dict[str, str | None], on_compare: Callable[[], None]
+        self,
+        doc: dict[str, Any],
+        chosen: dict[str, str | None],
+        on_compare: Callable[[], None],
+        second: Sequence[str] | None = None,
     ) -> Page:
+        """Two runs to pick; ``second`` is what to type first when the store holds one."""
         page = Page(
             "compare",
             "pick two runs",
@@ -1201,7 +1206,7 @@ class Screens:
                 page.top += block(
                     [
                         Detail("compare", "a comparison takes two complete runs"),
-                        *self.nexts([f"{COMMAND} sweep"]),
+                        *self.nexts(second or [f"{COMMAND} sweep"]),
                     ]
                 )
             page.top.append(BLANK)

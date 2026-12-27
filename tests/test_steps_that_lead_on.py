@@ -38,6 +38,8 @@ from pathlib import Path
 import pytest
 
 from conftest import blas_thread_cap
+from pf6_support import Session, drive
+from poisson_prove import _look, core
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 from poisson_prove.trace import Declaration
 
@@ -161,8 +163,22 @@ def test_with_one_run_the_next_step_is_the_sweep_its_own_sweep_printed(folder: P
         refused = prove(folder, *verb, *store)
         assert refused.code == 1 and refused.out == "", refused
         assert "the store holds one" in refused.err and refused.nexts == printed, (verb, refused)
+    assert offered_by_the_app(folder, sweep[1] if store else None) == [printed[0]] * 2
     ok(follow(folder, printed[0], "--yes"))
     assert ok(prove(folder, "diff", *store)).out.startswith("no significant change  ")
+
+
+def offered_by_the_app(folder: Path, store: str | None) -> list[str]:
+    """The commands the terminal app's home, and then its compare screen, print as ``next``."""
+
+    async def look(session: Session) -> list[str]:
+        screens = [await session.wait_title("home")]
+        await session.press("c")
+        screens.append(await session.wait_title("compare"))
+        return [" ".join(re.findall(r"^  next +(poisson-prove .*?) *$", screen.text(), flags=re.M)) for screen in screens]
+
+    _, shown = drive(look, cwd=folder, store=store, size=(200, 40))
+    return list(shown)
 
 
 def test_after_the_packaged_example_the_next_step_is_its_patched_twin(folder: Path) -> None:
@@ -192,6 +208,7 @@ def test_no_paired_sweep_is_offered_where_it_would_not_run(folder: Path) -> None
     listing = ["poisson-prove --store kept runs"]
     write_run(folder / "kept", "run-1", ["fail", "ok"], backend="import:junit")
     assert prove(folder, "--store", "kept", "diff").nexts == listing, "an imported run"
+    assert offered_by_the_app(folder, "kept") == ["poisson-prove sweep --store kept"] * 2, "an imported run"
     ok(prove(folder, "sweep", "--yes"))
     shutil.copytree(folder / "prove-runs", folder / "carried")
     (manifest,) = (folder / "carried").glob("*/manifest.json")
@@ -203,6 +220,36 @@ def test_no_paired_sweep_is_offered_where_it_would_not_run(folder: Path) -> None
     assert prove(away, "--store", "../prove-runs", "diff").nexts == ["poisson-prove --store ../prove-runs runs"], "no spec here"
     change(folder / "prove.toml", 't_unit = "steps"', 't_unit = "seconds"')
     assert prove(folder, "check").nexts == ["poisson-prove --store prove-runs runs"], "a spec whose runs cannot be paired with it"
+
+
+@pytest.mark.parametrize("word", ["latest", "previous", "latest:prove_rollout", "#1", "baseline"])
+def test_a_sweep_to_pair_with_a_run_names_the_first_sweep_where_there_is_none(folder: Path, word: str) -> None:
+    ok(prove(folder, "init", "--demo", "--with-setup"))
+    typed = ["sweep", "--replicates", "100", "--max-mde", "0.4"]
+    for store, more in (([], []), ([], ["--dry-run"]), (["--store", "kept here"], [])):
+        refused = prove(folder, *store, *typed, "--pair-with", word, *more)
+        assert refused.code == 1 and refused.nexts == [_look.command("poisson-prove", *store, *typed, *more)], refused
+    with_equals = prove(folder, *typed, f"--pair-with={word}")
+    assert with_equals.nexts == [_look.command("poisson-prove", *typed)], with_equals
+    ok(follow(folder, with_equals.nexts[0], "--yes"))
+    if word == "baseline":
+        assert prove(folder, *typed, "--pair-with", word).nexts == ["poisson-prove --store prove-runs runs"], "a store with a run to list"
+
+
+def test_a_plan_made_in_python_names_the_first_sweep_too(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ok(prove(folder, "init", "--demo", "--with-setup"))
+    monkeypatch.chdir(folder)
+    with pytest.raises(core.Refusal) as refused:
+        core.plan(core.read_spec("prove.toml"), store=core.open_store("prove-runs"), overrides={"pair_with": "latest"})
+    assert refused.value.next == ["poisson-prove sweep"]
+
+
+def test_the_app_pairs_with_the_run_that_has_outcomes_beside_one_that_has_none(folder: Path) -> None:
+    """A run whose every episode errored is stored as complete and shown as stopped."""
+    ok(prove(folder, "init", "--demo", "--with-setup"))
+    printed = ok(prove(folder, "sweep", "--yes")).nexts
+    write_run(folder / "prove-runs", "run-1", [None, None])
+    assert offered_by_the_app(folder, None) == [printed[0]] * 2
 
 
 def test_one_run_in_which_every_episode_errored_is_inspected(folder: Path) -> None:
@@ -309,12 +356,17 @@ def labels(svg: str, anchor: str) -> list[str]:
     return [label for _, label in sorted((-float(y), label) for _, y, label in found)]
 
 
+def saved_chart(folder: Path, kind: str, configs: Sequence[dict[str, object]]) -> Path:
+    if not (folder / "kept").exists():
+        for run_id in ("run-1", "run-2"):
+            write_run(folder / "kept", run_id, ["fail", "ok"] * 5, configs=configs)
+        ok(prove(folder, "--store", "kept", "diff", "--save"))
+    (path,) = (folder / "kept").glob(f".poisson/artifacts/comparison/*/charts/{kind}-fail.svg")
+    return path
+
+
 def heatmap(folder: Path, configs: Sequence[dict[str, object]]) -> str:
-    for run_id in ("run-1", "run-2"):
-        write_run(folder / "kept", run_id, ["fail", "ok"] * 5, configs=configs)
-    ok(prove(folder, "--store", "kept", "diff", "--save"))
-    (path,) = (folder / "kept").glob(".poisson/artifacts/comparison/*/charts/heatmap-fail.svg")
-    return path.read_text(encoding="utf-8")
+    return saved_chart(folder, "heatmap", configs).read_text(encoding="utf-8")
 
 
 NUMBERS = [10, 0.55, 2, 0.3, 0]
@@ -337,3 +389,13 @@ def test_one_axis_of_many_numbers_wraps_in_their_order(folder: Path) -> None:
     svg = heatmap(folder, [{"load": load} for load in loads])
     shown = [float(text) for text in re.findall(r'class="dimt">([\d.]+)</text>', svg)]
     assert shown == sorted(loads), shown
+
+
+@pytest.mark.parametrize("kind", ["differences", "limits"])
+def test_the_saved_charts_of_differences_and_limits_list_the_conditions_in_that_order_too(folder: Path, kind: str) -> None:
+    configs = [{"case": case, "load": load} for case in "ba" for load in NUMBERS]
+    wanted = [f"case {case} · load {load}" for case in "ab" for load in ("0", "0.3", "0.55", "2", "10")]
+    chart = saved_chart(folder, kind, configs)
+    rows = [text for text in re.findall(r">([^<>]*)</text>", chart.read_text(encoding="utf-8")) if text.startswith("case ")]
+    data = json.loads(chart.with_suffix(".json").read_text(encoding="utf-8"))
+    assert rows == [row[data["columns"].index("condition")] for row in data["rows"]] == wanted

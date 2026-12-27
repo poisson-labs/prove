@@ -52,7 +52,7 @@ from poisson_prove._compat import (
     retired_store_variable_note,
     version_as_recorded,
 )
-from poisson_prove._names import Index, NamesError, note_unfit, reserved, started, unfit
+from poisson_prove._names import Index, Named, NamesError, note_unfit, reserved, started, unfit
 from poisson_prove._names import index as names_index
 from poisson_prove._resolve import resolve as _resolve_import
 from poisson_prove._resolve import split_import_path
@@ -425,7 +425,9 @@ def _pair_of(
 ) -> tuple[str, str]:
     if a is None and b is None:
         if len(idx.complete) == 1:
-            _refuse_one_run(store, idx, verb, typed)
+            one = _one_run(Store(store.root), idx, idx.complete[0], verb, typed)
+            if one is not None:
+                raise one
         return _run_of(idx, "previous", notes), _run_of(idx, "latest", notes)
     if a is None or b is None:
         raise refusal(
@@ -434,24 +436,21 @@ def _pair_of(
     return _run_of(idx, a, notes), _run_of(idx, b, notes)
 
 
-def _refuse_one_run(store: OpenedStore, idx: Index, verb: str, typed: Sequence[str]) -> None:
-    """Refuse a comparison of the two newest complete runs in a store that holds one, with the
-    sweep that makes the second. Nothing is raised where that sweep would not run as printed: the
-    run was imported, and so holds no seeds to share, or its spec is not in this folder."""
-    (run,) = idx.complete
-    st = Store(store.root)
+def _one_run(st: Store, idx: Index, run: Named, verb: str, typed: Sequence[str]) -> Refusal | None:
+    """The refusal of a comparison of the two newest complete runs in a store that holds one,
+    ``run``, with the sweep that makes the second. None where that sweep would not run as printed:
+    the run was imported, and so holds no seeds to share, or its spec is not in this folder."""
     errored = _all_errored(st, idx, [run.run_id], verb, typed)
-    if errored is not None:
-        raise errored
-    if run.imported:
-        return
+    if errored is not None or run.imported:
+        return errored
     nexts, then = _second_sweep(st, idx, run.run_id, typed)
-    if nexts:
-        raise refusal(
-            f"{verb} with no run named compares the two newest complete runs, and the store holds "
-            f'one, "{run.name}"' + (f"; {then}" if then is not None else ""),
-            nexts,
-        )
+    if not nexts:
+        return None
+    return refusal(
+        f"{verb} with no run named compares the two newest complete runs, and the store holds "
+        f'one, "{run.name}"' + (f"; {then}" if then is not None else ""),
+        nexts,
+    )
 
 
 def _second_sweep(
@@ -3102,7 +3101,14 @@ def _planned(
     with _reason.about("run"):
         pair_with = o.get("pair_with")
         if pair_with is not None:
-            pair_with = _run_of(idx, pair_with, _notes)
+            try:
+                pair_with = _run_of(idx, pair_with, _notes)
+            except Refusal as exc:
+                if not idx.runs and not idx.unreadable:
+                    # The store has no run to list: the first sweep is the step that is missing.
+                    alone = drop_option(typed, "--pair-with")
+                    exc.next = [join([COMMAND, *alone]) if alone else _first_sweep(store.root)]
+                raise
         if resume_ref == LATEST_PARTIAL:
             partial = idx.partial
             if not partial:

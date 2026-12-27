@@ -288,11 +288,14 @@ class ProveApp(App[int], Screens):
         page = Page("compare", "pick two runs", keys=[BACK])
         try:
             doc = self.runs_view() if Path(self.store.root).is_dir() else {"runs": []}
+            # With one complete run home names the sweep that makes the second.
+            one = [r["status"] for r in doc["runs"]].count("complete") == 1
+            second = core.view(self.store, "home").to_json()["next"] if one else None
         except core.Refusal as exc:
             self.push(self.refused(page, exc))
             return
         chosen: dict[str, str | None] = {}
-        page = self.compare_page(doc, chosen, lambda: self._compare(chosen))
+        page = self.compare_page(doc, chosen, lambda: self._compare(chosen), second)
         if after is not None:
             chosen["after"] = after
             names = [

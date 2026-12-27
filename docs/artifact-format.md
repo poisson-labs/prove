@@ -587,7 +587,8 @@ chart's `data`:
 | `title`, `caption` | what the chart shows, in the words its page and its SVG's own title and description carry |
 | `columns`, `rows` | the data as a table: the column names (the axes' names among them), and one row per point |
 
-What each kind's rows hold:
+The rows of a chart over every condition are in the order of the axes' values, numbers by size and
+words alphabetically, as the chart draws them. What each kind's rows hold:
 
 - the heatmap's: each condition's axis values, both shares, the change, q and the verdict;
 - the differences': the verdict, the change and the interval's bounds and q;
