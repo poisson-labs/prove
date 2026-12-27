@@ -1072,8 +1072,8 @@ def _comparable(
     return the comparison's horizon, the smaller of the two runs' over those conditions. Raises the
     refusal otherwise. What either run holds in any other condition refuses nothing and moves no
     horizon. An arm that holds none of the conditions is refused as missing them, there being
-    nothing in it to check. An arm read in from another tool's results is not paired, whatever its
-    salt and seeds say (``diff.one_salt``)."""
+    nothing in it to check, and one that holds no conversation at all as empty. An arm read in from
+    another tool's results is not paired, whatever its salt and seeds say (``diff.one_salt``)."""
     one, two = before.manifest, later.manifest
     if one.run_salt != two.run_salt:
         raise _Refusal("salt_mismatch", later.arm)
@@ -1088,7 +1088,7 @@ def _comparable(
         raise _Refusal("unit_mismatch", later.arm)
     read = _config_hashes(conditions)
     for run in (before, later):
-        if len(run.ended) == 0 or (read & _hashes(run.frame) and not read & _hashes(run.ended)):
+        if len(run.frame) == 0 or (read & _hashes(run.frame) and not read & _hashes(run.ended)):
             raise _Refusal("arm_empty", run.arm)
     for run in (before, later):
         if not read & _hashes(run.frame):
