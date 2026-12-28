@@ -8,7 +8,7 @@ plain ``sweep --dry-run --json`` with the row's own size and replicates, and com
 the count the gate's refusal needs, the plan it then passes, and its refusal at one replicate fewer.
 
 **What the tests know of the build.** The command line, its text and its document, and
-``executor._design``, which every reading of the gate goes through. Three tests replace that one
+``executor._design``, which every reading of the gate goes through. Four tests replace that one
 reading with a stand-in, for designs no real sweep reaches in a test's time.
 
 **No cost.** The rollouts are the packaged mock agent, Modal is an empty package of that name, and
@@ -265,9 +265,9 @@ CASES = {
     "an asked size past the bound": ("one", "--max-mde 0.06"),
     "a short baseline": ("baseline", "--pair-with short-baseline"),
     "a short baseline and a small size": ("baseline", "--pair-with=short-baseline --max-mde 0.1"),
-    "a changed agent": ("baseline", f"--pair-with short-baseline --target {PATCHED} --name 'new prompt'"),
+    "a changed agent": ("baseline", f"--pair-with short-baseline --target {PATCHED} --name 'new prompt' --note 'shorter answers'"),
     "a baseline of another target": ("another", f"--pair-with before --max-mde 0.6 --target={ROLLOUT} --name=mine"),
-    "a baseline with no target": ("no-target", f"--pair-with before --max-mde 0.6 --target {PATCHED} --name mine"),
+    "a baseline with no target": ("no-target", f"--pair-with before --max-mde 0.6 --target {PATCHED} --name mine --note 'shorter answers'"),
     "a baseline with no replicates": ("no-replicates", "--pair-with before --max-mde 0.5"),
 }
 SLOW = ("four decimals", "an asked size past the bound")
@@ -807,6 +807,9 @@ def assert_held(case: Case, cap: float, spent: float = 0.0) -> None:
         assert (row["command"] is None) == refused and (cells[0] in picks) == (not refused), row
         marks.append(mark)
     assert (block.heads[-1] == MARK) == any(marks) == ("cap" in dict(block.lines)), block
+    if any(marks):
+        ledger = f"counting the {_look.fmt_dollars(spent)} already in the ledger"
+        assert block.said("cap").endswith(ledger) if spent else "ledger" not in block.said("cap"), block
     if "both sweeps" in marks:
         assert "both sweeps together are over" in block.said("cap") and "Prove checks each sweep as it starts" in block.said("cap"), block
 
@@ -852,6 +855,14 @@ def test_a_cap_on_a_cloud_account_counts_the_ledger_with_one_sweep_and_with_all_
     assert (own["over_cap"], own["all_sweeps_over_cap"]) == (sweeps_left < 1, sweeps_left < 2), own
 
 
+def test_with_nothing_in_the_ledger_the_cap_line_names_none(w: CloudWorld) -> None:
+    w.write_spec(table=cloud_table(stop_cost=0.01), extra=AGENTS["priced"], replicates=60)
+    got = w.run(*CLOUD, "--max-cost", "0.05", "--ladder")
+    assert got.code in (0, 1), got.err
+    block = block_of(got.out)
+    assert block.said("cap") and "ledger" not in block.said("cap"), block
+
+
 # ---------- the sweeps of a comparison ----------
 
 
@@ -877,6 +888,8 @@ def test_beside_a_run_that_recorded_no_replicates_every_row_is_one_sweep_paired_
     assert len(case.counted) == 3
     for row in case.counted:
         assert row["sweeps"] == 1 and value_of(shlex.split(row["command"]), "--pair-with") == "before", row
+    said = block_of(case.text.out).said("sweeps")
+    assert said == '1: run "before" recorded no replicates, so it is taken to be as long as the row'
 
 
 # ---------- the commands ----------
@@ -902,7 +915,7 @@ def test_a_rows_command_is_what_was_typed_with_its_own_size_and_replicates(case:
         if row["sweeps"] == 2:
             dropped.append("--pair-with")
             if name in RECORDED:
-                dropped += ["--target", "--name"]
+                dropped += ["--target", "--name", "--note"]
                 assert value_of(words, "--target") == RECORDED[name], row["command"]
                 words = without(words, options=["--target"])
         assert words == without(case.typed, ["--yes"], dropped), row["command"]
@@ -915,6 +928,21 @@ def test_a_command_drops_what_makes_a_dry_run_wherever_it_was_typed(folders: Pat
         assert shlex.split(row["command"]) == [
             COMMAND, "--store", "elsewhere", "sweep", "--name", "first", "--replicates", str(row["replicates"]), "--max-mde", repr(row["accepted"]),
         ]
+
+
+@pytest.mark.parametrize(("folder", "words"), [
+    ("one", "--max-mde 0.9"),
+    ("another", f"--pair-with before --target {ROLLOUT} --max-mde 0.6"),
+], ids=["a first sweep", "beside an earlier run"])
+def test_a_commands_own_options_stand_before_a_bare_double_dash(folder: str, words: str, folders: Path) -> None:
+    """After ``--`` every word is a file's name, so an option written there would be refused."""
+    got = strict(asked(folders / folder, "sweep", "--ladder", "--json", *words.split(), "--", "prove.toml").out)
+    for row in got["ladder"]["rows"]:
+        first, verb, *more = shlex.split(row["command"])
+        assert (first, verb) == (COMMAND, "sweep")
+        assert more[-6:] == ["--replicates", str(row["replicates"]), "--max-mde", repr(row["accepted"]), "--", "prove.toml"], row["command"]
+        plan = pf11.run(folders / folder, "sweep", "--dry-run", "--json", *more)
+        assert plan.code == 0 and strict(plan.out)["plan"]["rollouts"] == row["rollouts"], plan
 
 
 @every_case("a short baseline", "a changed agent", "a baseline of another target")
@@ -980,6 +1008,7 @@ def assert_no_ladder(run: Callable[..., Any], *typed: str) -> dict[str, Any]:
     ("broken.toml", "spec"),
     ("prove.toml --target nowhere:rollout", "target"),
     ("prove.toml --max-mde 2", "option"),
+    ("prove.toml --max-mde 0", "option"),
     ("prove.toml --max-cost 2", "option"),
     ("prove.toml --pair-with nothing", None),
 ])
@@ -990,10 +1019,21 @@ def test_a_refusal_for_any_other_reason_prints_no_ladder(words: str, reason: str
     assert reason is None or doc["reason"] == reason, doc
 
 
-def test_a_cap_on_modal_with_no_estimate_prints_no_ladder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("words", "reason"), [([], "cost"), (["--replicates", "20"], "underpowered")], ids=["enough replicates", "too few replicates"])
+def test_a_cap_on_modal_with_no_estimate_prints_no_ladder(words: list[str], reason: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Such a cap refuses every sweep, so no row's command would run, whichever refusal comes first."""
     assert modal_plan(tmp_path, monkeypatch, SPEC + MODAL_IMAGE, "--dry-run").code == 0
-    doc = assert_no_ladder(functools.partial(pf11.run, tmp_path / "repo"), "sweep", "--backend", "modal", "--max-cost", "1")
-    assert doc["reason"] == "cost"
+    doc = assert_no_ladder(functools.partial(pf11.run, tmp_path / "repo"), "sweep", "--backend", "modal", "--max-cost", "1", *words)
+    assert doc["reason"] == reason
+
+
+@pytest.mark.parametrize("size", ["0", "1.5"])
+def test_a_size_the_gate_does_not_take_has_no_ladder_where_the_cap_is_refused_first(size: str, w: CloudWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gate is a stand-in, so that a search for a change of 0 would end."""
+    fewest_is(monkeypatch, lambda size: 100)
+    w.write_spec(table=cloud_table(stop_cost=0.01, max_cost=1.0), extra=AGENTS["priced"], replicates=60)
+    spent(w, 0.999)
+    assert assert_no_ladder(w.run, *without(CLOUD, options=["--max-mde"]), "--max-mde", size)["reason"] == "cost"
 
 
 def test_on_a_cloud_account_a_sweep_over_its_cap_has_its_ladder_and_a_ledger_that_cannot_be_read_has_none(w: CloudWorld) -> None:
@@ -1025,6 +1065,17 @@ def test_a_sweep_file_whose_cloud_table_runs_part_of_a_design_is_refused(w: Clou
     w.write_spec(table=cloud_table(max_rollouts=2), replicates=60)
     assert w.run(*CLOUD, "--dry-run").code == 0, "without the ladder it is a plan"
     assert_part_of_a_design(w.run, "cloud", *CLOUD)
+
+
+@pytest.mark.parametrize(("backend", "table"), [("local", "modal"), ("local", "cloud"), ("modal", "cloud")])
+def test_the_table_of_a_backend_the_sweep_does_not_run_on_refuses_nothing(backend: str, table: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def rows(spec: str) -> list[dict[str, Any]]:
+        assert modal_plan(tmp_path, monkeypatch, spec, "--dry-run").code == 0
+        got = asked(tmp_path / "repo", "sweep", "--backend", backend, "--max-mde", "0.6", "--ladder", "--json")
+        assert got.code == 0, got
+        return strict(got.out)["ladder"]["rows"]
+
+    assert rows(SPEC + f"\n[{table}]\nmax_rollouts = 100\n" + (MODAL_IMAGE if backend == "modal" else "")) == rows(SPEC + MODAL_IMAGE)
 
 
 @pytest.mark.parametrize("more", [["--try"], ["--resume"], ["--resume", "latest"], ["--max-rollouts", "10"], ["--max-rollouts=10"]], ids=" ".join)
