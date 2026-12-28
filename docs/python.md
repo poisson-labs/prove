@@ -187,6 +187,11 @@ rows underflows) cannot be told from the plan alone, since a family's size is th
 conditions times the events: `read_plan` reads it, and `gate` and `attribute` refuse it
 (`plan_invalid`, `q`) once they have read the runs.
 
+`decide` and `stage_inputs` are given numbers and not a plan, and refuse those that cannot be with
+`ValueError`: a level or a power that is not between 0 and 1, an accepted change that is not above 0
+and at most 1, attempts that are not a whole number of one or more, a candidate of no rows, and
+counts no two arms could have given, such as more pairs that lost the event than had it before.
+
 <!-- docs-check: run -->
 ```python
 from poisson_prove.attribution import (
