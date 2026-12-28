@@ -451,8 +451,9 @@ def test_k3_a_call_that_does_not_end_in_an_episode_exits_1_with_its_error_its_fr
         assert wanted in frames.values(), child.err
     if ending.raised is None and ending.called is None:
         assert frames == {}, child.err
-    assert child.result.nexts == [TRY], child.result.nexts
-    assert child.err.rstrip("\n").splitlines()[-1] == f"  next: {TRY}", child.err
+    again = " ".join([TRY, *ending.argv])  # the same call: a typed limit is in it
+    assert child.result.nexts == [again], child.result.nexts
+    assert child.err.rstrip("\n").splitlines()[-1] == f"  next: {again}", child.err
     after = pf11.snapshot(repo)
     assert after == before, sorted(set(after) ^ set(before))
     if ending.check is not None:
