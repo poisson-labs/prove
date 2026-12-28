@@ -11,7 +11,7 @@
 - **the accepted change**, for a person who typed no ``--max-mde``, is said to be the default's, and so is
   the accepted limit of a refused grouping where no ``--max-group-mde`` was typed.
 - **the one-run report's legend** names its ends as its cells print their rates, and **the legend of a
-  comparison** its middle as its cells and its ends are printed.
+  comparison** its middle as its cells and its ends are printed; so does the axis of a one-axis chart.
 - the example in the page for a person's own agent is what the build prints.
 """
 
@@ -255,23 +255,36 @@ def test_the_one_run_reports_legend_names_its_ends_as_its_cells_print_their_rate
     assert "100.0" not in written and "0.0" not in written, written
 
 
-def test_a_comparisons_legend_names_its_middle_as_its_cells_and_its_ends_are_printed(tmp_path: Path) -> None:
-    """One condition rose, one fell and two did not move, so the legend has both ends and the middle."""
-    (tmp_path / "legend_agent.py").write_text(
+def _drawn_changes(folder: Path, axes: dict[str, str]) -> tuple[list[str], list[str]]:
+    """Every text of a comparison's drawing, and those that are a change: the first condition fell, the last rose."""
+    (folder / "legend_agent.py").write_text(
         "from poisson_prove import Episode\n\n\ndef _ended(bad):\n"
         "    return Episode(outcome='bad' if bad else 'ok', t=1.0, horizon=1.0)\n\n\n"
-        "def before(cfg, seed):\n    return _ended(cfg == {'cell': 'a', 'kind': 'x'})\n\n\n"
-        "def after(cfg, seed):\n    return _ended(cfg == {'cell': 'b', 'kind': 'y'})\n", encoding="utf-8")
-    axes = "".join(f'\n[axes.{name}]\ntype = "categorical"\nvalues = {values}\n' for name, values in (("cell", '["a", "b"]'), ("kind", '["x", "y"]')))
-    (tmp_path / "prove.toml").write_text(f'target_id = "agent"\nt_unit = "steps"\nreplicates = 20\n{axes}', encoding="utf-8")
+        "def before(cfg, seed):\n    return _ended(cfg['cell'] == 'a' and cfg.get('kind', 'x') == 'x')\n\n\n"
+        "def after(cfg, seed):\n    return _ended(cfg['cell'] == 'b' and cfg.get('kind', 'y') == 'y')\n", encoding="utf-8")
+    tables = "".join(f'\n[axes.{name}]\ntype = "categorical"\nvalues = {values}\n' for name, values in axes.items())
+    (folder / "prove.toml").write_text(f'target_id = "agent"\nt_unit = "steps"\nreplicates = 20\n{tables}', encoding="utf-8")
     for more in (("--target", "legend_agent:before"), ("--target", "legend_agent:after", "--pair-with", "latest")):
-        assert cli(None, "sweep", "--yes", "--max-mde", "1", *more, cwd=tmp_path).code == 0
-    done = cli(None, "report", "--x", "cell", "--y", "kind", "--event", "bad", "--out", "out", cwd=tmp_path)
+        assert cli(None, "sweep", "--yes", "--max-mde", "1", *more, cwd=folder).code == 0
+    named = [word for option, name in zip(("--x", "--y"), axes) for word in (option, name)]
+    done = cli(None, "report", *named, "--event", "bad", "--out", "out", cwd=folder)
     assert done.code == 0, done.err
-    written = re.findall(r">([^<>]+)</text>", (tmp_path / "out" / "heatmap.svg").read_text(encoding="utf-8"))
-    changes = [text for text in written if re.fullmatch(r"[+-]?\d\.\d+", text)]
+    written = re.findall(r">([^<>]+)</text>", (folder / "out" / "heatmap.svg").read_text(encoding="utf-8"))
+    return written, [text for text in written if re.fullmatch(r"[+-]?\d\.\d+", text)]
+
+
+def test_a_comparisons_legend_names_its_middle_as_its_cells_and_its_ends_are_printed(tmp_path: Path) -> None:
+    """One condition rose, one fell and two did not move, so the legend has both ends and the middle."""
+    written, changes = _drawn_changes(tmp_path, {"cell": '["a", "b"]', "kind": '["x", "y"]'})
     assert sorted(changes[:-3]) == sorted(["-1.000", "0.000", "0.000", "1.000"]), written
     assert changes[-3:] == ["-1.000", "0.000", "+1.000"], written
+
+
+def test_a_one_axis_charts_axis_names_its_middle_as_its_ends_are_printed(tmp_path: Path) -> None:
+    """Its ends are as far as the longest bracket goes, the same each way."""
+    written, changes = _drawn_changes(tmp_path, {"cell": '["a", "b"]'})
+    low, middle, high = changes
+    assert middle == "0.000" and re.fullmatch(r"\+\d\.\d{3}", high) and low == high.replace("+", "-"), written
 
 
 # ---------- the page's example ----------
