@@ -1133,8 +1133,8 @@ def assert_markdown_carries_the_result(result: Any) -> None:
             # is marked there), so the value is read from the column's start.
             # PF4.22, PF4.27, PF4.32: the column carries both directions, each its
             # limit to three decimals (a change size above 0) or its note in words.
-            # When the two ways agree to three decimals the column prints the one number.
-            if not pd.isna(c.mde_rise) and not pd.isna(c.mde_fall) and abs(c.mde_rise - c.mde_fall) < 0.001:
+            # When the two ways print the same to three decimals the column prints the one number.
+            if not pd.isna(c.mde_rise) and not pd.isna(c.mde_fall) and f"{c.mde_rise:.3f}" == f"{c.mde_fall:.3f}":
                 assert _close(r["mde"].split()[0], round(float(c.mde_rise), 3)), (event, c.config_hash, r["mde"])
                 assert float(r["mde"].split()[0]) > 0, (event, c.config_hash, r["mde"])
                 parts = []
