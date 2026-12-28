@@ -6,8 +6,12 @@ Up to 0.7.5 a count of one was printed before a plural: ``1 cells``, ``over 1 te
 
 Up to 0.7.5 the block under a verdict's line had an ``intervals`` line over tables that print no
 interval, a ``fragility`` line that did not say which word its outcomes would change to and called
-the runs A and B, and ``check`` named the estimators under its counts. ``block_since`` reads such a
-text with those lines as they are now.
+the runs A and B, and ``check`` named the estimators under its counts. Since then the ``fragility``
+line also says how many outcomes would leave no change for the worse, where the ones it names leave
+one. ``block_since`` reads such a text with those lines as they are now.
+
+A grouping that is refused under the default limit said "you accepted" it to a person who had typed
+none; ``group_limit_since`` reads a text of a comparison that was given no ``--max-group-mde``.
 """
 
 from __future__ import annotations
@@ -32,6 +36,8 @@ _ONE = re.compile(rf"(?<![\d.,])1 ({'|'.join(ONE)})\b")
 VERDICT_WORDS = frozenset({
     "worse", "safer", "trade", "no significant change", "too small to tell", "mixed", "higher", "lower",
 })
+_TURNED = re.compile(r'outcomes? would change the word to "([^"]+)"((?:, (?:as many|[\d,]+) would leave no change for the worse)?)')
+_ACCEPTED = re.compile(r", and you accepted ([\d.]+(?: points)?) \(--max-group-mde ")
 _RUNS = re.compile(r"(\d+) runs? of ([AB]) in ")
 _ESTIMATORS = re.compile(r"^\(aalen_johansen \+ (\w+).*, BH q<([\d.]+) over ([\d,]+ tests?), \w+\)$", re.M)
 
@@ -41,16 +47,24 @@ def one_of_each(text: str) -> str:
     return _ONE.sub(lambda found: f"1 {ONE[found[1]]}", text)
 
 
+def group_limit_since(before: str) -> str:
+    """``before``, of a comparison given no ``--max-group-mde``, with the default's limit said to be the default's."""
+    return _ACCEPTED.sub(r", and the most accepted by default is \1 (--max-group-mde ", before)
+
+
 def block_since(before: str, now: str, verb: str, *, full: bool = False) -> str:
     """``before``, the text ``verb`` printed, with the lines under the verdict's as they read now.
-    The word the fragility names is read from ``now``, the same comparison's text, and held to be a
-    verdict's word; that it is the right one is held where the flips are made in the data."""
+    The word the fragility names, and how many outcomes it says would leave no change for the worse, are
+    read from ``now``, the same comparison's text: the word is held to be a verdict's word, and the count
+    to stand only beside one that holds a change for the worse. That they are the right ones is held where
+    the flips are made in the data."""
     if not full:
         before = "".join(line for line in before.splitlines(keepends=True) if not line.startswith("  intervals  "))
-    said = re.findall(r'outcomes? would change the word to "([^"]+)"', now)
-    assert len(said) == before.count("would change the word") and VERDICT_WORDS.issuperset(said), said
-    for word in said:
-        before = before.replace("would change the word", f'would change the word to "{word}"')
+    said = _TURNED.findall(now)
+    assert len(said) == before.count("would change the word") and VERDICT_WORDS.issuperset(word for word, _ in said), said
+    for word, cleared in said:
+        assert not cleared or word in ("worse", "trade"), said
+        before = before.replace("would change the word", f'would change the word to "{word}"{cleared}')
     before = _RUNS.sub(lambda m: f"{m[1]} episode{'' if m[1] == '1' else 's'} of the {'before' if m[2] == 'A' else 'after'} run in ", before)
     if verb == "check":
         (method,) = re.findall(r"^  method  (.*)$", before, re.M)

@@ -246,6 +246,12 @@ def level(value: Any) -> str:
     return "none" if value is None else _look.level_label(float(value))
 
 
+#: What a comparison's ``rows_rule`` says of the interval beside each share.
+_SHARES_INTERVAL = re.compile(
+    r", with a \S+ Wilson interval per condition, not adjusted for the number of conditions"
+)
+
+
 def interval(value: Any, lo: Any, hi: Any) -> str:
     return f"{rate(value)} [{rate(lo)}, {rate(hi)}]"
 
@@ -1456,7 +1462,10 @@ class Screens:
                     )
             page.bottom = [BLANK]
             if doc.get("rows_rule"):
-                page.bottom.append(text_line(str(doc["rows_rule"]), "dim"))
+                rule = str(doc["rows_rule"])
+                # At 80 columns the shares stand without their intervals, so nothing is said of one.
+                rule = rule if wide else _SHARES_INTERVAL.sub("", rule)
+                page.bottom.append(text_line(rule, "dim"))
 
         page.layout = layout
 

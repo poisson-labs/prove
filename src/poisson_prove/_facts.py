@@ -426,11 +426,27 @@ def _without_limit(multi: MultiDiffResult) -> str:
     return "".join(parts)
 
 
+#: What the outcomes that clear the change for the worse would do.
+_NO_WORSE = "leave no change for the worse"
+
+
 def _fragility_text(multi: MultiDiffResult) -> str:
-    """How many stored outcomes would change the word, into which word, and which they are."""
+    """How many stored outcomes would change the word, into which word, and which they are. Where
+    the word holds a change for the worse and those outcomes leave one, also how many would leave
+    none, in the same words when that is as many."""
     if multi.fragility is None:
         return f"none: {multi.fragility_note}"
-    exact = "" if multi.fragility_exact else " (the search is not exhaustive: it may be fewer)"
+    cleared, missed = "", ""
+    clearing = multi._fragility.clearing  # noqa: SLF001
+    if clearing:
+        n = len(clearing)
+        many = "as many" if n == multi.fragility else _look.fmt_count(n)
+        cleared = f", {many} would {_NO_WORSE}"
+    elif clearing is not None:
+        missed = f", and it found no set that would {_NO_WORSE}"
+    exact = (
+        "" if multi.fragility_exact else f" (the search is not exhaustive: it may be fewer{missed})"
+    )
     configs = {
         str(r["config_hash"]): r["config"]
         for e in multi.events
@@ -455,7 +471,7 @@ def _fragility_text(multi: MultiDiffResult) -> str:
     word = multi._fragility.word  # noqa: SLF001
     turned = "" if word is None else f' to "{word}"'
     outcomes = _look.counted(multi.fragility, "outcome")
-    return f"{outcomes} would change the word{turned}{exact}{flips}"
+    return f"{outcomes} would change the word{turned}{cleared}{exact}{flips}"
 
 
 def markdown(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> tuple[str, ...]:

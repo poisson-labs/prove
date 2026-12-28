@@ -2068,7 +2068,8 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
     swatches: list[tuple[str, str]] = []
     if rep._mode == "rate":
         for k, ratio in enumerate((0.0, 0.25, 0.5, 0.75, 1.0)):
-            label = "0.0" if k == 0 else ("100.0" if k == 4 else "")
+            # The ends are named as the cells print their rates.
+            label = _fmt(ratio, "pp1") if k in (0, 4) else ""
             swatches.append((_rate_fill(ratio, theme), label))
     else:
         # Legend: data-driven, so a side with no cells on it draws no swatch.

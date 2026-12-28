@@ -9,7 +9,8 @@ nothing on it is fetched, and it does not change while it is open. Fourteen sect
 The answer in plain words. First the verdict word, the same one `diff` prints (`trade`, `worse`,
 `safer`, `no significant change`, `too small to tell`, or the kindless `higher`, `lower`,
 `mixed`), with the lines under it: the verdict rule, what the detection limits mean, how the
-intervals are computed, and how many outcomes would change the word. Then whether either run
+intervals are computed, and how many outcomes would change the word (and, where those would leave a
+change for the worse, how many would leave none). Then whether either run
 stopped early, whether two named outcomes are exact complements of each other, and per outcome how
 many conditions got worse, how many got safer and how many were not flagged (these count flags;
 where some of them do not count for the verdict, the line ends with how many are sure enough to); the conditions that
