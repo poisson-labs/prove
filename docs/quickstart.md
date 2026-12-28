@@ -62,6 +62,9 @@ you accept by default, the sweep would have refused before running anything and 
 replicates it needs, so the paired sweep below is never refused for its size. The run gets a name, `mock-agent`, the date and a letter, which every later
 command accepts in place of its id.
 
+To see what a larger or a smaller change would take, add `--ladder`
+([The ladder](commands/sweep.md#the-ladder---ladder)).
+
 The patched agent retries a failed tool call once. `--pair-with latest` gives its run the same
 seeds as the last one:
 

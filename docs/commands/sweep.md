@@ -36,7 +36,7 @@ usage: poisson-prove sweep [-h] [--target pkg.module:rollout] [--replicates N]
                            [--salt HEX | --pair-with RUN | --resume [RUN]]
                            [--name TEXT] [--note TEXT] [--episode-timeout S]
                            [--max-rollouts N] [--batch-size N]
-                           [--max-mde FRACTION] [--dry-run] [--try]
+                           [--max-mde FRACTION] [--dry-run] [--ladder] [--try]
                            [--config JSON] [--seed N] [--yes] [--json]
                            [--concurrency N] [--infra-retries N]
                            [--max-cost USD] [--est-seconds S]
@@ -86,6 +86,10 @@ options:
   --max-mde FRACTION    the largest minimum detectable effect you accept for
                         this design (default: 0.200)
   --dry-run             print the plan and stop; nothing is run or written
+  --ladder              print the plan with what it takes to catch the change
+                        you accept, one and a half times it and half of it:
+                        the replicates, the price and the command of each;
+                        nothing is run or written
   --try                 call the rollout once, for real, on this machine, on
                         the spec's first condition, and say how it ended;
                         nothing is stored (default: run the sweep)
@@ -198,6 +202,9 @@ examples:
   On this machine a spec with `[capture]` is not refused when the `agent` extra is not installed: the
   sweep runs without spans, and its plan, its dry run's plan and its `done` line say so and name
   the extra to install. Before 0.7.5 the dry run was refused, exit 1.
+- `--ladder` prints the plan, as `--dry-run` does, with what it takes to catch the change you
+  accept, one and a half times it and half of it: the replicates of each, its price and the command
+  to run it. Nothing is run. See [The ladder](#the-ladder---ladder).
 - `--try` calls the rollout once, for real, on this machine, on the spec's first condition, and
   says how the call ended. It stores nothing. See [The trial call](#the-trial-call---try).
 - `--config JSON` and `--seed N`, with `--try`, name the one case to call: the condition, as a
@@ -563,7 +570,8 @@ plan  582 rollouts of airline-triage-agent: 3 cells x 194 replicates on local, ~
 
 `usd_per_rollout = 0` declares that a rollout costs nothing, and the plan then reads `$0` and
 says it is declared. The spec `init --example` writes and the demo's declare it. A paired sweep
-is priced as the first one is.
+is priced as the first one is, and so is each row of [`--ladder`](#the-ladder---ladder), at its own
+number of rollouts.
 
 **`--max-cost` holds everything the plan priced**, on every backend. On this machine, with
 `[cost]` declared, an estimate above the cap is refused before anything runs. The first `next:`
@@ -592,6 +600,110 @@ cases:
 
 A cloud account's `stop_cost` and its ledger stay compute only: Prove cannot see your agent's
 spend as it happens.
+
+## The ladder, `--ladder`
+
+A plan answers for one size of change: the one you accept, 0.200 unless `--max-mde` says another.
+To see what a larger or a smaller change would take before you choose one, add `--ladder`. It
+prints the plan, as `--dry-run` does, with three sizes under its first line, and runs nothing:
+
+<!-- docs-check: run -->
+```console
+$ poisson-prove sweep --ladder
+plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on local, $0
+ladder  what it takes to catch each size of change in an outcome's rate; yours is 0.200 (the default)
+  change  replicates  one sweep           in all
+  0.300   89          801 rollouts, $0    2 sweeps, $0
+  0.200   194         1,746 rollouts, $0  2 sweeps, $0
+  0.100   758         6,822 rollouts, $0  2 sweeps, $0
+  pick 0.300  poisson-prove sweep --replicates 89 --max-mde 0.3
+  pick 0.200  poisson-prove sweep --replicates 194 --max-mde 0.2
+  pick 0.100  poisson-prove sweep --replicates 758 --max-mde 0.1
+  sweeps  a comparison is two: the pick line now, then your change; the first prints the second's command when it ends
+  catch  flagged at least 4 times in 5 when one condition's rate alone changes by that much; a smaller change can go unseen
+  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)
+…
+```
+
+A change of 0.200 is a condition whose failures go from 10% of its runs to 30%, or from 30% to 10%.
+The middle row is the size you accept, the first is one and a half times it and the last is half of
+it. Each row says:
+
+- `replicates`: the fewest runs of each condition that would catch a change of that size. It is the
+  number a design too small is told to use, from the same check. A small change is harder to tell
+  from chance, so it takes more runs: here half the size takes about four times as many.
+- `one sweep`: what one sweep of that many replicates runs, and its price, worked out as
+  [the plan's](#what-the-plan-prices) is.
+- `in all`: the price of the whole comparison, which is two sweeps, your agent as it is now and then
+  your change.
+
+To take a row, copy its `pick` line. It is the command you typed at that row's size, and it runs
+the first of the two sweeps, after the question any sweep asks. When it ends it prints the command
+of the second.
+
+With a price declared, the rows have it. `priced.toml`, from the section above, asks for 194
+replicates, and three conditions need only 161 to catch 0.200:
+
+<!-- docs-check: run -->
+```console
+$ poisson-prove sweep priced.toml --ladder
+plan  582 rollouts of airline-triage-agent: 3 cells x 194 replicates on local, ~$0.93 of your agent's own calls
+ladder  what it takes to catch each size of change in an outcome's rate; yours is 0.200 (the default)
+  change  replicates  one sweep               in all
+  0.300   74          222 rollouts, ~$0.36    2 sweeps, ~$0.71
+  0.200   161         483 rollouts, ~$0.77    2 sweeps, ~$1.55
+  0.100   625         1,875 rollouts, ~$3.00  2 sweeps, ~$6.00
+  pick 0.300  poisson-prove sweep priced.toml --replicates 74 --max-mde 0.3
+  pick 0.200  poisson-prove sweep priced.toml --replicates 161 --max-mde 0.2
+  pick 0.100  poisson-prove sweep priced.toml --replicates 625 --max-mde 0.1
+…
+```
+
+With no price declared a row reads `not priced`, and `in all` gives the rollouts of both sweeps.
+
+Under a cap (`--max-cost`, or the sweep file's) one more column, `over your cap`, marks each row
+that does not fit. `one sweep` is a row whose first sweep Prove would refuse, so it has no `pick`
+line. `both sweeps` is a row whose first sweep fits and whose two together do not: it keeps its
+`pick` line, because Prove holds each sweep to the cap as it starts and never the two together. On
+a cloud account, what the ledger already holds counts in both.
+
+A design too small for the change you accept is refused as it is without `--ladder`, exit 1. The
+ladder stands above the refusal, and its row for your size has the number the first `next:` line has:
+
+<!-- docs-check: run -->
+```console
+$ poisson-prove sweep --replicates 20 --ladder  # exits 1
+plan  180 rollouts of mock-agent: 9 cells x 20 replicates on local, $0
+ladder  what it takes to catch each size of change in an outcome's rate; yours is 0.200 (the default)
+  change  replicates  one sweep           in all
+  0.300   89          801 rollouts, $0    2 sweeps, $0
+  0.200   194         1,746 rollouts, $0  2 sweeps, $0
+  0.100   758         6,822 rollouts, $0  2 sweeps, $0
+  pick 0.300  poisson-prove sweep --replicates 89 --max-mde 0.3
+  pick 0.200  poisson-prove sweep --replicates 194 --max-mde 0.2
+  pick 0.100  poisson-prove sweep --replicates 758 --max-mde 0.1
+…
+error: underpowered design: a sweep paired with this one would flag a change of 0.661 at its worst base rate, 0.165, and the most accepted by default is 0.200
+  next: poisson-prove sweep --replicates 194 --dry-run
+  next: poisson-prove sweep --replicates 20 --dry-run --max-mde 0.662
+```
+
+A sweep whose estimate is over its cap is refused under its ladder in the same way. Any other
+refusal prints no ladder, and neither does a cap on Modal that has no estimate to hold.
+
+With `--pair-with`, a row is one sweep where the earlier run has enough replicates for that size,
+and two where it has too few. The `pick` line of a row of two sweeps your agent again as a new
+baseline, so it must be your agent as it was before the change. The `sweeps` line says which rows
+are which.
+
+The row for half your size is worked out up to 1,000 replicates. Past that it reads `over 1,000`,
+and a `beyond` line gives the option that asks for it. A size of 1 or more has no row, and neither
+has one that prints as 0.000 or the same as yours; a `left out` line names it.
+
+`--ladder` is refused, exit 2, with `--try`, `--resume` or `--max-rollouts`, since none of them
+runs a whole design. A sweep file whose `[modal]` or `[cloud]` table sets `max_rollouts` is refused
+too, exit 1, when the sweep runs there. With `--json` the plan's document has one more key,
+`ladder`: the rows as numbers, each with its command ([What stays the same](../stability.md)).
 
 ## The trial call, `--try`
 

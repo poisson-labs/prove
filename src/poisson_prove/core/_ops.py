@@ -34,6 +34,7 @@ from poisson_prove import (
     _cost,
     _facts,
     _fresh,
+    _ladder,
     _look,
     _reason,
     _session,
@@ -114,7 +115,9 @@ from poisson_prove.executor import (
 )
 from poisson_prove.executor import plan as _executor_plan
 from poisson_prove.executor_cloud import (
+    CloudCostGuard,
     CloudOptions,
+    _Ledger,
     estimate_cloud_cost,
     plan_object,
     preflight_cloud,
@@ -1442,6 +1445,13 @@ def drop_option(typed: Sequence[str], option: str) -> list[str]:
         elif not word.startswith(option + "="):
             words.append(word)
     return [*words, *typed[end:]]
+
+
+def drop_flags(typed: Sequence[str], *flags: str) -> list[str]:
+    """The words as typed without ``flags``, which take no value. A word after a bare ``--`` is a
+    file's name and stays."""
+    end = _look.options_end(typed)
+    return [*(word for word in typed[:end] if word not in flags), *typed[end:]]
 
 
 def set_option(typed: Sequence[str], option: str, value: str) -> list[str]:
@@ -3025,6 +3035,95 @@ def _can_hold_a_run(store: OpenedStore, typed: Sequence[str]) -> None:
         )
 
 
+def _whole_design(o: Mapping[str, Any], table: str, max_rollouts: int | None, spec: Any) -> None:
+    """Refuse ``--ladder`` where the sweep file's table stops the sweep part way through its design:
+    each row of a ladder is a whole one, and its command would run a part."""
+    if o.get("ladder") and max_rollouts is not None:
+        raise refusal(
+            f"[{table}] in {spec} sets max_rollouts, which runs part of a design; each row of "
+            "--ladder is a whole one"
+        )
+
+
+#: What the command of a ladder's row leaves out of the words typed, so that pasted it runs the
+#: sweep and asks before it spends: the asking for a plan, its form, and the skipped question.
+ASKED_OF_A_PLAN = ("--ladder", "--dry-run", "--json", "--yes")
+
+
+def _row_command(
+    typed: Sequence[str], before: str | None, own: str | None, size: float, count: int, sweeps: int
+) -> str:
+    """The first sweep of a ladder's row: the words as typed, at the row's own size and replicates.
+    A row of two sweeps starts with a new baseline, which is paired with nothing. It is the agent as
+    the earlier run called it, where that run recorded its target (``before``; ``own`` is the sweep
+    file's): the target, the name and the note that were typed are the change's. The size is written
+    to its last digit, since a rounded one is another design's."""
+    words, dropped, target = drop_flags(typed, *ASKED_OF_A_PLAN), ["--replicates", "--max-mde"], []
+    if sweeps == 2:
+        dropped.append("--pair-with")
+        if before is not None:
+            dropped += ["--target", "--name", "--note"]
+            target = [] if before == own else ["--target", before]
+    for option in dropped:
+        words = drop_option(words, option)
+    row = [*target, "--replicates", str(count), "--max-mde", repr(size)]
+    return join([COMMAND, *_look.with_options(words, *row)])
+
+
+def _ladder_of(
+    p: Any,
+    o: Mapping[str, Any],
+    *,
+    st: Store,
+    idx: Index,
+    pair_with: str | None,
+    local_cap: float | None,
+    modal: tuple[Any, Any] | None,
+    cloud: CloudOptions | None,
+    needed: int | None = None,
+) -> _ladder.Ladder | None:
+    """Under ``--ladder``, the ladder of the plan ``p``; ``needed`` is the count its refusal found.
+    None where no row's command would run or no row could be worked out: a cap on Modal with no
+    estimate refuses every sweep, and an accepted change the gate does not take has no design that
+    passes it, so the search for one would not end."""
+    if not o.get("ladder"):
+        return None
+    if p.max_mde_accepted is not None and not 0.0 < p.max_mde_accepted <= 1.0:
+        return None
+
+    def compute(rollouts: int) -> float | None:
+        # A backend's estimate reads how many rollouts a plan has left, and nothing else of them.
+        if modal is not None:
+            grown = dataclasses.replace(p, pairs=p.pairs[:1] * rollouts)
+            return _modal.estimate_cost(grown, modal[1], modal[0].image)
+        if cloud is not None:
+            grown = dataclasses.replace(p, pairs=p.pairs[:1] * rollouts)
+            return estimate_cloud_cost(grown, cloud)
+        return 0.0  # this machine adds nothing
+
+    cap = None if local_cap is None else _ladder.Cap(local_cap)
+    if modal is not None and modal[1].max_cost is not None:
+        if compute(len(p.pairs)) is None:
+            return None
+        cap = _ladder.Cap(modal[1].max_cost)
+    elif cloud is not None:
+        cap = _ladder.Cap(cloud.max_cost, spent=_Ledger(cloud.ledger).total())
+    typed = list(o.get("typed") or ["sweep"])
+    before = None if pair_with is None else _recorded_target(st.manifest(pair_with))
+    earlier = None
+    if pair_with is not None:
+        kept = before is None and bool(_look.typed_option(typed, "--target"))
+        earlier = _ladder.Earlier(idx.name_of(pair_with), keeps_typed_target=kept)
+    return _ladder.build(
+        p,
+        needed=needed,
+        compute=compute,
+        command=functools.partial(_row_command, typed, before, p.spec.target),
+        cap=cap,
+        earlier=earlier,
+    )
+
+
 def _over_the_cap(message: str, nexts: Sequence[str] = (), **kw: Any) -> Refusal:
     """A refusal about the money: the estimate is over the cap, or a cap has no estimate to
     hold. It carries the plan it refuses."""
@@ -3305,6 +3404,7 @@ def _planned(
             _where_checks.check_modal()
         with _reason.about("spec"):
             modal = _modal_config(o, Path(spec_path or DEFAULT_SPEC), target)
+            _whole_design(o, "modal", modal[1].max_rollouts, shown_spec)
         with _reason.about("target"):
             origin = _find_modal_target(target, folder=folder, typed=typed)
     else:
@@ -3315,6 +3415,7 @@ def _planned(
     if backend == "cloud":
         with _reason.about("spec"):
             cloud_options = _cloud_config(o, Path(spec_path or DEFAULT_SPEC))
+            _whole_design(o, "cloud", cloud_options.max_rollouts, shown_spec)
         with _reason.about("setup"):
             ready = _where_checks.check_cloud(cloud_options)
         _notes.extend(ready.notes)
@@ -3348,6 +3449,17 @@ def _planned(
     p = dataclasses.replace(
         p, name=name, note=note, produced_by=_produced_by(spec_path, target, backend, origin)
     )
+    laddered = functools.partial(
+        _ladder_of,
+        p,
+        o,
+        st=st,
+        idx=idx,
+        pair_with=pair_with,
+        local_cap=local_cap,
+        modal=modal,
+        cloud=cloud_options,
+    )
     # What the plan prices: the backend's compute, and the agent's own calls as [cost] declares
     # them. ``as_is`` is the agent's part of the Cost: line, which is printed as it was worded
     # (the declared rate as the spec writes it), where the rest of the block is respelled.
@@ -3372,11 +3484,14 @@ def _planned(
             kept = getattr(exc, "plan", None)
             shown_plan = None
             if isinstance(kept, str):
+                # Over the cap is a refusal about the price, which another size may not have.
+                ladder = laddered() if isinstance(exc, CloudCostGuard) else None
                 shown_plan = Plan(
                     verdict="plan",
                     sentence=_plan_sentence(p, kept, as_is),
-                    payload={},
+                    payload={} if ladder is None else {"ladder": ladder.document},
                     lines=tuple(_reprinted(line, as_is) for line in kept.splitlines()),
+                    ladder=ladder,
                 )
             # The cloud's plan says itself what each of its refusals is about.
             raise _reason.tagged(
@@ -3428,6 +3543,7 @@ def _planned(
         if not named:
             check_power(p, max_mde=p.max_mde_accepted)
     except UnderpoweredDesign as exc:
+        ladder = laddered(needed=exc.replicates_needed)
         nexts = []
         message = str(exc)
         if exc.earlier_run is not None:
@@ -3491,7 +3607,11 @@ def _planned(
         }
         if paired is not None:
             document["design_paired"] = paired.record()
+        if ladder is not None:
+            document["ladder"] = ladder.document
+        shown = dataclasses.replace(shown, ladder=ladder)
         raise refusal(message, nexts, plan=shown, document=document) from exc
+    ladder = laddered()
     design = _plan_design(p)
     paired = _plan_paired(p)
     design_line = None
@@ -3536,6 +3656,9 @@ def _planned(
     payload["design_mde"] = design.record()
     if paired is not None:
         payload["design_paired"] = paired.record()
+    if ladder is not None:
+        payload["ladder"] = ladder.document
+        shown = dataclasses.replace(shown, ladder=ladder)
     if checked:
         _notes.extend(_setup_notes(spec))
     if local_cap is not None and _cost.over(agent, local_cap):
@@ -3572,6 +3695,7 @@ def _planned(
         lines=lines,
         design_line=design_line,
         paired_line=paired_line,
+        ladder=ladder,
         inner=p,
         store=store,
         target=target,
