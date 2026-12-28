@@ -327,9 +327,9 @@ def ways_that_count(states: Sequence[State]) -> frozenset[int]:
     return frozenset(counted)
 
 
-def fewest_flips(a: Mapping[str, Sequence[str]], b: Mapping[str, Sequence[str]], method: str) -> int | None:
+def fewest_flips(a: Mapping[str, Sequence[str]], b: Mapping[str, Sequence[str]], method: str, *, clear: bool = False) -> int | None:
     """The fewest flips over every combination of reachable tables, one per condition, that change which
-    directions count. For designs whose word names a direction."""
+    directions count, or with ``clear`` after which no rise does. For designs whose word names a direction."""
     reach = fisher_reach if method == "fisher_bh" else paired_reach
     per_row = [sorted((flips, state) for state, flips in reach(a[name], b[name]).items()) for name in a]
     now = ways_that_count([row[0][1] for row in per_row])
@@ -339,7 +339,7 @@ def fewest_flips(a: Mapping[str, Sequence[str]], b: Mapping[str, Sequence[str]],
     def go(k: int, spent: int, states: list[State]) -> None:
         nonlocal best
         if k == len(per_row):
-            if ways_that_count(states) != now:
+            if (1 not in ways_that_count(states)) if clear else (ways_that_count(states) != now):
                 best = spent
             return
         for flips, state in per_row[k]:
@@ -379,7 +379,7 @@ def failing(k: int, n: int) -> list[str]:
 
 def test_turning_a_counted_condition_round_is_tried_and_can_be_the_fewest() -> None:
     """Two paired conditions that both got worse: 30 of 40 pairs failed only after, and 7 of 20. To
-    take both out of the count needs 18 flips. Turning the second round needs 13, its 7 failures after
+    take both out of the count needs 17 flips. Turning the second round needs 13, its 7 failures after
     made to end otherwise and 6 pairs made to fail before, and the word is trade. Found here over
     every table the two can reach."""
     a, b = {"x": failing(0, 40), "y": failing(0, 20)}, {"x": failing(30, 40), "y": failing(7, 20)}
@@ -389,6 +389,7 @@ def test_turning_a_counted_condition_round_is_tried_and_can_be_the_fewest() -> N
     assert result.fragility_exact is True
     assert {f["config_hash"] for f in result.fragility_flips} == {"y"}
     assert assert_the_flips_change_the_word(a, b, result) == "trade"
+    assert len(result._fragility.clearing or ()) == 17 == fewest_flips(a, b, "mcnemar_bh", clear=True)  # noqa: SLF001
 
 
 def test_a_pair_can_be_turned_round_where_every_pair_differs() -> None:
@@ -467,9 +468,11 @@ def test_of_two_sets_as_small_the_one_named_moves_one_condition_to_count(rose_to
 def test_on_small_designs_the_fragility_is_the_fewest_flips_there_are(method: str) -> None:
     """One to three conditions of 5 to 14 episodes a side, moved hard either way or not at all: where
     the word names a direction, the fragility is the exhaustive count, it says it is exact, and the
-    flips it names change the word."""
+    flips it names change the word. Where those leave a change for the worse, so is the count of the ones
+    that leave none."""
     rng = np.random.default_rng(20)
     words: Counter[str] = Counter()
+    cleared = 0
     for trial in range(160):
         a, b = {}, {}
         for i in range(int(rng.integers(1, 4))):
@@ -487,6 +490,13 @@ def test_on_small_designs_the_fragility_is_the_fewest_flips_there_are(method: st
         assert result.fragility == fewest_flips(a, b, method), (a, b)
         if result.fragility is not None:
             assert_the_flips_change_the_word(a, b, result, kinds=kinds)
+        flips = result._fragility.clearing  # noqa: SLF001
+        if flips is not None:
+            assert len(flips) == fewest_flips(a, b, method, clear=True), (a, b)
+            left = compare(flipped(a, flips, "a"), flipped(b, flips, "b"), method, kinds=kinds).comparison_verdict()
+            assert left not in ("worse", "trade"), (a, b, left)
+            cleared += 1
+    assert cleared >= 5, cleared
     assert len(words) == 6 and sum(words.values()) >= 60, words
 
 

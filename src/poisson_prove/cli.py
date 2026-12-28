@@ -2551,7 +2551,7 @@ def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
         raise _Usage(
             "stdin is not a terminal, so the question before the call cannot be asked; --yes "
             "makes the call without it",
-            [f"{_look.command(_COMMAND, *planned.options['typed_named'])} --yes"],
+            [_with_option(planned.options["typed_named"], "--yes")],
         )
     if not ns.yes:
         io.err_write("Call it? [y/N] ")
@@ -2635,7 +2635,7 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
     if not ns.yes and not io.inp.isatty():
         raise _Refusal(
             "stdin is not a terminal, so the question after the plan cannot be asked",
-            [f"{_look.command(_COMMAND, *planned.options['typed_named'])} --yes"],
+            [_with_option(planned.options["typed_named"], "--yes")],
         )
     if not ns.yes:
         io.err_write("Proceed? [y/N] ")
@@ -2953,7 +2953,7 @@ def _cmd_diff(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
         # Refused before any run is read or anything saved: the text of diff has no list.
         raise _Usage(
             "--conversations needs --json: the conversations are listed only in the JSON document",
-            [_look.command(_COMMAND, *state.argv, "--json")],
+            [_with_option(state.argv, "--json")],
         )
     a, b = _two_runs("diff", ns.runs)
     result = core.compare(
@@ -3011,11 +3011,7 @@ def _prepare_out_dir(
         if any(out_dir.iterdir()) and not ns.force:
             raise _Refusal(
                 f"--out {out_dir} exists and is not empty",
-                [
-                    _look.command(
-                        _COMMAND, *(named if named is not None else _ns_argv(ns)), "--force"
-                    )
-                ],
+                [_with_option(named if named is not None else _ns_argv(ns), "--force")],
             )
     return out_dir
 
@@ -3596,7 +3592,7 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
     hidden = [(error, k) for error, k in result.errors if error not in listed]
     more = len(result.rows) - len(rows)
     if more:
-        every = _look.command(_COMMAND, *_with_limit(state.argv, len(result.rows)))
+        every = _with_option(state.argv, "--limit", str(len(result.rows)))
         io.code(f"{_look.counted(more, 'more episode')}; to print them all: {every}")
         io.line()
     elif hidden:
@@ -3616,10 +3612,9 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
     return 0
 
 
-def _with_limit(argv: Sequence[str], limit: int) -> list[str]:
-    """The command as typed with ``--limit``, before a ``--`` that ends the options."""
-    end = argv.index("--") if "--" in argv else len(argv)
-    return [*argv[:end], "--limit", str(limit), *argv[end:]]
+def _with_option(argv: Sequence[str], *option: str) -> str:
+    """The command as typed with one option more, before a ``--`` that ends the options."""
+    return _look.command(_COMMAND, *_look.with_options(argv, *option))
 
 
 def _python_string(text: str) -> str:

@@ -39,13 +39,16 @@ Within a row the cheapest move is exhaustive for Fisher's test and the paired te
 are functions of counts; under the log-rank test it is a greedy path of at most ``_CAP`` flips,
 each step the one flip that moves the statistic most. The result is exact when the test is not
 log-rank and one event is compared: with two or more, a run moving between two compared events
-would move two rows at once, which no one-row search can see. A search that is not exact and finds
+would move two rows at once, which no one-row search can see. Where the word holds a change for the
+worse and still does after the fewest flips (``worse`` to ``trade``), the second way is searched
+again for the fewest flips that leave no change for the worse. A search that is not exact and finds
 nothing says that, and not that no set of flips exists, unless no row could be flagged at any
 outcomes.
 """
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache, partial
@@ -60,6 +63,8 @@ HIGHER, LOWER, UNCHANGED = "higher", "lower", "unchanged"
 NO_SIGNIFICANT_CHANGE = "no significant change"
 TOO_SMALL_TO_TELL = "too small to tell"
 NOTHING_MOVED = (NO_SIGNIFICANT_CHANGE, TOO_SMALL_TO_TELL)
+#: The words that say a row counts for the worse.
+HOLD_WORSE = ("worse", "trade")
 #: Why a comparison has no fragility.
 NO_FLIPS = "no set of flips changes the word"
 #: What a search that is not exhaustive says when it finds none.
@@ -873,6 +878,10 @@ class Fragility:
     exact: bool = True
     #: The word the flips turn the comparison's into.
     word: str | None = None
+    #: The fewest flips after which no row counts for the worse, one such set, where the
+    #: comparison's word and ``word`` both say one does: empty when the search found none, None
+    #: where the question does not arise.
+    clearing: tuple[Mapping[str, Any], ...] | None = None
 
 
 #: A set of flips: each row it moves, by its index in the pass, as the search moved it, and how.
@@ -888,6 +897,8 @@ class _Search:
         self.best: tuple[int, Plan] | None = None
         #: The word the best set gives.
         self.word: str | None = None
+        #: Whether a word is one the search looks for.
+        self.wanted: Callable[[str], bool] = lambda word: word != self.before.word
         #: How many flips in one row this pass looks at.
         self.bound = _OUT_OF_REACH - 1
         self._costs: dict[tuple[str | None, int], NDArray[np.int64]] = {}
@@ -946,9 +957,14 @@ class _Search:
         for index, row, move in plan:
             moved[index] = row.after(move)
         decided = decide([row.facts for row in moved], self.q, self.threshold, word_only=True)
-        if decided.word != self.before.word:
+        if self.wanted(decided.word):
             self.best = (cost, plan)
             self.word = decided.word
+
+    def flips(self) -> tuple[Mapping[str, Any], ...]:
+        """The best set's flips, none when there is no set."""
+        plan = [] if self.best is None else self.best[1]
+        return tuple(flip for _, row, move in plan for flip in row.flips(move))
 
 
 def fragility(rows: Sequence[Row], *, q: float, threshold: float, events: int) -> Fragility:
@@ -968,7 +984,8 @@ def fragility(rows: Sequence[Row], *, q: float, threshold: float, events: int) -
     ]
     # A set of so many flips never needs more in one row, so a log-rank row's path is walked no
     # further than the fewest flips could take it.
-    for bound in (8, 64, _CAP) if greedy else (search.bound,):
+    bounds = (8, 64, _CAP) if greedy else (search.bound,)
+    for bound in bounds:
         search.bound = min(bound, search.cap)
         _add_by_one_row(search, absent, kinds_known)
         for way in absent:
@@ -984,8 +1001,25 @@ def fragility(rows: Sequence[Row], *, q: float, threshold: float, events: int) -
         # all make a row count or give it a limit, whatever the search covered.
         proven = exact or all(row.facts.limits.p_min >= search.levels[0] for row in rows)
         return Fragility(None, (), NO_FLIPS if proven else NONE_FOUND, exact)
-    flips = [flip for _, row, move in search.best[1] for flip in row.flips(move)]
-    return Fragility(len(flips), tuple(flips), None, exact, search.word)
+    flips = search.flips()
+    clearing = None
+    if search.before.word in HOLD_WORSE and search.word in HOLD_WORSE:
+        clearing = _clear_the_worse(search, bounds)
+    return Fragility(len(flips), flips, None, exact, search.word, clearing)
+
+
+def _clear_the_worse(search: _Search, bounds: Sequence[int]) -> tuple[Mapping[str, Any], ...]:
+    """The fewest flips after which no row counts for the worse, none when the search found no such
+    set. What ``search`` worked out about each row is read again, not worked out again."""
+    clearing = copy.copy(search)
+    clearing.best = None
+    clearing.wanted = lambda word: word not in HOLD_WORSE
+    for bound in bounds:
+        clearing.bound = min(bound, clearing.cap)
+        _remove_a_direction(clearing, "worse", True)
+        if clearing.best is not None and clearing.best[0] <= bound:
+            break
+    return clearing.flips()
 
 
 def _present(search: _Search, kinds_known: bool) -> set[str]:

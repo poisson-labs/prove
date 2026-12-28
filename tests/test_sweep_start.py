@@ -512,6 +512,16 @@ def said_since(lines: list[str], typed: bool) -> list[str]:
     ]
 
 
+def baseline_since(lines: list[str]) -> list[str]:
+    """0.7.5's lines, with the new baseline a paired sweep is refused for as it reads since: it sweeps
+    the agent the earlier run called, so the target typed for the change is not in it."""
+    changed = f" --target {printed.PAIRED[printed.PAIRED.index('--target') + 1]}"
+    return [
+        line.replace(changed, "") if "poisson-prove sweep" in line and "--pair-with" not in line else line
+        for line in lines
+    ]
+
+
 def test_the_kept_outputs_are_of_every_command() -> None:
     assert list(PRINTED) == list(printed.COMMANDS)
 
@@ -521,13 +531,18 @@ def test_a_command_prints_what_0_7_5_printed(world: Path, name: str) -> None:
     """The exit code, stdout and stderr, but for a run's own id, salt, day and place. The floats of a
     document are held to one part in 1e9, since a p's last digit is the machine's. A command that
     typed no ``--max-mde`` is told since that 0.200 is the default and not what the person accepts,
-    and ``diff``'s and ``check``'s lines under the verdict's read as ``block_since`` says."""
+    the new baseline of a sweep refused for its earlier run reads as ``baseline_since`` says, and
+    ``diff``'s and ``check``'s lines under the verdict's as ``block_since`` says."""
     folder, words = printed.COMMANDS[name]
     ran, kept = printed.run(world / folder, words), PRINTED[name]
     typed = "--max-mde" in words
     assert ran.code == kept["exit"], ran.stderr
-    assert printed.shown(ran.stderr) == said_since(kept["stderr"], typed)
-    now, then = printed.shown(ran.stdout), said_since(kept["stdout"], typed)
+    said, wrote = said_since(kept["stdout"], typed), said_since(kept["stderr"], typed)
+    if name.startswith("refused-for-the-earlier-run"):
+        assert baseline_since(said + wrote) != said + wrote
+        said, wrote = baseline_since(said), baseline_since(wrote)
+    assert printed.shown(ran.stderr) == wrote
+    now, then = printed.shown(ran.stdout), said
     if "--json" in words:
         (now, now_floats), (then, then_floats) = floats_apart(now), floats_apart(then)
         assert now == then

@@ -451,16 +451,37 @@ def command(*words: str) -> str:
     return " ".join(word(w) for w in words)
 
 
+def options_end(argv: Sequence[str]) -> int:
+    """Where the options of a command as typed end: at a bare ``--``, after which every word is an
+    argument, else after its last word."""
+    return list(argv).index("--") if "--" in argv else len(argv)
+
+
+def with_options(argv: Sequence[str], *more: str) -> list[str]:
+    """The command as typed with ``more`` options after the ones it has: at its end, or before the
+    bare ``--`` that ends them."""
+    end = options_end(argv)
+    return [*argv[:end], *more, *argv[end:]]
+
+
+def typed_option(argv: Sequence[str], option: str) -> list[str]:
+    """``[option, VALUE]`` as the command was typed with it, however it was written, else nothing.
+    An option typed twice has its last value, as the command read it."""
+    typed: list[str] = []
+    end = options_end(argv)
+    for i, token in enumerate(argv[:end]):
+        if token == option and i + 1 < end:
+            typed = [option, argv[i + 1]]
+        elif token.startswith(option + "="):
+            typed = [option, token.split("=", 1)[1]]
+    return typed
+
+
 def typed_store(argv: Sequence[str]) -> list[str]:
     """``["--store", PATH]`` when the command was typed with it, else nothing: a ``next:`` line
     acts on the store that was typed, and names none when none was (the tool's options are
     accepted after the verb)."""
-    for i, token in enumerate(argv):
-        if token == "--store" and i + 1 < len(argv):
-            return ["--store", argv[i + 1]]
-        if token.startswith("--store="):
-            return ["--store", token.split("=", 1)[1]]
-    return []
+    return typed_option(argv, "--store")
 
 
 def dashboard_note(why: str, store: Sequence[str] = ()) -> str:

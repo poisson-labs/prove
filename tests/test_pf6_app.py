@@ -913,6 +913,27 @@ def test_pf6_the_conditions_screen_names_the_flags_rule_beside_them(stats_world:
     assert any(all(says(line, w) for w in words) for line in joined_lines(rows)), (words, rows[:800])
 
 
+@pytest.mark.parametrize("size", [(120, 40), (80, 24)], ids=["wide", "narrow"])
+def test_pf6_the_conditions_screen_speaks_of_an_interval_only_where_its_table_has_one(
+    size: tuple[int, int], stats_world: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    """At 120 columns each share before stands with its interval, and the line under the table says how it is
+    computed; at 80 it stands alone, and the line says the same of everything else."""
+
+    async def conditions(s: Session) -> str:
+        await s.press("t")
+        await s.wait_title("conditions")
+        return await s.read_through()
+
+    _, out = _compare_in_app(_copy(stats_world, tmp_path, "standard"), size=size, then=conditions)
+    (heads,) = {line for line in out["then"].splitlines() if _has_in_order(line, ("condition", "event", "before", "after"))}
+    rule = re.search(r"before and after: each run's share of matched pairs ending in the event(.*?); change: after minus before; p is ", squash(out["then"]))
+    assert rule is not None, out["then"]
+    wide = size == (120, 40)
+    assert ("[95%]" in heads) == wide, heads
+    assert rule[1] == (", with a 95% Wilson interval per condition, not adjusted for the number of conditions" if wide else ""), rule[0]
+
+
 @pytest.mark.parametrize(("name", "said"), [("argon", True), ("standard", False)])
 @pytest.mark.parametrize("size", [(120, 40), (80, 24)], ids=["wide", "narrow"])
 def test_pf6_the_verdict_screen_calls_its_counts_flags_where_some_do_not_count(

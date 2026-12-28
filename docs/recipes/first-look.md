@@ -56,7 +56,8 @@ row, so over twice as many tests as there are rows), while each condition's flag
 held to the false discovery rate (Benjamini-Hochberg); a `flagged only` line counts the
 conditions that are flagged and not counted. `limits` says what the detection limits mean, and
 names the rows that have none. `fragility` says how many episodes would have to have ended
-differently for the word to change, and which word it would become.
+differently for the word to change, and which word it would become; where that word still holds a
+change for the worse, also how many it would take to leave none.
 
 **The events.** `inferred` says which outcomes were compared: none was named, so the failures the
 spec's `[declare]` table names, `timeout` and `violated`. It also names what was left out,
