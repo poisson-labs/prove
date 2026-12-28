@@ -18,6 +18,7 @@ and of 1,000 pairs) are also ``calibration``.
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import math
 from collections.abc import Iterator, Sequence
@@ -25,6 +26,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from hypothesis import example as worked
 from hypothesis import given
 from hypothesis import strategies as st
 from scipy import stats as scipy_stats
@@ -816,6 +818,111 @@ def test_with_no_gate_level_the_naming_limits_are_the_paired_limits_field_for_fi
     assert (falls.fall.value, falls.rise.value, falls.rise.note) == (rises.rise.value, None, _limits.NO_ROOM)
 
 
+def test_a_change_the_row_can_flag_and_the_gate_cannot_is_none_detectable() -> None:
+    """Four gate rows and two candidate rows: the gate tests a row at ``q / 4`` and the candidates'
+    family at ``q / 2``. Seven pairs give no p below 0.0156, which lies between the two. The row's
+    own test can flag a rise there and has a limit; the gate's never can, so no rise is named, and
+    the row says ``none detectable``. ``cannot be flagged`` is said only of the row's own test."""
+    assert Q / 4 < _limits.paired_p_min(7) < Q / 2
+    found = _limits.naming_limits(0, 7, Q / 2, Q / 4, POWER)
+    assert (found.rise.value, found.rise.note) == (None, _limits.NONE_DETECTABLE)
+    turned = _limits.naming_limits(0, 7, Q / 4, Q / 2, POWER)
+    assert (turned.rise.value, turned.rise.note) == (None, _limits.CANNOT_BE_FLAGGED)
+    gate_rows = [row(21, 0, pairs=24, at=0)] + [row(0, 0, pairs=7, at=at) for at in (1, 2, 3)]
+    several = [Candidate(key=key, n_rows=1, rows=[row(0, 0, pairs=7, at=at)]) for key, at in (("a", 1), ("b", 2))]
+    decision = judged(gate_rows, several)
+    assert (decision.gate["moved"], decision.M_g, decision.M) == (True, 4, 2)
+    for entry in decision.candidates:
+        (shown,) = entry["rows"]
+        assert shown["mde_rise"] == _limits.paired_limits(0, 7, Q / 2, POWER).rise.value is not None
+        assert (shown["naming_rise"], shown["naming_rise_note"]) == (None, _limits.NONE_DETECTABLE)
+
+
+# ---------- a candidate's row whose naming pairs lost what the change would act on ----------
+
+
+def lost(pairs: int, events: int, *, others: bool = False, at: int = 0) -> Counts:
+    """A candidate's row, nothing moved, whose naming pairs hold none of the replicates that had the
+    event in all-before (or, with ``others``, none of those that did not)."""
+    left = events if others else pairs - events
+    return dataclasses.replace(
+        row(0, 0, pairs=pairs, before=events, at=at), naming_pairs=left, naming_events_before=left if others else 0,
+    )
+
+
+def beside_a_moved_gate(quiet: Sequence[Counts]) -> dict[str, Any]:
+    """The entry of a candidate with these rows, beside another with as many, where the gate moved."""
+    pairs = quiet[0].pairs
+    gate_rows = [row(pairs if at == 0 else 0, 0, pairs=pairs, at=at) for at in range(len(quiet))]
+    several = [Candidate(key="quiet", n_rows=len(quiet), rows=list(quiet)), Candidate(key="other", n_rows=len(quiet), rows=list(quiet))]
+    decision = judged(gate_rows, several)
+    assert decision.gate["moved"] is True
+    entry: dict[str, Any] = decision.candidates[0]
+    return entry
+
+
+@pytest.mark.parametrize("others", [False, True], ids=["the event's replicates lost", "the others lost"])
+@pytest.mark.parametrize(("pairs", "events", "family"), [(115, 65, 2), (122, 62, 2), (133, 76, 4), (140, 75, 4)])
+def test_a_row_could_not_tell_where_its_own_limit_is_above_the_accepted_change(pairs: int, events: int, family: int, others: bool) -> None:
+    """The row's own test catches 0.20 one way and not the other: at 115 pairs and 65 events a rise
+    of 0.1993 and a fall of 0.2100. The replicates that had the event are missing from the arm with
+    every change, so the naming pairs have no room for a fall. The row could not tell a change of
+    0.20 for all that: it was asked both ways, and its candidate reads ``too small to tell``."""
+    count = pairs - events if others else events
+    entry = beside_a_moved_gate([lost(pairs, count, others=others, at=at) for at in range(family // 2)])
+    own = _limits.paired_limits(count, pairs, Q / family, POWER)
+    assert own.could_tell(0.2) == (False, None)
+    assert (entry["word"], entry["verdict_limit"]) == ("too small to tell", None)
+    for shown in entry["rows"]:
+        assert (shown["mde_rise"], shown["mde_fall"]) == (own.rise.value, own.fall.value)
+        assert (shown["asked_rise"], shown["asked_fall"], shown["could_tell"]) == (True, True, False)
+
+
+@pytest.mark.parametrize(("pairs", "events", "limit"), [(167, 83, 0.1719), (200, 60, 0.1538)])
+def test_a_row_whose_own_test_catches_the_accepted_change_both_ways_reads_as_it_did(pairs: int, events: int, limit: float) -> None:
+    """The naming pairs have no room for a fall here too, and the row's own test catches a fall of
+    0.20. Nothing is hidden: the row still says ``no room``, was asked the rise, and could tell."""
+    entry = beside_a_moved_gate([lost(pairs, events)])
+    assert entry["word"] == "no significant change" and entry["verdict_limit"] == pytest.approx(limit, abs=1e-9)
+    (shown,) = entry["rows"]
+    assert shown["mde_fall"] <= 0.2
+    assert (shown["naming_fall"], shown["naming_fall_note"]) == (None, _limits.NO_ROOM)
+    assert (shown["asked_rise"], shown["asked_fall"], shown["could_tell"]) == (True, False, True)
+
+
+@worked(case=(24, 6, 18, 0), accepted_change=0.2)
+@worked(case=(115, 65, 50, 0), accepted_change=0.2)
+@given(
+    case=st.integers(5, 60).flatmap(
+        lambda pairs: st.integers(0, pairs).flatmap(
+            lambda events: st.tuples(
+                st.just(pairs), st.just(events), st.sampled_from(sorted({0, (pairs - events) // 2, pairs - events})),
+                st.sampled_from(sorted({0, events // 2, events})),
+            )
+        )
+    ),
+    accepted_change=st.sampled_from((0.1, 0.2, 0.4, 0.6)),
+)
+def test_a_candidates_row_never_hides_what_its_own_test_could_not_catch(case: tuple[int, int, int, int], accepted_change: float) -> None:
+    """Whichever replicates the arm with every change lost. ``case`` is the pairs, all-before's events
+    over them, and how many of the others and of the events are left in the naming pairs. A way the
+    row's own test has no limit is shown with that test's note, and a row whose own limits say it
+    could not tell the accepted change says so."""
+    pairs, events, others_left, events_left = case
+    one = dataclasses.replace(
+        row(0, 0, pairs=pairs, before=events), naming_pairs=others_left + events_left, naming_events_before=events_left,
+    )
+    own = _limits.paired_limits(events, pairs, Q / 2, POWER)
+    gate_rows = [row(24, 0, pairs=24)]
+    several = [Candidate(key=key, n_rows=1, rows=[one]) for key in ("a", "b")]
+    (shown,) = judged(gate_rows, several, accepted_change=accepted_change).candidates[0]["rows"]
+    for way, limit in (("rise", own.rise), ("fall", own.fall)):
+        if limit.value is None:
+            assert (shown[f"naming_{way}"], shown[f"naming_{way}_note"]) == (None, limit.note), way
+    if not own.could_tell(accepted_change)[0]:
+        assert shown["could_tell"] is False
+
+
 @pytest.mark.parametrize(("events", "pairs"), [(0, 24), (12, 24), (0, 72), (36, 72), (7, 72), (0, 167), (67, 167)])
 def test_a_limit_does_not_fall_as_the_family_grows(events: int, pairs: int) -> None:
     """For fixed pairs and share the row's limit does not fall as the family grows over 1, 2, 3,
@@ -976,6 +1083,84 @@ def test_the_size_check_reads_every_share_with_room_and_a_tie_goes_to_the_lower_
     assert list(parameters) == ["pairs", "rows_per_candidate", "candidates", "accepted_change", "level", "power", "by", "ceiling"]
     assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for name, p in parameters.items() if name != "pairs")
     assert [name for name, p in parameters.items() if p.default is not inspect.Parameter.empty] == ["ceiling"]
+
+
+def test_a_size_of_nothing_is_refused_by_the_limits_and_the_size_check() -> None:
+    """No pairs to plan, or an arm of nobody, has no share to work a limit from."""
+    for pairs in (0, -1):
+        with pytest.raises(ValueError, match="pairs"):
+            _sized(pairs, 2, 2, 0.2, "naming")
+    for n_a, n_b in ((0, 5), (5, 0), (0, 0)):
+        with pytest.raises(ValueError, match="size"):
+            _limits.fisher_limits(0, n_a, n_b, Q, POWER)
+
+
+# ---------- numbers that cannot be ----------
+
+
+@pytest.mark.parametrize("intervals", [True, False], ids=["with intervals", "without"])
+@pytest.mark.parametrize(
+    ("setting", "bad"),
+    [(name, bad) for name in ("q", "power") for bad in (math.nan, 0.0, 1.0, -0.05, 1.5)]
+    + [("accepted_change", bad) for bad in (math.nan, 0.0, -0.2, 1.5)],
+)
+def test_a_setting_outside_its_range_is_refused(setting: str, bad: float, intervals: bool) -> None:
+    """The level and the power lie between 0 and 1, and the accepted change is above 0 and at most 1.
+    An accepted change that is not a number was read as one every row could tell, so the word was
+    ``no significant change`` where no size had been asked."""
+    with pytest.raises(ValueError, match=setting):
+        judged([row(5, 4, pairs=120, before=60)], intervals=intervals, **{setting: bad})
+    assert judged([row(5, 4, pairs=120, before=60)], intervals=intervals, accepted_change=1.0).gate["word"] in NOTHING
+
+
+#: Counts no two arms can give, over 24 pairs, 3 in the later arm only and 1 in all-before only, with
+#: 4 events in all-before, unless said otherwise.
+IMPOSSIBLE: dict[str, dict[str, Any]] = {
+    "more pairs with the event in all-before only than all-before had events": {"n10": 9, "events_before": 2},
+    "more pairs that differ than pairs": {"n01": 20, "n10": 20, "events_before": 20},
+    "more pairs with the event in the later arm only than were left without it": {"n01": 10, "n10": 0, "events_before": 20},
+    "more events in all-before than pairs": {"n01": 0, "n10": 0, "events_before": 30},
+    "a count below 0": {"n01": -1},
+    "pairs below 0": {"pairs": -3, "n01": 0, "n10": 0, "events_before": 0},
+    "half a pair": {"n01": 2.5},
+    "a count that is not a number": {"n01": math.nan},
+    "pairs that are not a number": {"pairs": math.nan},
+    "events without end": {"events_before": math.inf},
+    "more naming pairs than pairs": {"naming_pairs": 30, "naming_events_before": 0},
+    "more naming events than naming pairs": {"naming_pairs": 2, "naming_events_before": 3},
+    "more naming events than events": {"naming_pairs": 20, "naming_events_before": 5},
+    "a naming count that is not a number": {"naming_pairs": 20, "naming_events_before": math.nan},
+}
+
+
+@pytest.mark.parametrize("name", IMPOSSIBLE)
+def test_counts_that_cannot_be_are_refused_and_the_row_is_named(name: str) -> None:
+    """In the gate, and in a candidate's rows whether or not the gate moved and they are read."""
+    fine = row(3, 1, before=4, at=5)
+    bad = dataclasses.replace(fine, **IMPOSSIBLE[name])
+    with pytest.raises(ValueError, match=bad.config_hash):
+        judged([row(0, 0), bad])
+    for moved in ((21, 0), (0, 0)):
+        several = [Candidate(key="a", n_rows=1, rows=[bad]), candidate("b", (0, 0))]
+        with pytest.raises(ValueError, match=bad.config_hash):
+            judged(rows(moved), several)
+
+
+@pytest.mark.parametrize("n_rows", [0, -1, 1.5, math.nan])
+def test_a_candidate_of_no_rows_is_refused(n_rows: Any) -> None:
+    """A tested change reaches at least one condition. With no row to read, every row it had could
+    tell, and it read ``no significant change``."""
+    for given_ in (Candidate(key="empty", n_rows=n_rows, rows=None), Candidate(key="empty", n_rows=n_rows, rows=[])):
+        with pytest.raises(ValueError, match="empty"):
+            judged(rows(*GATE), [given_, candidate("decoy", *DECOY)])
+
+
+def test_counts_read_from_an_array_are_counts() -> None:
+    """Whole numbers of numpy's own types, as a count over a column gives, decide what Python's do."""
+    ours = [row(21, 0, before=0), row(3, 1, before=4, at=1)]
+    fields = ("pairs", "n01", "n10", "events_before")
+    theirs = [dataclasses.replace(r, **{name: np.int64(getattr(r, name)) for name in fields}) for r in ours]
+    assert _words(judged(theirs)) == _words(judged(ours))
 
 
 # ---------- no level, power or family held as a constant ----------
