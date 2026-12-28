@@ -308,8 +308,10 @@ error: underpowered design: run "short-baseline" has 100 replicates, and a sweep
 ```
 
 The first way out is a new baseline at the size that passes, typed with no `--pair-with`; sweep
-it, then sweep your change paired with it. The second keeps the pair as it stands and accepts
-the larger change it can catch. Neither is refused for its size when typed.
+it, then sweep your change paired with it. It sweeps the agent the earlier run called, which that
+run recorded: a `--target`, a `--name` and a `--note` typed for the change are left out, and
+`--target` names the earlier run's own where the sweep file does not. The second keeps the pair as
+it stands and accepts the larger change it can catch. Neither is refused for its size when typed.
 
 ### The refusal's document, with `--json`
 
@@ -389,7 +391,10 @@ done  1,746 rollouts in run "stopped-early" (complete) in … s
 A complete sweep of your own agent that is paired with nothing ends by saying what comes next:
 change your agent, then sweep it again on the same seeds. Its `next:` is that second sweep,
 paired with this one by the run's name, on the spec, `--target`, `--replicates`, `--max-mde` and
-`--store` you typed. Here on the demo agent `init --demo --with-setup` writes:
+`--store` you typed. It also runs where this one ran, under the same cap: a `--backend`, a
+`--max-cost` and the other remote options (`--concurrency`, `--infra-retries`, `--est-seconds`,
+`--app-name`, `--image`) are in it when you typed them. What the sweep file sets is not repeated.
+Here on the demo agent `init --demo --with-setup` writes:
 
 <!-- docs-check: run -->
 ```console
@@ -407,13 +412,14 @@ done  1,164 rollouts in run "support-bot 2026-11-18 a" (complete) in … s
 $ cd ..
 ```
 
-A sweep paired with an earlier one ends with `next: poisson-prove diff`. When neither run declares
-a failure or a success, and one outcome is all there is or two are tied for the most frequent,
-`diff` cannot tell which to compare, so the line names one (`diff --event resolved`) and a `then`
-line says what a `[declare]` table would add. A sweep of the packaged example ends with the sweep of its patched twin, as in the
-quickstart, with the `--replicates`, `--max-mde` and `--store` you typed. A sweep that `--resume`
-finishes ends as it would have had it not stopped, with the target and the size its run was asked
-for.
+A sweep paired with an earlier one ends with `next: poisson-prove diff`. When neither run declares a
+failure or a success, and one outcome is all there is or two are tied for the most frequent, `diff`
+cannot tell which to compare, so the line names one (`diff --event resolved`) and a `then` line says
+what a `[declare]` table would add. A sweep of the packaged example ends with the sweep of its
+patched twin, as in the quickstart, with the options above that you typed, `--target` aside. A sweep
+that `--resume` finishes ends as it would have had it not stopped, with the target and the size its
+run was asked for; the backend, the cap and the other remote options are the ones typed with
+`--resume`.
 
 A spec that holds both a `[modal]` and a `[cloud]` table does not say where it runs. Swept with
 no `--backend` it is refused, in one line that names both tables and what keeps one:
@@ -879,8 +885,10 @@ price. Both are in `sweep --dry-run --json` of the same spec and target, without
 check refuses the dry run.
 
 **What follows the call.** A good call's `next:` is the sweep's dry run, on the spec, the target and
-the store you typed. A failed call's `next:` is the same call again: `--config` as given and
-`--seed` with the seed the call used, so the line, run with `--yes`, calls the same case.
+the store you typed, with the backend, the cap and the other remote options you typed. A cap is left
+out where that sweep has nothing for it to hold: on this machine, for a spec with no `[cost]`. A
+failed call's `next:` is the same call again: `--config` as given and `--seed` with the seed the call
+used, so the line, run with `--yes`, calls the same case.
 
 **The options beside it**, with a plain trial and with a named case:
 
