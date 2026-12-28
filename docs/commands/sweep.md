@@ -388,12 +388,22 @@ plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on local, $0
 done  1,746 rollouts in run "stopped-early" (complete) in … s
 ```
 
+The `--resume` line has what you typed of the target, the replicates and the store, of where the
+sweep ran and under which cap (`--backend`, `--max-cost` and the other remote options), and of how
+long an episode may take (`--episode-timeout`), so the rest runs in the same place with the same
+limits. A run records neither its cap nor that limit: a `sweep --resume` typed without them goes by
+the sweep file. The cap is held to the rollouts that are left. One that was enough for the first of
+them only, with `--max-rollouts`, refuses the rest before anything runs, and the refusal says what
+the rest is estimated to cost.
+
 A complete sweep of your own agent that is paired with nothing ends by saying what comes next:
 change your agent, then sweep it again on the same seeds. Its `next:` is that second sweep,
 paired with this one by the run's name, on the spec, `--target`, `--replicates`, `--max-mde` and
-`--store` you typed. It also runs where this one ran, under the same cap: a `--backend`, a
-`--max-cost` and the other remote options (`--concurrency`, `--infra-retries`, `--est-seconds`,
-`--app-name`, `--image`) are in it when you typed them. What the sweep file sets is not repeated.
+`--store` you typed. It also runs where this one ran, under the same cap, with the same limit on
+an episode: a `--backend`, a `--max-cost`, the other remote options (`--concurrency`,
+`--infra-retries`, `--est-seconds`, `--app-name`, `--image`) and an `--episode-timeout` are in it
+when you typed them. What the sweep file sets is not repeated. A sweep file whose name begins with
+`-` stands last in these commands, after a bare `--`.
 Here on the demo agent `init --demo --with-setup` writes:
 
 <!-- docs-check: run -->
@@ -418,8 +428,8 @@ cannot tell which to compare, so the line names one (`diff --event resolved`) an
 what a `[declare]` table would add. A sweep of the packaged example ends with the sweep of its
 patched twin, as in the quickstart, with the options above that you typed, `--target` aside. A sweep
 that `--resume` finishes ends as it would have had it not stopped, with the target and the size its
-run was asked for; the backend, the cap and the other remote options are the ones typed with
-`--resume`.
+run was asked for; the backend, the cap, the other remote options and the `--episode-timeout` are
+the ones typed with `--resume`.
 
 A spec that holds both a `[modal]` and a `[cloud]` table does not say where it runs. Swept with
 no `--backend` it is refused, in one line that names both tables and what keeps one:
@@ -637,7 +647,7 @@ The result's lines are the condition and the seed the call ran on, the outcome w
 spec declares for it (a failure, a success or neither), `t` beside the horizon in the spec's
 unit, what the call shows of its model calls, `case_id` when the Episode carries one in `meta`,
 and `printed` when the rollout wrote to its stdout. Its `next:` is the sweep itself, on the spec, the target and the store you
-typed.
+typed, with the size, the backend, the cap and the `--episode-timeout` you typed.
 
 **The model calls of the one call** are counted from the trace the rollout returned in
 `meta["trace"]`, when it returned one ([Traces](../concepts/traces.md)). The mock agent's trace
@@ -885,10 +895,10 @@ price. Both are in `sweep --dry-run --json` of the same spec and target, without
 check refuses the dry run.
 
 **What follows the call.** A good call's `next:` is the sweep's dry run, on the spec, the target and
-the store you typed, with the backend, the cap and the other remote options you typed. A cap is left
-out where that sweep has nothing for it to hold: on this machine, for a spec with no `[cost]`. A
-failed call's `next:` is the same call again: `--config` as given and `--seed` with the seed the call
-used, so the line, run with `--yes`, calls the same case.
+the store you typed, with the backend, the cap, the other remote options and the
+`--episode-timeout` you typed. A cap is left out where that sweep has nothing for it to hold: on this
+machine, for a spec with no `[cost]`. A failed call's `next:` is the same call again: `--config` as
+given and `--seed` with the seed the call used, so the line, run with `--yes`, calls the same case.
 
 **The options beside it**, with a plain trial and with a named case:
 

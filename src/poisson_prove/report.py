@@ -2080,7 +2080,7 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
                 (_fill(-1.0, True, theme), f"-{_fmt(rep._bound, 'pp1')}"),
                 (_fill(-0.5, True, theme), ""),
             ]
-        swatches.append((_fill(0.0, True, theme), "0.0"))
+        swatches.append((_fill(0.0, True, theme), _fmt(0.0, "pp1")))
         if has_pos:
             swatches += [
                 (_fill(0.5, True, theme), ""),
@@ -2198,7 +2198,10 @@ def _forest_body(rep: Report) -> tuple[list[str], int, int]:
     axis_y = top + n_rows * row_h + 14
     out.append(f'<g fill="{_MUTED[theme]}" font-size="{font - 2}">')
     out.append(f'<text x="{left}" y="{axis_y}">-{_xml_escape(_fmt(rep._reach, "pp1"))}</text>')
-    out.append(f'<text x="{_fmt(x0, "num")}" y="{axis_y}" text-anchor="middle">0.0</text>')
+    out.append(
+        f'<text x="{_fmt(x0, "num")}" y="{axis_y}" text-anchor="middle">'
+        f"{_xml_escape(_fmt(0.0, 'pp1'))}</text>"
+    )
     out.append(
         f'<text x="{left + axis_w}" y="{axis_y}" text-anchor="end">'
         f"+{_xml_escape(_fmt(rep._reach, 'pp1'))}</text>"

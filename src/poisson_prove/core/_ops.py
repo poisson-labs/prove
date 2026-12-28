@@ -458,9 +458,9 @@ def _second_sweep(
 ) -> tuple[list[str], str | None]:
     """The sweep to pair with the run ``run_id`` and what to do first, as that run's own sweep
     printed them (``_after_sweep``): its spec, and its target, size, accepted change and backend
-    where the spec says something else. A run records no cap, so none is named here. Nothing when
-    the spec it was swept from is not in this folder or no longer makes a run that can be paired
-    with it."""
+    where the spec says something else. A run records no cap and no limit on an episode, so none is
+    named here. Nothing when the spec it was swept from is not in this folder or no longer makes a
+    run that can be paired with it."""
     manifest = st.manifest(run_id)
     name, target = _swept_spec_name(st, run_id), manifest.environment.get("import_path")
     if name is None or not isinstance(target, str):
@@ -497,6 +497,11 @@ def _second_sweep(
 
 def join(words: Sequence[str]) -> str:
     return _look.command(*words)
+
+
+def _sweep_command(spec: str | None, options: Sequence[str], *first: str) -> str:
+    """A ``sweep`` to copy: ``first``, then the sweep file and its options (``_look.with_file``)."""
+    return join([COMMAND, "sweep", *first, *_look.with_file(spec, options)])
 
 
 def _named_argv(argv: Sequence[str], idx: Index) -> list[str]:
@@ -1922,13 +1927,10 @@ def _inspect_try_line(
     config and seed, and the store when one was typed. No ``--yes``: a person at a terminal
     answers the question. With it, what has to be done first for the line to run from this folder,
     or None. A run that recorded no target gets no such line."""
-    words = [COMMAND, "sweep", "--try"]
     spec_path, first = _swept_spec_here(store.root, run_id)
-    if spec_path is not None and spec_path != DEFAULT_SPEC:
-        words.append(spec_path)
     if first is None:
         first = _module_first(module, os.path.dirname(os.path.abspath(spec_path or DEFAULT_SPEC)))
-    words += [
+    options = [
         "--target",
         f"{module}:{function}",
         "--config",
@@ -1937,7 +1939,8 @@ def _inspect_try_line(
         str(reproduce["seed"]),
         *_look.typed_store(list(typed)),
     ]
-    return join(words), first
+    spec = None if spec_path == DEFAULT_SPEC else spec_path
+    return _sweep_command(spec, options, "--try"), first
 
 
 def _swept_spec_here(root: Path, run_id: str) -> tuple[str | None, str | None]:
@@ -2156,7 +2159,7 @@ def init(
     nexts: list[str] = []
     if example or target is not None:
         default = not given or Path(str(path)) == Path(DEFAULT_SPEC)
-        nexts.append(f"{COMMAND} sweep" if default else join([COMMAND, "sweep", str(out)]))
+        nexts.append(_sweep_command(None if default else str(out), []))
     return WrittenFiles(
         verdict="ok",
         sentence=f"wrote {out}: {about}",
@@ -2352,7 +2355,7 @@ def init_demo(
     into = () if repo is None else ("--repo", str(repo))
     if with_setup:
         spec = shown_as(DEFAULT_SPEC)
-        nexts = [f"{COMMAND} sweep" if repo is None else join([COMMAND, "sweep", spec])]
+        nexts = [_sweep_command(None if repo is None else spec, [])]
     else:
         nexts = [join([COMMAND, "init", "--agent", *into])]
     return WrittenFiles(
@@ -3619,14 +3622,14 @@ def _try_command(
         if (typed[1] if typed else _spec_backend(None, o)) == "local":
             options = drop_option(options, "--max-cost")
     if case is None:
-        return join([COMMAND, "sweep", *(["--try"] if again else []), *spec, *options])
+        return _sweep_command(spec, options, *(["--try"] if again else []))
     if not again:
-        return join([COMMAND, "sweep", "--dry-run", *spec, *options])
+        return _sweep_command(spec, options, "--dry-run")
     config, seed = case
     named = ["--seed", str(seed)]
     if o.get("case_config") is not None:
         named = ["--config", case_json(config, sort_keys=False), *named]
-    return join([COMMAND, "sweep", "--try", *spec, *options, *named])
+    return _sweep_command(spec, [*options, *named], "--try")
 
 
 def case_json(config: Mapping[str, Any], *, sort_keys: bool = True) -> str:
@@ -3977,12 +3980,13 @@ def _produced_by(
 
 
 def _resume_command(o: Mapping[str, Any], typed_target: str | None) -> str:
-    words = [
-        COMMAND,
-        "sweep",
-        *([o["spec_typed"]] if o.get("spec_typed") is not None else []),
-        "--resume",
-    ]
+    """The command that goes on with a sweep that stopped. It has what was typed of the target,
+    the size, where the sweep ran, its cap and an episode's limit (``RUN_OPTIONS``), or the rest
+    would run somewhere else, with no cap or no limit; the size accepted is the run's own. A place
+    other than this machine is named typed or not. The cap is the one typed, held to the rollouts
+    left: one that held only the first of them (``--max-rollouts``) refuses the rest, and that
+    refusal names the cap that fits."""
+    words = ["--resume"]
     resumed = o.get("resume")
     if resumed is not None and resumed != LATEST_PARTIAL:
         words.append(str(resumed))  # a run that was named, which need not be the latest partial
@@ -3990,11 +3994,16 @@ def _resume_command(o: Mapping[str, Any], typed_target: str | None) -> str:
         words += ["--target", typed_target]
     if o.get("replicates") is not None:
         words += ["--replicates", str(o["replicates"])]
+    ran: dict[str, str] = {}
     if o.get("backend", "local") != "local":
-        words += ["--backend", o["backend"]]
+        ran["--backend"] = str(o["backend"])
     if (o.get("image") or "image") != "image":
-        words += ["--image", o["image"]]
-    return join([*words, *_typed_store(o)])
+        ran["--image"] = str(o["image"])
+    typed = list(o.get("typed") or [])
+    for option in RUN_OPTIONS:
+        kept = [option, ran[option]] if option in ran else []
+        words += _look.typed_option(typed, option) or kept
+    return _sweep_command(o.get("spec_typed"), [*words, *_typed_store(o)])
 
 
 def _typed_store(o: Mapping[str, Any]) -> list[str]:
@@ -4040,22 +4049,27 @@ WHERE_OPTIONS = (
     "--app-name",
     "--image",
 )
+#: Those, and how long an episode may take. A run records neither its cap nor that limit, so a
+#: command that leaves out the one that was typed runs the rest of a sweep, or the second of a pair,
+#: under another. ``--batch-size`` changes no result, and ``--max-rollouts`` is a stop for one
+#: command: neither is carried.
+RUN_OPTIONS = (*WHERE_OPTIONS, "--episode-timeout")
 
 
-def _carried(o: Mapping[str, Any], typed_target: str | None) -> tuple[list[str], list[str]]:
+def _carried(o: Mapping[str, Any], typed_target: str | None) -> tuple[str | None, list[str]]:
     """What a sweep's own ``next:`` sweep carries of what was typed, so that it reads the same
-    spec, runs the same target at the same size in the same place under the same cap, and acts on
-    the same store: the spec path, and then ``--target``, ``--replicates``, ``--max-mde``, each of
-    ``WHERE_OPTIONS`` and ``--store``. What the spec sets and nobody typed is not repeated: the
-    next sweep reads the same spec. A sweep finished by ``--resume`` carries what its run was
-    asked for, typed again or not (``asked_for``)."""
+    spec, runs the same target at the same size in the same place under the same cap and the same
+    limit on an episode, and acts on the same store: the spec path, and then ``--target``,
+    ``--replicates``, ``--max-mde``, each of ``RUN_OPTIONS`` and ``--store``. What the spec sets and
+    nobody typed is not repeated: the next sweep reads the same spec. A sweep finished by
+    ``--resume`` carries what its run was asked for, typed again or not (``asked_for``)."""
     typed = list(o.get("typed") or [])
     asked_for: Mapping[str, str] = o.get("asked_for") or {}
-    spec = [] if o.get("spec_typed") is None else [str(o["spec_typed"])]
+    spec = None if o.get("spec_typed") is None else str(o["spec_typed"])
     if typed_target is None:
         typed_target = asked_for.get("--target")
     options = [] if typed_target is None else ["--target", typed_target]
-    for option in ("--replicates", "--max-mde", *WHERE_OPTIONS):
+    for option in ("--replicates", "--max-mde", *RUN_OPTIONS):
         kept = [option, asked_for[option]] if option in asked_for else []
         options += _look.typed_option(typed, option) or kept
     return spec, [*options, *_typed_store(o)]
@@ -4127,10 +4141,10 @@ def _after_sweep(
         spec, options = _carried(o, MOCK_PATCHED)
         target_words, size = options[:2], options[2:]
         twin = [*target_words, "--pair-with", "latest", *size]
-        return [join([COMMAND, "sweep", *spec, *twin])], None
+        return [_sweep_command(spec, twin)], None
     spec, options = _carried(o, typed_target)
-    words = [COMMAND, "sweep", *spec, "--pair-with", idx.word_for(run_id), *options]
-    return [join(words)], THEN_CHANGE
+    paired = ["--pair-with", idx.word_for(run_id), *options]
+    return [_sweep_command(spec, paired)], THEN_CHANGE
 
 
 def _commonest_error(store: Store, run_id: str) -> str | None:

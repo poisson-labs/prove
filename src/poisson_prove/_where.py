@@ -573,15 +573,17 @@ def on_spec(text: str, spec_path: str | Path) -> str:
 
     if Path(spec_path) == Path("prove.toml"):
         return text
-    named = _look.command("poisson-prove", "where", "--spec", str(spec_path))
+    named = _look.command("poisson-prove", "where", *_look.spec_option(str(spec_path)))
     return text.replace("poisson-prove where", named)
 
 
 def both(spec_path: str | Path) -> str:
     """The refusal's sentence for a spec that holds a cloud table and ``[modal]`` together."""
+    from poisson_prove import _look
+
     where = "poisson-prove where"
     if Path(spec_path) != Path("prove.toml"):
-        where += f" --spec {spec_path}"
+        where = " ".join([where, *_look.spec_option(str(spec_path))])
     return (
         f"{spec_path} holds both [cloud] and [modal], so it does not say where its sweeps run; "
         f"give --backend, or keep one table with {where} cloud, modal or local"

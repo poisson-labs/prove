@@ -3767,13 +3767,14 @@ def _where_command(spec: Path, choice: str | None = None) -> str:
     """``where`` as it is typed for ``spec``: the default spec is not named."""
     words = [_COMMAND, "where", *([choice] if choice else [])]
     if spec != Path(_DEFAULT_SPEC):
-        words += ["--spec", str(spec)]
+        words += _look.spec_option(str(spec))
     return _look.command(*words)
 
 
 def _sweep_command(spec: Path, *, dry_run: bool) -> str:
-    words = [_COMMAND, "sweep", *([str(spec)] if spec != Path(_DEFAULT_SPEC) else [])]
-    return _look.command(*words, *(["--dry-run"] if dry_run else []))
+    named = None if spec == Path(_DEFAULT_SPEC) else str(spec)
+    options = ["--dry-run"] if dry_run else []
+    return _look.command(_COMMAND, "sweep", *_look.with_file(named, options))
 
 
 def _ask(io: _IO, prompt: str) -> str:
