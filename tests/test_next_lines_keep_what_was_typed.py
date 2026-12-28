@@ -335,8 +335,9 @@ def test_an_option_a_command_adds_goes_before_a_bare_double_dash_and_is_taken(tw
         at = words.index(wanted[0])
         assert at < end and all(got == want or want == "{n}" for got, want in zip(words[at:end], wanted)), command
         done = follow(folder, command.replace("PATH", "elsewhere"))
-        # A gate that reads what it was given answers 1; a line it cannot read answers 2.
-        assert done.code == 0 or (name == "check-kind" and done.code == 1 and not errors(done)) or done.nexts, (command, done)
+        # The runs' seeds are drawn, so a gate that reads its line passes (0) or fails (4).
+        read = (0, 4) if typed.startswith("check") else (0,)
+        assert (done.code in read and not errors(done)) or done.nexts, (command, done)
         assert done.code != 2 and "unrecognized arguments" not in done.err, (command, done)
         assert [e for e in errors(done) if e in errors(refused)] == [], (command, done)
 
