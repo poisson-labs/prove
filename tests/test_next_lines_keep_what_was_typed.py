@@ -49,6 +49,10 @@ def before(cfg, seed):
 
 def after(cfg, seed):
     return _ended("bad" if seed % 4 == 1 else "ok")
+
+
+def always(cfg, seed):
+    return _ended("ok")
 """
 SPEC = """\
 target_id = "agent"
@@ -335,6 +339,16 @@ def test_an_option_a_command_adds_goes_before_a_bare_double_dash_and_is_taken(tw
         assert done.code == 0 or (name == "check-kind" and done.code == 1 and not errors(done)) or done.nexts, (command, done)
         assert done.code != 2 and "unrecognized arguments" not in done.err, (command, done)
         assert [e for e in errors(done) if e in errors(refused)] == [], (command, done)
+
+
+def test_a_comparison_that_cannot_tell_its_event_names_one_before_a_bare_double_dash(here: Path) -> None:
+    """Every episode of both runs ended in one outcome, so no event can be inferred."""
+    for name, more in (("one", ()), ("two", ("--pair-with", "one"))):
+        assert prove(here, "sweep", "--yes", "--max-mde", "1", "--target", "agent:always", "--name", name, *more).code == 0
+    command = only(prove(here, "diff", "--", "one", "two"))
+    assert command == f"{COMMAND} diff --event ok -- one two"
+    done = follow(here, command)
+    assert done.code == 0 and errors(done) == [], done
 
 
 def test_serves_filled_command_is_read_with_a_bare_double_dash(two_runs: Path) -> None:
