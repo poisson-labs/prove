@@ -179,10 +179,8 @@ class RunList(list[RunInfo]):
             return ()
         import shlex
 
-        return (
-            f"poisson-prove --store {shlex.quote(self.store)} "
-            "sweep SPEC.toml --target pkg.module:rollout",
-        )
+        store = shlex.join(_look.option("--store", self.store))
+        return (f"poisson-prove {store} sweep SPEC.toml --target pkg.module:rollout",)
 
     def to_json(self) -> dict[str, Any]:
         """The runs document: ``schema``, ``verdict``, ``sentence``, ``store``, ``runs``,

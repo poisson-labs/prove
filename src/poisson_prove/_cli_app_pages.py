@@ -462,7 +462,7 @@ class Screens:
 
     def store_words(self) -> list[str]:
         """``--store PATH`` when the app was opened with it."""
-        return [] if self.store_arg is None else ["--store", str(self.store_arg)]
+        return [] if self.store_arg is None else _look.option("--store", str(self.store_arg))
 
     def on_store(self, command: str) -> str:
         """A command to type, acting on the store the app shows. ``init`` and ``where`` read and

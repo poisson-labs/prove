@@ -1024,7 +1024,7 @@ def episodes_view(ctx: _Context, run: str, event: str, h: str) -> View:
         "reproduce": (
             "rollout is the run's target, called as the rollout contract does, rollout(cfg, "
             f"seed); cfg is the condition above. The import line is printed by {COMMAND} inspect "
-            f'"{name}" --event {event}'
+            f'"{name}" {" ".join(_look.option("--event", event))}'
         ),
     }
     if not episodes:
