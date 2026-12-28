@@ -156,14 +156,14 @@ def test_the_directional_holm_tests_its_step_at_q_over_what_is_left_of_twice_the
 
 
 def test_the_directional_holm_takes_two_vectors_of_one_length_and_has_no_level_of_its_own() -> None:
-    """Its two inputs are one-dimensional and of one length, else it refuses; ``q`` has no default,
-    and the adjusted values do not depend on it; an adjusted value never falls as the p-value
+    """Its two inputs are one-dimensional and of one length, else it refuses; ``q`` has the default
+    the other corrections have, and the adjusted values do not depend on it; an adjusted value never falls as the p-value
     grows, and is never above 1."""
     for bad in ((np.ones(3), np.ones(2)), (np.ones((2, 2)), np.ones((2, 2))), (np.ones(2), np.ones((2, 1)))):
         with pytest.raises(ValueError):
             stats.holm_directional(bad[0], bad[1], Q)
     parameters = inspect.signature(stats.holm_directional).parameters
-    assert list(parameters) == ["p_rise", "p_fall", "q"] and parameters["q"].default is inspect.Parameter.empty
+    assert list(parameters) == ["p_rise", "p_fall", "q"] and parameters["q"].default == stats.DEFAULT_Q
     assert list(inspect.signature(stats.one_sided_p).parameters) == ["n01", "n10"]
     rise, fall = np.array([0.001, 0.2, 0.03, 1.0]), np.array([0.999, 0.9, 0.98, 1.0])
     at_q = stats.holm_directional(rise, fall, Q)

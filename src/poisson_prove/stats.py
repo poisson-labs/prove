@@ -2,7 +2,9 @@
 
 These are the functions Prove's comparisons are computed with: the same numbers, given the same
 counts or times. ``wilson`` returns its interval with the level it was built at and the normal
-quantile it used. ``WILSON_LEVEL``, ``POWER`` and ``DEFAULT_Q`` are the three settings every
+quantile it used. What a function refuses, it refuses with ``ValueError``.
+
+``WILSON_LEVEL``, ``POWER`` and ``DEFAULT_Q`` are the three settings every
 surface reads when it computes, never copies: the level of the shares' intervals, the power every
 detection limit is stated at, and the level a comparison is read at when none is given.
 """
@@ -10,6 +12,7 @@ detection limit is stated at, and the level a comparison is read at when none is
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -64,7 +67,7 @@ from poisson_prove.diff import (  # noqa: E402
     interval_rd_paired,
     mde_two_proportion,
 )
-from poisson_prove.survival import aalen_johansen, kaplan_meier  # noqa: E402
+from poisson_prove.survival import kaplan_meier  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -100,7 +103,10 @@ def wilson(k: int, n: int, *, level: float | None = None) -> WilsonInterval:
 
 def fisher_test(events_a: int, n_a: int, events_b: int, n_b: int) -> tuple[float, float]:
     """Fisher's exact test on two separate samples, ``events_a`` of ``n_a`` against
-    ``events_b`` of ``n_b``: the odds ratio and the two-sided p-value."""
+    ``events_b`` of ``n_b``: the odds ratio and the two-sided p-value. A sample of size 0 has no
+    share to compare and is refused with ``ValueError``, as is a count its sample cannot hold."""
+    if n_a <= 0 or n_b <= 0:
+        raise ValueError(f"both samples must have a size above 0, got {n_a} and {n_b}")
     return _fisher(int(events_a), int(n_a), int(events_b), int(n_b))
 
 
@@ -140,7 +146,7 @@ def one_sided_p(n01: int, n10: int) -> tuple[float, float]:
 
 
 def holm_directional(
-    p_rise: NDArray[Any], p_fall: NDArray[Any], q: float
+    p_rise: NDArray[Any], p_fall: NDArray[Any], q: float = 0.05
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Holm's step-down over both directions of every row: ``K`` rows give ``2K`` one-sided
     p-values, read in ascending order (ties in the rows' order, a row's rise before its fall),
@@ -148,7 +154,8 @@ def holm_directional(
     the adjusted values of the rises and of the falls, each the length of its input. A row moved
     in a direction at the family-wise level ``q`` when its value there is below ``q``; so the
     chance that any row is counted in a direction it did not move in is at most ``q``. ``q`` is
-    taken, as ``holm`` takes it, and not used."""
+    taken, as ``holm`` takes it, and not used. A p-value that is not a number from 0 to 1 is
+    refused with ``ValueError``, as are inputs that do not match."""
     rise = np.asarray(p_rise, dtype=np.float64)
     fall = np.asarray(p_fall, dtype=np.float64)
     if rise.ndim != 1 or fall.ndim != 1 or rise.size != fall.size:
@@ -160,12 +167,24 @@ def holm_directional(
     return adjusted[:, 0].copy(), adjusted[:, 1].copy()
 
 
+def aalen_johansen(t: NDArray[Any], outcome: NDArray[Any], events: Sequence[str]) -> CIFCurve:
+    """The Aalen-Johansen cumulative incidence of each of ``events`` when several compete: times
+    ``t`` and how each ended. A row whose outcome is not one of ``events`` is censored at its time.
+    A time that is not finite, or arrays that are not one-dimensional and of one length, are
+    refused with ``ValueError``."""
+    _survival._require_times(t, outcome)
+    return _survival.aalen_johansen(t, outcome, events)
+
+
 def logrank_test(
     t_a: NDArray[Any], observed_a: NDArray[Any], t_b: NDArray[Any], observed_b: NDArray[Any]
 ) -> tuple[float, float]:
     """The two-sample log-rank test of the cause-specific hazard: times and whether each ended
     in the event, for each run. The chi-square statistic with one degree of freedom and its
-    p-value."""
+    p-value. A time that is not finite, or a run's times and endings that are not one-dimensional
+    and of one length, are refused with ``ValueError``."""
+    _survival._require_times(t_a, observed_a)
+    _survival._require_times(t_b, observed_b)
     return _logrank(
         np.asarray(t_a, dtype=np.float64),
         np.asarray(observed_a, dtype=bool),

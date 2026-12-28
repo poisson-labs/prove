@@ -112,6 +112,20 @@ times.
 - `one_sided_p`: the paired test read one way at a time: a p for a rise and a p for a fall.
 - `logrank_test`: the two-sample log-rank test of the cause-specific hazard.
 
+What these functions refuse, they refuse with `ValueError`, so one `except ValueError` catches every
+refusal. Refused are:
+
+- by `bh`, `holm` and `holm_directional`, a p-value that is not a number from 0 to 1;
+- by `kaplan_meier`, `aalen_johansen` and `logrank_test`, a time that is not finite, and times and
+  endings that are not one-dimensional and of one length;
+- by `mde_two_proportion`, an `alpha` or a `power` that is not between 0 and 1;
+- by `fisher_test`, a sample of size 0;
+- by the functions of counts, a count below 0 or over its sample, and a level or a share outside its
+  range.
+
+The adjusted p-values of `bh`, `holm` and `holm_directional` do not depend on `q`: it says the level
+they are read at, and each takes 0.05 when none is given.
+
 <!-- docs-check: run -->
 ```python
 import numpy as np

@@ -42,7 +42,7 @@ CELL_TABLE_COLUMNS = (
 )
 
 
-class SurvivalError(Exception):
+class SurvivalError(ValueError):
     """A frame or argument violates what the estimators require."""
 
 
@@ -90,9 +90,32 @@ class CIFCurve:
 # ---------- estimators ----------
 
 
+def _require_times(t: NDArray[Any], ended: NDArray[Any]) -> None:
+    """Refuse one run's times and endings when they do not match or a time is not finite. For the
+    functions a caller reaches. The estimators a comparison shares do not ask it: a run with no
+    step limit can store an infinite time, and a comparison answers on that run."""
+    times, endings = np.asarray(t, dtype=np.float64), np.asarray(ended)
+    if times.ndim != 1 or times.shape != endings.shape:
+        raise SurvivalError(
+            "the times and the endings must be 1-d arrays of the same length, got shapes "
+            f"{times.shape} and {endings.shape}"
+        )
+    bad = times[~np.isfinite(times)]
+    if bad.size:
+        raise SurvivalError(f"every time must be a finite number, got {float(bad[0])}")
+
+
 def kaplan_meier(t: NDArray[Any], observed: NDArray[Any]) -> KMCurve:
     """The Kaplan-Meier survival curve of times ``t``, ``observed`` true where the event happened
-    and false where the time was censored, with Greenwood's variance at each event time."""
+    and false where the time was censored, with Greenwood's variance at each event time. A time
+    that is not finite, or arrays that are not one-dimensional and of one length, are refused with
+    ``ValueError``."""
+    _require_times(t, observed)
+    return _kaplan_meier(t, observed)
+
+
+def _kaplan_meier(t: NDArray[Any], observed: NDArray[Any]) -> KMCurve:
+    """``kaplan_meier`` for a run's own rows, whose times may be infinite."""
     tt = np.asarray(t, dtype=np.float64)
     obs = np.asarray(observed, dtype=bool)
     if tt.shape != obs.shape or tt.ndim != 1:
@@ -112,7 +135,8 @@ def kaplan_meier(t: NDArray[Any], observed: NDArray[Any]) -> KMCurve:
 
 
 def aalen_johansen(t: NDArray[Any], outcome: NDArray[Any], events: Sequence[str]) -> CIFCurve:
-    """Competing risks. Rows whose outcome is not in `events` are censored."""
+    """Competing risks. Rows whose outcome is not in `events` are censored. The times may be
+    infinite, as a run with no step limit stores them; ``stats.aalen_johansen`` refuses those."""
     tt = np.asarray(t, dtype=np.float64)
     out = np.asarray(outcome, dtype=object)
     if tt.shape != out.shape or tt.ndim != 1:
@@ -251,7 +275,7 @@ def cell_table(
         n_events = int(valid["observed"].sum())
         t = valid["t"].to_numpy(dtype=np.float64)
         observed = valid["observed"].to_numpy(dtype=bool)
-        km = kaplan_meier(t, observed)
+        km = _kaplan_meier(t, observed)
         curve: KMCurve | CIFCurve
         if method == "km":
             curve = km
@@ -261,7 +285,7 @@ def cell_table(
             outcome = valid["outcome"].to_numpy(dtype=object)
             curve = aalen_johansen(t, outcome, aj_events)
             s_h = 1.0 - sum(curve.at(k, h) for k in aj_events)
-            var_h = _var_at(kaplan_meier(t, np.isin(outcome, aj_events)), h)
+            var_h = _var_at(_kaplan_meier(t, np.isin(outcome, aj_events)), h)
         if n > 0:
             rate = n_events / n
             interval = stats.wilson(n_events, n, level=level)
