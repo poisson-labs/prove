@@ -477,6 +477,21 @@ def typed_option(argv: Sequence[str], option: str) -> list[str]:
     return typed
 
 
+def with_file(file: str | None, options: Sequence[str]) -> list[str]:
+    """A command's options and the file it reads, as they are typed: the file and then the
+    options, or, where its name begins with ``-`` and would be read as an option, the options and
+    then the file after a bare ``--``. The options alone where no file is named."""
+    if file is None:
+        return list(options)
+    return [*options, "--", file] if file.startswith("-") else [file, *options]
+
+
+def spec_option(file: str) -> list[str]:
+    """``--spec FILE``, in one word where the file's name begins with ``-`` and would be read as an
+    option of its own."""
+    return [f"--spec={file}"] if file.startswith("-") else ["--spec", file]
+
+
 def typed_store(argv: Sequence[str]) -> list[str]:
     """``["--store", PATH]`` when the command was typed with it, else nothing: a ``next:`` line
     acts on the store that was typed, and names none when none was (the tool's options are

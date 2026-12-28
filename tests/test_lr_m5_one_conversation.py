@@ -45,8 +45,7 @@ directory and the file it was imported from; it returns an Episode whose ``t`` i
   the spec's conditions and one that is not. The words themselves are the build's.
 - (e) *O10's "that line, run with ``--yes``"*: the ``next:`` line is split as a POSIX shell splits
   it, ``--yes`` appended, and run; the call it makes is read from the counting rollout. A timeout's
-  line is read for its words only (it does not carry ``--episode-timeout``, so run again it would
-  wait out the 300 s limit).
+  line is run too: it carries the ``--episode-timeout`` that was typed.
 - (f) *O11's baseline* is what main 35606d3 printed, kept in ``tests/fixtures/try-main-35606d3``
   (printed by ``print_main`` below from main's own code; its README says how). The duration is set
   aside in the ``ok`` line and in ``sentence``, which carries the same words, and ``seconds`` in
@@ -981,10 +980,10 @@ def test_o10_ctrl_c_during_the_call_ends_it_exits_130_writes_nothing_and_prints_
 
 #: Each failed ending: the target, more words, and whether its line is run again (reading (e)).
 O10_ENDINGS = {
-    "a raise": ("raising:rollout", (), True),
-    "a timeout": ("sleeping:rollout", ("--episode-timeout", "1"), False),
-    "a value that is not an Episode": ("not_an_episode:rollout", (), True),
-    "an outcome [declare] does not list": ("undeclared:rollout", (), True),
+    "a raise": ("raising:rollout", ()),
+    "a timeout": ("sleeping:rollout", ("--episode-timeout", "1")),
+    "a value that is not an Episode": ("not_an_episode:rollout", ()),
+    "an outcome [declare] does not list": ("undeclared:rollout", ()),
 }
 
 
@@ -992,7 +991,7 @@ O10_ENDINGS = {
 def test_o10_a_failed_named_call_exits_1_and_its_next_line_makes_the_same_call(
     ending: str, here: Here
 ) -> None:
-    target, more, again = O10_ENDINGS[ending]
+    target, more = O10_ENDINGS[ending]
     r = here.tried(
         "--target", target, "--config", as_json(O10_CASE), "--seed", str(O10_SEED), *more
     )
@@ -1012,11 +1011,10 @@ def test_o10_a_failed_named_call_exits_1_and_its_next_line_makes_the_same_call(
         words, "--seed"
     ) == str(O10_SEED), line
     assert "--yes" not in words and "--json" not in words, line
-    if again:
-        here.forget()
-        rerun = here.follow(line, "--yes")
-        assert rerun.code == 1, rerun.text[-1500:]
-        assert [(c["cfg"], c["seed"]) for c in here.calls()] == [(O10_CASE, O10_SEED)]
+    here.forget()
+    rerun = here.follow(line, "--yes")
+    assert rerun.code == 1, rerun.text[-1500:]
+    assert [(c["cfg"], c["seed"]) for c in here.calls()] == [(O10_CASE, O10_SEED)]
 
 
 def test_o10_a_failed_call_with_config_alone_carries_the_seed_the_call_used(here: Here) -> None:
