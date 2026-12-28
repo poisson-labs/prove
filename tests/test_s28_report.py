@@ -132,6 +132,7 @@ from poisson_prove.diff import multi_diff
 from poisson_prove.episode import Episode
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 from conftest import quickstart_design, shared, without_method_lines, without_run_lines
+from pf12_support import copy_fixture
 
 import lattice
 
@@ -509,11 +510,13 @@ _RENDERED: dict[tuple[str, ...], Rendered] = {}
 
 
 def rendered(outs: Path, root: Path, *argv: str) -> Rendered:
-    """``report`` through ``main()`` on ``root``, written under ``outs``; one run per distinct argv."""
+    """``report`` through ``main()`` on ``root``, written under ``outs``; one run per distinct argv. It saves the
+    comparison it shows, so of a store every worker reads it is given a copy."""
     key = (str(root), *argv)
     if key not in _RENDERED:
         out_dir = outs / f"r{len(_RENDERED):03d}"
-        code, out, err = run_cli(["--store", str(root), "report", *argv, "--out", str(out_dir)])
+        store = root if root == LATTICE_ROOT else copy_fixture(root, outs / f"{out_dir.name}-store")
+        code, out, err = run_cli(["--store", str(store), "report", *argv, "--out", str(out_dir)])
         _RENDERED[key] = Rendered(code, out, err, out_dir)
     return _RENDERED[key]
 
@@ -2017,9 +2020,10 @@ def test_r15_identical_arguments_and_twin_stores_write_byte_identical_files(tmp_
     store path (R5 of ``test_m4_read.py`` runs the same verb on its poisoned twin). A run's name
     holds the UTC day it started, which the files print, so the same pair starts at the same time."""
     written = []
+    own = copy_fixture(synth_root, tmp_path / "own")
     for k in range(2):
         out = tmp_path / f"twice-{k}"
-        code, stdout, stderr = run_cli(["--store", str(synth_root), "report", "me-a", "me-b", "--event", "fail", "--event", "crash", "--x", "task", "--y", "temp", "--methods", "all", "--out", str(out)])
+        code, stdout, stderr = run_cli(["--store", str(own), "report", "me-a", "me-b", "--event", "fail", "--event", "crash", "--x", "task", "--y", "temp", "--methods", "all", "--out", str(out)])
         assert code == 0, stdout + stderr
         written.append({name: (out / name).read_bytes() for name in ("report.md", "heatmap.svg", "receipt.html")})
     assert written[0] == written[1]

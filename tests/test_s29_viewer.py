@@ -158,6 +158,7 @@ import inspect
 import json
 import math
 import re
+import tempfile
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -178,6 +179,7 @@ from poisson_prove.report import MultiReport, ReportSpec, build_multi_report
 from poisson_prove.store import EpisodeRecord, RunManifest, Store
 from poisson_prove.tree import tree as grow_tree
 from conftest import quickstart_design, shared
+from pf12_support import copy_fixture
 
 import lattice
 
@@ -651,8 +653,11 @@ def serve_argv(root: Path, a: str, b: str, events: Sequence[str], x: str, y: str
 
 def pair(name: str, root: Path, a: str, b: str, events: Sequence[str], x: str, y: str | None = None, *, fixed: Mapping[str, Any] | None = None, method: str = "fisher_bh", **knobs: Any) -> Pair:
     """One pair through ``serve --json`` (tripwired, exit 0, empty stderr), its page from
-    ``render_html``, and this file's own tree on the same frames and knobs; cached by name."""
+    ``render_html``, and this file's own tree on the same frames and knobs; cached by name. ``serve``
+    saves the comparison it shows, so of a store every worker reads the pair is a copy."""
     if name not in _PAIRS:
+        if root != LATTICE_ROOT:
+            root = copy_fixture(root, Path(tempfile.mkdtemp(prefix=f"{root.name}-", dir=root.parent)) / "store")
         fixed = dict(fixed or {})
         code, out, err, calls = run_serve(serve_argv(root, a, b, events, x, y, fixed, method, knobs))
         # An unpaired method on runs that share a salt prints one "note: " line.
