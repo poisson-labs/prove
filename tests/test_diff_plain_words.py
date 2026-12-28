@@ -377,10 +377,14 @@ def test_full_keeps_the_machine_tables_columns(reading_world: dict[str, Path]) -
 
 
 def test_full_opens_with_the_same_verdict_block_as_the_default(reading_world: dict[str, Path]) -> None:  # noqa: F811
+    """The same but for one line: how the intervals are computed is said where intervals are printed,
+    and only ``--full`` prints any."""
     default = _diff(reading_world, "kinds")
     full = _diff(reading_world, "kinds", "--full")
     assert full.code == default.code == 0
-    assert full.out.split("\n\n", 1)[0] == default.out.split("\n\n", 1)[0]
+    full_lines = full.out.split("\n\n", 1)[0].splitlines()
+    (computed,) = [line for line in full_lines if line.startswith("  intervals  ")]
+    assert [line for line in full_lines if line != computed] == default.out.split("\n\n", 1)[0].splitlines()
 
 
 def test_full_ends_on_the_same_next_lines(reading_world: dict[str, Path]) -> None:  # noqa: F811

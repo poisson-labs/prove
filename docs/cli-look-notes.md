@@ -47,3 +47,7 @@ a rule in Prove's own commands, one dated line each.
   "<id>")`, as the line of an error Prove names after work started does, and stdout's `failed`
   line and the `next:` line that resumes the run come before it
   ([stability](stability.md#the-exit-codes)).
+- 2026-12-27: rule 16, one result in two renderings. With no `--limit`, `inspect` on a terminal
+  shows the first three episodes, the count of the rest and the command that prints them all, where
+  a pipe, `--plain` and `--json` print every one: a run of thousands of episodes scrolled the way to
+  reproduce one off the screen ([inspect](commands/inspect.md)).

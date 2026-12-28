@@ -319,7 +319,7 @@ def test_a_refusal_names_the_limit_its_own_offer_admits(tmp_path: Path) -> None:
     ran = run_cli(["--store", str(tmp_path / "runs"), "sweep", str(spec), "--dry-run"])
     assert ran.code == 1, ran.text
     assert (
-        "would flag a change of 0.661 at its worst base rate, 0.165, and you accept 0.200"
+        "would flag a change of 0.661 at its worst base rate, 0.165, and the most accepted by default is 0.200"
         in ran.err
     )
     assert "--max-mde 0.662" in ran.err

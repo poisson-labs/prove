@@ -107,6 +107,7 @@ from __future__ import annotations
 
 import html as html_mod
 import json
+import math
 import inspect
 import re
 import warnings
@@ -1107,26 +1108,27 @@ def by_name(pairs: Sequence[Pair]) -> dict[str, Pair]:
 
 # ---- pins begin ----
 #: LS3. Per pair, the stacked figure's width and, per panel, its unwrapped body height. Wrapping
-#: does not move the grid sideways.
+#: does not move the grid sideways. The figure is at least as wide as its legend, 457 with the
+#: rows' labels at its left, and wider where the columns' labels need it (``grid_columns``).
 #: The three lattice pairs' widths and heights are the grid layout's arithmetic on the lattice
-#: design's 12 x 6 grid (``lattice_bare_box``, which LS3 asserts they equal). Every pair's rect set
+#: design's 12 x 6 grid, as every pair's are on its own (``bare_box``, which LS3 asserts they equal). Every pair's rect set
 #: is checked by its facts (``lattice_rects`` on the lattice pairs, ``frame_rects`` on the others).
 BARE_WIDTH: dict[str, float] = {
     "lattice": 600.0,
-    "lattice-two-events": 360.0,
-    "axes": 200.0,
-    "identical": 200.0,
+    "lattice-two-events": 457.0,
+    "axes": 457.0,
+    "identical": 457.0,
     "bh": 920.0,
     "gate": 1000.0,
-    "multi-event": 440.0,
-    "one-value": 280.0,
-    "three-key": 280.0,
-    "vocab": 200.0,
-    "hostile": 200.0,
+    "multi-event": 457.0,
+    "one-value": 457.0,
+    "three-key": 457.0,
+    "vocab": 457.0,
+    "hostile": 594.0,
     "lattice-titled": 600.0,
-    "partial": 200.0,
-    "partial-b": 200.0,
-    "traded": 240.0
+    "partial": 457.0,
+    "partial-b": 457.0,
+    "traded": 457.0
 }
 BARE_PANEL_HEIGHT: dict[str, dict[str, float]] = {
     "lattice": {
@@ -1146,7 +1148,7 @@ BARE_PANEL_HEIGHT: dict[str, dict[str, float]] = {
         "fail": 444.0
     },
     "gate": {
-        "fail": 332.0
+        "fail": 340.0
     },
     "multi-event": {
         "fail": 220.0,
@@ -1203,10 +1205,26 @@ DARK_NEUTRAL, DARK_SATURATED, SURVIVED, FAILED, NONSIG_SCALE = "#1F1F22", "#2A2A
 DARK_ABSENT = "#141416"
 
 
-def lattice_bare_box(cols: int, rows: int) -> tuple[float, float]:
+#: The room a label is given, by the widest advance of a mono face, and the legend's: six swatches,
+#: 46 px from one to the next, the last with its words under it.
+LABEL_EM = 0.62
+LEGEND_W = 5 * 46 + math.ceil(len("both 0% / both 100%") * LABEL_EM * (FONT - 2))
+
+
+def grid_columns(labels: Sequence[str]) -> tuple[int, int]:
+    """A column's width, and what its labels take below the grid beyond one line: a cell widens to
+    hold the longest label while the grid stays within 880 px, and past that the names are turned."""
+    bare = max(4, min(40, int(880 / len(labels))))
+    longest = math.ceil(max(len(label) for label in labels) * LABEL_EM * (FONT - 2))
+    if (longest + 8) * len(labels) <= 880 or longest + 8 <= bare:
+        return max(bare, longest + 8), 0
+    return bare, max(0, longest - (FONT - 2))
+
+
+def bare_box(x_labels: Sequence[str], rows: int) -> tuple[float, float]:
     """A grid panel's width and its height before anything wraps, from the layout above."""
-    cell_w, cell_h = max(4, min(40, int(880 / cols))), max(4, min(28, int(560 / rows)))
-    return float(GRID_LEFT_WITH_Y + cols * cell_w + GRID_RIGHT), float(GRID_TOP + rows * cell_h + GRID_BOTTOM)
+    (cell_w, turned), cell_h = grid_columns(x_labels), max(4, min(28, int(560 / rows)))
+    return float(GRID_LEFT_WITH_Y + max(len(x_labels) * cell_w, LEGEND_W) + GRID_RIGHT), float(GRID_TOP + rows * cell_h + turned + GRID_BOTTOM)
 
 
 def _mix(a: str, b: str, t: float) -> str:
@@ -1304,7 +1322,7 @@ def frame_rects(p: Pair, event: str) -> list[dict[str, str | None]]:
     panel = next(e for e in p.structure["panels"] if e["event"] == event)
     assert panel["x_values"] == [v if isinstance(v, str) else m7_form(v, "num") for v in xs], (p.name, panel["x_values"])
     assert panel["y_values"] == [v if isinstance(v, str) else m7_form(v, "num") for v in ys], (p.name, panel["y_values"])
-    cell_w, cell_h = max(4, min(40, int(880 / len(xs)))), max(4, min(28, int(560 / len(ys))))
+    (cell_w, _), cell_h = grid_columns(panel["x_values"]), max(4, min(28, int(560 / len(ys))))
     rects: list[dict[str, str | None]] = []
     for r in rows:
         x = GRID_LEFT_WITH_Y + xs.index(r["config"][p.x]) * cell_w
@@ -1597,12 +1615,14 @@ def test_ls3_the_box_grows_by_the_extra_lines_and_by_nothing_else(all_pairs: lis
         layout = expected_layout(p)
         _, width, height = svg_texts(p.structure["heatmap_svg"])
         assert width == BARE_WIDTH[p.name], (p.name, width)
+        # The pins are the layout's arithmetic on each pair's grid (x across, y down).
+        for panel in p.structure["panels"]:
+            assert bare_box(panel["x_values"], len(panel["y_values"])) == (BARE_WIDTH[p.name], BARE_PANEL_HEIGHT[p.name][panel["event"]]), p.name
         if p.name in LATTICE_PAIRS:
-            # the pins are the layout's arithmetic on the lattice design's grid (x across, y down)
             sizes = {lattice.X: len(lattice.GAIN), lattice.Y: len(lattice.LOAD)}
             for panel in p.structure["panels"]:
                 assert [float(v) for v in panel["x_values"]] == {lattice.X: list(lattice.GAIN), lattice.Y: list(lattice.LOAD)}[p.x], (p.name, panel["x_values"])
-                assert lattice_bare_box(sizes[p.x], sizes[str(p.y)]) == (BARE_WIDTH[p.name], BARE_PANEL_HEIGHT[p.name][panel["event"]]), p.name
+                assert (len(panel["x_values"]), len(panel["y_values"])) == (sizes[p.x], sizes[str(p.y)]), p.name
         expected_total = STACKED_HEADER_H + TITLE_LINE_H * (len(layout["title"]) - 1) + STACKED_LINE_H * sum(len(lines) for lines in layout["header"])
         for event, panel in panel_groups(p.structure["heatmap_svg"]):
             entry = layout["panels"][event]

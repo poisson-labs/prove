@@ -427,7 +427,7 @@ def _without_limit(multi: MultiDiffResult) -> str:
 
 
 def _fragility_text(multi: MultiDiffResult) -> str:
-    """How many stored outcomes would change the word, and which."""
+    """How many stored outcomes would change the word, into which word, and which they are."""
     if multi.fragility is None:
         return f"none: {multi.fragility_note}"
     exact = "" if multi.fragility_exact else " (the search is not exhaustive: it may be fewer)"
@@ -443,16 +443,19 @@ def _fragility_text(multi: MultiDiffResult) -> str:
     parts = []
     for (config_hash, event, run, to), n in groups.items():
         where = condition_text(configs.get(config_hash, config_hash))
-        runs = "run" if n == 1 else "runs"
+        episodes = _look.counted(n, "episode")
+        run = "before" if run == "a" else "after"
         made = (
             f"made to end in {event}"
             if to == "event"
             else f"that ended in {event} made to end otherwise"
         )
-        parts.append(f"{n} {runs} of {run.upper()} in {where} {made}")
+        parts.append(f"{episodes} of the {run} run in {where} {made}")
     flips = f": {'; '.join(parts)}" if parts else ""
-    noun = "outcome" if multi.fragility == 1 else "outcomes"
-    return f"{multi.fragility} {noun} would change the word{exact}{flips}"
+    word = multi._fragility.word  # noqa: SLF001
+    turned = "" if word is None else f' to "{word}"'
+    outcomes = _look.counted(multi.fragility, "outcome")
+    return f"{outcomes} would change the word{turned}{exact}{flips}"
 
 
 def markdown(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> tuple[str, ...]:

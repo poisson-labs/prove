@@ -2280,8 +2280,9 @@ def test_w20_check_on_the_lattice_and_the_e14_family_carry_the_librarys_facts(tm
     assert any(
         EVENT in line and f"{tripped.n_lower:,} lower" in line and f"{tripped.n_higher:,} higher" in line for line in check_lines
     ), out
+    # The method by the name ``diff`` gives it, which says the test is unpaired.
     assert any(
-        "aalen_johansen" in line and "fisher_bh" in line and "unpaired" in line
+        line.startswith("method: two separate samples (Fisher)")
         and re.search(rf"(?<![\d,.]){gated.n_tests:,}(?![\d,])", line) and re.search(r"(?<![\d.])0\.050?(?!\d)", line)
         for line in check_lines
     ), out

@@ -1784,7 +1784,9 @@ def test_pf5_carried_the_method_line_and_the_notes_come_from_the_result(
     assert any("seed" in n for n in diffed.notes)
     detail = list(diffed.detail)
     assert shown.out.splitlines()[0] == f"{diffed.verdict}  {diffed.sentence}"
-    assert shown.out.splitlines()[1 : 1 + len(detail)] == [f"  {label}  {text}" for label, text in detail]
+    # How the intervals are computed is printed with them, by ``--full``.
+    printed = [f"  {label}  {text}" for label, text in detail if label != "intervals"]
+    assert shown.out.splitlines()[1 : 1 + len(printed)] == printed and len(printed) == len(detail) - 1
     (method,) = [text for label, text in detail if label == "method"]
     markdown = (tmp_path / "r" / "report.md").read_text(encoding="utf-8")
     receipt = visible((tmp_path / "r" / "receipt.html").read_text(encoding="utf-8"))
@@ -1807,7 +1809,8 @@ def test_pf5_carried_the_plain_text_is_the_results_lines(
     verb: str, quickstart: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Items 2 and 5, reading n, for the other verbs whose text is a verdict block: ``check``
-    prints the result's verdict line and its ``detail`` lines, ``sweep`` its verdict line, its
+    prints the result's verdict line and its ``detail`` lines, all but how the intervals are
+    computed, since it prints none, ``sweep`` its verdict line, its
     ``details`` and its ``next`` commands, as the result carries them (``diff`` is the method-line
     test's)."""
     if verb == "check":
@@ -1816,7 +1819,8 @@ def test_pf5_carried_the_plain_text_is_the_results_lines(
         (result,) = seen["check"]
         lines = r.out.splitlines()
         assert lines[0] == f"{result.verdict}  {result.sentence}"
-        assert lines[1 : 1 + len(result.detail)] == [f"  {label}  {text}" for label, text in result.detail]
+        printed = [f"  {label}  {text}" for label, text in result.detail if label != "intervals"]
+        assert lines[1 : 1 + len(printed)] == printed and len(printed) == len(result.detail) - 1
         return
     write_spec(tmp_path, 6)
     with spying(monkeypatch, "start") as seen:

@@ -806,6 +806,21 @@ def _holm_value(page: _Page, at: str, held: Mapping[str, Any], both: str) -> str
     return both.format(shown=shown, two_sided=two_sided)
 
 
+def _method(page: _Page) -> str:
+    """The method once, in the words ``diff`` prints: the test, how it was chosen, and the name
+    ``--method`` takes for it."""
+    line = str(page.value("/method/line"))
+    page.shown.add("/method/line")
+    test, _, how = line.rpartition(", ")
+    return (
+        f'<span data-fact="/method/line" data-value="{_esc(json.dumps(line, ensure_ascii=False))}">'
+        f"{page.fact('/method/words', kind='plain', text=test)}, "
+        f"{page.fact('/method/chosen', kind='plain', text=how)}</span> "
+        f'<span class="dim">(<code>--method {page.fact("/method/name", kind="plain")}</code>)'
+        "</span>"
+    )
+
+
 def _comparison(page: _Page) -> None:
     v = page.view
     page.title = str(v["name"])
@@ -816,13 +831,7 @@ def _comparison(page: _Page) -> None:
         _dl(
             [
                 ("pair", page.fact("/name", kind="plain", cls="mono")),
-                (
-                    "method",
-                    f"{page.fact('/method/line', kind='plain')} <span "
-                    f'class="dim">({page.fact("/method/name", kind="plain")}; '
-                    f"{page.fact('/method/words', kind='plain')}, chosen: "
-                    f"{page.fact('/method/chosen', kind='plain')})</span>",
-                ),
+                ("method", _method(page)),
                 (
                     "before",
                     page.link("/before/address", page.fact("/before/name", kind="plain"))
@@ -954,13 +963,13 @@ def _comparison(page: _Page) -> None:
                 f"{page.fact(f'{p}/share_b', kind='rate')} <span "
                 f'class="dim">[{page.fact(f"{p}/share_b_lo", kind="rate")}, '
                 f"{page.fact(f'{p}/share_b_hi', kind='rate')}]</span>",
-                f'<span class="dim">{page.fact(f"{p}/rate_a", kind="rate")} → '
-                f"{page.fact(f'{p}/rate_b', kind='rate')}</span>",
                 page.fact(f"{p}/delta", kind="signed"),
+                page.fact(f"{p}/verdict", kind="plain", tag="b"),
                 page.fact(f"{p}/p", kind="p"),
                 page.fact(f"{p}/q", kind="p"),
                 _holm_value(page, p, r, '{shown} <span class="dim">two-sided {two_sided}</span>'),
-                page.fact(f"{p}/verdict", kind="plain", tag="b"),
+                f'<span class="dim">{page.fact(f"{p}/rate_a", kind="rate")} → '
+                f"{page.fact(f'{p}/rate_b', kind='rate')}</span>",
                 _limit_cell(page, f"{p}/mde_rise"),
                 _limit_cell(page, f"{p}/mde_fall"),
             ]
@@ -975,12 +984,12 @@ def _comparison(page: _Page) -> None:
                 ("event", ""),
                 ("before", ""),
                 ("after", ""),
-                ("rates, all episodes" if v["method"]["name"] == "mcnemar_bh" else "rates", ""),
                 ("change", "num"),
+                ("verdict", ""),
                 ("p", "num"),
                 ("q", "num"),
                 ("Holm", "num"),
-                ("verdict", ""),
+                ("rates, all episodes" if v["method"]["name"] == "mcnemar_bh" else "rates", ""),
                 ("rise", ""),
                 ("fall", ""),
             ],

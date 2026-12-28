@@ -507,9 +507,11 @@ LIMITS_SINCE_0_5_0 = {
 
 
 def with_the_limits_of_today(kept: str) -> str:
-    """The kept text with each design line's limit replaced, and every design line's."""
+    """The kept text with each design line's limit replaced, and every design line's. A person who
+    typed no ``--max-mde`` accepted nothing: since 0.7.5 the line says whose number the 0.200 is."""
     for before, after in LIMITS_SINCE_0_5_0.items():
         kept = kept.replace(before, after)
+    kept = kept.replace("you accept up to 0.200)", "the most accepted by default is 0.200)")
     named = kept.count("at its worst base rate")
     assert named == sum(kept.count(after) for after in LIMITS_SINCE_0_5_0.values()) > 0, kept
     return kept

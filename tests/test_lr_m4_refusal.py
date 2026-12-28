@@ -734,16 +734,21 @@ def test_g8_the_kept_bytes_are_the_four_refusals_in_each_mode() -> None:
 def test_g8_without_json_stdout_and_stderr_are_0_5_0s_byte_for_byte(name: str, printed_now: dict[str, dict[str, Any]]) -> None:
     """G8: without ``--json`` each refusal's stdout (the plan) and stderr are what 0.5.0 printed, but for
     the design's limit: from 0.7.5 it is the largest over every base rate, and is named at that rate.
-    A count of one is followed by the singular since."""
+    A count of one is followed by the singular since. The number a design is refused against is said
+    to be the default's where the command typed none."""
     kept = dict(PRINTED_050[name])
     before, after = LIMIT_SINCE_050.get(name.split("-")[0], ("", ""))
     assert kept["stderr"].count(before) == 1 or not before, kept["stderr"]
+    assert kept["stderr"].count(ACCEPTED_050) == bool(before) and not (before and "--max-mde" in kept["argv"]), kept
+    kept["stderr"] = kept["stderr"].replace(ACCEPTED_050, "and the most accepted by default is 0.200")
     kept["stderr"] = one_of_each(kept["stderr"].replace(before, after, 1))
     kept["stdout"] = one_of_each(kept["stdout"])
     assert printed_now[name] == kept
 
 
-#: The one text of each refusal that differs from 0.5.0's: its limit and the base rate that is at.
+#: What 0.5.0 said of the number it refused a design against, typed or not.
+ACCEPTED_050 = "and you accept 0.200"
+#: The other text of each refusal that differs from 0.5.0's: its limit and the base rate that is at.
 LIMIT_SINCE_050 = {
     "paired": ("a change of 0.568 at its worst base rate, 0.000,", "a change of 0.661 at its worst base rate, 0.165,"),
     "fisher": ("a change of 0.201 at its worst base rate, 0.400,", "a change of 0.201 at its worst base rate, 0.390,"),

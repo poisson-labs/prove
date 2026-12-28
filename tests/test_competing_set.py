@@ -1010,7 +1010,9 @@ def _check_heatmap(text: str, record: dict[str, Any]) -> None:
                     if c["events_a"] == c["events_b"] and c["events_a"] in (0, c["n_a"])}
     assert saturated == both_extreme and len(saturated) == 37
     strings = [t for _, _, t in texts]
-    assert strings[0] == H12_TITLE and strings[1] == _headline(record)
+    # The headline's lines are drawn at the title's x, broken where the drawing is as wide as they go.
+    headline = " ".join(t for x, _, t in texts[1:4] if x == texts[0][0])
+    assert strings[0] == H12_TITLE and headline.startswith(f"{_headline(record)} (fisher_bh, BH q<0.05")
     # The axis ticks: one per column under the grid, one per row left of it, in the design's order.
     w, h = float(rects[0].attrib["width"]), float(rects[0].attrib["height"])
     load_ticks = [(tx, t) for tx, ty, t in texts if tx in {x + w / 2 for x in xs} and ys[-1] + h < ty < ys[-1] + 2 * h]

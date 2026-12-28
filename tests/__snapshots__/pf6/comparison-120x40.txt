@@ -14,8 +14,9 @@ poisson-prove · comparison  mock-agent@v0 2026-10-14 a → b                   
                   have no limit on their fall (none detectable: 3), so a fall of any size cannot be excluded there      
   intervals       on each condition's change: Tango at 97.778%, false coverage (Benjamini-Yekutieli) over the 8 flagged;
                   an unflagged row's interval is at the same level with no adjusted promise of its own                  
-  fragility       10 outcomes would change the word (the search is not exhaustive: it may be fewer): 10 runs of B in    
-                  task_id refund · tool_fail_rate 0.55 that ended in timeout made to end otherwise                      
+  fragility       10 outcomes would change the word to "lower" (the search is not exhaustive: it may be fewer): 10      
+                  episodes of the after run in task_id refund · tool_fail_rate 0.55 that ended in timeout made to end   
+                  otherwise                                                                                             
   threshold       0.200 (recorded)                                                                                      
   tests           18 in one pass (9 conditions × 2 events), q 0.05                                                      
   saved           comparison <comparison-id>, <time>                                                            
@@ -31,7 +32,6 @@ poisson-prove · comparison  mock-agent@v0 2026-10-14 a → b                   
   timeout differences   comparisons/<comparison-id>/differences-timeout.html                                           
   violated limits       comparisons/<comparison-id>/limits-violated.html                                               
   timeout limits        comparisons/<comparison-id>/limits-timeout.html                                                
-                                                                                                                        
                                                                                                                         
                                                                                                                         
                                                                                                                         
@@ -57,6 +57,7 @@ DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
                                                                                                                         
   DDDDDDDDD                                                                                                             
                                                                                                                         
+                                                                                                                        
   DDDDDDDDD                                                                                                             
   DDDDD                                                                                                                 
   DDDDD                                                                                                                 
@@ -72,7 +73,6 @@ VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV
   DDDDDDDDDDDDDDDDDDD                                                                                                   
   DDDDDDDDDDDDDDD                                                                                                       
   DDDDDDDDDDDDDD                                                                                                        
-                                                                                                                        
                                                                                                                         
                                                                                                                         
                                                                                                                         

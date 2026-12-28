@@ -206,7 +206,9 @@ A run in which every episode errored has nothing to report: `report` names it, s
 ## What it writes
 
 The report folder: `report.md`, `heatmap.svg` and `receipt.html`, and with `--paired` the paired
-replay's files beside them. A comparison of two runs is also saved into the store, under
+replay's files beside them. `report.md` and `receipt.html` have one order: the verdict, the heatmap,
+each event's table, the intervals, the shares and what the verdict rests on, and after them the
+statistics behind it (the omnibus, the fault lines, the cells and the bound). A comparison of two runs is also saved into the store, under
 `.poisson/artifacts/comparison/`, with its charts, and a dashboard the store already has is
 refreshed; a survival report of one run saves nothing.
 

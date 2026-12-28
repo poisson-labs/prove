@@ -57,13 +57,13 @@ refusal names the replicates that reach the change you accept:
 $ poisson-prove sweep --replicates 20 --pair-with before --dry-run  # exits 1
 plan  180 rollouts of mock-agent: 9 cells x 20 replicates on local, $0
 …
-error: underpowered design: one condition alone would be flagged for a change of 0.661 at its worst base rate, 0.165, and you accept 0.200
+error: underpowered design: one condition alone would be flagged for a change of 0.661 at its worst base rate, 0.165, and the most accepted by default is 0.200
   next: poisson-prove sweep --replicates 194 --pair-with before --dry-run
   next: poisson-prove sweep --replicates 20 --pair-with before --dry-run --max-mde 0.662
 $ poisson-prove sweep --replicates 194 --pair-with before --dry-run
 plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on local, $0
 …
-  smallest rise one condition alone would be flagged for  0.200 at its worst base rate, 0.395 (the paired test, q 0.05 over 18 tests, 4 times in 5; you accept up to 0.200)
+  smallest rise one condition alone would be flagged for  0.200 at its worst base rate, 0.395 (the paired test, q 0.05 over 18 tests, 4 times in 5; the most accepted by default is 0.200)
 ```
 
 A tool that runs the sweep with `--json` gets the same number as `replicates_needed` in the

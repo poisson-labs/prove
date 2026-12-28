@@ -2087,7 +2087,8 @@ def _rows_of(doc: Mapping[str, Any]) -> list[dict[str, Any]]:
         return [dict(r) for r in doc["rows"]]
     out = []
     for name, ev in (doc.get("by_event") or {}).items():
-        for c in ev.get("cells") or []:
+        cells = sorted(ev.get("cells") or [], key=lambda c: _look.axis_order(c.get("config") or {}))
+        for c in cells:
             sa, sb = c.get("share_a") or {}, c.get("share_b") or {}
             out.append(
                 {

@@ -122,6 +122,8 @@ _SERVE_FORM = (
 )
 #: The tool's own options, accepted before or after the verb.
 _GLOBAL_OPTIONS = ("--store", "--plain", "--debug")
+#: How many episodes ``inspect`` shows a person at a terminal who typed no ``--limit``.
+_INSPECT_SHOWN = 3
 _VERB_NAMES = (
     "init",
     "sweep",
@@ -1166,7 +1168,10 @@ def _build_parser(io: _IO) -> _Parser:
         help="keep only episodes whose config has this value; repeatable (default: all)",
     )
     inspect_p.add_argument(
-        "--limit", type=int, metavar="N", help="show at most N episodes (default: all)"
+        "--limit",
+        type=int,
+        metavar="N",
+        help=f"show at most N episodes (default: all; on a terminal, the first {_INSPECT_SHOWN})",
     )
     _add_json_option(inspect_p, "the episodes")
     _add_global_options(inspect_p, top=False)
@@ -1933,12 +1938,20 @@ def _two_runs(verb: str, words: Sequence[str]) -> tuple[str | None, str | None]:
 # ---------- rendering ----------
 
 
-def _verdict_block(io: _IO, result: core.Comparison, saved: core.ArtifactRef | None = None) -> None:
+def _verdict_block(
+    io: _IO,
+    result: core.Comparison,
+    saved: core.ArtifactRef | None = None,
+    *,
+    intervals: bool = False,
+) -> None:
     """The verdict line, then its detail lines, as the result gives them, then what was saved;
-    a blank line ends it."""
+    a blank line ends it. The line on how the intervals are computed is printed only with
+    ``intervals``, when the text under the block prints them."""
     io.verdict(result.verdict, result.sentence)
     for label, text in result.detail:
-        io.detail(label, text)
+        if label != "intervals" or intervals:
+            io.detail(label, text)
     if saved is not None:
         io.detail("saved", f"{saved.kind} {_look.fmt_hash(saved.id)}")
     io.line()
@@ -1974,12 +1987,13 @@ def _with_saved(doc: Mapping[str, Any], saved: core.ArtifactRef | None) -> dict[
 
 def _method_markdown(markdown: str, line: str, pair: Sequence[str] = ()) -> str:
     """``report.md`` with the method's line as a paragraph of its own at the end of the header,
-    just before the first section, and the two runs by name and id before it; the lines under
-    the title keep their places."""
+    just before the picture or the first section, and the two runs by name and id before it; the
+    lines under the title keep their places."""
     block = "".join(f"{entry}\n" for entry in pair) + ("\n" if pair else "") + f"method: {line}\n"
-    at = markdown.find("\n\n## ")
-    if at < 0:
+    ends = [at for mark in ("\n\n![", "\n\n## ") if (at := markdown.find(mark)) >= 0]
+    if not ends:
         return f"{markdown.rstrip(chr(10))}\n\n{block}"
+    at = min(ends)
     return f"{markdown[: at + 2]}{block}\n{markdown[at + 2 :]}"
 
 
@@ -2239,12 +2253,20 @@ def _bound_block(bound: Any) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _write_summary(io: _IO, multi: Any) -> None:
-    """Inference line when inferred, the headline, and the trade line when present."""
+def _write_summary(io: _IO, result: core.Comparison) -> None:
+    """Inference line when inferred, each event's counts, the method by the name ``diff`` gives
+    it, and the trade line when present."""
+    multi = result.multi
     inferred = multi.inferred_line()
     if inferred is not None:
         io.line(inferred)
-    io.write(multi.headline() + "\n")
+    counts, _, _ = multi.headline().partition("\n")
+    io.line(counts)
+    hazard = "; it tests the cause-specific hazard" if multi.method == "logrank_bh" else ""
+    io.line(
+        f"method: {_method_of(result)}{hazard}; flags by Benjamini-Hochberg, q "
+        f"{multi.q:g} over {_look.counted(multi.n_tests, 'test')}"
+    )
     trade = multi.trade_line()
     if trade is not None:
         io.line(trade)
@@ -2960,7 +2982,7 @@ def _cmd_diff(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
     # The tree grows before anything is printed: a refusal of one of its options leaves stdout
     # empty, as every refusal does.
     nested = result.tree if full else None
-    _verdict_block(io, result, saved)
+    _verdict_block(io, result, saved, intervals=full)
     if full:
         _full_reading(io, result, nested)
     else:
@@ -3221,7 +3243,7 @@ def _report_pair(
     if saved is not None:
         io.detail("saved", f"{saved.kind} {_look.fmt_hash(saved.id)}")
     io.line()
-    _write_summary(io, multi)
+    _write_summary(io, result)
     io.line()
     io.next(_report_next(state))
     return 0
@@ -3366,7 +3388,7 @@ def _cmd_check(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         _write_json(io, "check", doc["verdict"], doc["sentence"], doc, doc["next"])
         return code
     _verdict_block(io, result, saved)
-    _write_summary(io, result.multi)
+    _write_summary(io, result)
     return code
 
 
@@ -3546,7 +3568,12 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
     io.line()
     counts = dict(result.errors)
     grouped: set[str] = set()
-    for row in result.rows:
+    rows = result.rows
+    if ns.limit is None and io.out_term is not None and not ns.plain:
+        # A person at a terminal is shown the first few and how to print them all; a pipe,
+        # --plain and a typed --limit print every row asked for.
+        rows = rows[:_INSPECT_SHOWN]
+    for row in rows:
         error = row["error"]
         if not isinstance(error, str) or counts.get(error, 1) == 1:
             # An outcome, or an error only one episode has: nothing repeats, so the episode
@@ -3561,13 +3588,18 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
         grouped.add(error)
         io.line(f"error: {_look.counted(counts[error], 'episode')} with this error")
         io.line(error.rstrip("\n"))
-        for same in result.rows:
+        for same in rows:
             if same["error"] == error:
                 _inspect_episode(io, same, result, one_line=True)
         io.line()
-    listed = {row["error"] for row in result.rows if isinstance(row["error"], str)}
+    listed = {row["error"] for row in rows if isinstance(row["error"], str)}
     hidden = [(error, k) for error, k in result.errors if error not in listed]
-    if hidden:
+    more = len(result.rows) - len(rows)
+    if more:
+        every = _look.command(_COMMAND, *_with_limit(state.argv, len(result.rows)))
+        io.code(f"{_look.counted(more, 'more episode')}; to print them all: {every}")
+        io.line()
+    elif hidden:
         total = sum(k for _, k in hidden)
         kinds = _look.counted(len(hidden), "other error")
         io.line(f"{_look.counted(total, 'episode')} with {kinds}, not shown")
@@ -3578,8 +3610,16 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
     config = _python_literal(reproduce["config"])
     io.code(f"{reproduce['function']}({config}, seed={reproduce['seed']})")
     if result.try_line is not None:
+        if result.try_first is not None:
+            io.detail("first", result.try_first)
         io.next(result.try_line)
     return 0
+
+
+def _with_limit(argv: Sequence[str], limit: int) -> list[str]:
+    """The command as typed with ``--limit``, before a ``--`` that ends the options."""
+    end = argv.index("--") if "--" in argv else len(argv)
+    return [*argv[:end], "--limit", str(limit), *argv[end:]]
 
 
 def _python_string(text: str) -> str:

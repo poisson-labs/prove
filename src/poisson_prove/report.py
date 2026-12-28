@@ -2,8 +2,9 @@
 
 Three public entry points share one private panel builder: ``build_report`` (one
 ``DiffResult``), ``build_multi_report`` (a ``MultiDiffResult``: one panel per event on a
-shared colour bound, headline and trade line first, and -- handed the tree's ``TreeResult``
--- the layered report's four sections before the figure), and ``build_survival_report`` (one
+shared colour bound, headline and trade line first, then the figure and the tables, and --
+handed the tree's ``TreeResult`` -- the layered report's four sections after them), and
+``build_survival_report`` (one
 run, one rate panel per event from a survival cell table). This module computes no
 statistics. Every number it prints is a field on the diff result, on the tree, on the cell
 table, on the curve it is handed, or on the ``RunManifest``, or is a span count the caller read
@@ -68,6 +69,9 @@ _GRID_STROKE: dict[Theme, str] = {"dark": "#0E0E10", "light": "#FFFFFF"}
 _NONSIG_SCALE = 0.45  # non-significant cells sit this far along the ramp toward neutral
 _FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 _CHAR_EM = 0.6  # assumed advance of a mono glyph, in em
+_LABEL_EM = 0.62  # the widest advance among the faces of _FONT, in em: room for a label is by it
+_LABEL_CHARS = 60  # a longer axis value is cut in the figure; the tables print it whole
+_LEGEND_STEP = 46  # px from one swatch of the legend to the next
 _HONESTY_NONE = "No unchanged cells; every cell moved significantly."
 _SATURATION_LEGEND = "both 0% / both 100%"
 _SMALL_N = 16  # the survival coverage line counts cells below this
@@ -356,6 +360,9 @@ class Report:
     n_absent: int
     n_present: int
     _bound: float = field(default=0.05, repr=False, compare=False)
+    #: Half the forest's axis: the bound, or more where a bracket reaches past it. Shared by a
+    #: multi report's panels, as the bound is.
+    _reach: float = field(default=0.05, repr=False, compare=False)
     #: ``honesty`` in the library's forms, whatever forms the report was built under; the
     #: figure wraps its lines where the library's would.
     _honesty_plain: str = field(default="", repr=False, compare=False)
@@ -674,11 +681,26 @@ def _bound_for(cells: Sequence[Cell], color_max: float | None) -> float:
         if color_max <= 0:
             raise ReportError(f"color_max must be positive, got {color_max}")
         return float(color_max)
-    biggest = max((abs(c.delta) for c in cells if c.present), default=0.0)
+    return _twentieth_above(max((abs(c.delta) for c in cells if c.present), default=0.0))
+
+
+def _twentieth_above(biggest: float) -> float:
     steps = int(biggest * 20)
     if steps < biggest * 20:
         steps += 1
     return max(steps, 1) / 20
+
+
+def _reach_for(cells: Sequence[Cell], bound: float) -> float:
+    """How far the forest's axis goes each way from 0, so that every bracket is drawn whole: the
+    bound, or the twentieth above the end of the longest bracket when one goes past it."""
+    ends = (
+        abs(c.delta) + (0.0 if math.isnan(c.mde) else c.mde)
+        for c in cells
+        if c.present and not math.isnan(c.delta)
+    )
+    farthest = max(ends, default=0.0)
+    return bound if farthest <= bound else _twentieth_above(farthest)
 
 
 def _axes_of(spec: ReportSpec) -> list[str]:
@@ -797,6 +819,7 @@ def _build_panel(
     mode: Mode,
     event: str,
     bound: float | None,
+    reach: float | None = None,
     headline_of: Callable[[Sequence[Cell], int, int, int], str],
     honesty_of: Callable[[Sequence[Cell], int], str],
     provenance: dict[str, object],
@@ -810,8 +833,9 @@ def _build_panel(
     words: tuple[str, str] = ("safer", "worse"),
     counted_of: Callable[[Sequence[Cell]], tuple[int, int]] | None = None,
 ) -> Report:
-    """The one grid -> Report path. ``bound`` is injected (shared across a multi report) or
-    derived from this panel's own cells; ``mode`` picks the diverging or the sequential ramp.
+    """The one grid -> Report path. ``bound`` and ``reach`` are injected (shared across a multi
+    report) or derived from this panel's own cells; ``mode`` picks the diverging or the sequential
+    ramp.
     ``words`` are the panel's two verdicts for a significant change, counted into ``n_safer`` and
     ``n_worse`` in that order (``lower`` and ``higher`` when the event's kind is not
     known). ``counted_of`` counts the same two over the conditions that count for the verdict;
@@ -844,6 +868,8 @@ def _build_panel(
             if pair is not None:
                 rows_s.append((c, pair[0].at(horizon), pair[1].at(horizon)))
         survival = tuple(rows_s)
+    if bound is None:
+        bound = _bound_for(cells_t, spec.color_max)
     return Report(
         spec=spec,
         cells=cells_t,
@@ -858,7 +884,8 @@ def _build_panel(
         n_unchanged=n_unchanged,
         n_absent=n_absent,
         n_present=len(present),
-        _bound=bound if bound is not None else _bound_for(cells_t, spec.color_max),
+        _bound=bound,
+        _reach=reach if reach is not None else _reach_for(cells_t, bound),
         _event=event,
         _methods=methods,
         _survival=survival,
@@ -1364,7 +1391,7 @@ def build_multi_report(
     declared, and nothing for one that did not.
 
     With ``tree`` the markdown and the receipt also carry the layered report -- the omnibus, the
-    fault lines, the cells and the bound -- between the headline block and the figure. The SVG
+    fault lines, the cells and the bound -- after the figure and every table. The SVG
     never changes, and without a tree every byte is what it was. A tree grown on another pair
     is refused before anything is built.
 
@@ -1393,6 +1420,7 @@ def build_multi_report(
     }
     all_cells = [c for e in order for c in grids[e][0]]
     bound = _bound_for(all_cells, spec.color_max)
+    reach = _reach_for(all_cells, bound)
     trades = frozenset(str(h) for h in multi.trades["config_hash"])
     provenance: dict[str, object] = {
         "events": list(multi.events),
@@ -1445,6 +1473,7 @@ def build_multi_report(
             mode="diff",
             event=e,
             bound=bound,
+            reach=reach,
             headline_of=headline,
             honesty_of=_diff_honesty(
                 spec,
@@ -1751,6 +1780,11 @@ def _truncate(text: str, budget: int) -> str:
     return text[: budget - 1] + "…"
 
 
+def _label_px(texts: Sequence[str], font: int) -> int:
+    """The room the longest of ``texts`` takes at ``font``."""
+    return math.ceil(max((len(text) for text in texts), default=0) * _LABEL_EM * font)
+
+
 def _wrap(text: str, budget: int) -> list[str]:
     """``text`` broken on spaces into lines of at most ``budget`` characters, longest first,
     never splitting a word shorter than the budget and hard-splitting one that is longer.
@@ -1864,15 +1898,52 @@ def _honesty_lines(rep: Report, budget: int) -> list[list[str]]:
     return [_wrap_like(line, base, budget) for line, base in zip(lines, plain, strict=True)]
 
 
+@dataclass(frozen=True)
+class _Columns:
+    """How a grid's columns are labelled: a cell's width; every ``step``-th column's label; and
+    whether the labels are turned, reading up to the grid, because they do not fit side by side."""
+
+    cell_w: int
+    step: int
+    turned: bool
+
+
+def _columns(labels: Sequence[str], numbers: bool, room: int, font: int) -> _Columns:
+    """The columns' layout that shows each label whole. Cells widen to hold their labels while
+    the grid stays inside ``room``; past that a name is turned, and a long run of numbers labels
+    fewer columns."""
+    cols = max(1, len(labels))
+    cell_w = max(4, min(40, int(880 / cols)))
+    need = _label_px(labels, font) + 8
+    if need * cols <= room or need <= cell_w:
+        return _Columns(max(cell_w, need), 1, False)
+    if numbers and cols > 24:
+        return _Columns(cell_w, max(-(-cols // 24), -(-need // cell_w)), False)
+    return _Columns(cell_w, -(-(font + 2) // cell_w), True)
+
+
 def _grid_body(rep: Report) -> tuple[list[str], int, int]:
     theme = rep.spec.theme
     cols = max(1, len(rep.x_values))
     rows = max(1, len(rep.y_values)) if rep.spec.y_axis is not None else 1
-    cell_w = max(4, min(40, int(880 / cols)))
     cell_h = max(4, min(28, int(560 / rows)))
     font = 11
-    left = 96 if rep.spec.y_axis is not None else 24
-    width = left + cols * cell_w + 24
+    # The frame is made to hold what is drawn in it: the rows' names at the left, then the wider
+    # of the grid and the legend with every swatch it can have.
+    x_labels = [_truncate(_fmt(v, "coord"), _LABEL_CHARS) for v in rep.x_values]
+    y_labels = [_truncate(_fmt(v, "coord"), _LABEL_CHARS) for v in rep.y_values]
+    left = 24
+    if rep.spec.y_axis is not None:
+        left = max(96, _label_px(y_labels, font - 2) + 14)
+    columns = _columns(
+        x_labels, all(_is_number(v) for v in rep.x_values), max(0, 976 - left), font - 2
+    )
+    cell_w = columns.cell_w
+    # A label centred under a cell narrower than it is reaches past the cell at both ends.
+    past = 0 if columns.turned else max(0, (_label_px(x_labels, font - 2) - cell_w) // 2 + 4)
+    left = max(left, past)
+    legend_w = 5 * _LEGEND_STEP + _label_px([_SATURATION_LEGEND], font - 2)
+    width = left + max(cols * cell_w, legend_w) + max(24, past)
     title_lines = _wrap(rep.spec.title, _wrap_budget(width, left, font + 2))
     headline_lines = _wrap(rep.headline, _wrap_budget(width, left, font))
     caption_lines = _wrap_like(
@@ -1881,15 +1952,19 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
         _wrap_budget(width, left, font - 2),
     )
     honesty_lines = _honesty_lines(rep, _wrap_budget(width, left, font - 2))
+    axis_label = rep.spec.x_axis + (f" (rows: {rep.spec.y_axis})" if rep.spec.y_axis else "")
+    axis_lines = _wrap(axis_label, _wrap_budget(width, left, font - 2))
+    # What turned labels take below the grid beyond the one line of level ones.
+    turned_h = max(0, _label_px(x_labels, font - 2) - font + 2) if columns.turned else 0
     top = 52 + 18 * (len(title_lines) - 1) + 12 * (len(headline_lines) - 1)
+    grid_end = top + rows * cell_h
+    below = grid_end + turned_h + 12 * (len(axis_lines) - 1)
     bottom = (
         112 + 12 * (len(caption_lines) - 1) + 12 * sum(len(lines) - 1 for lines in honesty_lines)
     )
-    height = top + rows * cell_h + bottom
+    height = below + bottom
     label_budget = int(cell_w / (_CHAR_EM * (font - 2)))
     show_cell_labels = cell_w >= 34 and cell_h >= 14
-    x_label_budget = max(1, int(cell_w / (_CHAR_EM * (font - 2))))
-    y_label_budget = max(1, int((left - 8) / (_CHAR_EM * (font - 2))))
     present = [c for c in rep.cells if c.present]
 
     out: list[str] = []
@@ -1958,33 +2033,36 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
         out.append("</g>")
 
     out.append(f'<g fill="{_MUTED[theme]}" font-size="{font - 2}">')
-    x_step = max(1, -(-cols // 24))
-    for i, xv in enumerate(rep.x_values):
-        if i % x_step:
+    for i, label in enumerate(x_labels):
+        if i % columns.step:
             continue
         x = left + i * cell_w + cell_w // 2
-        y = top + rows * cell_h + 14
+        if columns.turned:
+            tx, ty = x + (font - 2) // 2 - 1, grid_end + 6
+            out.append(
+                f'<text x="{tx}" y="{ty}" text-anchor="end" transform="rotate(-90 {tx} {ty})">'
+                f"{_xml_escape(label)}</text>"
+            )
+            continue
         out.append(
-            f'<text x="{x}" y="{y}" text-anchor="middle">'
-            f"{_xml_escape(_truncate(_fmt(xv, 'coord'), x_label_budget * x_step))}</text>"
+            f'<text x="{x}" y="{grid_end + 14}" text-anchor="middle">{_xml_escape(label)}</text>'
         )
     if rep.spec.y_axis is not None:
         y_step = max(1, -(-rows // 30))
-        for j, yv in enumerate(rep.y_values):
+        if not all(_is_number(v) for v in rep.y_values):
+            # A name cannot be read off its neighbours as a number can: every row that has the
+            # height for one is named.
+            y_step = max(1, -(-(font - 1) // cell_h))
+        for j, label in enumerate(y_labels):
             if j % y_step:
                 continue
             x = left - 6
             y = top + j * cell_h + cell_h // 2 + (font - 2) // 2 - 1
-            out.append(
-                f'<text x="{x}" y="{y}" text-anchor="end">'
-                f"{_xml_escape(_truncate(_fmt(yv, 'coord'), y_label_budget))}</text>"
-            )
-    axis_y = top + rows * cell_h + 30
-    axis_label = rep.spec.x_axis + (f" (rows: {rep.spec.y_axis})" if rep.spec.y_axis else "")
-    out.append(f'<text x="{left}" y="{axis_y}">{_xml_escape(axis_label)}</text>')
+            out.append(f'<text x="{x}" y="{y}" text-anchor="end">{_xml_escape(label)}</text>')
+    _running_text(out, left, grid_end + turned_h + 30, axis_lines, 12, "")
     out.append("</g>")
 
-    ly = top + rows * cell_h + 44
+    ly = below + 44
     lx = left
     out.append(f'<g font-size="{font - 2}">')
     swatches: list[tuple[str, str]] = []
@@ -2010,7 +2088,7 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
         if any(_is_saturated(c) for c in present):
             swatches.append((SATURATED_FILL[theme], _SATURATION_LEGEND))
     for k, (fill, label) in enumerate(swatches):
-        sx = lx + k * 46
+        sx = lx + k * _LEGEND_STEP
         out.append(f'<rect x="{sx}" y="{ly}" width="40" height="10" fill="{fill}"/>')
         if label:
             out.append(
@@ -2025,14 +2103,16 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
 
 
 def _forest_body(rep: Report) -> tuple[list[str], int, int]:
-    """One row per category: a point at delta on the shared bound, a faint bracket of
-    half-width MDE on the same scale (the comparison's field, not an interval estimate), the
-    significance glyph, and n_a/n_b at the row end. Geometry is emitted as plain numbers so the
+    """One row per category: a point at delta on the shared scale, a faint bracket of
+    half-width MDE on the same scale (the comparison's field, not an interval estimate; none for
+    a row that has no limit), the significance glyph, and n_a/n_b at the row end. The axis goes
+    as far as the longest bracket of any panel. Geometry is emitted as plain numbers so the
     point and bracket are exact on the scale."""
     theme = rep.spec.theme
     font = 11
     row_h = 18
-    left = 120
+    labels = [_truncate(_fmt(c.coords[0], "coord"), _LABEL_CHARS) for c in rep.cells]
+    left = max(120, _label_px(labels, font - 2) + 14)
     axis_w = 480
     right = 140
     n_rows = len(rep.cells)
@@ -2061,8 +2141,7 @@ def _forest_body(rep: Report) -> tuple[list[str], int, int]:
     )
     height = top + n_rows * row_h + bottom
     x0 = left + axis_w / 2
-    scale = (axis_w / 2) / rep._bound
-    label_budget = max(1, int((left - 8) / (_CHAR_EM * (font - 2))))
+    scale = (axis_w / 2) / rep._reach
 
     out: list[str] = []
     out.append(f'<rect x="0" y="0" width="{width}" height="{height}" fill="{_CANVAS[theme]}"/>')
@@ -2084,18 +2163,19 @@ def _forest_body(rep: Report) -> tuple[list[str], int, int]:
         out.append(
             f'<text x="{left - 6}" y="{_fmt(cy + (font - 2) / 2 - 1, "num")}" text-anchor="end" '
             f'fill="{_MUTED[theme]}" font-size="{font - 2}">'
-            f"{_xml_escape(_truncate(_fmt(c.coords[0], 'coord'), label_budget))}</text>"
+            f"{_xml_escape(labels[i])}</text>"
         )
         if not c.present:
             out.append("</g>")
             continue
         px = x0 + c.delta * scale
-        half = c.mde * scale
-        out.append(
-            f'<rect x="{_fmt(px - half, "num")}" y="{_fmt(cy - 3, "num")}" '
-            f'width="{_fmt(2 * half, "num")}" height="6" fill="{_MUTED[theme]}" '
-            f'fill-opacity="0.35" data-mde="1"/>'
-        )
+        if not math.isnan(c.mde):
+            half = c.mde * scale
+            out.append(
+                f'<rect x="{_fmt(px - half, "num")}" y="{_fmt(cy - 3, "num")}" '
+                f'width="{_fmt(2 * half, "num")}" height="6" fill="{_MUTED[theme]}" '
+                f'fill-opacity="0.35" data-mde="1"/>'
+            )
         out.append(
             f'<circle cx="{_fmt(px, "num")}" cy="{_fmt(cy, "num")}" r="4" '
             f'fill="{_cell_fill(c, rep._bound, theme, rep._mode)}" data-point="1"/>'
@@ -2116,11 +2196,11 @@ def _forest_body(rep: Report) -> tuple[list[str], int, int]:
 
     axis_y = top + n_rows * row_h + 14
     out.append(f'<g fill="{_MUTED[theme]}" font-size="{font - 2}">')
-    out.append(f'<text x="{left}" y="{axis_y}">-{_xml_escape(_fmt(rep._bound, "pp1"))}</text>')
+    out.append(f'<text x="{left}" y="{axis_y}">-{_xml_escape(_fmt(rep._reach, "pp1"))}</text>')
     out.append(f'<text x="{_fmt(x0, "num")}" y="{axis_y}" text-anchor="middle">0.0</text>')
     out.append(
         f'<text x="{left + axis_w}" y="{axis_y}" text-anchor="end">'
-        f"+{_xml_escape(_fmt(rep._bound, 'pp1'))}</text>"
+        f"+{_xml_escape(_fmt(rep._reach, 'pp1'))}</text>"
     )
     out.append(f'<text x="{left}" y="{axis_y + 16}">{_xml_escape(rep.spec.x_axis)} (rows)</text>')
     out.append("</g>")
@@ -2390,8 +2470,8 @@ def _render_multi_markdown(rep: MultiReport) -> str:
     parts += [rep.headline, ""]
     if rep.trade_line is not None:
         parts += [rep.trade_line, ""]
-    if rep.tree is not None:
-        parts += _tree_markdown(rep.tree, rep.power)
+    # What happened comes first, the figure and the tables; the four sections of statistics
+    # behind it follow them, in the receipt too.
     parts += ["![delta heatmaps](heatmap.svg)", ""]
     for e in rep.events:
         panel = rep.panels[e]
@@ -2404,8 +2484,7 @@ def _render_multi_markdown(rep: MultiReport) -> str:
             "",
         ]
     # The flat family's intervals sit in the honesty band, after the last panel's
-    # honesty text and never beside a leaf row. The tree's *Cells* section is above the figure
-    # and two sections away.
+    # honesty text and never beside a leaf row. The tree's *Cells* section is below the shares.
     parts += ["## Intervals", ""]
     for line in rep.interval_lines:
         parts += [line, ""]
@@ -2413,6 +2492,8 @@ def _render_multi_markdown(rep: MultiReport) -> str:
     if rep._method_rows:
         table = _md_table(_method_header(rep._method_words), rep._method_rows)
         parts += ["## Methods", "", table, ""]
+    if rep.tree is not None:
+        parts += _tree_markdown(rep.tree, rep.power)
     parts += [
         f"> {_EPISTEMIC_FENCE}",
         "",
@@ -2721,8 +2802,8 @@ def _html_lines(text: str) -> str:
 
 def _html_style(theme: Theme) -> str:
     """The receipt's whole stylesheet. The body is bounded and its text wraps; the stacked
-    SVG sits in a horizontally scrollable figure at full width with its aspect ratio kept;
-    print scales the figure to the page instead of scrolling."""
+    SVG is shown at its own size, its words the size of the page's, and scaled down, whole, where
+    the page or the paper is narrower than it."""
     return (
         "html{background:" + _CANVAS[theme] + "}"
         "body{max-width:1100px;margin:0 auto;padding:24px;box-sizing:border-box;"
@@ -2733,12 +2814,11 @@ def _html_style(theme: Theme) -> str:
         "table{border-collapse:collapse;margin:12px 0;max-width:100%}"
         f"th,td{{border:1px solid {_MUTED[theme]};padding:4px 8px;text-align:left}}"
         ".figure{width:100%;overflow-x:auto;margin:12px 0}"
-        ".figure svg{display:block;width:100%;height:auto;max-width:none}"
+        ".figure svg{display:block;max-width:100%;height:auto}"
         f"blockquote{{border-left:3px solid {_MUTED[theme]};margin:12px 0;padding-left:12px}}"
         f".trade{{color:{_FAILED}}}"
         "@media print{body{max-width:none;background:#FFFFFF;color:#000000}"
-        ".figure{overflow:visible;page-break-inside:avoid}"
-        ".figure svg{width:100%;height:auto}}"
+        ".figure{overflow:visible;page-break-inside:avoid}}"
     )
 
 
@@ -2802,8 +2882,6 @@ def _render_multi_html(rep: MultiReport) -> str:
     parts.append(f"<p>{_html_lines(rep.headline)}</p>")
     if rep.trade_line is not None:
         parts.append(f'<p class="trade">{_html.escape(rep.trade_line)}</p>')
-    if rep.tree is not None:
-        parts += _tree_html(rep.tree, rep.power)
     parts.append(_html_figure(rep.to_svg()))
     for e in rep.events:
         panel = rep.panels[e]
@@ -2819,6 +2897,8 @@ def _render_multi_html(rep: MultiReport) -> str:
     if rep._method_rows:
         table = _html_table(_method_header(rep._method_words), rep._method_rows)
         parts += ["<h2>Methods</h2>", table]
+    if rep.tree is not None:
+        parts += _tree_html(rep.tree, rep.power)
     parts += _html_close(rep.provenance)
     return "\n".join(parts) + "\n"
 

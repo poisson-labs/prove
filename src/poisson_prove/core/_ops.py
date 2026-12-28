@@ -1852,6 +1852,8 @@ def inspect(
         ["config_hash", "replicate_index"], kind="stable"
     )
     first = full.iloc[0]
+    try_line: str | None = None
+    try_first: str | None = None
     import_path = manifest.environment.get("import_path")
     if isinstance(import_path, str) and ":" in import_path:
         module, fn = import_path.split(":", 1)
@@ -1877,6 +1879,9 @@ def inspect(
             "seed": int(first["seed"]),
         },
     }
+    if isinstance(import_path, str) and ":" in import_path:
+        reproduce = cast("Mapping[str, Any]", payload["reproduce"])
+        try_line, try_first = _inspect_try_line(store, run_id, module, fn, reproduce, typed)
     return InspectResult(
         verdict="ok",
         sentence=sentence,
@@ -1886,33 +1891,30 @@ def inspect(
         reproduce=cast("Mapping[str, Any]", payload["reproduce"]),
         observation_cap=_observation_cap(manifest),
         errors=tuple(errors.items()),
-        try_line=(
-            _inspect_try_line(
-                st, run_id, module, fn, cast("Mapping[str, Any]", payload["reproduce"]), typed
-            )
-            if isinstance(import_path, str) and ":" in import_path
-            else None
-        ),
+        try_line=try_line,
+        try_first=try_first,
     )
 
 
 def _inspect_try_line(
-    st: Store,
+    store: Any,
     run_id: str,
     module: str,
     function: str,
     reproduce: Mapping[str, Any],
     typed: Sequence[str],
-) -> str:
+) -> tuple[str, str | None]:
     """``sweep --try`` for the episode ``inspect`` shows: the spec the run was swept from by its
-    file name when it is not the default one, the run's own target, the episode's config and
-    seed, and the store when one was typed. No ``--yes``: a person at a terminal answers the
-    question. It is run from the folder the sweep was run in. A run that recorded no target gets
-    no such line."""
+    path from this folder when it is not the default one here, the run's own target, the episode's
+    config and seed, and the store when one was typed. No ``--yes``: a person at a terminal
+    answers the question. With it, what has to be done first for the line to run from this folder,
+    or None. A run that recorded no target gets no such line."""
     words = [COMMAND, "sweep", "--try"]
-    spec_name = _swept_spec_name(st, run_id)
-    if spec_name is not None and spec_name != DEFAULT_SPEC:
-        words.append(spec_name)
+    spec_path, first = _swept_spec_here(store.root, run_id)
+    if spec_path is not None and spec_path != DEFAULT_SPEC:
+        words.append(spec_path)
+    if first is None:
+        first = _module_first(module, os.path.dirname(os.path.abspath(spec_path or DEFAULT_SPEC)))
     words += [
         "--target",
         f"{module}:{function}",
@@ -1922,23 +1924,77 @@ def _inspect_try_line(
         str(reproduce["seed"]),
         *_look.typed_store(list(typed)),
     ]
-    return join(words)
+    return join(words), first
+
+
+def _swept_spec_here(root: Path, run_id: str) -> tuple[str | None, str | None]:
+    """The spec file a run was swept from by its path from this folder, and what to do first when
+    it is not found. A run records the file's name and digest, not its folder: the file is looked
+    for here and then beside the store, one with the recorded digest before one that has only the
+    name, which was edited since."""
+    name, digest = _swept_spec(Store(root), run_id)
+    if name is None:
+        return None, None
+    places = (Path(name), Path(os.path.relpath(root.resolve().parent)) / name)
+    same = [place for place in places if digest is not None and _sha256_of(place) == digest]
+    found = same or [place for place in places if place.is_file()]
+    if found:
+        return found[0].as_posix(), None
+    return name, (
+        f"go to the folder that holds {name}: the spec this run was swept from is not here or "
+        "beside the store"
+    )
+
+
+def _sha256_of(file: Path) -> str | None:
+    """A file's SHA-256, or None when there is no such file to read."""
+    import hashlib
+
+    try:
+        return hashlib.sha256(file.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _module_first(module: str, folder: str) -> str | None:
+    """What to do first when the target's module is not found with ``folder``, the spec's, first on
+    Python's import path, as a sweep has it; None when it is found. Only its top package is looked
+    for, since finding a module inside one would import it. A run records the module's name and
+    digest, not its folder, so the folder is the reader's to name."""
+    top = module.split(".", 1)[0]
+    with _folder_first(folder):
+        importlib.invalidate_caches()
+        try:
+            found = importlib.util.find_spec(top) is not None
+        except (ImportError, ValueError):
+            found = False
+    if found:
+        return None
+    return f"put the folder that holds {top} on PYTHONPATH: Python does not find that module here"
 
 
 def _swept_spec_name(st: Store, run_id: str) -> str | None:
-    """The name of the spec file a run was swept from, as its manifest's ``produced_by``
-    records it (the file name, without its folder), or None when it records none."""
+    """The name of the spec file a run was swept from, without its folder, or None."""
+    return _swept_spec(st, run_id)[0]
+
+
+def _swept_spec(st: Store, run_id: str) -> tuple[str | None, str | None]:
+    """The name of the spec file a run was swept from and its SHA-256, as its manifest's
+    ``produced_by`` records them (the file name, without its folder), or None for what it does
+    not record."""
     try:
         made = st.manifest_extras(run_id).get("produced_by")
     except StoreError:
-        return None
+        return None, None
     listed = made.get("from") if isinstance(made, Mapping) else None
     # ``from`` lists the spec file first and the target's module last; a run made from no spec
     # file lists the module alone.
     if not isinstance(listed, list) or len(listed) < 2 or not isinstance(listed[0], Mapping):
-        return None
-    name = listed[0].get("name")
-    return name if isinstance(name, str) and name else None
+        return None, None
+    name, digest = listed[0].get("name"), listed[0].get("sha256")
+    if not isinstance(name, str) or not name:
+        return None, None
+    return name, digest if isinstance(digest, str) else None
 
 
 # ---------- paired ----------
@@ -3422,13 +3478,16 @@ def _planned(
         pass  # one named call: nothing is said of a design that was not read
     elif design.mde is not None:
         accepted = DEFAULT_MAX_MDE if p.max_mde_accepted is None else p.max_mde_accepted
+        most = (
+            "the most accepted by default is" if p.max_mde_accepted is None else "you accept up to"
+        )
         design_line = (
             f"  smallest {design.direction} one condition alone would be flagged for  "
             f"{_look.fmt_rate(design.mde)} at its worst base rate, "
             f"{_look.fmt_rate(design.base_rate)} "
             f"({_facts.test_name(design.test)}, q {design.q:g} over {design.family} "
             f"{_look.noun(design.family, 'test')}, "
-            f"{_look.times_in(design.power)}; you accept up to {_look.fmt_rate(accepted)})"
+            f"{_look.times_in(design.power)}; {most} {_look.fmt_rate(accepted)})"
         )
         if paired is not None and paired.mde is not None:
             paired_line = (

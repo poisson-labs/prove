@@ -32,9 +32,10 @@ deterministically and there is no rejection rate to hold in a band.
 
 - **Markdown layout.** ``## Omnibus`` and a blank line, then each item -- a line or a
   markdown table -- followed by a blank line, the same for the other three headings, and the
-  figure line right after the bound section's last blank. **Receipt layout.** One element per
+  quoted caveat right after the bound section's last blank. The four sections stand after the figure
+  and the events' tables: the answer comes before the statistics behind it. **Receipt layout.** One element per
   line: ``<h2>Omnibus</h2>`` (no attributes), a ``<p>`` of HTML-escaped text per line, an
-  escaped ``<table>`` per table, then the figure ``div``.
+  escaped ``<table>`` per table, then the caveat's paragraph.
 - **Section contents, in order.** Omnibus: ``root.headline()`` verbatim; a method line
   carrying ``scheme``, ``n_permutations`` and ``seed``; one table whose rows are ``[event,
   location[e], p_location[e], dispersion[e], p_dispersion[e]]`` in ``root.events`` order; the
@@ -159,6 +160,9 @@ HTML_HEADINGS = tuple(f"<h2>{h}</h2>" for h in HEADINGS)
 #: The line the four sections sit before, in each renderer (M7's own literals, unchanged).
 MD_FIGURE = "![delta heatmaps](heatmap.svg)"
 HTML_FIGURE_PREFIX = '<div class="figure">'
+#: What stands after the four sections: the caveat both files close their body with.
+MD_AFTER_PREFIX = "> This is empirical evidence"
+HTML_AFTER_PREFIX = "<blockquote>This is empirical evidence"
 #: R1. ``build_multi_report``'s signature: ``tree``, ``observations`` and ``declarations`` are
 #: keyword-only, ``declarations`` last, in the spelling the code uses.
 BUILD_MULTI_REPORT_SIGNATURE = (
@@ -598,24 +602,24 @@ def built(root: Path, a: str, b: str, *, events: Sequence[str], x: str, y: str |
 
 
 def md_bounds(md: str) -> tuple[int, int]:
-    """``(start, end)`` line indices: the ``## Omnibus`` line and the figure line."""
+    """``(start, end)`` line indices: the ``## Omnibus`` line and the caveat's; the figure is above both."""
     lines = md.splitlines()
     starts = [i for i, line in enumerate(lines) if line == MD_HEADINGS[0]]
     figures = [i for i, line in enumerate(lines) if line == MD_FIGURE]
-    assert len(figures) == 1, figures
-    assert len(starts) == 1, starts
-    assert starts[0] < figures[0], (starts, figures)
-    return starts[0], figures[0]
+    ends = [i for i, line in enumerate(lines) if line.startswith(MD_AFTER_PREFIX)]
+    assert len(figures) == len(starts) == len(ends) == 1, (figures, starts, ends)
+    assert figures[0] < starts[0] < ends[0], (figures, starts, ends)
+    return starts[0], ends[0]
 
 
 def html_bounds(html: str) -> tuple[int, int]:
     lines = html.splitlines()
     starts = [i for i, line in enumerate(lines) if line == HTML_HEADINGS[0]]
     figures = [i for i, line in enumerate(lines) if line.startswith(HTML_FIGURE_PREFIX)]
-    assert len(figures) == 1, figures
-    assert len(starts) == 1, starts
-    assert starts[0] < figures[0], (starts, figures)
-    return starts[0], figures[0]
+    ends = [i for i, line in enumerate(lines) if line.startswith(HTML_AFTER_PREFIX)]
+    assert len(figures) == len(starts) == len(ends) == 1, (figures, starts, ends)
+    assert figures[0] < starts[0] < ends[0], (figures, starts, ends)
+    return starts[0], ends[0]
 
 
 def excised(text: str, bounds: tuple[int, int]) -> str:
@@ -1989,7 +1993,7 @@ def test_r14_the_single_run_report_writes_none_of_the_four_headings_and_the_latt
     multi, _ = store_tree(LATTICE_ROOT, LATTICE_A, LATTICE_B, events=(EVENT,))
     # PF2: report's stdout opens with "ok  wrote <folder> (3 files)" and one
     # "  wrote  <path>" line per file, in the order the paths were printed before; after one blank
-    # line comes exactly what it printed before the paths: the headline (the lattice's names no run).
+    # line comes the headline's counts (the lattice's names no run) and the method in ``diff``'s words.
     names = ("report.md", "heatmap.svg", "receipt.html")
     wrote = f"ok  wrote {r.out_dir} ({len(names)} files)\n" + "".join(f"  wrote  {r.out_dir / name}\n" for name in names)
     # PF12: the saved comparison's line ends the first block.
@@ -1997,7 +2001,10 @@ def test_r14_the_single_run_report_writes_none_of_the_four_headings_and_the_latt
     assert len(saved) == 1, r.out
     # After one more blank line the report ends with its next line, on the store that was typed.
     closing = f"\n  next: poisson-prove ui --store {shlex.quote(str(LATTICE_ROOT))}\n"
-    expected = wrote + saved[0] + "\n" + multi.headline() + "\n" + closing
+    counts, _, inner = multi.headline().partition("\n")
+    assert inner == "(aalen_johansen + fisher_bh, BH q<0.05 over 72 tests, unpaired)"
+    method = "method: two separate samples (Fisher), named with --method; flags by Benjamini-Hochberg, q 0.05 over 72 tests"
+    expected = wrote + saved[0] + "\n" + counts + "\n" + method + "\n" + closing
     assert r.out == expected, (r.out, expected)
 
 
@@ -2236,25 +2243,28 @@ def test_r18_the_lattice_renders_twelve_group_rows_eleven_rejected_eleven_famili
 HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}\b")
 
 
-def test_r20_the_four_h2s_sit_after_the_headline_and_before_the_figure_every_table_has_a_thead_and_the_sections_set_no_style(every_pair: Any) -> None:
+def test_r20_the_four_h2s_sit_after_the_figure_and_the_tables_every_table_has_a_thead_and_the_sections_set_no_style(every_pair: Any) -> None:
     for name, r, _result, _ in every_pair:
         lines = r.html.splitlines()
         start, end = html_bounds(r.html)
         before = lines[:start]
         assert before[-1].startswith("<p"), (name, before[-1][:60])
         assert any(line.startswith("<p>") for line in before), name
+        figure = next(i for i, line in enumerate(before) if line.startswith(HTML_FIGURE_PREFIX))
+        assert any(line.startswith("<table>") for line in before[figure:]), name
         span = lines[start:end]
         for line in span:
             assert "style=" not in line and "class=" not in line and not HEX_RE.search(line), (name, line[:80])
             if line.startswith("<table>"):
                 assert "<thead>" in line and "<tbody>" in line and line.count("<table>") == 1, (name, line[:80])
-        assert lines[end].startswith(HTML_FIGURE_PREFIX), name
+        assert lines[end].startswith(HTML_AFTER_PREFIX), name
 
 
-def test_r20_the_quickstart_receipt_carries_the_trade_line_before_the_sections_and_inlines_the_svg(every_pair: Any) -> None:
+def test_r20_the_quickstart_receipt_carries_the_trade_line_before_the_figure_and_inlines_the_svg(every_pair: Any) -> None:
     by_name = {name: (r, result) for name, r, result, _ in every_pair}
     r, _ = by_name["quickstart-2"]
     lines = r.html.splitlines()
-    start, end = html_bounds(r.html)
-    assert lines[start - 1].startswith('<p class="trade">'), lines[start - 1][:60]
-    assert "<svg" in "\n".join(lines[end:]) and "<style>" in "\n".join(lines[:start])
+    start, _ = html_bounds(r.html)
+    figure = next(i for i, line in enumerate(lines) if line.startswith(HTML_FIGURE_PREFIX))
+    assert lines[figure - 1].startswith('<p class="trade">'), lines[figure - 1][:60]
+    assert "<svg" in "\n".join(lines[figure:start]) and "<style>" in "\n".join(lines[:figure])
