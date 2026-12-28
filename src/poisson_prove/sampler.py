@@ -498,7 +498,7 @@ def _strict(file: Path, text: str, data: Mapping[str, Any]) -> None:
             "table, delete head_url, and add provider and region (Prove now starts the cluster on "
             "your cloud account and stops it after)"
         )
-        spec = [] if file == Path("prove.toml") else ["--spec", str(file)]
+        spec = [] if file == Path("prove.toml") else _look.spec_option(str(file))
         moved.nexts = [  # type: ignore[attr-defined]
             _look.command("poisson-prove", "where", "cloud", *spec)
         ]

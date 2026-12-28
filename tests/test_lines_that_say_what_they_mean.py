@@ -10,7 +10,8 @@
   estimators' own names.
 - **the accepted change**, for a person who typed no ``--max-mde``, is said to be the default's, and so is
   the accepted limit of a refused grouping where no ``--max-group-mde`` was typed.
-- **the one-run report's legend** names its ends as its cells print their rates.
+- **the one-run report's legend** names its ends as its cells print their rates, and **the legend of a
+  comparison** its middle as its cells and its ends are printed.
 - the example in the page for a person's own agent is what the build prints.
 """
 
@@ -252,6 +253,25 @@ def test_the_one_run_reports_legend_names_its_ends_as_its_cells_print_their_rate
     rates = [text for text in written if re.fullmatch(r"[\d.]+", text) and "." in text and len(text.split(".")[1]) == 3]
     assert len(rates) == 9 + 2 and rates[-2:] == ["0.000", "1.000"], written
     assert "100.0" not in written and "0.0" not in written, written
+
+
+def test_a_comparisons_legend_names_its_middle_as_its_cells_and_its_ends_are_printed(tmp_path: Path) -> None:
+    """One condition rose, one fell and two did not move, so the legend has both ends and the middle."""
+    (tmp_path / "agent.py").write_text(
+        "from poisson_prove import Episode\n\n\ndef _ended(bad):\n"
+        "    return Episode(outcome='bad' if bad else 'ok', t=1.0, horizon=1.0)\n\n\n"
+        "def before(cfg, seed):\n    return _ended(cfg == {'cell': 'a', 'kind': 'x'})\n\n\n"
+        "def after(cfg, seed):\n    return _ended(cfg == {'cell': 'b', 'kind': 'y'})\n", encoding="utf-8")
+    axes = "".join(f'\n[axes.{name}]\ntype = "categorical"\nvalues = {values}\n' for name, values in (("cell", '["a", "b"]'), ("kind", '["x", "y"]')))
+    (tmp_path / "prove.toml").write_text(f'target_id = "agent"\nt_unit = "steps"\nreplicates = 20\n{axes}', encoding="utf-8")
+    for more in (("--target", "agent:before"), ("--target", "agent:after", "--pair-with", "latest")):
+        assert cli(None, "sweep", "--yes", "--max-mde", "1", *more, cwd=tmp_path).code == 0
+    done = cli(None, "report", "--x", "cell", "--y", "kind", "--event", "bad", "--out", "out", cwd=tmp_path)
+    assert done.code == 0, done.err
+    written = re.findall(r">([^<>]+)</text>", (tmp_path / "out" / "heatmap.svg").read_text(encoding="utf-8"))
+    changes = [text for text in written if re.fullmatch(r"[+-]?\d\.\d+", text)]
+    assert sorted(changes[:-3]) == sorted(["-1.000", "0.000", "0.000", "1.000"]), written
+    assert changes[-3:] == ["-1.000", "0.000", "+1.000"], written
 
 
 # ---------- the page's example ----------

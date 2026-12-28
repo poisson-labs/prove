@@ -2080,7 +2080,7 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
                 (_fill(-1.0, True, theme), f"-{_fmt(rep._bound, 'pp1')}"),
                 (_fill(-0.5, True, theme), ""),
             ]
-        swatches.append((_fill(0.0, True, theme), "0.0"))
+        swatches.append((_fill(0.0, True, theme), _fmt(0.0, "pp1")))
         if has_pos:
             swatches += [
                 (_fill(0.5, True, theme), ""),

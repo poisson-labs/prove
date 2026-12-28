@@ -6,6 +6,11 @@ Each test runs a command, takes the ``next:`` line it printed and runs that line
   ``--backend``, the ``--max-cost`` and that backend's own options this one was typed with: on this
   machine, on Modal and on a cloud account. What the sweep file sets is not repeated. A comparison that
   finds one run in the store names the backend too; a run records no cap, so that line names none.
+- **The rest of a stopped sweep.** The ``--resume`` line keeps the same words, however the sweep stopped.
+  Its cap is the one typed: where that held only the first rollouts, the rest is refused and nothing runs.
+- **How long an episode may take.** A typed ``--episode-timeout`` is in the next sweep's line, in the
+  stopped sweep's and in a trial's, so both runs of a pair, and all of one run, have one limit.
+- **A sweep file whose name begins with ``-``** stands behind a bare ``--``, where it is read as a file.
 - **The new baseline.** When the earlier run of a pair is too small, the first command sweeps the agent
   that run called, not the changed one, and leaves out the name and the note typed for the change.
 - **A bare ``--``.** An option a command adds to the words that were typed goes before the ``--`` that
@@ -18,6 +23,7 @@ the cloud is the fakes of ``rb_cloud_support``. No test here makes a paid call o
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import shutil
 from collections.abc import Iterator
@@ -26,9 +32,10 @@ from typing import Any
 
 import pytest
 
+from poisson_prove.store import Store
 from rb_cloud_support import CloudWorld, Pool, cloud_table, world
-from stop_support import FAKE_MODAL
-from test_next_chain import COMMAND
+from stop_support import FAKE_MODAL, Child, reap
+from test_next_chain import COMMAND, Result
 from test_next_commands_as_printed import errors, follow, only, prove
 
 PATCHED = "poisson_prove.examples.mock_agent:rollout_patched"
@@ -36,6 +43,10 @@ PATCHED = "poisson_prove.examples.mock_agent:rollout_patched"
 SIZE = ("--replicates", "40", "--max-mde", "0.6")
 
 AGENT = """\
+import os
+import sys
+import time
+
 from poisson_prove import Episode
 
 
@@ -52,6 +63,32 @@ def after(cfg, seed):
 
 
 def always(cfg, seed):
+    return _ended("ok")
+
+
+def _first(name):
+    if os.path.exists(name):
+        return False
+    with open(name, "w") as fh:
+        fh.write(str(os.getpid()))
+    return True
+
+
+def held(cfg, seed):
+    if cfg["cell"] == "b" and _first("marker.txt"):
+        time.sleep(600)
+    return _ended("ok")
+
+
+def leaves(cfg, seed):
+    if cfg["cell"] == "b" and _first("left.txt"):
+        sys.exit(7)
+    return _ended("ok")
+
+
+def stuck(cfg, seed):
+    if cfg == {"cell": "b", "kind": "y"}:
+        time.sleep(6)
     return _ended("ok")
 """
 SPEC = """\
@@ -85,6 +122,17 @@ def manifests(folder: Path, store: str = "prove-runs") -> list[dict[str, Any]]:
     """The runs' manifests, oldest first."""
     found = [json.loads(p.read_text(encoding="utf-8")) for p in (folder / store).glob("*/manifest.json")]
     return sorted(found, key=lambda m: m["created_at"])
+
+
+def rows(folder: Path) -> list[Any]:
+    """Each run's rollouts, oldest run first."""
+    store = Store(folder / "prove-runs")
+    return [store.read(m["run_id"]) for m in manifests(folder)]
+
+
+def timed_out(folder: Path) -> list[int]:
+    """How many rollouts of each run were ended at their limit, oldest run first."""
+    return [int(run["error"].fillna("").str.contains("timeout").sum()) for run in rows(folder)]
 
 
 def planned(folder: Path, command: str) -> dict[str, Any]:
@@ -204,6 +252,236 @@ def test_on_a_cloud_account_the_next_sweep_runs_there_under_the_cap_that_was_typ
     second = w.run(*words[1:], "--yes")
     assert second.code == 0, second
     assert [r["backend"] for r in w.runs()] == ["cloud", "cloud"], w.runs()
+
+
+# ---------- the rest of a stopped sweep ----------
+
+#: Where a sweep ran, as typed, over a file whose ``[modal]`` table says something else for each option.
+PLACES = {
+    "local": ("--backend", "local", "--max-cost", "2"),
+    "modal": ("--backend", "modal", "--concurrency", "2", "--infra-retries", "1", "--max-cost", "4", "--est-seconds", "3",
+              "--app-name", "mine", "--image", "other"),
+}
+#: What else was typed that belongs to one command and is not carried.
+ONCE = ("--yes", "--max-mde", "1", "--batch-size", "10", "--name", "first")
+
+
+def by_hand(folder: Path, *argv: str) -> Result:
+    """The command, with a terminal's Ctrl-C once its agent holds."""
+    child = Child(folder, argv)
+    try:
+        child.held()
+        child.send_group("SIGINT")
+        return Result(child.finish(), child.stdout, child.stderr)
+    finally:
+        reap(folder)
+
+
+@pytest.mark.parametrize(
+    ("place", "how"),
+    [("local", "by hand"), ("local", "--max-rollouts"), ("local", "the agent ends the process"),
+     ("modal", "by hand"), ("modal", "--max-rollouts"), ("modal", "the backend fails")],
+)
+def test_a_stopped_sweep_goes_on_where_it_ran_and_under_its_cap(here: Path, place: str, how: str) -> None:
+    table = MODAL_TABLE.replace("[modal]\n", "[modal]\nmax_cost = 9\nest_seconds_per_episode = 1\n")
+    (here / "prove.toml").write_text(SPEC + PRICED + table, encoding="utf-8")
+    where = PLACES[place]
+    argv = ["sweep", *ONCE, *where]
+    target: tuple[str, ...] = ()
+    if how == "--max-rollouts":
+        stopped = prove(here, *argv, "--max-rollouts", "9")
+    elif how == "by hand":
+        target = ("--target", "agent:held")
+        stopped = by_hand(here, *argv, *target)
+    elif how == "the agent ends the process":
+        target = ("--target", "agent:leaves")
+        stopped = prove(here, *argv, *target)
+    else:
+        fails = 'for n, item in enumerate(items):\n            if n == 2: raise RuntimeError("the workspace is gone")\n'
+        client = here / "modal" / "__init__.py"
+        client.write_text(FAKE_MODAL.replace("for item in items:\n", fails), encoding="utf-8")
+        stopped = prove(here, *argv)
+        client.write_text(FAKE_MODAL, encoding="utf-8")
+    assert stopped.code == (130 if how == "by hand" else 3), stopped
+    (first,) = manifests(here)
+    kept = len(rows(here)[0])
+    assert first["status"] == "partial" and 0 < kept < 80, (kept, stopped)
+    command = only(stopped)
+    assert command == " ".join([COMMAND, "sweep", "--resume", *target, *where]), command
+    plan = planned(here, command)
+    assert (plan["plan"]["backend"], plan["cost"]["cap_usd"]) == (place, float(where[where.index("--max-cost") + 1])), plan
+    rest = follow(here, command, "--yes")
+    assert rest.code == 0, rest
+    (whole,) = manifests(here)
+    assert (whole["status"], whole["backend"], len(rows(here)[0])) == ("complete", place, 80), whole
+    assert only(rest) == " ".join([COMMAND, "sweep", "--pair-with", "first", *target, "--max-mde", "1", *where]), rest
+
+
+def test_a_cap_that_held_only_the_first_rollouts_refuses_the_rest_and_the_refusal_names_one_that_fits(here: Path) -> None:
+    """80 rollouts at $0.01, and a cap of $0.10 that holds the 9 ``--max-rollouts`` lets run."""
+    stopped = prove(here, "sweep", "--yes", "--max-mde", "1", "--max-cost", "0.10", "--max-rollouts", "9", "--name", "first")
+    assert stopped.code == 3 and only(stopped) == f"{COMMAND} sweep --resume --max-cost 0.10", stopped
+    refused = follow(here, only(stopped), "--yes")
+    assert refused.code == 1 and len(rows(here)[0]) == 9, refused
+    assert ["is over --max-cost $0.10" in line for line in errors(refused)] == [True], refused
+    assert refused.nexts[0] == f"{COMMAND} sweep --resume --max-cost 0.71 --yes", refused
+    rest = follow(here, refused.nexts[0])
+    assert rest.code == 0 and len(rows(here)[0]) == 80, rest
+
+
+def test_a_stopped_sweeps_line_names_no_cap_where_none_was_typed(here: Path) -> None:
+    stopped = prove(here, "sweep", "--yes", "--max-mde", "1", "--max-rollouts", "9")
+    assert stopped.code == 3 and only(stopped) == f"{COMMAND} sweep --resume", stopped
+
+
+def on_the_cloud(w: CloudWorld, line: str, *more: str) -> Any:
+    """A printed line run as printed, on the fakes. The world's store is named in its environment and in the line."""
+    words = shlex.split(line.removeprefix("next: "))
+    assert words[:2] == [COMMAND, "sweep"], line
+    return w.run(*words[1:], *more)
+
+
+def test_on_a_cloud_account_a_stopped_sweep_goes_on_there_under_its_cap(w: CloudWorld) -> None:
+    w.write_spec(table=cloud_table(max_cost=9.0), extra=MODAL_TABLE)
+    where = ("--infra-retries", "1", "--max-cost", "6", "--est-seconds", "0.02", "--episode-timeout", "30")
+    stopped = w.sweep(*where, "--max-rollouts", "2", "--batch-size", "1")
+    assert stopped.code == 3, stopped
+    (line,) = stopped.nexts
+    kept = f"--resume --target bu_targets.cloud:quick --backend cloud {' '.join(where)}"
+    assert line.startswith(f"next: {COMMAND} sweep {w.spec.name} {kept}"), line
+    plan = on_the_cloud(w, line, "--dry-run", "--json")
+    assert plan.code == 0, plan
+    document = json.loads(plan.out)
+    assert (document["plan"]["backend"], document["cost"]["cap_usd"]) == ("cloud", 6.0), document
+    rest = on_the_cloud(w, line, "--yes")
+    assert rest.code == 0 and [(r["backend"], r["status"]) for r in w.runs()] == [("cloud", "complete")], rest
+
+
+def test_a_cloud_sweep_ended_by_its_stop_goes_on_as_printed_once_the_stop_is_raised(w: CloudWorld) -> None:
+    w.write_spec(table=cloud_table(stop_cost=0.001, max_cost=9.0))
+    stopped = w.sweep("--max-cost", "0.5")
+    assert stopped.code == 3 and "continues it once the stop is raised" in stopped.err, stopped
+    (line,) = stopped.nexts
+    assert "--resume --target bu_targets.cloud:quick --backend cloud --max-cost 0.5" in line, line
+    w.write_spec(table=cloud_table(stop_cost=0.4, max_cost=9.0))
+    rest = on_the_cloud(w, line, "--yes")
+    assert rest.code == 0 and [r["status"] for r in w.runs()] == ["complete"], rest
+
+
+# ---------- how long an episode may take ----------
+
+#: Eight rollouts, two of them of the one condition whose agent sleeps past the limit.
+LIMITED = ("--target", "agent:stuck", "--replicates", "2", "--max-mde", "1", "--episode-timeout", "2")
+
+
+@pytest.mark.parametrize("backend", ["local", "modal"])
+def test_the_next_sweep_gives_an_episode_the_time_that_was_typed(here: Path, backend: str) -> None:
+    (here / "prove.toml").write_text(SPEC + (MODAL_TABLE if backend == "modal" else ""), encoding="utf-8")
+    first = prove(here, "sweep", "--yes", "--name", "first", *LIMITED)
+    assert first.code == 0 and timed_out(here) == [2], first
+    assert only(first) == f"{COMMAND} sweep --pair-with first {' '.join(LIMITED)}", first
+    second = follow(here, only(first), "--yes")
+    assert second.code == 0 and timed_out(here) == [2, 2], second
+    assert [m["backend"] for m in manifests(here)] == [backend] * 2, manifests(here)
+
+
+@pytest.mark.parametrize("backend", ["local", "modal"])
+def test_the_rest_of_a_stopped_sweep_gives_an_episode_the_time_that_was_typed(here: Path, backend: str) -> None:
+    (here / "prove.toml").write_text(SPEC + (MODAL_TABLE if backend == "modal" else ""), encoding="utf-8")
+    stopped = prove(here, "sweep", "--yes", "--name", "first", *LIMITED, "--batch-size", "1", "--max-rollouts", "1")
+    assert stopped.code == 3 and timed_out(here) == [0], stopped
+    ran = "--backend modal " if backend == "modal" else ""  # a stopped sweep's line says so, typed or not
+    assert only(stopped) == f"{COMMAND} sweep --resume --target agent:stuck --replicates 2 {ran}--episode-timeout 2", stopped
+    rest = follow(here, only(stopped), "--yes")
+    assert rest.code == 0 and timed_out(here) == [2], rest
+    sized = "--target agent:stuck --replicates 2 --max-mde 1"
+    assert only(rest) == f"{COMMAND} sweep --pair-with first {sized} {ran}--episode-timeout 2", rest
+
+
+def test_the_lines_after_a_trial_give_an_episode_the_time_that_was_typed(here: Path) -> None:
+    tried = prove(here, "sweep", "--try", "--yes", *LIMITED)
+    assert tried.code == 0 and only(tried) == f"{COMMAND} sweep {' '.join(LIMITED)}", tried
+    swept = follow(here, only(tried), "--yes")
+    assert swept.code == 0 and timed_out(here) == [2], swept
+    case = ("--config", '{"cell":"b","kind":"y"}', "--seed", "7")
+    failed = prove(here, "sweep", "--try", "--yes", "--target", "agent:stuck", "--episode-timeout", "2", *case)
+    again = only(failed)
+    assert failed.code != 0 and "--episode-timeout 2" in again, failed
+    assert follow(here, again, "--yes").code == failed.code, again
+
+
+# ---------- a sweep file whose name begins with - ----------
+
+
+@pytest.fixture
+def dashed(here: Path) -> Path:
+    (here / "prove.toml").rename(here / "-x.toml")
+    return here
+
+
+def test_a_sweep_file_named_like_an_option_is_read_as_a_file_in_the_next_sweep(dashed: Path) -> None:
+    first = prove(dashed, "sweep", "--yes", "--max-mde", "1", "--name", "first", "--", "-x.toml")
+    assert only(first) == f"{COMMAND} sweep --pair-with first --max-mde 1 -- -x.toml", first
+    compared = prove(dashed, "diff")
+    assert only(compared) == only(first), compared
+    second = follow(dashed, only(first).replace(" -- ", " --yes -- "))
+    assert second.code == 0 and len(manifests(dashed)) == 2, second
+
+
+def test_a_sweep_file_named_like_an_option_is_read_as_a_file_in_a_stopped_sweeps_line(dashed: Path) -> None:
+    stopped = prove(dashed, "sweep", "--yes", "--max-mde", "1", "--max-rollouts", "9", "--max-cost", "2", "--", "-x.toml")
+    assert only(stopped) == f"{COMMAND} sweep --resume --max-cost 2 -- -x.toml", stopped
+    rest = follow(dashed, only(stopped).replace(" -- ", " --yes -- "))
+    assert rest.code == 0 and [m["status"] for m in manifests(dashed)] == ["complete"], rest
+
+
+def test_a_sweep_file_named_like_an_option_is_read_as_a_file_in_the_lines_of_a_trial(dashed: Path) -> None:
+    tried = prove(dashed, "sweep", "--try", "--yes", "--max-mde", "1", "--", "-x.toml")
+    assert only(tried) == f"{COMMAND} sweep --max-mde 1 -- -x.toml", tried
+    assert follow(dashed, only(tried).replace(" -- ", " --yes -- ")).code == 0
+    case = ("--config", '{"cell":"a","kind":"x"}', "--seed", "7")
+    named = prove(dashed, "sweep", "--try", "--yes", *case, "--", "-x.toml")
+    assert named.code == 0 and only(named) == f"{COMMAND} sweep --dry-run -- -x.toml", named
+    dry = follow(dashed, only(named))
+    assert dry.code in (0, 1) and "unrecognized arguments" not in dry.err, dry
+    failed = prove(dashed, "sweep", "--try", "--yes", "--target", "agent:leaves", "--config", '{"cell":"b","kind":"x"}',
+                   "--seed", "7", "--", "-x.toml")
+    again = only(failed)
+    assert failed.code != 0 and again.startswith(f"{COMMAND} sweep --try --target ") and again.endswith(" -- -x.toml"), failed
+    assert follow(dashed, again.replace(" -- ", " --yes -- ")).code == 0, again
+
+
+def test_a_sweep_file_named_like_an_option_is_read_as_a_file_in_inspects_line(dashed: Path) -> None:
+    assert prove(dashed, "sweep", "--yes", "--max-mde", "1", "--name", "first", "--", "-x.toml").code == 0
+    seen = prove(dashed, "inspect", "first", "--event", "bad", "--limit", "1")
+    (command,) = [n for n in seen.nexts if " sweep " in n]
+    assert command.startswith(f"{COMMAND} sweep --try --target agent:before ") and command.endswith(" -- -x.toml"), command
+    tried = follow(dashed, command.replace(" -- ", " --yes -- "))
+    assert tried.code == 0 and 'returned "bad"' in tried.out, tried
+
+
+def test_a_sweep_file_named_like_an_option_is_read_as_a_file_after_init_and_where(tmp_path: Path) -> None:
+    made = prove(tmp_path, "init", "--example", "--out=-y.toml")
+    assert made.code == 0 and only(made) == f"{COMMAND} sweep -- -y.toml", made
+    here_ = prove(tmp_path, "where", "local", "--spec=-y.toml", "--yes")
+    assert here_.code == 0 and only(here_) == f"{COMMAND} sweep -- -y.toml", here_
+    plan = follow(tmp_path, only(here_).replace("sweep --", "sweep --dry-run --"))
+    assert plan.code in (0, 1) and "unrecognized arguments" not in plan.err, plan
+
+
+def test_a_sweep_file_named_like_an_option_is_read_as_a_file_by_where(dashed: Path) -> None:
+    (dashed / "-x.toml").write_text(SPEC + MODAL_TABLE + '\n[cloud]\nprovider = "aws"\n', encoding="utf-8")
+    refused = prove(dashed, "sweep", "--dry-run", "--max-mde", "1", "--", "-x.toml")
+    (said,) = errors(refused)
+    found = re.search(rf"keep one table with ({COMMAND} where \S+) cloud, modal or local$", said)
+    assert found is not None and found[1] == f"{COMMAND} where --spec=-x.toml", said
+    kept = follow(dashed, f"{COMMAND} where local --spec=-x.toml", "--yes")
+    assert kept.code == 0 and "[cloud]" not in (dashed / "-x.toml").read_text(encoding="utf-8"), kept
+    (dashed / "-x.toml").write_text(SPEC + '\n[burla]\nhead_url = "https://example.invalid"\n', encoding="utf-8")
+    moved = prove(dashed, "sweep", "--dry-run", "--max-mde", "1", "--", "-x.toml")
+    assert only(moved) == f"{COMMAND} where cloud --spec=-x.toml", moved
+    taken = follow(dashed, only(moved))
+    assert "expected one argument" not in taken.err and "unrecognized arguments" not in taken.err, taken
 
 
 # ---------- the sweep after a trial ----------
