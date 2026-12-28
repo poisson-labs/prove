@@ -595,12 +595,32 @@ class _Reads:
 
 def _shown(naming: _limits.Limit, row: _limits.Limit) -> _limits.Limit:
     """The naming limit as a row shows it, never below the row's own limit: a change the row's
-    test cannot catch cannot be named."""
-    if naming.value is None:
-        return naming
+    test cannot catch cannot be named. Where the row's own test has no limit the row says why,
+    whatever the replicates in all three arms have room for."""
     if row.value is None:
         return _limits.Limit(None, row.note)
+    if naming.value is None:
+        return naming
     return _limits.Limit(max(naming.value, row.value), None)
+
+
+def _asked(limits: _limits.Limits, accepted_change: float) -> tuple[bool, bool]:
+    """Whether a row with these limits is asked if it could catch the accepted change as a rise,
+    and as a fall: it is not where there is no room for it."""
+    size = min(accepted_change, max(limits.room_rise, limits.room_fall))
+    return bool(limits.room_rise >= size - 1e-12), bool(limits.room_fall >= size - 1e-12)
+
+
+def _missed(limits: _limits.Limits, accepted_change: float) -> tuple[bool, bool]:
+    """Each way a row with these limits is asked and cannot catch the accepted change."""
+    size = min(accepted_change, max(limits.room_rise, limits.room_fall))
+    rise, fall = (
+        asked and (limit.value is None or limit.value > size + 1e-12)
+        for asked, limit in zip(
+            _asked(limits, accepted_change), (limits.rise, limits.fall), strict=True
+        )
+    )
+    return rise, fall
 
 
 @lru_cache(maxsize=1 << 16)
@@ -614,7 +634,9 @@ def _reads(
 ) -> _Reads:
     """The limit fields of one row and its answer. A gate's row (``naming`` None) reads its own
     limit; a candidate's row reads its naming limit, computed on ``naming``'s pairs, all-before's
-    count over them and the gate's level."""
+    count over them and the gate's level. Those pairs can lack the room the row's own have, so a
+    candidate's row is also asked each way its own limits say it could not tell, and then it could
+    not."""
     own = _limits.paired_limits(events_before, pairs, level_row, power)
     fields: list[tuple[str, Any]] = [
         ("mde_rise", own.rise.value),
@@ -638,11 +660,16 @@ def _reads(
             ("naming_pairs", naming_pairs),
             ("naming_events_before", naming_events),
         ]
-    asked = min(accepted_change, max(read.room_rise, read.room_fall))
+    asked_rise, asked_fall = _asked(read, accepted_change)
     could_tell, largest = read.could_tell(accepted_change)
+    if naming is not None:
+        missed_rise, missed_fall = _missed(own, accepted_change)
+        asked_rise, asked_fall = asked_rise or missed_rise, asked_fall or missed_fall
+        if missed_rise or missed_fall:
+            could_tell, largest = False, None
     fields += [
-        ("asked_rise", bool(read.room_rise >= asked - 1e-12)),
-        ("asked_fall", bool(read.room_fall >= asked - 1e-12)),
+        ("asked_rise", asked_rise),
+        ("asked_fall", asked_fall),
         ("could_tell", bool(could_tell)),
     ]
     return _Reads(tuple(fields + shown), bool(could_tell), largest)

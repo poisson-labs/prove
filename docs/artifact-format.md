@@ -467,10 +467,10 @@ rows are in the same order over the conditions it reaches.
 | `ci_lo`, `ci_hi`, `ci_level`, `ci_method` | Tango's interval on the change, its level, and `tango`; -1 to 1 with no matched pair |
 | `mde_rise`, `mde_fall` | the row's own limit each way at the family's level, or null |
 | `mde_rise_note`, `mde_fall_note` | the note beside a null limit: `no room`, `none detectable`, `cannot be flagged` or `no matched pairs` |
-| `asked_rise`, `asked_fall` | whether the row was asked if it could catch the accepted change that way (it is not asked where there is no room for it) |
-| `could_tell` | whether the row could catch the accepted change in every direction asked, from the limit it reads: its own on a gate row, the naming limit on a candidate's |
+| `asked_rise`, `asked_fall` | whether the row was asked if it could catch the accepted change that way (it is not asked where there is no room for it; a candidate's row is asked too where its own pairs have room and its own limit cannot catch the change) |
+| `could_tell` | whether the row could catch the accepted change in every direction asked, from the limit it reads: its own on a gate row, the naming limit on a candidate's, and there never true where the row's own limits say it could not |
 | `naming_rise`, `naming_fall` | on a candidate's row: the naming limit each way, never below the row's own, or null |
-| `naming_rise_note`, `naming_fall_note` | on a candidate's row: the note beside a null naming limit |
+| `naming_rise_note`, `naming_fall_note` | on a candidate's row: the note beside a null naming limit, the row's own where its own limit is null |
 | `naming_pairs`, `naming_events_before` | on a candidate's row: the replicates that ended in all three arms (`all-before`, `all-after` and its own), and `all-before`'s count of the event over them, which the naming limit is computed on |
 
 #### The statements: `statements[]`
