@@ -839,6 +839,21 @@ def apart_from_the_marked_flags(cut: Any, printed: Any) -> Any:
     return {**cut, "headline": line}
 
 
+def apart_from_the_default_group_limit(cut: Any, name: str) -> Any:
+    """Since 0.7.5 a grouping refused under the default ``--max-group-mde`` says that 0.2 is the most
+    accepted by default, where it said "you accepted" to a person who typed no limit. ``cut`` with
+    0.5.0's words put back: the new ones must be on every such refusal, once each, and nothing else moves."""
+    tree = cut.get("tree") if isinstance(cut, dict) else None
+    if tree is None:
+        return cut
+    assert not any(word.startswith("--max-group-mde") for word in COMMANDS[name]["argv"]), name
+    now, was, refused = ", and the most accepted by default is ", ", and you accepted ", []
+    for rung in tree["grouping"]["refused"]:
+        assert rung["detail"].count(now) == (rung["reason"] == "underpowered") and was not in rung["detail"], rung
+        refused.append({**rung, "detail": rung["detail"].replace(now, was)})
+    return {**cut, "tree": {**tree, "grouping": {**tree["grouping"], "refused": refused}}}
+
+
 def same_install() -> bool:
     """Whether the bytes can be held to 0.5.0's: the machine's kind and the numeric libraries
     are the ones the corpus was printed with (reading (f))."""
@@ -1242,6 +1257,8 @@ def test_s11_this_builds_document_cut_to_0_5_0s_keys_is_0_5_0s_document(name: st
     was, now = apart_from_the_unchanged_limit(was, now, ran.doc)
     # From 0.7.5 a check's sentence counts what the gate read, and the headline marks its flags.
     now = apart_from_the_marked_flags(apart_from_the_gates_counts(now, ran.doc), ran.doc)
+    # Since 0.7.5 a grouping refused under the default limit says whose limit it is.
+    now = apart_from_the_default_group_limit(now, name)
     found = differences(was, now)
     assert not found, found[:20]
     if same_install():
