@@ -6,6 +6,12 @@ test that installs capture runs it in a child forked from this process (``isolat
 installing a provider is permanent; the pytest process never installs. OpenTelemetry objects are
 imported inside function bodies.
 
+An episode's time is counted from its process's start, and a loaded machine can take all of it before
+the rollout opens a span. A test of the spans open at the kill therefore has its rollout report that it
+got to where it hangs (``_reached``), and a run killed before that is run again with twice the time: it
+says nothing of an open span. Each of those tests also runs with its rollout held back past the first
+deadline.
+
 The rollouts below are module-level so ``worker_batch`` can resolve them by import path and a
 forked episode child can run them.
 """
@@ -15,6 +21,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import multiprocessing
+import os
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -55,6 +62,8 @@ DECLARED_LIMIT = 8192
 TIMEOUT_S = 0.5  # the episode deadline
 NO_HANG_TIMEOUT_S = 30.0  # the fork path with nothing to kill: every rollout here returns at once
 HANG_S = 30.0  # far past every bound below: only a kill ends a hung child in time
+LONGEST_TIMEOUT_S = 16.0  # the most time a run is given for its rollout to get to where it hangs
+HELD_BACK_S = 0.6  # past ``TIMEOUT_S``: the first run is killed before its rollout opens a span
 DRAIN_GRACE_S = 2.0  # the executor's documented wait for the drained snapshot
 JOIN_GRACE_S = 5.0  # the executor's documented wait before it kills
 BEFORE_KEY = "behaviour.before"
@@ -83,6 +92,22 @@ def _tick() -> None:
     tick = time.time_ns()
     while time.time_ns() == tick:
         pass
+
+
+#: Set in a test's own child before it sweeps, and inherited by the episode's process: the file
+#: ``_reached`` adds to, and how long a rollout holds back before it does anything.
+REACHED: Path | None = None
+HOLD_BACK_S = 0.0
+
+
+def _reached() -> None:
+    """One byte more in ``REACHED``, in one write, so a kill leaves it whole."""
+    if REACHED is not None:
+        fd = os.open(REACHED, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+        try:
+            os.write(fd, b".")
+        finally:
+            os.close(fd)
 
 
 def spanless_raising_rollout(cfg: Mapping[str, Any], seed: int) -> Episode:
@@ -114,6 +139,7 @@ def dict_returning_rollout(cfg: Mapping[str, Any], seed: int) -> Any:
 
 def capped_then_hanging_rollout(cfg: Mapping[str, Any], seed: int) -> Episode:
     """Three closed spans in start order, then one opened and left open at the kill."""
+    time.sleep(HOLD_BACK_S)
     tracer = _tracer()
     for name in ("s0", "s1", "s2"):
         _tick()
@@ -121,12 +147,14 @@ def capped_then_hanging_rollout(cfg: Mapping[str, Any], seed: int) -> Episode:
             span.set_attribute("gen_ai.operation.name", "chat")
     _tick()
     with tracer.start_as_current_span("open-0"):
+        _reached()
         time.sleep(HANG_S)
     return _episode(seed)
 
 
 def ticking_rollout(cfg: Mapping[str, Any], seed: int) -> Episode:
-    """One open span whose attribute keeps changing until the kill."""
+    """One open span whose attribute keeps changing until the kill, and is reported at each change."""
+    time.sleep(HOLD_BACK_S)
     with tracer_span("ticking") as span:
         span.set_attribute(BEFORE_KEY, "set before the hang")
         deadline = time.perf_counter() + HANG_S
@@ -134,6 +162,7 @@ def ticking_rollout(cfg: Mapping[str, Any], seed: int) -> Episode:
         while time.perf_counter() < deadline:
             i += 1
             span.set_attribute(TICK_KEY, i)
+            _reached()
             time.sleep(0.01)
     return _episode(seed)
 
@@ -144,9 +173,11 @@ def tracer_span(name: str) -> Any:
 
 def content_hanging_rollout(cfg: Mapping[str, Any], seed: int) -> Episode:
     """One open span carrying a content attribute and a plain one, hung at the kill."""
+    time.sleep(HOLD_BACK_S)
     with tracer_span("chat") as span:
         for key, value in CONTENT_ATTRS.items():
             span.set_attribute(key, value)
+        _reached()
         time.sleep(HANG_S)
     return _episode(seed)
 
@@ -217,6 +248,12 @@ def child_run_local(store_root: str, toml_path: str, target: str, episode_timeou
     return {"run_id": p.run_id, "summary": dataclasses.asdict(summary), "elapsed": time.perf_counter() - t0}
 
 
+def child_run_held_back(store_root: str, toml_path: str, target: str, episode_timeout: float, reached: str, held_back: float) -> dict[str, Any]:
+    global REACHED, HOLD_BACK_S
+    REACHED, HOLD_BACK_S = Path(reached), held_back
+    return child_run_local(store_root, toml_path, target, episode_timeout)
+
+
 def one_job(tmp_path: Path) -> list[Job]:
     p = plan(SweepSpec.load(write(tmp_path / "sweep.toml", sweep_toml(capture=None))), Store(tmp_path / "store"), run_salt=SALT)
     return jobs_of(p)
@@ -234,13 +271,34 @@ def timed_out_run(tmp_path: Path, target: str, capture: dict[str, Any]) -> tuple
     child's report and the stored row."""
     toml = write(tmp_path / "sweep.toml", sweep_toml(capture=capture))
     r = isolated(child_run_local, str(tmp_path / "store"), str(toml), f"{MODULE}:{target}", TIMEOUT_S)
-    summary = r["summary"]
+    return r, timed_out_row(tmp_path / "store", r)
+
+
+def timed_out_row(store: Path, report: dict[str, Any]) -> Any:
+    summary = report["summary"]
     assert (summary["n_timeout"], summary["n_errored"], summary["complete"]) == (1, 1, True), summary
-    df = Store(tmp_path / "store").read(r["run_id"])
+    df = Store(store).read(report["run_id"])
     assert len(df) == 1, df
     row = df.iloc[0]
     assert row["outcome"] is None and row["error"] == "timeout", row
-    return r, row
+    return row
+
+
+def killed_where_it_hangs(tmp_path: Path, target: str, capture: dict[str, Any], held_back: float, reports: int = 1) -> tuple[Trace, int]:
+    """The stored trace of an episode killed once its rollout had reported ``reports`` times, and how often
+    it had by the kill. A run killed before that is run again with twice the time."""
+    timeout = TIMEOUT_S
+    while timeout <= LONGEST_TIMEOUT_S:
+        base = tmp_path / f"{timeout:g}"
+        base.mkdir()
+        toml, reached = write(base / "sweep.toml", sweep_toml(capture=capture)), base / "reached"
+        r = isolated(child_run_held_back, str(base / "store"), str(toml), f"{MODULE}:{target}", timeout, str(reached), held_back)
+        row = timed_out_row(base / "store", r)
+        count = len(reached.read_bytes()) if reached.exists() else 0
+        if count >= reports:
+            return Trace.from_dict(row["meta"]["trace"]), count
+        timeout *= 2
+    raise AssertionError(f"in {LONGEST_TIMEOUT_S:g} s the rollout did not get to where it hangs")
 
 
 def by_name(trace: Trace) -> dict[str, Span]:
@@ -289,11 +347,14 @@ def test_a_non_episode_return_after_spans_returns_the_dict_form_with_the_trace(t
 # ---------- a timed-out episode's stored trace ----------
 
 
+held_back = pytest.mark.parametrize("held_back", [0.0, HELD_BACK_S], ids=["at-once", "held-back"])
+
+
 @needs_capture
 @needs_fork
-def test_a_timed_out_trace_keeps_its_open_span_past_max_spans(tmp_path: Path) -> None:
-    _, row = timed_out_run(tmp_path, "capped_then_hanging_rollout", {"instrument": [], "max_spans": 2})
-    trace = Trace.from_dict(row["meta"]["trace"])
+@held_back
+def test_a_timed_out_trace_keeps_its_open_span_past_max_spans(tmp_path: Path, held_back: float) -> None:
+    trace, _ = killed_where_it_hangs(tmp_path, "capped_then_hanging_rollout", {"instrument": [], "max_spans": 2}, held_back)
     assert trace.truncated == "timeout", trace.truncated
     assert [s.name for s in trace.ordered()] == ["s0", "s1", "open-0"], [s.name for s in trace.ordered()]
     assert trace.dropped == 1, trace.dropped  # the closed spans stay capped, earliest-started kept
@@ -302,20 +363,23 @@ def test_a_timed_out_trace_keeps_its_open_span_past_max_spans(tmp_path: Path) ->
 
 @needs_capture
 @needs_fork
-def test_a_timed_out_trace_carries_the_open_spans_attributes_as_they_stood_at_the_kill(tmp_path: Path) -> None:
-    _, row = timed_out_run(tmp_path, "ticking_rollout", {"instrument": []})
-    span = by_name(Trace.from_dict(row["meta"]["trace"]))["ticking"]
+@held_back
+def test_a_timed_out_trace_carries_the_open_spans_attributes_as_they_stood_at_the_kill(tmp_path: Path, held_back: float) -> None:
+    trace, ticks = killed_where_it_hangs(tmp_path, "ticking_rollout", {"instrument": []}, held_back, reports=2)
+    span = by_name(trace)["ticking"]
     assert span.end_ns is None, span
     assert span.attrs[BEFORE_KEY] == "set before the hang", span.attrs
-    # Set again every 10 ms until the kill: read live, so a later value than the first.
-    assert isinstance(span.attrs.get(TICK_KEY), int) and span.attrs[TICK_KEY] >= 2, span.attrs
+    # Set again every 10 ms until the kill, and reported after each: read live, so the last value
+    # reported, or the next where the kill came between the two.
+    assert isinstance(span.attrs.get(TICK_KEY), int) and span.attrs[TICK_KEY] - ticks in (0, 1), (span.attrs, ticks)
 
 
 @needs_capture
 @needs_fork
-def test_a_timed_out_trace_applies_the_content_policy_to_open_spans(tmp_path: Path) -> None:
-    _, row = timed_out_run(tmp_path, "content_hanging_rollout", {"instrument": []})
-    span = by_name(Trace.from_dict(row["meta"]["trace"]))["chat"]
+@held_back
+def test_a_timed_out_trace_applies_the_content_policy_to_open_spans(tmp_path: Path, held_back: float) -> None:
+    trace, _ = killed_where_it_hangs(tmp_path, "content_hanging_rollout", {"instrument": []}, held_back)
+    span = by_name(trace)["chat"]
     assert span.end_ns is None, span
     assert "gen_ai.input.messages" not in span.attrs, span.attrs
     assert span.attrs["server.address"] == "api.example", span.attrs
