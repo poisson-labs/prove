@@ -128,14 +128,17 @@ designs of 1 to 100 tests. The limit a design records is still its own, so a des
 way records a limit just under the change it accepted. The paired test showed no such gap in the
 designs measured and is read at its own number.
 
-**The fragility** is how many episodes would have to have ended differently for the verdict word
-to change, and which word it would change to: from `worse` to `trade` says that something else would
-have moved too, not that the change for the worse is in doubt. A small number means the word rests on
-a few episodes. With one event compared, under
-Fisher's test or the paired test, it is the fewest there are: every way the counts could have
-fallen is covered, one condition moving the other way included. With two or more events, or under
-log-rank, the search does not cover everything. The line then says that it may be fewer, or, when
-the search found none, that it is not exhaustive.
+**The fragility** is how many episodes would have to have ended differently for the verdict word to
+change, and which word it would change to: from `worse` to `trade` says that something else would
+have moved too, not that the change for the worse is in doubt. There the line gives a second number,
+how many episodes would leave no change for the worse, and that one says how firm the bad news is:
+`10 outcomes would change the word to "trade", 274 would leave no change for the worse`. Where the
+two numbers are the same it says `as many would`. A small number means the word rests on a few
+episodes. With one event compared, under Fisher's test or the paired test, it is the fewest there
+are: every way the counts could have fallen is covered, one condition moving the other way included.
+With two or more events, or under log-rank, the search does not cover everything. The line then says
+that it may be fewer, that no set was found that would leave no change for the worse where that is
+so, or, when the search found none at all, that it is not exhaustive.
 
 ## The verdict words
 

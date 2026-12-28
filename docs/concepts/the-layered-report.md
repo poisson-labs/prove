@@ -46,15 +46,15 @@ be flagged on its own.
 
 When the omnibus rejects, the conditions are grouped along one axis, and each group is tested the
 same way: did no condition in this group change? The groups' p-values are held to the false
-discovery rate across groups (Benjamini and Hochberg, at q). The grouping is named on the line,
-and chosen in this order: the one `--by KEY` names; else the sweep's own axes, in the order the
-baseline run declares them; else a key named `task_family`, `task_id` or `task`; else the whole
-grid as one group. A grouping is passed over for the next when the other run does not share it or
-its groups cannot resolve the largest group-level change you accept (`--max-group-mde`, 0.20 by
-default), and each group's own limit is printed as its `group MDE`. The limit is the smallest
-rise in the event's rate the group would show. Where there is no rise to catch, because every
-episode of the baseline run in the group ended in that event or nearly every one did, it is the
-smallest fall.
+discovery rate across groups (Benjamini and Hochberg, at q). The grouping is named on the line, and
+chosen in this order: the one `--by KEY` names; else the sweep's own axes, in the order the baseline
+run declares them; else a key named `task_family`, `task_id` or `task`; else the whole grid as one
+group. A grouping is passed over for the next when the other run does not share it or its groups
+cannot resolve the largest group-level change you accept (`--max-group-mde`; 0.20 is the most
+accepted by default, and the line says which it was), and each group's own limit is printed as its
+`group MDE`. The limit is the smallest rise in the event's rate the group would show. Where there is
+no rise to catch, because every episode of the baseline run in the group ended in that event or
+nearly every one did, it is the smallest fall.
 
 A group's limit is an upper bound, not an exact figure: it is cautious by about 40% on the
 designs measured (four groups of three conditions, 80 episodes a side). A change of the printed

@@ -1421,6 +1421,8 @@ class _Request:
     table: _CellTable
     q: float
     max_group_mde: float
+    #: Whether ``max_group_mde`` was given, and is not the default.
+    limit_given: bool
     frames: Any
     seen: set[str] = field(default_factory=set)
     refused: list[Refusal] = field(default_factory=list)
@@ -1539,6 +1541,7 @@ def _underpowered_detail(
     n_resolvable: int,
     n_groups: int,
     accepted: float,
+    given: bool,
     mde: float,
     n_a: int,
     n_b: int,
@@ -1551,7 +1554,8 @@ def _underpowered_detail(
     for the grouping to be admitted -- with the units of the group that carries it, so the
     offered override and the number it is derived from are the same number. The instruction is
     checked rather than argued: ``_offered_override`` rounds up, because rounding to nearest is
-    the trap that makes a message whose one instruction refuses the same grouping again.
+    the trap that makes a message whose one instruction refuses the same grouping again. Where no
+    ``--max-group-mde`` was given the limit is the default's, and the person accepted nothing.
     """
     # A group with no detectable change either way has a limit of 1, which no
     # --max-group-mde admits (the flag refuses 1), so none is offered.
@@ -1563,7 +1567,8 @@ def _underpowered_detail(
     return (
         f"{n_resolvable} of {n_groups} {_look.noun(n_groups, 'group')} can resolve a change of "
         f"{accepted * 100:.1f} points in a group's event rate (group MDE {mde:.4f} at {n_a} and "
-        f"{n_b} units per arm, alpha {alpha:.3g} = q/{n_groups}), and you accepted "
+        f"{n_b} units per arm, alpha {alpha:.3g} = q/{n_groups}), and "
+        f"{'you accepted' if given else 'the most accepted by default is'} "
         f"{accepted * 100:.1f} points (--max-group-mde {accepted:.4f}). {admits}"
     )
 
@@ -1609,6 +1614,7 @@ def _consider(
                 n_resolvable=resolvable,
                 n_groups=len(labels),
                 accepted=request.max_group_mde,
+                given=request.limit_given,
                 mde=mdes[pivot],
                 n_a=int(request.table.n_a[rows].sum()),
                 n_b=int(request.table.n_b[rows].sum()),
@@ -1849,6 +1855,7 @@ def resolve_grouping(
         table=_cell_table(units),
         q=float(q),
         max_group_mde=_require_max_group_mde(max_group_mde),
+        limit_given=max_group_mde is not None,
         frames=frames,
     )
     for rung in RUNG_ORDER:

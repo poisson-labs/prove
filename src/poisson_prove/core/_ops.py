@@ -457,9 +457,10 @@ def _second_sweep(
     st: Store, idx: Index, run_id: str, typed: Sequence[str]
 ) -> tuple[list[str], str | None]:
     """The sweep to pair with the run ``run_id`` and what to do first, as that run's own sweep
-    printed them (``_after_sweep``): its spec, and its target, size and accepted change where the
-    spec says something else. Nothing when the spec it was swept from is not in this folder or no
-    longer makes a run that can be paired with it."""
+    printed them (``_after_sweep``): its spec, and its target, size, accepted change and backend
+    where the spec says something else. A run records no cap, so none is named here. Nothing when
+    the spec it was swept from is not in this folder or no longer makes a run that can be paired
+    with it."""
     manifest = st.manifest(run_id)
     name, target = _swept_spec_name(st, run_id), manifest.environment.get("import_path")
     if name is None or not isinstance(target, str):
@@ -477,6 +478,13 @@ def _second_sweep(
     max_mde = _recorded_max_mde(st, run_id)
     if max_mde is not None and max_mde != DEFAULT_MAX_MDE:
         asked_for["--max-mde"] = f"{max_mde:g}"
+    backend = shown_backend(manifest.backend)
+    try:
+        elsewhere = backend != _spec_backend(None, {"spec_typed": name})
+    except Refusal:  # the spec holds a table for each of two places, and says neither
+        elsewhere = True
+    if elsewhere and backend in ("local", "modal", "cloud"):
+        asked_for["--backend"] = backend
     options = {
         "spec_typed": None if name == DEFAULT_SPEC else name,
         "asked_for": asked_for,
@@ -968,7 +976,7 @@ def _missing_flags_refusal(
         carried.append(f"axes: {', '.join(axes) or 'none stored'}")
     carried.append(f"events: {', '.join(events) or 'none stored'}")
     message = f"{verb} requires {flags}, {given}{reason}. {who} {'; '.join(carried)}."
-    filled = [COMMAND, *_named_argv(argv, idx)]
+    filled: list[str] = []
     if x_missing and axes:
         filled.extend(["--x", axes[0]])
         if verb in ("report", "serve"):
@@ -983,7 +991,8 @@ def _missing_flags_refusal(
     if event_missing and events:
         filled.extend(["--event", _suggested_event(store, runs_, frames, events)])
     fillable = (not x_missing or axes) and (not event_missing or events)
-    return refusal(message, [join(filled)] if fillable else [])
+    words = _look.with_options(_named_argv(argv, idx), *filled)
+    return refusal(message, [join([COMMAND, *words])] if fillable else [])
 
 
 def _typed_axis(argv: Sequence[str], name: str) -> bool:
@@ -1027,7 +1036,7 @@ def _event_named(
     if not typed or not events:
         return []
     event = _suggested_event(store, runs_, frames, events)
-    return [join([COMMAND, *_named_argv(typed, idx), "--event", event])]
+    return [join([COMMAND, *_look.with_options(_named_argv(typed, idx), "--event", event)])]
 
 
 def _event_to_name(store: Store, a: str, b: str) -> str | None:
@@ -1424,26 +1433,30 @@ def drop_option(typed: Sequence[str], option: str) -> list[str]:
     """The words as typed without ``option`` and its value, however it was written."""
     words: list[str] = []
     skip = False
-    for at, word in enumerate(typed):
+    end = _look.options_end(typed)
+    for at, word in enumerate(typed[:end]):
         if skip:
             skip = False
-        elif word == option and at + 1 < len(typed):
+        elif word == option and at + 1 < end:
             skip = True
         elif not word.startswith(option + "="):
             words.append(word)
-    return words
+    return [*words, *typed[end:]]
 
 
 def set_option(typed: Sequence[str], option: str, value: str) -> list[str]:
+    """The words as typed with ``option`` at ``value``: where it was typed (the last of them, which
+    is the one the command read), else after the options there are."""
     words = list(typed)
-    for at, word in enumerate(words):
-        if word == option and at + 1 < len(words):
+    end = _look.options_end(words)
+    for at in reversed(range(end)):
+        if words[at] == option and at + 1 < end:
             words[at + 1] = value
             return words
-        if word.startswith(option + "="):
+        if words[at].startswith(option + "="):
             words[at] = f"{option}={value}"
             return words
-    return [*words, option, value]
+    return _look.with_options(words, option, value)
 
 
 def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
@@ -3420,7 +3433,9 @@ def _planned(
         if exc.earlier_run is not None:
             # The earlier run is the short side: more replicates of this sweep would be refused
             # again, so the first command is a new baseline, typed without --pair-with. The step
-            # after it is said in the sentence: only next: lines follow an error: line.
+            # after it is said in the sentence: only next: lines follow an error: line. It sweeps
+            # the agent the earlier run called, under a name and a note of its own, where the run
+            # recorded which: the target that was typed is the change.
             size = str(exc.replicates_needed)
             message = (
                 f'underpowered design: run "{idx.name_of(exc.earlier_run)}" has '
@@ -3428,8 +3443,15 @@ def _planned(
                 f"it needs {size} on both sides; sweep a new baseline at {size}, then your "
                 f"change with --pair-with latest --replicates {size}"
             )
-            baseline = set_option(drop_option(typed, "--pair-with"), "--replicates", size)
-            nexts.append(join([COMMAND, *baseline]))
+            baseline = drop_option(typed, "--pair-with")
+            before = st.manifest(exc.earlier_run).environment.get("import_path")
+            if isinstance(before, str):
+                baseline = drop_option(drop_option(baseline, "--name"), "--note")
+                if before == spec.target:
+                    baseline = drop_option(baseline, "--target")
+                else:
+                    baseline = set_option(baseline, "--target", before)
+            nexts.append(join([COMMAND, *set_option(baseline, "--replicates", size)]))
         elif exc.replicates_needed is not None:
             nexts.append(
                 join([COMMAND, *set_option(typed, "--replicates", str(exc.replicates_needed))])
@@ -3582,13 +3604,20 @@ def _try_command(
     typed_target: str | None,
     *,
     again: bool,
+    priced: bool,
     case: tuple[dict[str, Any], int] | None = None,
 ) -> str:
     """The trial's ``next:``: the sweep itself after a good call, the trial again after a failed
-    one, each on the spec, the target and the store that were typed. After a named case
+    one, each with what a sweep's own next sweep carries (``_carried``). After a named case
     (``case``, the condition and seed it called), a good call is followed by the sweep's dry
-    run, and a failed one by the same call: the condition as it was given and the seed it used."""
+    run, and a failed one by the same call: the condition as it was given and the seed it used.
+    A trial takes a cap where a sweep has nothing for it to hold: on this machine, for a spec
+    that prices no call (not ``priced``). The sweep's line leaves that one out."""
     spec, options = _carried(o, typed_target)
+    if not again and not priced:
+        typed = _look.typed_option(list(o.get("typed") or ()), "--backend")
+        if (typed[1] if typed else _spec_backend(None, o)) == "local":
+            options = drop_option(options, "--max-cost")
     if case is None:
         return join([COMMAND, "sweep", *(["--try"] if again else []), *spec, *options])
     if not again:
@@ -3786,7 +3815,8 @@ def try_once(
         on_output=on_output,
         capture=recorder,
     )
-    again = _try_command(o, plan.typed_target, again=True, case=case)
+    priced = spec.cost is not None
+    again = _try_command(o, plan.typed_target, again=True, priced=priced, case=case)
     condition = _look.condition_words(config)
 
     def failed(
@@ -3909,7 +3939,7 @@ def try_once(
                 "in_spec": held,
             }
         },
-        next=(_try_command(o, plan.typed_target, again=False, case=case),),
+        next=(_try_command(o, plan.typed_target, again=False, priced=priced, case=case),),
         details=tuple(details),
     )
 
@@ -3999,31 +4029,35 @@ def _then_declare(o: Mapping[str, Any]) -> str:
     )
 
 
-def _typed_value(typed: Sequence[str], option: str) -> list[str]:
-    """``[option, VALUE]`` as the command was typed with it, however it was written, else
-    nothing."""
-    for at, word in enumerate(typed):
-        if word == option and at + 1 < len(typed):
-            return [option, typed[at + 1]]
-        if word.startswith(option + "="):
-            return [option, word.split("=", 1)[1]]
-    return []
+#: The options that say where a sweep runs, what it may cost there and how that place is used: the
+#: next sweep is typed with the ones this one was, or it runs somewhere else, or with no cap.
+WHERE_OPTIONS = (
+    "--backend",
+    "--concurrency",
+    "--infra-retries",
+    "--max-cost",
+    "--est-seconds",
+    "--app-name",
+    "--image",
+)
 
 
 def _carried(o: Mapping[str, Any], typed_target: str | None) -> tuple[list[str], list[str]]:
     """What a sweep's own ``next:`` sweep carries of what was typed, so that it reads the same
-    spec, runs the same target at the same size and acts on the same store: the spec path, and
-    then ``--target``, ``--replicates``, ``--max-mde`` and ``--store``. A sweep finished by
-    ``--resume`` carries what its run was asked for, typed again or not (``asked_for``)."""
+    spec, runs the same target at the same size in the same place under the same cap, and acts on
+    the same store: the spec path, and then ``--target``, ``--replicates``, ``--max-mde``, each of
+    ``WHERE_OPTIONS`` and ``--store``. What the spec sets and nobody typed is not repeated: the
+    next sweep reads the same spec. A sweep finished by ``--resume`` carries what its run was
+    asked for, typed again or not (``asked_for``)."""
     typed = list(o.get("typed") or [])
     asked_for: Mapping[str, str] = o.get("asked_for") or {}
     spec = [] if o.get("spec_typed") is None else [str(o["spec_typed"])]
     if typed_target is None:
         typed_target = asked_for.get("--target")
     options = [] if typed_target is None else ["--target", typed_target]
-    for option in ("--replicates", "--max-mde"):
+    for option in ("--replicates", "--max-mde", *WHERE_OPTIONS):
         kept = [option, asked_for[option]] if option in asked_for else []
-        options += _typed_value(typed, option) or kept
+        options += _look.typed_option(typed, option) or kept
     return spec, [*options, *_typed_store(o)]
 
 
