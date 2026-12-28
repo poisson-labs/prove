@@ -8,8 +8,9 @@ plain ``sweep --dry-run --json`` with the row's own size and replicates, and com
 the count the gate's refusal needs, the plan it then passes, and its refusal at one replicate fewer.
 
 **What the tests know of the build.** The command line, its text and its document, and
-``executor._design``, which every reading of the gate goes through. Four tests replace that one
-reading with a stand-in, for designs no real sweep reaches in a test's time.
+``executor._design``, which every reading of the gate goes through. A few tests replace that one
+reading with a stand-in, for designs no real sweep reaches in a test's time and for counts that must
+fall on a limit.
 
 **No cost.** The rollouts are the packaged mock agent, Modal is an empty package of that name, and
 the cloud account is the stand-in of ``rb_cloud_support``. Nothing here calls a model or an account.
@@ -258,6 +259,7 @@ CASES = {
     "a cap one comparison is over": ("three", "priced.toml --max-cost 1"),
     "a plan over its cap": ("three", "priced.toml --max-cost 0.50"),
     "a cap to the cent": ("three", "priced.toml --max-mde 0.3 --max-cost 0.7104"),
+    "a cap one sweep comes to": ("three", "priced.toml --max-cost 3"),
     "a size of 0.9": ("one", "--max-mde 0.9"),
     "a size of 1": ("one", "--max-mde 1"),
     "a half past the bound": ("one", "--max-mde 0.12"),
@@ -267,8 +269,13 @@ CASES = {
     "a short baseline and a small size": ("baseline", "--pair-with=short-baseline --max-mde 0.1"),
     "a changed agent": ("baseline", f"--pair-with short-baseline --target {PATCHED} --name 'new prompt' --note 'shorter answers'"),
     "a baseline of another target": ("another", f"--pair-with before --max-mde 0.6 --target={ROLLOUT} --name=mine"),
+    "a changed agent written with =": ("baseline", f"--pair-with=short-baseline --max-mde=0.4 --target={PATCHED} --name='new prompt' --note='shorter answers'"),
     "a baseline with no target": ("no-target", f"--pair-with before --max-mde 0.6 --target {PATCHED} --name mine --note 'shorter answers'"),
+    "a baseline with no target and none typed": ("no-target", "--pair-with before --max-mde 0.6 --name mine"),
     "a baseline with no replicates": ("no-replicates", "--pair-with before --max-mde 0.5"),
+    "a baseline as long as its row": ("as-long", "--pair-with before --max-mde 0.4"),
+    "a baseline one replicate short of its row": ("one-fewer", "--pair-with before --max-mde 0.4"),
+    "a baseline as long as its row and a cap": ("as-long", "--pair-with before --max-mde 0.4 --max-cost 0.3"),
 }
 SLOW = ("four decimals", "an asked size past the bound")
 PAIRED = [name for name, (_, words) in CASES.items() if "--pair-with" in words]
@@ -295,11 +302,12 @@ def store_folder(base: Path, name: str, spec: str, *argv: str, forget: Callable[
 
 
 def make_folders(base: Path) -> str:
+    priced = THREE + cost_table("0.0016", "one conversation, measured")
     quickstart = (ROOT / "src" / "poisson_prove" / "examples" / "quickstart.toml").read_text(encoding="utf-8")
     for name, files in {
         "quickstart": {"prove.toml": quickstart},
         "one": {"prove.toml": ONE},
-        "three": {"unpriced.toml": THREE, "priced.toml": THREE + cost_table("0.0016", "one conversation, measured"), "cents.toml": THREE + cost_table("0.0021")},
+        "three": {"unpriced.toml": THREE, "priced.toml": priced, "cents.toml": THREE + cost_table("0.0021")},
     }.items():
         (base / name).mkdir()
         for file, text in files.items():
@@ -308,6 +316,10 @@ def make_folders(base: Path) -> str:
     store_folder(base, "another", quickstart, "--replicates", "20", "--max-mde", "0.7", "--name", "before", "--target", PATCHED)
     store_folder(base, "no-target", quickstart, "--replicates", "20", "--max-mde", "0.7", "--name", "before", forget=lambda env: env.pop("import_path"))
     store_folder(base, "no-replicates", ONE, "--replicates", "8", "--max-mde", "0.9", "--name", "before", forget=lambda env: env["sweep"].pop("replicates"))
+    # As many replicates as the gate needs at a size of 0.4, and one fewer.
+    needed = strict(pf11.run(base / "three", "sweep", "priced.toml", "--replicates", "1", "--max-mde", "0.4", "--dry-run", "--json").out)["replicates_needed"]
+    for name, count in {"as-long": needed, "one-fewer": needed - 1}.items():
+        store_folder(base, name, priced, "--replicates", str(count), "--max-mde", "0.7", "--name", "before")
     return str(base)
 
 
@@ -621,6 +633,16 @@ def test_a_size_that_prints_as_zero_or_as_the_asked_size_has_no_row_and_is_named
     assert "left out" in dict(block_of(asked(folders / "quickstart", *typed).out).lines)
 
 
+@pytest.mark.parametrize(("size", "kept"), [("0.666", [0.999, 0.666, 0.333]), ("0.6665", [0.6665, 0.333])])
+def test_one_and_a_half_times_the_asked_size_has_no_row_where_it_is_1_at_three_decimals(size: str, kept: list[float], folders: Path) -> None:
+    """One and a half times 0.6665 is 0.99975, which is under 1 until it is rounded."""
+    typed = ("sweep", "--ladder", "--max-mde", size)
+    got = strict(asked(folders / "one", *typed, "--json").out)
+    assert [row["accepted"] for row in got["ladder"]["rows"]] == kept
+    left = dict(block_of(asked(folders / "one", *typed).out).lines).get("left out", "")
+    assert ("1.000" in left) == (len(kept) == 2), left
+
+
 # ---------- the counts ----------
 
 
@@ -681,6 +703,23 @@ def test_a_half_past_the_bound_is_read_at_the_bound_alone_and_its_row_says_so(fo
     block = block_of(got.out)
     assert block.cells[-1][:2] == [f"{half:.3f}", f"over {BOUND:,}"] and not any(block.cells[-1][2:]), block
     assert f"--max-mde {half}" in block.said("beyond")
+
+
+@pytest.mark.parametrize(("folder", "words", "sweeps"), [
+    ("quickstart", "", 2),
+    ("baseline", "--pair-with short-baseline", 2),
+    ("no-replicates", "--pair-with before", 1),
+], ids=["a first sweep", "a new baseline", "one sweep beside an earlier run"])
+@pytest.mark.parametrize("takes", [BOUND, BOUND + 1])
+def test_a_half_that_takes_the_bound_has_its_count_and_one_that_takes_one_more_has_none(takes: int, folder: str, words: str, sweeps: int, folders: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fewest_is(monkeypatch, lambda size: takes if size < 0.2 else 500 if size == 0.2 else 200)
+    typed = ("sweep", "--ladder", *words.split())
+    half = strict(asked(folders / folder, *typed, "--json").out)["ladder"]["rows"][-1]
+    assert half["accepted"] == 0.1
+    assert (half["replicates"], half["sweeps"]) == ((BOUND, sweeps) if takes == BOUND else (None, None)), half
+    block = block_of(asked(folders / folder, *typed).out)
+    assert block.cells[-1][1] == (f"{BOUND:,}" if takes == BOUND else f"over {BOUND:,}"), block
+    assert ("beyond" in dict(block.lines)) == (takes > BOUND), block
 
 
 @every_case()
@@ -821,6 +860,39 @@ def test_a_row_over_the_cap_is_marked_with_what_is_over_and_has_no_command_where
     assert_held(case, float(cap))
 
 
+def under_the_cap(block: Block) -> list[str]:
+    """The sizes the ``cap`` line has nothing to say of."""
+    named = re.findall(r"\b\d\.\d{3}\b", dict(block.lines).get("cap", ""))
+    return [cells[0] for cells in block.cells if cells[0] not in named]
+
+
+@every_case("a cap one sweep comes to")
+def test_a_row_whose_one_sweep_is_the_cap_keeps_its_command_and_its_two_are_over(case: Case) -> None:
+    row, cells = case.rows[-1], block_of(case.text.out).cells[-1]
+    assert Decimal(repr(row["cost"]["total_usd"])) == Decimal(value_of(case.typed, "--max-cost") or 0), row
+    assert (row["sweeps"], row["over_cap"], row["all_sweeps_over_cap"], cells[-1]) == (2, False, True, "both sweeps"), row
+    assert row["command"] is not None
+
+
+@every_case("a baseline as long as its row and a cap")
+def test_a_cap_two_sweeps_would_pass_says_nothing_of_a_row_that_is_one(case: Case) -> None:
+    (own,) = [row for row in case.rows if row["accepted"] == 0.4]
+    cap = float(value_of(case.typed, "--max-cost") or 0)
+    assert own["sweeps"] == 1 and own["cost"]["total_usd"] < cap < 2 * own["cost"]["total_usd"], own
+    assert (own["over_cap"], own["all_sweeps_over_cap"]) == (False, False) and own["command"] is not None
+    block = block_of(case.text.out)
+    assert [cells[4] for cells in block.cells] == ["", "", "one sweep"], block
+    assert under_the_cap(block) == ["0.600", "0.400"], block
+
+
+def test_a_cap_of_0_holds_an_agent_and_a_machine_that_cost_nothing(folders: Path) -> None:
+    typed = ("sweep", "--max-mde", "0.6", "--max-cost", "0")
+    assert pf11.run(folders / "quickstart", *typed, "--dry-run").code == 0
+    rows = strict(asked(folders / "quickstart", *typed, "--ladder", "--json").out)["ladder"]["rows"]
+    assert [(row["over_cap"], row["all_sweeps_over_cap"], row["command"] is None) for row in rows] == [(False, False, False)] * 3
+    assert block_of(asked(folders / "quickstart", *typed, "--ladder").out).heads == HEADS
+
+
 @every_case(*[name for name in CASES if name not in CAPPED])
 def test_with_no_cap_nothing_is_said_of_one(case: Case) -> None:
     block = block_of(case.text.out)
@@ -863,6 +935,66 @@ def test_with_nothing_in_the_ledger_the_cap_line_names_none(w: CloudWorld) -> No
     assert block.said("cap") and "ledger" not in block.said("cap"), block
 
 
+#: The sweeps of the asked size's row (one beside an earlier run long enough for it, two before any
+#: run), the cap in sweeps of that row, what the agent declares, and what the row then says: whether
+#: one sweep of it is over the cap, and whether all of its sweeps are.
+CAPS = {
+    "one sweep, and two would be over": (1, "1.5", "priced", (False, False)),
+    "one sweep that is the cap": (1, "1", "unpriced", (False, False)),
+    "one sweep that is over": (1, "0.5", "priced", (True, True)),
+    "two sweeps, and one is the cap": (2, "1", "priced", (False, True)),
+    "two sweeps that are the cap": (2, "2", "unpriced", (False, False)),
+}
+
+
+@pytest.mark.parametrize("cap", CAPS)
+@pytest.mark.parametrize("backend", ["local", "modal", "cloud"])
+def test_a_cap_holds_a_rows_own_sweeps_on_every_backend_and_a_price_that_is_the_cap_is_under_it(backend: str, cap: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    sweeps, times, agent, over = CAPS[cap]
+    already = 0.0
+    run: Callable[..., Any]
+    if backend == "cloud":
+        w = request.getfixturevalue("w")
+        # A minute of a node is six and a quarter cents and a wave of batches is a minute, so an
+        # estimate and its sum with the ledger are the same figure in decimals and in floats.
+        table = cloud_table(stop_cost=0.01, max_cost=100.0, usd_per_node_hour=3.75, price_asof="a round price", est_seconds_per_episode=30.0)
+        w.write_spec(table=table, extra=AGENTS[agent], replicates=60)
+        already = 0.5
+        spent(w, already)
+        run, typed = w.run, CLOUD
+    else:
+        # A cap on this machine has nothing to hold where the agent declares no price.
+        declared = AGENTS["priced" if backend == "local" else agent]
+        assert modal_plan(tmp_path, monkeypatch, SPEC + declared + MODAL_IMAGE, "--dry-run").code == 0
+        run = functools.partial(pf11.run, tmp_path / "repo")
+        typed = ["sweep", "--backend", backend, "--max-mde", "0.6", *(["--est-seconds", "30"] if backend == "modal" else [])]
+    if sweeps == 1:
+        local = without(typed, options=["--backend", "--max-mde", "--est-seconds"])
+        done = run(*local, "--backend", "local", "--replicates", "30", "--max-mde", "0.9", "--name", "before", "--yes")
+        assert done.code == 0, done
+        typed = [*typed, "--pair-with", "before"]
+
+    def own(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        (row,) = [row for row in rows if row["accepted"] == 0.6]
+        assert row["sweeps"] == sweeps, row
+        return row
+
+    free = run(*typed, "--ladder", "--json")
+    assert free.code in (0, 1), free.err
+    rows = strict(free.out)["ladder"]["rows"]
+    # A cloud account always has a cap, here one far over every row.
+    none = (False, False) if backend == "cloud" else (None, None)
+    assert [(row["over_cap"], row["all_sweeps_over_cap"]) for row in rows] == [none] * 3
+    cost = own(rows)["cost"]
+    one = sum(Decimal(repr(part)) for part in (cost["agent_usd"], cost["compute_usd"]) if part is not None)
+    limit = str(Decimal(repr(already)) + one * Decimal(times))
+    case = case_from(run, [*typed, "--max-cost", limit], priced_only=True)
+    assert_held(case, float(limit), already)
+    row, block = own(case.rows), block_of(case.text.out)
+    assert (row["over_cap"], row["all_sweeps_over_cap"]) == over, (row, limit)
+    assert ("0.600" in under_the_cap(block)) == (not any(over)), block
+
+
 # ---------- the sweeps of a comparison ----------
 
 
@@ -882,6 +1014,16 @@ def test_the_short_baselines_ladder_has_a_row_of_each_kind(folders: Path) -> Non
     assert got["paired_with_replicates"] == 100
 
 
+@every_case("a baseline as long as its row", "a baseline one replicate short of its row")
+def test_an_earlier_run_of_the_rows_own_replicates_is_long_enough_and_one_replicate_fewer_is_not(case: Case) -> None:
+    (own,) = [row for row in case.rows if row["accepted"] == 0.4]
+    short = own["replicates"] - case.ladder["paired_with_replicates"]
+    assert short in (0, 1), "the earlier run was swept at the count the gate needs, or at one fewer"
+    assert own["sweeps"] == 1 + short, own
+    assert (value_of(shlex.split(own["command"]), "--pair-with") == "before") == (short == 0), own
+    assert [row["sweeps"] for row in case.rows if row is not own] == [1, 2]
+
+
 @every_case("a baseline with no replicates")
 def test_beside_a_run_that_recorded_no_replicates_every_row_is_one_sweep_paired_with_it(case: Case) -> None:
     assert case.ladder["paired_with_replicates"] is None
@@ -897,7 +1039,7 @@ def test_beside_a_run_that_recorded_no_replicates_every_row_is_one_sweep_paired_
 
 #: The target a new baseline's command names, for the cases beside a run that recorded its own: the
 #: one that run recorded, where the sweep file has another.
-RECORDED = {"a short baseline": None, "a short baseline and a small size": None, "a changed agent": None, "a baseline of another target": PATCHED}
+RECORDED = {"a short baseline": None, "a short baseline and a small size": None, "a changed agent": None, "a changed agent written with =": None, "a baseline of another target": PATCHED}
 
 
 @pytest.mark.parametrize(("case", "name"), [pytest.param(name, name, marks=pytest.mark.slow if name in SLOW else ()) for name in CASES], indirect=["case"])
@@ -949,6 +1091,36 @@ def test_a_commands_own_options_stand_before_a_bare_double_dash(folder: str, wor
 def test_a_new_baseline_is_said_to_be_the_agent_as_it_was_before_the_change(case: Case) -> None:
     said = block_of(case.text.out).said("sweeps")
     assert "new baseline" in said and "before the change" in said and "same name" in said, said
+
+
+#: What the ``sweeps`` line says beside a run that recorded no target, where one was typed.
+KEPT = 'run "before" recorded no target, so the pick line keeps your --target: point it at your agent as it was before the change'
+
+
+@pytest.mark.parametrize(("case", "name"), [(name, name) for name in PAIRED], indirect=["case"])
+def test_a_new_baseline_is_said_to_keep_a_typed_target_only_beside_a_run_that_recorded_none(case: Case, name: str) -> None:
+    said = block_of(case.text.out).said("sweeps")
+    assert said.count(KEPT) == (name == "a baseline with no target"), said
+    assert ("recorded no target" in said) == ("your --target" in said) == (KEPT in said), said
+
+
+def test_beside_a_run_that_recorded_no_target_nothing_more_is_said_where_none_was_typed(folders: Path) -> None:
+    def said(folder: str, *words: str) -> str:
+        return block_of(asked(folders / folder, "sweep", "--ladder", *words).out).said("sweeps")
+
+    plain = said("no-target", "--pair-with", "before", "--max-mde", "0.6")
+    assert plain == said("another", "--pair-with", "before", "--max-mde", "0.6"), "the same as beside a run that recorded one"
+    for typed in (["--target", PATCHED], [f"--target={PATCHED}"]):
+        assert KEPT in said("no-target", "--pair-with", "before", "--max-mde", "0.6", *typed)
+
+
+def test_a_typed_target_is_not_said_to_be_kept_where_no_row_starts_a_new_baseline(folders: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fewest_is(monkeypatch, lambda size: 20 - round(size * 10))
+    typed = ("sweep", "--ladder", "--pair-with", "before", "--max-mde", "0.6", "--target", PATCHED)
+    rows = strict(asked(folders / "no-target", *typed, "--json").out)["ladder"]["rows"]
+    assert [row["sweeps"] for row in rows] == [1, 1, 1]
+    said = block_of(asked(folders / "no-target", *typed).out).said("sweeps")
+    assert "target" not in said and "new baseline" not in said, said
 
 
 # ---------- the lines and the keys ----------
@@ -1034,6 +1206,15 @@ def test_a_size_the_gate_does_not_take_has_no_ladder_where_the_cap_is_refused_fi
     w.write_spec(table=cloud_table(stop_cost=0.01, max_cost=1.0), extra=AGENTS["priced"], replicates=60)
     spent(w, 0.999)
     assert assert_no_ladder(w.run, *without(CLOUD, options=["--max-mde"]), "--max-mde", size)["reason"] == "cost"
+
+
+def test_a_size_of_1_is_one_the_gate_takes_and_has_its_ladder_where_the_cap_is_refused_first(w: CloudWorld) -> None:
+    w.write_spec(table=cloud_table(stop_cost=0.01, max_cost=1.0), extra=AGENTS["priced"], replicates=60)
+    spent(w, 0.999)
+    got = w.run(*without(CLOUD, options=["--max-mde"]), "--max-mde", "1", "--ladder", "--json")
+    assert got.code == 1, got.err
+    doc = strict(got.out)
+    assert doc["reason"] == "cost" and [row["accepted"] for row in doc["ladder"]["rows"]] == [0.5], doc
 
 
 def test_on_a_cloud_account_a_sweep_over_its_cap_has_its_ladder_and_a_ledger_that_cannot_be_read_has_none(w: CloudWorld) -> None:
