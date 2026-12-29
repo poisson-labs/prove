@@ -58,6 +58,7 @@ from poisson_prove.store import (
     RunManifest,
     Store,
     StoreError,
+    _case_id,
     _encode_json,
 )
 from poisson_prove.trace import (
@@ -836,12 +837,22 @@ def _errored(text: str, recorder: Recorder | None) -> str | dict[str, Any]:
     return {"error": text, "meta": {"trace": captured}}
 
 
+def _written_out(text: str) -> str:
+    """``text`` as a store can hold it: a character that is not valid Unicode (half of a pair, or
+    a byte of a file name that was not UTF-8) is written out, as ``\\udcff``."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def _unstorable(meta: Mapping[str, Any]) -> str | None:
     """Why the store cannot write ``meta``, in one line that names the key; None when it can. The
-    store's own encoder is asked, so what is judged here is what a write would do."""
+    store's own encoder is asked, so what is judged here is what a write would do. JSON takes any
+    text; the case id has a column of its own, which takes only valid Unicode."""
     try:
         _encode_json(meta, "meta")
-        return None
+        case = _case_id(meta)
+        if case is None or _written_out(case) == case:
+            return None
+        why = f"meta.case_id is not valid Unicode: {case}"
     except MetaNotSerializable as exc:
         why = str(exc)
     except Exception as exc:  # noqa: BLE001 - a value the encoder fails on without naming it
@@ -853,7 +864,7 @@ def _unstorable(meta: Mapping[str, Any]) -> str | None:
                 why = f"meta.{key}: {type(inner).__name__}: {inner}"
                 break
     # The reason is stored as the row's error, so it is text a store can hold.
-    return " ".join(why.split()).encode("utf-8", "backslashreplace").decode("utf-8")
+    return _written_out(" ".join(why.split()))
 
 
 def _unstorable_error(why: str) -> str:
@@ -862,6 +873,16 @@ def _unstorable_error(why: str) -> str:
     return (
         f"{MetaNotSerializable.__name__}: the rollout returned an Episode whose meta cannot be "
         f"stored: {why}"
+    )
+
+
+def _not_unicode(outcome: str | None) -> str | None:
+    """Why the store cannot write ``outcome``, in the words of ``sweep --try``; None when it can."""
+    if outcome is None or _written_out(outcome) == outcome:
+        return None
+    return (
+        "the rollout returned an Episode whose outcome is not valid Unicode: "
+        f"{_written_out(outcome)}"
     )
 
 
@@ -1557,12 +1578,26 @@ def _with_capture_envelope(
 
 
 def _storable(record: EpisodeRecord, retain: Sequence[str] | None) -> EpisodeRecord:
-    """The row as a store can write it: one whose ``meta`` it cannot write is an errored row that
-    says why, so that the row costs itself and not the batch it is written with.
+    """The row as a store can write it: one whose outcome or ``meta`` it cannot write is an errored
+    row that says why, so that the row costs itself and not the batch it is written with. An
+    error's text is stored with what is not valid Unicode written out.
 
     The trace is judged as the store will treat it: a run that keeps traces only for some
     outcomes (``retain``) drops the others unread, and such a row is as good as any. An errored
     row keeps its own error, and a trace that can be stored."""
+    if record.error is not None:
+        record = replace(record, error=_written_out(record.error))
+    wrong = _not_unicode(record.outcome)
+    if wrong is not None:
+        record = replace(
+            record,
+            outcome=None,
+            t=None,
+            horizon=None,
+            confidence=None,
+            error=f"{UnicodeEncodeError.__name__}: {wrong}",
+            meta={key: value for key, value in record.meta.items() if key == "trace"},
+        )
     trace = {key: value for key, value in record.meta.items() if key == "trace"}
     why = _unstorable({key: value for key, value in record.meta.items() if key != "trace"})
     if why is None and record.error is None and retain is not None and record.outcome not in retain:

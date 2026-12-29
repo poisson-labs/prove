@@ -48,7 +48,11 @@ no limit, so either is refused when the sweep is planned.
 A rollout that raises is stored as an errored episode either way, and the sweep goes on. So is one
 whose `meta` cannot be stored as JSON (a `datetime`, a set, an object of your own), here and on
 every other backend: the episode's error names the key, and `inspect --event MetaNotSerializable`
-finds it.
+finds it. Text that is not valid Unicode, such as half of an emoji or a file name that was not UTF-8,
+costs only its own episode too: an error that holds it is stored with the character written out, as
+`\udcff`, and an outcome that holds it is stored as an error of kind `UnicodeEncodeError` that says
+so. In `meta` such text is stored as it is, except in `case_id`, where the episode is an error of kind
+`MetaNotSerializable`.
 
 <!-- docs-check: run -->
 ```console
