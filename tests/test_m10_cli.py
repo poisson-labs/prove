@@ -1358,8 +1358,9 @@ SALT_WITH_A_FLAG_THAT_DOES_NOT_COUNT = "0000000000000132"
 
 def violated_counts(md: str, mark: str = "") -> tuple[int, ...]:
     """The numbers of a report's one line of ``violated``'s counts, the line read whole: how many
-    conditions are lower and higher."""
-    found = re.findall(rf"^{mark}violated: (\d+) lower, (\d+) higher$", md, re.MULTILINE)
+    conditions are lower and higher, and, where fewer of them count for the verdict, how many do."""
+    counted = r"(?: flagged \((\d+) lower, (\d+) higher counted\))?"
+    found = re.findall(rf"^{mark}violated: (\d+) lower, (\d+) higher{counted}$", md, re.MULTILINE)
     assert len(found) == 1, md
     return tuple(int(n) for n in found[0] if n)
 
