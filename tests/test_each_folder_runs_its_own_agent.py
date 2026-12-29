@@ -582,6 +582,45 @@ def test_a_helper_that_only_an_editable_install_finds_keeps_its_state(
     assert sys.modules[WORDS] is words and len(words.CALLS) == 4
 
 
+@pytest.mark.parametrize("first", [True, False], ids=["finder-first", "finder-last"])
+def test_a_module_an_editable_install_provides_keeps_its_state_beside_a_file_of_its_name(
+    make: Callable[..., Folder], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: bool
+) -> None:
+    """The folder has a ``words.py`` too. The import takes the install's while its finder is asked
+    before the path, and the folder's own when it is asked after."""
+    installed = tmp_path / "checkout" / f"{WORDS}.py"
+    installed.parent.mkdir()
+    installed.write_text("CALLS = []\n", encoding="utf-8")
+
+    class Finder:
+        @staticmethod
+        def find_spec(name: str, path: Any = None, target: Any = None) -> Any:
+            return importlib.util.spec_from_file_location(name, installed) if name == WORDS else None
+
+    monkeypatch.setattr(sys, "meta_path", [Finder, *sys.meta_path] if first else [*sys.meta_path, Finder])
+    before = importlib.import_module(WORDS)
+    says = SAYS.format(imports=f"import {WORDS}", says=f"{WORDS}.CALLS.append(seed) or 'ok'")
+    folder = make("one", {f"{AGENT}.py": says, f"{WORDS}.py": "CALLS = []\n"})
+    assert folder.swept() == ["ok"]
+    assert (sys.modules[WORDS] is before) is first
+    assert len(before.CALLS) == (2 if first else 0)
+
+
+def test_a_package_modal_imported_to_send_is_not_lent_to_the_next_folder(
+    make: Callable[..., Folder], modal: None
+) -> None:
+    """Finding a module inside a package imports the package, in this process. The next folder's agent
+    imports a package of that name and has none, so it is refused as it is when swept alone."""
+    says = SAYS.format(imports=f"import {PACKAGE}", says=f"{PACKAGE}.WORD")
+    sends = ON_MODAL.replace(f'["{AGENT}"]', f'["{AGENT}", "{PACKAGE}.tools"]')
+    lent = {f"{PACKAGE}/__init__.py": 'WORD = "lent"\n', f"{PACKAGE}/tools.py": ""}
+    one = make("one", {f"{AGENT}.py": ANSWERS.format(word="ok"), **lent}, tables=sends)
+    two = make("two", {f"{MINE}two.py": says}, f"{MINE}two:rollout")
+    alone = two.refused()
+    assert one.swept() == ["ok"]
+    assert two.refused() == alone and PACKAGE in alone
+
+
 # ---------- an edit in a folder with no __init__.py ----------
 
 

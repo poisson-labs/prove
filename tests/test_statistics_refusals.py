@@ -210,6 +210,76 @@ def test_a_whole_number_answers_whatever_type_holds_it(name: str, held: Callable
     assert given == pytest.approx(plain, rel=1e-12)
 
 
+#: The types a table of counts can hold that are narrower than what the statistics work in, or have no
+#: numbers below 0.
+NARROW = [np.int8, np.int16, np.uint8, np.uint16, np.uint32, np.uint64, np.float16, np.float32]
+#: Counts at which arithmetic in one of those types went wrong, beside the ones of ``COUNTS``.
+WENT_WRONG: list[tuple[str, dict[str, int]]] = [
+    *((name, counts) for name, (counts, _) in COUNTS.items()),
+    ("one_sided_p", {"n01": 100, "n10": 90}),
+    ("mcnemar_test", {"only_a": 100, "only_b": 90}),
+    ("interval_rd", {"events_a": 2, "n_a": 120, "events_b": 1, "n_b": 125}),
+    ("mde_two_proportion", {"n_a": 120, "n_b": 125}),
+]
+
+
+def holds(held: Callable[[int], Any], value: int) -> bool:
+    """Whether the type can hold the count: 130 is not an ``int8``, which some NumPys refuse to make
+    and others wrap."""
+    try:
+        return int(held(value)) == value
+    except OverflowError:
+        return False
+
+
+def every_number(answer: Any) -> list[Any]:
+    if isinstance(answer, stats.WilsonInterval):
+        return [answer.lo, answer.hi]
+    return list(answer) if isinstance(answer, tuple) else [answer]
+
+
+@pytest.mark.parametrize("held", NARROW, ids=lambda kind: kind.__name__)
+@pytest.mark.parametrize(("name", "counts"), WENT_WRONG, ids=[f"{n}-{'-'.join(map(str, c.values()))}" for n, c in WENT_WRONG])
+def test_a_count_in_a_narrow_type_gives_the_answer_of_the_plain_number(
+    name: str, counts: dict[str, int], held: Callable[[int], Any]
+) -> None:
+    """A count is read as a plain number before anything is worked out: 2 less 3 is -1 in every type, and
+    the answer is an ordinary ``float``. The answers are the same to the last digit."""
+    call = COUNTS[name][1]
+    counts = {count: value for count, value in counts.items() if holds(held, value)} | {
+        count: 125 for count, value in counts.items() if not holds(held, value)
+    }
+    plain = every_number(call(**counts))
+    given = every_number(call(**{count: held(value) for count, value in counts.items()}))
+    assert given == plain
+    assert [type(number) for number in given] == [type(number) for number in plain]
+
+
+# ---------- a curve asked for a time ----------
+
+ASKED: dict[str, Callable[[Any], float]] = {
+    "KMCurve": lambda t: stats.kaplan_meier([1.0, 2.0, 3.0], [True, True, True]).at(t),
+    "CIFCurve": lambda t: stats.aalen_johansen([1.0, 2.0, 3.0], ["failed", "failed", "running"], ["failed"]).at("failed", t),
+}
+
+
+@pytest.mark.parametrize("bad", [NAN, np.float64(NAN), np.float32(NAN), None, "soon"], ids=["nan", "float64", "float32", "none", "text"])
+@pytest.mark.parametrize("curve", ASKED)
+def test_a_curve_refuses_a_time_that_is_not_a_number(curve: str, bad: Any) -> None:
+    """It gave the last value of the curve, which reads as an answer."""
+    with pytest.raises(ValueError, match="time"):
+        ASKED[curve](bad)
+
+
+@pytest.mark.parametrize("curve", ASKED)
+def test_a_curve_answers_at_every_time_that_is_a_number(curve: str) -> None:
+    """An infinite time among them: a run with no step limit has one."""
+    at = ASKED[curve]
+    start, end = (1.0, 0.0) if curve == "KMCurve" else (0.0, 2 / 3)
+    assert (at(-INF), at(0.5), at(INF), at(9)) == pytest.approx((start, start, end, end))
+    assert at(np.int64(2)) == at(2) == at(2.0) == at(np.float32(2.5))
+
+
 # ---------- what a refusal is ----------
 
 REFUSED: dict[str, Callable[[], Any]] = {

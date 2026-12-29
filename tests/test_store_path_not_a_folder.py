@@ -1,9 +1,9 @@
 """A store path a sweep could not write to is refused when the sweep is planned.
 
 ``poisson-prove --store PATH sweep`` writes its run into the folder ``PATH``, making it when it
-is not there. Four paths can never hold a run: an existing file, a path under a file, a folder
-this user may not create files in, and a path that is not there under a folder this user may not
-create a folder in. Each is refused while the sweep is planned, so the dry run, the sweep and the
+is not there. Six paths can never hold a run: an existing file, a path under a file, a folder
+this user may not create files in, a path that is not there under a folder this user may not
+create a folder in, a folder this user may not enter, and a path under one. Each is refused while the sweep is planned, so the dry run, the sweep and the
 trial call say the same thing before any rollout is called: exit 1, one ``error:`` line that
 names the path, and under ``sweep --dry-run --json`` one refused document whose ``reason`` is
 ``store``.
@@ -18,7 +18,7 @@ names the path, and under ``sweep --dry-run --json`` one refused document whose 
 | the store named by the environment is checked the same way | ``test_a_store_from_the_environment_*`` |
 | a store that can be made or written is still planned | ``test_a_store_that_*`` |
 
-The command line runs in this process, in a folder of its own with a home of its own. The two
+The command line runs in this process, in a folder of its own with a home of its own. The
 cases about permissions are not run where a folder's mode does not hold this process: on
 Windows, and as root.
 """
@@ -95,6 +95,11 @@ class Scene:
         folder.chmod(stat.S_IRUSR | stat.S_IXUSR)
         self.locked.append(folder)
 
+    def shut(self, folder: Path) -> None:
+        """``folder`` not entered: what is in it cannot be reached, or seen to be there."""
+        folder.chmod(0)
+        self.locked.append(folder)
+
     def calls(self) -> int:
         held = self.root / "called"
         return len(held.read_text(encoding="utf-8").splitlines()) if held.exists() else 0
@@ -150,12 +155,25 @@ def under_a_folder_not_written(scene: Scene) -> tuple[str, str]:
     return os.path.join("kept", "deeper", "runs"), "kept"
 
 
+def a_folder_not_entered(scene: Scene) -> tuple[str, str]:
+    (scene.root / "shut").mkdir()
+    scene.shut(scene.root / "shut")
+    return "shut", "shut"
+
+
+def under_a_folder_not_entered(scene: Scene) -> tuple[str, str]:
+    a_folder_not_entered(scene)
+    return os.path.join("shut", "deeper", "runs"), "shut"
+
+
 #: Each case arranges the folder and gives the store path as typed and the path its line names.
 CASES = [
     pytest.param(a_file, id="a-file"),
     pytest.param(under_a_file, id="under-a-file"),
     pytest.param(a_folder_not_written, id="a-folder-not-written", marks=modes_hold),
     pytest.param(under_a_folder_not_written, id="under-a-folder-not-written", marks=modes_hold),
+    pytest.param(a_folder_not_entered, id="a-folder-not-entered", marks=modes_hold),
+    pytest.param(under_a_folder_not_entered, id="under-a-folder-not-entered", marks=modes_hold),
 ]
 
 
