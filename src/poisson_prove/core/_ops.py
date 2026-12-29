@@ -1514,7 +1514,11 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
             if bad and condition not in failing:
                 failing.append(condition)
     tail = f"; failed in {', '.join(failing)}" if failing else ""
-    lost = [*_facts.lost_clauses(multi), *_facts.no_pairs_clauses(multi)]
+    lost = [
+        *_facts.lost_clauses(multi),
+        *_facts.no_pairs_clauses(multi),
+        *_facts.no_answers_clauses(multi),
+    ]
     if lost:
         tail += f"; failed for {'; for '.join(lost)}"
     if flagged:
@@ -1540,8 +1544,9 @@ def check(
 ) -> CheckResult:
     """A gate over two runs: ``passed`` unless a condition counted as a change ``fail_on``
     names (``worse``, ``any``, ``higher``, ``lower``) in one of ``events``, or a condition is lost
-    (``MultiDiffResult.lost_conditions``) or has no matched pair under the paired test
-    (``MultiDiffResult.conditions_without_pairs``), which fails whatever ``fail_on`` is."""
+    (``MultiDiffResult.lost_conditions``), has no matched pair under the paired test
+    (``MultiDiffResult.conditions_without_pairs``) or has no answer in one of the runs
+    (``MultiDiffResult.no_answers``), which fails whatever ``fail_on`` is."""
     store = _opened(store)
     idx = _index(store)
     run_a, run_b = _pair_of(store, idx, "check", a, b, typed, _notes)

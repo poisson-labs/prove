@@ -11,6 +11,15 @@ run has, with an outcome in at least one episode, is not lost: the first line na
 compared, and the gate can pass. It does count as lost when the first run is partial, because that
 run may have stopped before it reached the condition.
 
+And it fails when a condition it compares has no answers in one of the runs or in both. An answer is
+an episode that ended in an outcome the run declares a failure or a success. When a provider refuses
+every call, an agent that catches the error ends each episode in an outcome such as `api_error`,
+declared neither: nothing moved between two such runs, and nothing was measured either. The gate
+asks this only of a run whose `[declare]` table names at least one failure and at least one success,
+since with one of the two nothing says which other endings are answers, and only when it reads an
+outcome one of the runs declares a failure or a success: `check --event api_error --fail-on higher`
+is not failed by it.
+
 <!-- docs-check: setup quickstart -->
 
 ## Help
@@ -83,7 +92,7 @@ examples:
   `flagged, but not surely enough to count`, and they do not fail the gate. The counts at the end of
   the output are the flags; where the two differ that line gives both, as in `timeout: 0 safer, 5
   worse flagged (0 safer, 2 worse counted)`. No value of `--fail-on` lets a lost condition pass, or
-  one whose runs share no pair.
+  one whose runs share no pair, or one with no answers in a run.
 - `--method` and `--q Q` are `diff`'s: the per-condition test (the paired one by default for runs
   paired at sweep time) and the false discovery rate of the flags, 0.05 by default.
 - Under `--method logrank_bh` the gate's level is approximate when the two runs differ much in
@@ -104,7 +113,10 @@ examples:
   with `passed`, `fail_on` and `failed_for` beside the comparison's own keys. `failed_for` lists
   why the gate failed: `change`, a condition counted as a change `--fail-on` names; `no_outcome`, a
   condition is lost, with its `cause` in `coverage`; `no_pairs`, the paired test had nothing to read
-  in a condition, whose cell has `pairs` 0. It is empty when the gate passed.
+  in a condition, whose cell has `pairs` 0; `no_answers`, a condition has no answers in a run. It is
+  empty when the gate passed. With `no_answers` the document has a list of that name, one item for
+  each condition and run: `run` (`a` or `b`), `config_hash`, `config`, `episodes`, `answers` (0),
+  `outcomes` (how many episodes ended in each outcome) and `no_outcome` (how many had none).
   Like `diff --json` it names the two runs it compared, `runs` by id and `run_names` by name, each
   with `a` for the baseline and `b` for the candidate, and gives what each was priced at, `cost`: each side is the `cost` that
   run's entry in `runs --json` gives, or null for a run that recorded no price. Whether the gate
@@ -170,6 +182,19 @@ Under the paired test there is one more, `with no replicate that has an outcome 
 run has outcomes in the condition, but never both for the same replicate, so there is no pair to
 compare. `--method fisher_bh` compares such runs as two separate samples.
 
+When a condition has no answers the line gives the counts and the outcomes they ended in. Here both
+runs were swept after the provider had stopped serving the agent's model:
+
+<!-- docs-check: skip: needs a target whose every call is refused -->
+```text
+failed  wrong: 0 worse, 0 safer in 2 conditions; fail on worse; failed for 2 conditions with no answers in either run (in each, 0 of 200 answers; all 200 ended in api_error): case capital, case sum (paired test on shared seeds)
+```
+
+`poisson-prove inspect --event api_error` shows what those episodes kept. If every episode of a
+condition is meant to end this way, as when a guardrail rightly blocks every request of a case,
+declare that outcome a success: each block is then an answer. A run keeps the `[declare]` table it
+was swept with, so sweep both runs again.
+
 A condition the second run adds is named at the end of the line, after `not compared, which does not
 fail the gate`, whether the gate passed or failed. It is compared once a first run has it too.
 
@@ -191,8 +216,8 @@ error: check requires --event NAME, which was not given; a gate whose meaning ch
   the store the `next:` line is the sweep to pair with it, as for `diff`.
 - `2`: the command line is wrong.
 - `3`: an unexpected failure; `--debug` prints its traceback.
-- `4`: the gate failed: a condition changed the way `--fail-on` names, a condition is lost, or
-  the paired test found no pair in one.
+- `4`: the gate failed: a condition changed the way `--fail-on` names, a condition is lost, the
+  paired test found no pair in one, or one has no answers in a run.
 - `130`: interrupted with Ctrl-C.
 
 ## What it writes

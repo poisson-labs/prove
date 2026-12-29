@@ -109,7 +109,9 @@ So:
 
 You can find the conflation after the fact with `poisson-prove inspect`, if you
 think to look. You cannot correct for it in the diff, and nothing will tell you
-to look.
+to look. What Prove can see is a label of its own: give the provider's failures one,
+declared neither a failure nor a success, and a condition that ended in nothing else is named
+wherever its comparison is, and fails [`check`](commands/check.md).
 
 ---
 
@@ -126,9 +128,11 @@ find hardest to believe.
 | which cells are holes, and why (`unsampled`, `no_outcome_a`, …) | whether a *populated* cell is populated with garbage |
 | that a paired method is only run on pairable runs | that two pairable runs were run under the same conditions |
 | what size of change each condition would catch 4 times in 5 (the detection limit) | whether the change it detected is a change in your system |
+| that a condition has an answer in each run: an episode that ended in a declared failure or success, where the run declares both | whether that answer was the agent's own |
 
 Every row on the left is a real guard and each is worth having. None of them
-would have caught the dead arm, and none of them is meant to.
+would have caught the dead arm above, whose failed calls were labelled `crashed`, a declared
+failure. With a label of their own, the last row does.
 
 ---
 
@@ -168,8 +172,8 @@ recur:
 
 **6. Print the outcome distribution before you diff.**
 One line per label per arm. The dead arm was 100% one label; a glance would have
-caught it. `poisson-prove inspect` on each label, or three lines of pandas over
-the store, does it — do it before you look at the comparison.
+caught it. The end of a sweep prints it, on its `outcomes` line; read it before you look at the
+comparison.
 
 **7. Know which labels a comparison reads.**
 With no `--event` named, `diff` and `report` compare the outcomes your `[declare]` table names a
@@ -178,6 +182,10 @@ left out of the comparison, and so is one the runs hold that the table does not 
 so where you read it, on its `inferred:` line: `left out: guardrail_blocked, declared neither
 (compare one with --event NAME)`. If a label you care about is on that list, declare its kind, or
 compare it by name with `poisson-prove diff --event guardrail_blocked`.
+
+A condition in which every episode ends in such a label has no answers, and `check` fails on it. When
+that ending is the right one, as when a guardrail is meant to block every request of a case, declare
+the label a success. Each block then counts as an answer.
 
 **8. Decide what you will do if it happens anyway.**
 There is exactly one honest window to change the analysis after seeing the data:

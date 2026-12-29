@@ -420,7 +420,8 @@ class CheckResult(Comparison):
         """Why it failed, empty when it passed: ``change``, a condition counted as a change
         ``fail_on`` names; ``no_outcome``, a condition has no outcome in one of the runs or in
         both, or one run lacks it; ``no_pairs``, the paired test found no replicate of a condition
-        with an outcome in both runs."""
+        with an outcome in both runs; ``no_answers``, no episode of a condition ended in a
+        declared failure or success in one of the runs or in both."""
         return tuple(self.payload["failed_for"])
 
 

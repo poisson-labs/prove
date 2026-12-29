@@ -15,7 +15,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from poisson_prove import _look
+from poisson_prove import _answers, _look
 from poisson_prove.stats import POWER as _POWER
 
 if TYPE_CHECKING:
@@ -103,6 +103,12 @@ def no_pairs_clauses(multi: MultiDiffResult) -> list[str]:
     rows = multi.conditions_without_pairs()
     words = "with no replicate that has an outcome in both runs"
     return [_named_conditions(rows, words)] if rows else []
+
+
+def no_answers_clauses(multi: MultiDiffResult) -> list[str]:
+    """The compared conditions with no answer in a run, named under the run and what their
+    episodes ended in."""
+    return _answers.compared_clauses(multi.no_answers)
 
 
 def new_clauses(multi: MultiDiffResult) -> list[str]:
