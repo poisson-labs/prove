@@ -22,7 +22,15 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
-from poisson_prove import __version__, _facts, _look, _render_charts, _render_ui, stats
+from poisson_prove import (
+    __version__,
+    _answers,
+    _facts,
+    _look,
+    _render_charts,
+    _render_ui,
+    stats,
+)
 from poisson_prove.core import _artifacts as A
 from poisson_prove.core._ops import (
     COMMAND,
@@ -721,6 +729,7 @@ def runs_view(ctx: _Context) -> View:
             "saved_at": descriptor.get("created_at", ""),
             "id": cid,
             "address": _comparison_address(cid),
+            **_no_answers_key(result),
         }
         limit = _number(result.get("verdict_limit"))
         if limit is not None and result["verdict"] in (
@@ -771,6 +780,13 @@ def _run_shares(ctx: _Context, run: str, outcomes: Sequence[str]) -> dict[str, d
     return shares
 
 
+def _no_answers_key(result: Mapping[str, Any]) -> dict[str, str]:
+    """How many conditions of a saved comparison had no answers, for a list that gives its word and
+    has no room for its sentence; no key when every one had."""
+    rows = result.get("no_answers")
+    return {"no_answers": _answers.how_many(rows)} if rows else {}
+
+
 def home_view(ctx: _Context, shown: str) -> View:
     """Home, the terminal app's first screen (it has no page: the static UI's runs view is its
     home): the store as it was given, its runs and saved comparisons in one table newest first,
@@ -787,6 +803,7 @@ def home_view(ctx: _Context, shown: str) -> View:
             "id": c["id"],
             "created": c["saved_at"],
             "limit": c.get("limit"),
+            "no_answers": c.get("no_answers"),
         }
         for c in comparisons
     ]
@@ -799,6 +816,7 @@ def home_view(ctx: _Context, shown: str) -> View:
             "id": r["run_id"],
             "created": r["created_at"],
             "limit": None,
+            "no_answers": None,
         }
         for r in runs
     ]
@@ -826,6 +844,7 @@ def home_view(ctx: _Context, shown: str) -> View:
             "name": comparisons[0]["name"],
             "verdict": comparisons[0]["verdict"],
             "limit": comparisons[0].get("limit"),
+            "no_answers": comparisons[0].get("no_answers"),
         }
     fields: dict[str, Any] = {
         "verdict": "ok",
@@ -931,7 +950,9 @@ def run_view(ctx: _Context, run: str) -> View:
     )
     fields: dict[str, Any] = {
         "verdict": "ok",
-        "sentence": f'"{ctx.run_name(run)}": {m.status}, {_look.counted(len(frame), "row")}',
+        "sentence": _answers.run_sentence(
+            ctx.run_name(run), m.status, len(frame), _answers.without(frame, m)
+        ),
         "name": ctx.run_name(run),
         "run_id": run,
         **_note_key(m),
@@ -969,6 +990,7 @@ def run_view(ctx: _Context, run: str) -> View:
             "name": ctx.comparison_name(d),
             "verdict": r["verdict"],
             "address": _comparison_address(cid),
+            **_no_answers_key(r),
         }
         for cid, (d, r, _) in ctx.comparisons.items()
         if run in d["inputs"]["runs"]
@@ -1189,6 +1211,7 @@ def condition_view(ctx: _Context, cid: str, h: str) -> View:
     # Whether this condition's level is approximate: the comparison's line about it is shown on
     # this page only then, since the line is about the conditions it names.
     approximate = False
+    unanswered = _answers.in_condition(result.get("no_answers") or (), h)
     for event, entry in result["by_event"].items():
         for c in entry["cells"]:
             if str(c["config_hash"]) != h:
@@ -1211,6 +1234,8 @@ def condition_view(ctx: _Context, cid: str, h: str) -> View:
                     f"{_look.fmt_rate(after['value'])} ({_look.fmt_signed(delta)}) "
                     f"({test}, q {q_words})"
                 )
+            if unanswered and entry.get("kind") is not None:
+                sentence += f"; {unanswered}"
             block: dict[str, Any] = {
                 "event": event,
                 "kind": entry.get("kind"),

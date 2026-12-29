@@ -221,7 +221,8 @@ def limit_clause(multi: MultiDiffResult) -> str | None:
 
 def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
     """The verdict line's sentence: the counts, then, when they differ from the flags', the
-    counts that decided the word; under ``no significant change`` the limit first."""
+    counts that decided the word; under ``no significant change`` the limit first. The
+    conditions with no answers come before everything, since the word says nothing of them."""
     sentence = base
     decided = []
     for event in sorted(multi.events):
@@ -234,7 +235,7 @@ def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
         clause = limit_clause(multi)
         if clause is not None:
             sentence = f"{clause}; {sentence}"
-    return sentence
+    return "; ".join([*no_answers_clauses(multi), sentence])
 
 
 def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> list[tuple[str, str]]:

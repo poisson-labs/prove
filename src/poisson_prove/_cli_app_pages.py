@@ -327,6 +327,11 @@ def also_recorded(doc: Mapping[str, Any], known: set[str]) -> list[Line]:
 _TESTS = {"mcnemar": "McNemar", "fisher": "Fisher"}
 
 
+def _unanswered(item: Mapping[str, Any]) -> str:
+    """After a comparison's word in a list: how many of its conditions had no answers, if any."""
+    return f", {item['no_answers']}" if item.get("no_answers") else ""
+
+
 def _plural(n: Any, word: str) -> str:
     return f"{count(n)} {_look.noun(n, word)}"
 
@@ -556,7 +561,9 @@ class Screens:
                 )
                 details.append(
                     Detail(
-                        "compared", f"{short(compared['name'])}: {compared['verdict']}{limit_words}"
+                        "compared",
+                        f"{short(compared['name'])}: {compared['verdict']}"
+                        f"{_unanswered(compared)}{limit_words}",
                     )
                 )
             if not doc.get("n_runs"):
@@ -576,6 +583,7 @@ class Screens:
                     str(i["kind"]),
                     short(str(i["name"])),
                     str(i["result"])
+                    + _unanswered(i)
                     + (f", limit {rate(i['limit'])}" if i.get("limit") is not None else ""),
                     "" if i.get("rows") is None else count(i["rows"]),
                     str(i["id"]),
@@ -960,7 +968,8 @@ class Screens:
                 *[
                     Detail(
                         "compared",
-                        f"{short(str(c['name']))}: {c['verdict']} ({_look.fmt_hash(c['id'])})",
+                        f"{short(str(c['name']))}: {c['verdict']}{_unanswered(c)} "
+                        f"({_look.fmt_hash(c['id'])})",
                     )
                     for c in doc.get("comparisons") or []
                 ],

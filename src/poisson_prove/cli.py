@@ -3320,6 +3320,8 @@ def _report_pair(
     if saved is not None:
         io.detail("saved", f"{saved.kind} {_look.fmt_hash(saved.id)}")
     io.line()
+    for clause in _facts.no_answers_clauses(multi):
+        io.line(clause)
     _write_summary(io, result)
     io.line()
     io.next(_report_next(state))
@@ -3370,6 +3372,7 @@ def _report_run(ns: argparse.Namespace, io: _IO, store: Any, word: str, state: _
         declarations=detail.declarations,
         shares=detail.shares,
         design_mde=detail.design,
+        no_answers=detail.no_answers,
     )
     with _look.rule10():
         report = build_survival_report(detail.cells, spec, **kwargs)
@@ -3394,8 +3397,10 @@ def _report_run(ns: argparse.Namespace, io: _IO, store: Any, word: str, state: _
             "horizon",
             "by_event",
             "design_mde",
+            "no_answers",
         ):
-            payload[key] = doc[key]
+            if key in doc:
+                payload[key] = doc[key]
         _write_json(
             io, "report", "ok", _wrote_sentence(out_dir, written), payload, [_report_next(state)]
         )
@@ -3408,6 +3413,8 @@ def _report_run(ns: argparse.Namespace, io: _IO, store: Any, word: str, state: _
         f'"{detail.run_name}": survival report over {", ".join(events)} at horizon '
         f"{_look.fmt_num(report.provenance['horizon'])}"
     )
+    if detail.no_answers is not None:
+        io.line(detail.no_answers)
     io.line()
     io.next(_report_next(state))
     return 0

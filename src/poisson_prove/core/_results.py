@@ -209,6 +209,8 @@ class RunDetail(Result):
     observations: tuple[int, int] = (0, 0)
     declarations: Any = None
     fixed: Mapping[str, Any] = field(default_factory=dict)
+    #: The conditions in which no episode was an answer, in words; None when there is none.
+    no_answers: str | None = None
 
     @property
     def inference(self) -> str | None:

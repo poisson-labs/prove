@@ -117,3 +117,18 @@ def clause(rows: Sequence[Mapping[str, Any]], where: str = "") -> str:
 def compared_clauses(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     """What a comparison says of its conditions with no answers: a clause for each run."""
     return [clause(group, where) for where, group in by_run(rows)]
+
+
+def in_condition(rows: Sequence[Mapping[str, Any]], config_hash: str) -> str:
+    """What one condition of a comparison says of its own answers; empty when each run had one."""
+    mine = [row for row in rows if str(row["config_hash"]) == config_hash]
+    return "; ".join(
+        f"no answers{where} ({counts(row)})" for where, group in by_run(mine) for row in group
+    )
+
+
+def run_sentence(name: str, status: str, episodes: int, rows: Sequence[Mapping[str, Any]]) -> str:
+    """The line that heads a run: what it is and how many rows it holds, then its conditions with
+    no answers."""
+    said = f'"{name}": {status}, {_look.counted(episodes, "row")}'
+    return f"{said}; {clause(rows)}" if rows else said

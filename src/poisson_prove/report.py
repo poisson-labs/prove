@@ -447,6 +447,8 @@ class SurvivalReport:
     provenance: dict[str, object]
     #: The design limit, under the title.
     header_lines: tuple[str, ...] = ()
+    #: The conditions in which no episode was an answer, before everything else on the page.
+    no_answers: str | None = None
     #: Each condition's share with its Wilson interval beside its incidence.
     extra_md: tuple[str, ...] = ()
 
@@ -1647,13 +1649,15 @@ def build_survival_report(
     declarations: DeclarationCheck | None = None,
     shares: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     design_mde: Mapping[str, Any] | None = None,
+    no_answers: str | None = None,
 ) -> SurvivalReport:
     """cells = survival.cell_table output; one rate panel per event, F_k(horizon) from its curve.
 
     ``manifest`` adds the run's identity and recorded byte limit to the provenance block, and
     ``observations`` -- ``(spans, spans stamped as cut)``, counted by the caller -- the counts.
     ``declarations``, the run's ``DeclarationCheck``, adds the eight declared-expectation lines
-    when the run declared, and nothing when it did not.
+    when the run declared, and nothing when it did not. ``no_answers`` is what the run says of its
+    conditions with no answers, which the page then opens with.
     """
     _validate_spec(spec)
     event_list = tuple(dict.fromkeys(str(e) for e in events))
@@ -1704,6 +1708,7 @@ def build_survival_report(
         panels=panels,
         provenance=provenance,
         header_lines=() if design_mde is None else (_design_line(design_mde),),
+        no_answers=no_answers,
         extra_md=() if shares is None else _single_shares_md(shares, event_list),
     )
 
@@ -2511,7 +2516,7 @@ def _render_multi_markdown(rep: MultiReport) -> str:
 
 def _render_survival_markdown(rep: SurvivalReport) -> str:
     parts = [f"# {rep.spec.title}", ""]
-    for line in rep.header_lines:
+    for line in (*([rep.no_answers] if rep.no_answers else []), *rep.header_lines):
         parts += [line, ""]
     parts += ["![heatmaps](heatmap.svg)", ""]
     for e in rep.events:
@@ -2911,6 +2916,8 @@ def _render_survival_html(rep: SurvivalReport) -> str:
     # The coverage line is printed once per panel, inside the inline SVG; the body does not
     # repeat it.
     parts = _html_head(rep.spec.title, rep.spec.theme)
+    if rep.no_answers:
+        parts.append(f"<p>{_html.escape(rep.no_answers)}</p>")
     parts.append(_html_figure(rep.to_svg()))
     for e in rep.events:
         panel = rep.panels[e]

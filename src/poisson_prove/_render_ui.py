@@ -454,6 +454,8 @@ def _runs(page: _Page) -> None:
                 tag="b",
                 cls=_WORD_CLASS.get(str(c["verdict"]), "w-res"),
             )
+            if "no_answers" in c:
+                verdict += f", {page.fact(f'{p}/no_answers', kind='plain')}"
             if "limit" in c:
                 limit = page.fact(f"{p}/limit", kind="rate")
                 verdict += f' <span class="dim">largest limit read {limit}</span>'
@@ -532,8 +534,12 @@ def _run(page: _Page) -> None:
     compared = ", ".join(
         page.link(f"/comparisons/{i}/address", page.fact(f"/comparisons/{i}/name", kind="plain"))
         + f" ({page.fact(f'/comparisons/{i}/verdict', kind='plain', tag='b')}, "
-        f"{page.fact(f'/comparisons/{i}/id', kind='plain', cls='mono', text=_hash12(c['id']))}"
-        ")"
+        + (
+            f"{page.fact(f'/comparisons/{i}/no_answers', kind='plain')}, "
+            if "no_answers" in c
+            else ""
+        )
+        + f"{page.fact(f'/comparisons/{i}/id', kind='plain', cls='mono', text=_hash12(c['id']))})"
         for i, c in enumerate(v["comparisons"])
     )
     pairs.append(("compared in", compared or '<span class="dim">no saved comparison</span>'))

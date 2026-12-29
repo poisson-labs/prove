@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from poisson_prove import (
+    _answers,
     _cost,
     _facts,
     _fresh,
@@ -1712,9 +1713,12 @@ def run(
         "by_event": {e: {"cells": list(shares[e])} for e in found},
         "design_mde": design,
     }
+    unanswered = _answers.without(df, manifest)
+    if unanswered:
+        payload["no_answers"] = unanswered
     return RunDetail(
         verdict="ok",
-        sentence=f'"{name}": {manifest.status}, {_look.counted(st.count(run_id), "row")}',
+        sentence=_answers.run_sentence(name, manifest.status, st.count(run_id), unanswered),
         payload=payload,
         run_id=run_id,
         run_name=name,
@@ -1730,6 +1734,7 @@ def run(
         observations=_observation_counts(st, run_id),
         declarations=_declaration_check(st, run_id),
         fixed=fixed,
+        no_answers=_answers.clause(unanswered) or None,
     )
 
 
