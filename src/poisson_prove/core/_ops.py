@@ -373,6 +373,9 @@ def open_store(path: Path | str | None = None, *, verb: str | None = None) -> Op
     if verb in ("sweep", "init"):
         return store
     elsewhere = f"{COMMAND} --store PATH {verb}"
+    unusable = _cannot_be_a_store(store)
+    if unusable is not None:
+        raise refusal(f"{unusable}; {_store_source(given)}", [elsewhere])
     if not root.is_dir():
         raise refusal(
             f"no store at {root}. No directory exists at that path; {_store_source(given)}.",
@@ -3006,6 +3009,31 @@ def _empty_index(store: OpenedStore) -> Index:
     return Index(store.shown, [], {})
 
 
+def _cannot_be_a_store(store: OpenedStore) -> str | None:
+    """Why the store path can be no store, for a command that reads one and a sweep that writes one
+    alike: a file is there, or above it."""
+    root, shown = store.root, store.shown
+    if root.is_dir():
+        return None
+    if root.exists() or root.is_symlink():
+        what = "is a file, not a folder" if root.is_file() else "is not a folder"
+        return f"the store path {shown} {what}"
+    above = _nearest_above(root)
+    if above is None or above.is_dir():
+        return None
+    what = "is a file, not a folder" if above.is_file() else "is not a folder"
+    return f"the store path {shown} is under {_whole_place(above)}, which {what}"
+
+
+def _nearest_above(root: Path) -> Path | None:
+    return next((p for p in root.parents if p.exists() or p.is_symlink()), None)
+
+
+def _whole_place(folder: Path) -> str:
+    """A folder as a line names it: as it was typed, and the working folder by its whole path."""
+    return str(folder.resolve()) if str(folder) == "." else str(folder)
+
+
 def _can_hold_a_run(store: OpenedStore, typed: Sequence[str]) -> None:
     """Refuse a store path no run could be written into: a file, a path under a file, a folder
     this user may not create files in, or a path that is not there under a folder this user may
@@ -3018,6 +3046,9 @@ def _can_hold_a_run(store: OpenedStore, typed: Sequence[str]) -> None:
     # The sweep as typed, with a store to name.
     nexts = [join([COMMAND, *set_option(typed, "--store", "PATH")])]
     can_create = os.W_OK | os.X_OK
+    unusable = _cannot_be_a_store(store)
+    if unusable is not None:
+        raise refusal(unusable, nexts)
     if root.is_dir():
         if not os.access(root, can_create):
             raise refusal(
@@ -3025,19 +3056,12 @@ def _can_hold_a_run(store: OpenedStore, typed: Sequence[str]) -> None:
                 nexts,
             )
         return
-    if root.exists() or root.is_symlink():
-        what = "is a file, not a folder" if root.is_file() else "is not a folder"
-        raise refusal(f"the store path {shown} {what}", nexts)
-    above = next((p for p in root.parents if p.exists() or p.is_symlink()), None)
-    if above is None:
-        return
-    place = str(above.resolve()) if str(above) == "." else str(above)
-    if not above.is_dir():
-        what = "is a file, not a folder" if above.is_file() else "is not a folder"
-        raise refusal(f"the store path {shown} is under {place}, which {what}", nexts)
-    if not os.access(above, can_create):
+    above = _nearest_above(root)
+    if above is not None and not os.access(above, can_create):
         raise refusal(
-            f"the store {shown} cannot be made: you may not create a folder in {place}", nexts
+            f"the store {shown} cannot be made: you may not create a folder in "
+            f"{_whole_place(above)}",
+            nexts,
         )
 
 
