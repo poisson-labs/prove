@@ -247,6 +247,23 @@ def test_a_target_inside_a_package_is_its_own_folders_too(make: Callable[..., Fo
     assert (one.swept(), two.swept(), one.swept()) == (["ok"], ["bad"], ["ok"])
 
 
+@pytest.mark.parametrize("init", [False, True], ids=["no-init", "init"])
+def test_a_package_the_process_loaded_from_elsewhere_gives_way_with_what_is_in_it(
+    make: Callable[..., Folder], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, init: bool
+) -> None:
+    """A script imported a package of its own, from a folder that was never swept."""
+    here = {f"{PACKAGE}/words.py": 'WORD = "ok"\n', **({f"{PACKAGE}/__init__.py": ""} if init else {})}
+    elsewhere = tmp_path / "elsewhere" / PACKAGE
+    elsewhere.mkdir(parents=True)
+    (elsewhere / "words.py").write_text('WORD = "elsewhere"\n', encoding="utf-8")
+    if init:
+        (elsewhere / "__init__.py").touch()
+    monkeypatch.syspath_prepend(str(elsewhere.parent))
+    assert importlib.import_module(f"{PACKAGE}.words").WORD == "elsewhere"
+    says = SAYS.format(imports=f"import {PACKAGE}.words", says=f"{PACKAGE}.words.WORD")
+    assert make("one", {f"{AGENT}.py": says, **here}).swept() == ["ok"]
+
+
 def test_a_name_that_is_a_file_in_one_folder_and_a_package_in_the_next(make: Callable[..., Folder]) -> None:
     """``agent.py`` here, ``agent/`` with no ``__init__.py`` there, and back."""
     file = make("file", {f"{AGENT}.py": ANSWERS.format(word="file")})
