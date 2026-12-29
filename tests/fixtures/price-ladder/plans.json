@@ -1,0 +1,517 @@
+{
+ "a plan": {
+  "code": 0,
+  "out": "plan  108 rollouts of one-condition: 1 cell x 108 replicates on local, your agent's own calls not priced\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: violated\n  Sweep: 1 axis · 1 cell · N=108 → 108 rollouts\n  Backend: local · target: one-condition · t_unit: tool_calls\n  Cost: your agent's own calls are not priced (prove.toml declares no [cost]); this machine adds nothing\n  smallest rise one condition alone would be flagged for  0.200 at its worst base rate, 0.385 (Fisher, q 0.05 over 1 test, 4 times in 5; you accept up to 0.900)\n  and in a sweep paired with this one  0.199 at its worst base rate, 0.395 (paired test on shared seeds, McNemar, q 0.05 over 1 test, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)\n",
+  "err": "note: the axis \"task_id\" has one value, so it varies nothing\nnote: no axis varies, so the sweep runs one condition\n",
+  "json": {
+   "code": 0,
+   "err": "note: the axis \"task_id\" has one value, so it varies nothing\nnote: no axis varies, so the sweep runs one condition\n",
+   "document": {
+    "schema": "poisson-prove.sweep/1",
+    "verdict": "plan",
+    "sentence": "108 rollouts of one-condition: 1 cell x 108 replicates on local, your agent's own calls not priced",
+    "run_id": "",
+    "run_name": "",
+    "plan": {
+     "rollouts": 108,
+     "cells": 1,
+     "replicates": 108,
+     "backend": "local",
+     "target": "poisson_prove.examples.mock_agent:rollout",
+     "cost": "your agent's own calls are not priced (prove.toml declares no [cost]); this machine adds nothing",
+     "lines": [
+      "target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: violated",
+      "Sweep: 1 axis · 1 cell · N=108 → 108 rollouts",
+      "Backend: local · target: one-condition · t_unit: tool_calls",
+      "Cost: your agent's own calls are not priced (prove.toml declares no [cost]); this machine adds nothing"
+     ]
+    },
+    "cost": {
+     "compute_usd": 0.0,
+     "agent_usd_per_rollout": null,
+     "agent_usd": null,
+     "agent_basis": null,
+     "total_usd": null,
+     "cap_usd": null
+    },
+    "run_salt": "",
+    "target_file": "",
+    "design_mde": {
+     "mde": 0.1996,
+     "base_rate": 0.385,
+     "direction": "rise",
+     "test": "fisher",
+     "level": 0.05,
+     "family": 1,
+     "conditions": 1,
+     "events": 1,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "design_paired": {
+     "mde": 0.199,
+     "base_rate": 0.395,
+     "direction": "rise",
+     "test": "mcnemar",
+     "level": 0.05,
+     "family": 1,
+     "conditions": 1,
+     "events": 1,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "next": []
+   }
+  }
+ },
+ "the example": {
+  "code": 0,
+  "out": "plan  180 rollouts of mock-agent: 9 cells x 20 replicates on local, $0\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: timeout, violated\n  Sweep: 2 axes · 9 cells · N=20 → 180 rollouts\n  Backend: local · target: mock-agent · t_unit: tool_calls\n  Cost: $0 (prove.toml declares that a rollout costs nothing; this machine adds nothing)\n  smallest rise one condition alone would be flagged for  0.625 at its worst base rate, 0.185 (Fisher, q 0.05 over 18 tests, 4 times in 5; you accept up to 0.700)\n  and in a sweep paired with this one  0.661 at its worst base rate, 0.165 (paired test on shared seeds, McNemar, q 0.05 over 18 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)\n",
+  "err": "",
+  "json": {
+   "code": 0,
+   "err": "",
+   "document": {
+    "schema": "poisson-prove.sweep/1",
+    "verdict": "plan",
+    "sentence": "180 rollouts of mock-agent: 9 cells x 20 replicates on local, $0",
+    "run_id": "",
+    "run_name": "",
+    "plan": {
+     "rollouts": 180,
+     "cells": 9,
+     "replicates": 20,
+     "backend": "local",
+     "target": "poisson_prove.examples.mock_agent:rollout",
+     "cost": "$0 (prove.toml declares that a rollout costs nothing; this machine adds nothing)",
+     "lines": [
+      "target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: timeout, violated",
+      "Sweep: 2 axes · 9 cells · N=20 → 180 rollouts",
+      "Backend: local · target: mock-agent · t_unit: tool_calls",
+      "Cost: $0 (prove.toml declares that a rollout costs nothing; this machine adds nothing)"
+     ]
+    },
+    "cost": {
+     "compute_usd": 0.0,
+     "agent_usd_per_rollout": 0.0,
+     "agent_usd": 0.0,
+     "agent_basis": null,
+     "total_usd": 0.0,
+     "cap_usd": null
+    },
+    "run_salt": "",
+    "target_file": "",
+    "design_mde": {
+     "mde": 0.6245,
+     "base_rate": 0.185,
+     "direction": "rise",
+     "test": "fisher",
+     "level": 0.002777777777777778,
+     "family": 18,
+     "conditions": 9,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "design_paired": {
+     "mde": 0.6611,
+     "base_rate": 0.165,
+     "direction": "rise",
+     "test": "mcnemar",
+     "level": 0.002777777777777778,
+     "family": 18,
+     "conditions": 9,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "next": []
+   }
+  }
+ },
+ "too few replicates": {
+  "code": 1,
+  "out": "plan  180 rollouts of mock-agent: 9 cells x 20 replicates on local, $0\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: timeout, violated\n  Sweep: 2 axes · 9 cells · N=20 → 180 rollouts\n  Backend: local · target: mock-agent · t_unit: tool_calls\n  Cost: $0 (prove.toml declares that a rollout costs nothing; this machine adds nothing)\n",
+  "err": "error: underpowered design: a sweep paired with this one would flag a change of 0.661 at its worst base rate, 0.165, and you accept 0.500\n  next: poisson-prove sweep --dry-run --replicates 33 --max-mde 0.5\n  next: poisson-prove sweep --dry-run --replicates 20 --max-mde 0.662\n",
+  "json": {
+   "code": 1,
+   "err": "error: underpowered design: a sweep paired with this one would flag a change of 0.661 at its worst base rate, 0.165, and you accept 0.500\n  next: poisson-prove sweep --dry-run --replicates 33 --max-mde 0.5 --json\n  next: poisson-prove sweep --dry-run --replicates 20 --max-mde 0.662 --json\n",
+   "document": {
+    "schema": "poisson-prove.sweep/1",
+    "verdict": "refused",
+    "sentence": "underpowered design: a sweep paired with this one would flag a change of 0.661 at its worst base rate, 0.165, and you accept 0.500",
+    "reason": "underpowered",
+    "reading": "mcnemar",
+    "mde": 0.6611,
+    "accepted": 0.5,
+    "replicates": 20,
+    "replicates_needed": 33,
+    "offered": 0.662,
+    "most_conditions": null,
+    "earlier_run": null,
+    "earlier_run_name": null,
+    "earlier_replicates": null,
+    "run_salt": "",
+    "target_file": "",
+    "plan": {
+     "rollouts": 180,
+     "cells": 9,
+     "replicates": 20,
+     "backend": "local",
+     "target": "poisson_prove.examples.mock_agent:rollout",
+     "cost": "$0 (prove.toml declares that a rollout costs nothing; this machine adds nothing)",
+     "lines": [
+      "target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: timeout, violated",
+      "Sweep: 2 axes · 9 cells · N=20 → 180 rollouts",
+      "Backend: local · target: mock-agent · t_unit: tool_calls",
+      "Cost: $0 (prove.toml declares that a rollout costs nothing; this machine adds nothing)"
+     ]
+    },
+    "cost": {
+     "compute_usd": 0.0,
+     "agent_usd_per_rollout": 0.0,
+     "agent_usd": 0.0,
+     "agent_basis": null,
+     "total_usd": 0.0,
+     "cap_usd": null
+    },
+    "design_mde": {
+     "mde": 0.6245,
+     "base_rate": 0.185,
+     "direction": "rise",
+     "test": "fisher",
+     "level": 0.002777777777777778,
+     "family": 18,
+     "conditions": 9,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "design_paired": {
+     "mde": 0.6611,
+     "base_rate": 0.165,
+     "direction": "rise",
+     "test": "mcnemar",
+     "level": 0.002777777777777778,
+     "family": 18,
+     "conditions": 9,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "next": [
+     "poisson-prove sweep --dry-run --replicates 33 --max-mde 0.5 --json",
+     "poisson-prove sweep --dry-run --replicates 20 --max-mde 0.662 --json"
+    ]
+   }
+  }
+ },
+ "a declared price": {
+  "code": 0,
+  "out": "plan  483 rollouts of triage: 3 cells x 161 replicates on local, ~$0.77 of your agent's own calls\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: timeout, violated\n  Sweep: 1 axis · 3 cells · N=161 → 483 rollouts\n  Backend: local · target: triage · t_unit: tool_calls\n  Cost: ~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml: one conversation, measured); this machine adds nothing\n  smallest rise one condition alone would be flagged for  0.198 at its worst base rate, 0.375 (Fisher, q 0.05 over 6 tests, 4 times in 5; you accept up to 0.500)\n  and in a sweep paired with this one  0.200 at its worst base rate, 0.390 (paired test on shared seeds, McNemar, q 0.05 over 6 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)\n",
+  "err": "",
+  "json": {
+   "code": 0,
+   "err": "",
+   "document": {
+    "schema": "poisson-prove.sweep/1",
+    "verdict": "plan",
+    "sentence": "483 rollouts of triage: 3 cells x 161 replicates on local, ~$0.77 of your agent's own calls",
+    "run_id": "",
+    "run_name": "",
+    "plan": {
+     "rollouts": 483,
+     "cells": 3,
+     "replicates": 161,
+     "backend": "local",
+     "target": "poisson_prove.examples.mock_agent:rollout",
+     "cost": "~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml: one conversation, measured); this machine adds nothing",
+     "lines": [
+      "target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: timeout, violated",
+      "Sweep: 1 axis · 3 cells · N=161 → 483 rollouts",
+      "Backend: local · target: triage · t_unit: tool_calls",
+      "Cost: ~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml: one conversation, measured); this machine adds nothing"
+     ]
+    },
+    "cost": {
+     "compute_usd": 0.0,
+     "agent_usd_per_rollout": 0.0016,
+     "agent_usd": 0.7728,
+     "agent_basis": "one conversation, measured",
+     "total_usd": 0.7728,
+     "cap_usd": null
+    },
+    "run_salt": "",
+    "target_file": "",
+    "design_mde": {
+     "mde": 0.1981,
+     "base_rate": 0.375,
+     "direction": "rise",
+     "test": "fisher",
+     "level": 0.008333333333333333,
+     "family": 6,
+     "conditions": 3,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "design_paired": {
+     "mde": 0.1998,
+     "base_rate": 0.39,
+     "direction": "rise",
+     "test": "mcnemar",
+     "level": 0.008333333333333333,
+     "family": 6,
+     "conditions": 3,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "next": []
+   }
+  }
+ },
+ "a cap": {
+  "code": 0,
+  "out": "plan  483 rollouts of triage: 3 cells x 161 replicates on local, ~$0.77 of your agent's own calls\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: timeout, violated\n  Sweep: 1 axis · 3 cells · N=161 → 483 rollouts\n  Backend: local · target: triage · t_unit: tool_calls\n  Cost: ~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml: one conversation, measured); this machine adds nothing · cap $2.00\n  smallest rise one condition alone would be flagged for  0.198 at its worst base rate, 0.375 (Fisher, q 0.05 over 6 tests, 4 times in 5; you accept up to 0.500)\n  and in a sweep paired with this one  0.200 at its worst base rate, 0.390 (paired test on shared seeds, McNemar, q 0.05 over 6 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)\n",
+  "err": "",
+  "json": {
+   "code": 0,
+   "err": "",
+   "document": {
+    "schema": "poisson-prove.sweep/1",
+    "verdict": "plan",
+    "sentence": "483 rollouts of triage: 3 cells x 161 replicates on local, ~$0.77 of your agent's own calls",
+    "run_id": "",
+    "run_name": "",
+    "plan": {
+     "rollouts": 483,
+     "cells": 3,
+     "replicates": 161,
+     "backend": "local",
+     "target": "poisson_prove.examples.mock_agent:rollout",
+     "cost": "~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml: one conversation, measured); this machine adds nothing · cap $2.00",
+     "lines": [
+      "target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: timeout, violated",
+      "Sweep: 1 axis · 3 cells · N=161 → 483 rollouts",
+      "Backend: local · target: triage · t_unit: tool_calls",
+      "Cost: ~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml: one conversation, measured); this machine adds nothing · cap $2.00"
+     ]
+    },
+    "cost": {
+     "compute_usd": 0.0,
+     "agent_usd_per_rollout": 0.0016,
+     "agent_usd": 0.7728,
+     "agent_basis": "one conversation, measured",
+     "total_usd": 0.7728,
+     "cap_usd": 2.0
+    },
+    "run_salt": "",
+    "target_file": "",
+    "design_mde": {
+     "mde": 0.1981,
+     "base_rate": 0.375,
+     "direction": "rise",
+     "test": "fisher",
+     "level": 0.008333333333333333,
+     "family": 6,
+     "conditions": 3,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "design_paired": {
+     "mde": 0.1998,
+     "base_rate": 0.39,
+     "direction": "rise",
+     "test": "mcnemar",
+     "level": 0.008333333333333333,
+     "family": 6,
+     "conditions": 3,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "next": []
+   }
+  }
+ },
+ "over the cap": {
+  "code": 1,
+  "out": "plan  483 rollouts of triage: 3 cells x 161 replicates on local, ~$0.77 of your agent's own calls\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: timeout, violated\n  Sweep: 1 axis · 3 cells · N=161 → 483 rollouts\n  Backend: local · target: triage · t_unit: tool_calls\n  Cost: ~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml: one conversation, measured); this machine adds nothing · cap $0.50\n  smallest rise one condition alone would be flagged for  0.198 at its worst base rate, 0.375 (Fisher, q 0.05 over 6 tests, 4 times in 5; you accept up to 0.500)\n  and in a sweep paired with this one  0.200 at its worst base rate, 0.390 (paired test on shared seeds, McNemar, q 0.05 over 6 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)\n",
+  "err": "error: this sweep's estimate, ~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml), is over --max-cost $0.50\n  next: poisson-prove sweep priced.toml --dry-run --max-mde 0.5 --max-cost 0.78\n  next: sweep fewer conditions: each one is 161 rollouts, ~$0.26 at the declared rate\n",
+  "json": {
+   "code": 1,
+   "err": "error: this sweep's estimate, ~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml), is over --max-cost $0.50\n  next: poisson-prove sweep priced.toml --dry-run --max-mde 0.5 --max-cost 0.78 --json\n  next: sweep fewer conditions: each one is 161 rollouts, ~$0.26 at the declared rate\n",
+   "document": {
+    "schema": "poisson-prove.sweep/1",
+    "verdict": "refused",
+    "sentence": "this sweep's estimate, ~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml), is over --max-cost $0.50",
+    "reason": "cost",
+    "run_salt": "",
+    "target_file": "",
+    "plan": {
+     "rollouts": 483,
+     "cells": 3,
+     "replicates": 161,
+     "backend": "local",
+     "target": "poisson_prove.examples.mock_agent:rollout",
+     "cost": "~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml: one conversation, measured); this machine adds nothing · cap $0.50",
+     "lines": [
+      "target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: timeout, violated",
+      "Sweep: 1 axis · 3 cells · N=161 → 483 rollouts",
+      "Backend: local · target: triage · t_unit: tool_calls",
+      "Cost: ~$0.77 of your agent's own calls (483 rollouts at $0.0016 each, declared in priced.toml: one conversation, measured); this machine adds nothing · cap $0.50"
+     ]
+    },
+    "cost": {
+     "compute_usd": 0.0,
+     "agent_usd_per_rollout": 0.0016,
+     "agent_usd": 0.7728,
+     "agent_basis": "one conversation, measured",
+     "total_usd": 0.7728,
+     "cap_usd": 0.5
+    },
+    "design_mde": {
+     "mde": 0.1981,
+     "base_rate": 0.375,
+     "direction": "rise",
+     "test": "fisher",
+     "level": 0.008333333333333333,
+     "family": 6,
+     "conditions": 3,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "design_paired": {
+     "mde": 0.1998,
+     "base_rate": 0.39,
+     "direction": "rise",
+     "test": "mcnemar",
+     "level": 0.008333333333333333,
+     "family": 6,
+     "conditions": 3,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "next": [
+     "poisson-prove sweep priced.toml --dry-run --max-mde 0.5 --max-cost 0.78 --json",
+     "sweep fewer conditions: each one is 161 rollouts, ~$0.26 at the declared rate"
+    ]
+   }
+  }
+ },
+ "a cap with nothing to hold": {
+  "code": 1,
+  "out": "",
+  "err": "error: --max-cost has nothing to hold on this machine: unpriced.toml declares no [cost], so your agent's own calls are not priced\n",
+  "json": {
+   "code": 1,
+   "err": "error: --max-cost has nothing to hold on this machine: unpriced.toml declares no [cost], so your agent's own calls are not priced\n",
+   "document": {
+    "schema": "poisson-prove.sweep/1",
+    "verdict": "refused",
+    "sentence": "--max-cost has nothing to hold on this machine: unpriced.toml declares no [cost], so your agent's own calls are not priced",
+    "reason": "option",
+    "next": []
+   }
+  }
+ },
+ "a short baseline": {
+  "code": 1,
+  "out": "plan  900 rollouts of mock-agent: 9 cells x 100 replicates on local, $0\n  target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)\n  outcomes  failures: timeout, violated\n  Sweep: 2 axes · 9 cells · N=100 → 900 rollouts\n  Backend: local · target: mock-agent · t_unit: tool_calls\n  Cost: $0 (prove.toml declares that a rollout costs nothing; this machine adds nothing)\n",
+  "err": "error: underpowered design: run \"short-baseline\" has 100 replicates, and a sweep paired with it needs 194 on both sides; sweep a new baseline at 194, then your change with --pair-with latest --replicates 194\n  next: poisson-prove sweep --dry-run --replicates 194 --max-mde 0.2\n  next: poisson-prove sweep --pair-with short-baseline --dry-run --replicates 100 --max-mde 0.281\n",
+  "json": {
+   "code": 1,
+   "err": "error: underpowered design: run \"short-baseline\" has 100 replicates, and a sweep paired with it needs 194 on both sides; sweep a new baseline at 194, then your change with --pair-with latest --replicates 194\n  next: poisson-prove sweep --dry-run --replicates 194 --max-mde 0.2 --json\n  next: poisson-prove sweep --pair-with short-baseline --dry-run --replicates 100 --max-mde 0.281 --json\n",
+   "document": {
+    "schema": "poisson-prove.sweep/1",
+    "verdict": "refused",
+    "sentence": "underpowered design: run \"short-baseline\" has 100 replicates, and a sweep paired with it needs 194 on both sides; sweep a new baseline at 194, then your change with --pair-with latest --replicates 194",
+    "reason": "underpowered",
+    "reading": "mcnemar",
+    "mde": 0.2801,
+    "accepted": 0.2,
+    "replicates": 100,
+    "replicates_needed": 194,
+    "offered": 0.281,
+    "most_conditions": null,
+    "earlier_run": "",
+    "earlier_run_name": "short-baseline",
+    "earlier_replicates": 100,
+    "run_salt": "",
+    "target_file": "",
+    "plan": {
+     "rollouts": 900,
+     "cells": 9,
+     "replicates": 100,
+     "backend": "local",
+     "target": "poisson_prove.examples.mock_agent:rollout",
+     "cost": "$0 (prove.toml declares that a rollout costs nothing; this machine adds nothing)",
+     "lines": [
+      "target  poisson_prove.examples.mock_agent:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: timeout, violated",
+      "Sweep: 2 axes · 9 cells · N=100 → 900 rollouts",
+      "Backend: local · target: mock-agent · t_unit: tool_calls",
+      "Cost: $0 (prove.toml declares that a rollout costs nothing; this machine adds nothing)"
+     ]
+    },
+    "cost": {
+     "compute_usd": 0.0,
+     "agent_usd_per_rollout": 0.0,
+     "agent_usd": 0.0,
+     "agent_basis": null,
+     "total_usd": 0.0,
+     "cap_usd": null
+    },
+    "design_mde": {
+     "mde": 0.2801,
+     "base_rate": 0.35,
+     "direction": "rise",
+     "test": "mcnemar",
+     "level": 0.002777777777777778,
+     "family": 18,
+     "conditions": 9,
+     "events": 2,
+     "q": 0.05,
+     "power": 0.8,
+     "flaggable": true
+    },
+    "next": [
+     "poisson-prove sweep --dry-run --replicates 194 --max-mde 0.2 --json",
+     "poisson-prove sweep --pair-with short-baseline --dry-run --replicates 100 --max-mde 0.281 --json"
+    ]
+   }
+  }
+ },
+ "a trial that is a dry run": {
+  "code": 2,
+  "out": "",
+  "err": "error: --try calls the rollout once and stores nothing; it takes no --dry-run\n  next: poisson-prove sweep --try\n  next: poisson-prove sweep --help\n",
+  "json": {
+   "code": 2,
+   "err": "error: --try calls the rollout once and stores nothing; it takes no --dry-run\n  next: poisson-prove sweep --try --json\n  next: poisson-prove sweep --help\n",
+   "document": null
+  }
+ }
+}
