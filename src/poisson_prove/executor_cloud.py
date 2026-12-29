@@ -87,6 +87,7 @@ from poisson_prove.executor_modal import (
     _chaos_payload,
     _jobs,
     _refused_fault,
+    _texts,
     run_with_mapper,
 )
 from poisson_prove.store import Store
@@ -226,7 +227,8 @@ class CloudOptions:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "ledger", Path(self.ledger))
-        object.__setattr__(self, "packages", tuple(self.packages))
+        packages = _texts("packages", "a list of package names", self.packages)
+        object.__setattr__(self, "packages", packages)
         checks: list[tuple[bool, str]] = [
             (
                 self.provider in _prices_cloud.PROVIDERS,
@@ -327,8 +329,6 @@ class CloudOptions:
         if not ledger.is_absolute():
             ledger = Path(os.path.abspath(path.parent / ledger))
         values["ledger"] = ledger
-        if "packages" in values:
-            values["packages"] = tuple(values["packages"])
         made = cls(**values)
         _SHOWN_LEDGER[made.ledger] = shown
         return made

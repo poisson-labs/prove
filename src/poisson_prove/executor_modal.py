@@ -135,7 +135,7 @@ _IMAGE_LISTS = {
 
 
 def _texts(name: str, takes: str, value: Any) -> tuple[str, ...]:
-    """The entries of one of the image's lists. A lone string is refused and not read letter by
+    """The entries of one of a table's lists. A lone string is refused and not read letter by
     letter: ``pip = "openai"`` is a list left out, not six packages."""
     if isinstance(value, (str, bytes, Mapping)) or not isinstance(value, Iterable):
         raise ValueError(f"{name} must be {takes}, got {type(value).__name__}")
