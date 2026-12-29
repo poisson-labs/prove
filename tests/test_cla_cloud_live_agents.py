@@ -603,6 +603,7 @@ def snapshot(folder: Path) -> dict[str, bytes]:
 
 
 def test_a_resume_that_is_refused_at_its_rehearsal_leaves_the_run_as_it_was(w: CloudWorld) -> None:
+    """It asks for more replicates than the run records, which a resume that goes on writes down."""
     a = agent(w, 'if knob() == "all" or VIEW != "here":\n    raise RuntimeError("no")\n' + OK)
     a.knob.write_text("all", encoding="utf-8")
     first = sweep(w, a, "--max-rollouts", "2")
@@ -612,7 +613,7 @@ def test_a_resume_that_is_refused_at_its_rehearsal_leaves_the_run_as_it_was(w: C
     a.forget()
     folder, timeline = w.store / str(run["run_id"]), w.timeline()
     before = snapshot(folder)
-    done = w.sweep("--resume", "--json", target=a.target)
+    done = w.sweep("--resume", "--replicates", "3", "--json", target=a.target)
     assert done.code == 1 and done.out == "" and refusal(done).startswith(words(DIFFERS)), done
     assert snapshot(folder) == before and w.timeline() == timeline
     assert a.views() == {"rehearsal": 1, "here": 1}
@@ -1080,12 +1081,16 @@ def test_the_plan_reads_variables_in_the_agents_code_without_running_it(w: Cloud
 
 
 def test_a_helper_that_imports_what_a_worker_has_is_not_refused(w: CloudWorld) -> None:
-    carried = f"la_lib_{next(_N)}_{os.getpid()}"
+    """The last of the four is a module beside the helper, by a relative import, which the target's
+    own module makes too; a local package of the same name, which the sweep does not list, is not
+    what they import."""
+    carried, beside = f"la_lib_{next(_N)}_{os.getpid()}", f"la_beside_{next(_N)}_{os.getpid()}"
     package(w, carried, {"__init__.py": "X = 1\n"})
-    a = agent(w, "from .helper import go\ngo()\n" + OK, files={
-        "helper.py": f"import json\n\nimport cloudpickle\n\nfrom . import sibling\nfrom .sibling import Y\n\n\ndef go():\n    import {carried}\n"
-                     f"    return json, cloudpickle, sibling, Y, {carried}.X\n",
-        "sibling.py": "Y = 1\n"})
+    package(w, beside, {"__init__.py": "Y = 2\n"})
+    a = agent(w, f"from .{beside} import Y\nfrom .helper import go\ngo()\n" + OK, files={
+        "helper.py": f"import json\n\nimport cloudpickle\n\nfrom . import {beside}\nfrom .{beside} import Y\n\n\ndef go():\n    import {carried}\n"
+                     f"    return json, cloudpickle, {beside}, Y, {carried}.X\n",
+        f"{beside}.py": "Y = 1\n"})
     done = sweep(w, a, "--dry-run", packages=[a.name, carried])
     assert done.code == 0 and a.count == 0, done
 
