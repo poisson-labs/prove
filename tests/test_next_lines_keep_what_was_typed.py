@@ -708,6 +708,20 @@ def test_a_new_baseline_reads_a_target_named_like_an_option(here: Path, typed: t
     assert swept.code == 0 and manifests(here)[-1]["environment"]["import_path"] == "-agent:before", swept
 
 
+@pytest.mark.parametrize("typed", [("--target", "agent:after"), ()], ids=["over-a-typed-target", "over-the-files"])
+def test_a_ladders_new_baseline_reads_a_target_named_like_an_option(here: Path, typed: tuple[str, ...]) -> None:
+    """The earlier run is too short for the smaller change, so that row's command sweeps its agent again."""
+    (here / "-agent.py").write_text(AGENT, encoding="utf-8")
+    (here / "prove.toml").write_text(SPEC.replace("agent:before", "agent:after"), encoding="utf-8")
+    assert prove(here, "sweep", *GO, "--target=-agent:before", "--name", "short").code == 0
+    asked = prove(here, "sweep", "--ladder", "--max-mde", "0.6", "--pair-with", "short", *typed)
+    (command,) = re.findall(r"^ *pick 0\.300 +(.+)$", asked.out, re.M)
+    size = shlex.split(command)[-3]
+    assert command == f"{COMMAND} sweep --target=-agent:before --replicates {size} --max-mde 0.3", asked
+    swept = follow(here, command, "--yes")
+    assert swept.code == 0 and manifests(here)[-1]["environment"]["import_path"] == "-agent:before", swept
+
+
 def test_a_folder_a_file_and_a_target_named_like_options_are_read_by_init(tmp_path: Path) -> None:
     alone = prove(tmp_path, "init", "--repo=-demo")
     assert alone.code == 2 and alone.nexts[:2] == [f"{COMMAND} init --agent --repo=-demo", f"{COMMAND} init --demo --repo=-demo"], alone

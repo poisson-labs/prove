@@ -231,6 +231,8 @@ def scene(built: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scene
     for name in list(os.environ):
         if name in STORE_VARIABLES or name.startswith("MODAL_"):
             monkeypatch.delenv(name, raising=False)
+    # A sweep imports ``agent.py`` in this process, where another file's may still be loaded under that name.
+    monkeypatch.delitem(sys.modules, "agent", raising=False)
     monkeypatch.chdir(root)
     return Scene(root, home)
 
