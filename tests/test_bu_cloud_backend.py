@@ -2120,7 +2120,7 @@ def test_p7_the_backends_refusals_exit_as_refusals(fake: Fake, tmp_path: Path) -
     # PF4.49: under --max-mde 1 this design, in which no lone condition can be flagged, gets the
     # gate's facts as a note: line first; the backend's refusal is the next. §9: the cluster's own
     # progress lines (starting, ready, stopping, stopped) are on stderr too, around the job.
-    progress = ("note: ", "starting  ", "ready  ", "stopping  ", "stopped  ")
+    progress = ("note: ", "rehearsed  ", "starting  ", "ready  ", "stopping  ", "stopped  ")
     rest = "".join(line for line in err.splitlines(keepends=True) if not line.startswith(progress))
     assert code == 3 and rest.startswith("error: "), err
 

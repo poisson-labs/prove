@@ -747,7 +747,7 @@ def money(dollars: Decimal) -> str:
 def prices(row: dict[str, Any]) -> tuple[str, str]:
     """The two price cells of ``row``, from its declared rate and its compute, by the rule."""
     rate, compute = row["cost"]["agent_usd_per_rollout"], row["cost"]["compute_usd"]
-    calls = None if rate is None else Decimal(repr(rate)) * row["rollouts"]
+    calls = None if rate is None else Decimal(repr(row["cost"]["agent_usd"]))
     machine = None if compute is None else Decimal(repr(compute))
 
     def price(times: int) -> str:
@@ -778,7 +778,7 @@ def assert_priced(case: Case) -> None:
         if rate is None or compute is None:
             assert row["cost"]["total_usd"] is None and row["all_sweeps_usd"] is None, row
         else:
-            total = (Decimal(repr(rate)) * row["rollouts"] + Decimal(repr(compute))) * row["sweeps"]
+            total = (Decimal(repr(row["cost"]["agent_usd"])) + Decimal(repr(compute))) * row["sweeps"]
             # With no compute the sum is exact in decimals; an estimate of the compute is a float.
             assert row["all_sweeps_usd"] == (float(total) if compute == 0 else pytest.approx(float(total), rel=1e-12)), row
         name = f"{row['accepted']:.3f}"

@@ -924,7 +924,7 @@ def test_sr14_a_cloud_sweep_signalled_during_the_rehearsal_leaves_no_rollout_run
     (package / "__init__.py").write_text(REHEARSED, encoding="utf-8")
     w.mp.syspath_prepend(str(package.parent))
     started = package / "rehearsal-started.txt"
-    w.write_spec(table=cloud_table(packages=["stop_rehearsed"]))
+    w.write_spec(table=cloud_table(packages=["stop_rehearsed"], rehearsal="compare"))
     proc = spawn(w, "--json", target="stop_rehearsed:rollout", path=package.parent)
     try:
         wait_for(lambda: started.exists() or proc.poll() is not None, 120, "the rehearsal to hold")
