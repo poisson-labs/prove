@@ -2,17 +2,18 @@
 
 An ``--episode-timeout`` of ``nan`` or ``inf`` ran with no limit at all, so the rollout that hangs,
 which is what the option is for, held up the sweep for ever. In ``[modal.image]``,
-``pip = "openai"`` was read as six packages of one letter and ``gpu = 123`` was sent as it was. Each
-is now refused with exit 1 and one line that names the key and what it takes, and never repeats a
+``pip = "openai"`` was read as six packages of one letter and ``gpu = 123`` was sent as it was, and in
+``[cloud]`` ``packages = "agent"`` was read as five packages. Each is now refused with exit 1 and one line that names the key and what it takes, and never repeats a
 value of the image's lists: a requirement can hold a token.
 
-Modal is a stand-in here, signed in and never called.
+Modal is a stand-in here, signed in and never called, and the cloud is the fakes of
+``rb_cloud_support.py``.
 """
 
 from __future__ import annotations
 
 import io
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from poisson_prove.executor import ExecutorError, plan, run_local
 from poisson_prove.executor_modal import ImageSpec
 from poisson_prove.sampler import SweepSpec
 from poisson_prove.store import Store
+from rb_cloud_support import CloudWorld, Pool, cloud_table, world
 from test_rb_cloud_readiness import install_modal
 
 MOCK = "poisson_prove.examples.mock_agent:rollout"
@@ -153,3 +155,32 @@ def test_a_refused_requirement_is_never_repeated_and_a_good_image_still_plans(
     code, out, err = command("--dry-run", "--backend", "modal", spec=f"{SPEC}{MODAL}{good}")
     assert code == 0 and " 1 pip " in out and "A10G" in out, (code, out, err)
     assert ImageSpec(pip=(name for name in ("a", "b")), apt={"git"}).to_dict()["pip"] == ["a", "b"]
+
+
+# ---------- [cloud] ----------
+
+
+@pytest.fixture
+def w(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[CloudWorld]:
+    pool = Pool(1)
+    try:
+        with world(tmp_path, monkeypatch, pool) as made:
+            yield made
+    finally:
+        pool.stop()
+
+
+@pytest.mark.parametrize(
+    ("line", "said"),
+    [
+        ('packages = "bu_targets"', "packages must be a list of package names, got str"),
+        ("packages = [1]", "packages[0] must be text, got int"),
+        ("packages = {bu_targets = true}", "packages must be a list of package names, got dict"),
+        ("packages = 3", "packages must be a list of package names, got int"),
+    ],
+)
+def test_cloud_packages_of_the_wrong_kind_are_refused_by_their_key(w: CloudWorld, line: str, said: str) -> None:
+    w.write_spec(table=cloud_table(packages=None), extra=f"{line}\n")
+    done = w.sweep("--dry-run", yes=False)
+    assert refusal((done.code, done.out, done.err)) == f"[cloud] in prove.toml: {said}"
+    assert w.runs() == []

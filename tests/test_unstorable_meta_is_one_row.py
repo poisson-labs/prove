@@ -7,7 +7,8 @@ stored, and the sweep goes on: on this machine, in a process of its own under
 ``episode_timeout``, in a Modal container and on a cloud worker.
 
 What decides is what the store itself takes, so a NumPy number or array, which it stores as plain
-JSON, is as good as before. The trace in ``meta["trace"]`` is judged with it where the run keeps it,
+JSON, is as good as before, and so is a value it stores that cannot be sent from one process to
+another. ``sweep --try`` decides by the same. The trace in ``meta["trace"]`` is judged with it where the run keeps it,
 and not where ``retain_traces_for`` leaves it out.
 
 Nothing here reaches Modal, a cloud or a model: a container is the function Prove ships, handed
@@ -17,6 +18,7 @@ its batch and handing back its answer as bytes, and the cloud is the fakes of
 
 from __future__ import annotations
 
+import collections
 import datetime
 import io
 import itertools
@@ -117,6 +119,29 @@ def test_on_this_machine_it_is_one_errored_row(tmp_path: Path, holds: str, timeo
     one_errored_row(rows_of(store, p.run_id), UNSTORABLE[holds][1])
 
 
+# ---------- a meta the store takes and a process cannot send ----------
+
+
+def counted(cfg: Mapping[str, Any], seed: int) -> Episode:
+    """A dict that counts from a function: plain JSON to the store, and not to be pickled."""
+    words: collections.defaultdict[str, int] = collections.defaultdict(lambda: 0)
+    words["seen"] += cfg["case"]
+    return Episode(outcome="solved", t=1, horizon=10, meta={"case": cfg["case"], "words": words})
+
+
+@pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork")
+def test_a_meta_that_cannot_be_pickled_is_stored_the_same_with_and_without_a_timeout(tmp_path: Path) -> None:
+    found = []
+    for timeout in (None, 30.0):
+        store = Store(tmp_path / f"store-{timeout}")
+        p = plan(spec_of("nothing"), store)
+        run_local(p, counted, store, episode_timeout=timeout)
+        found.append(rows_of(store, p.run_id))
+    without, under = found
+    assert without == {case: ("solved", None, {"case": case, "words": {"seen": case}}) for case in range(CASES)}
+    assert under == without
+
+
 # ---------- a trace that holds one ----------
 
 
@@ -185,6 +210,50 @@ def test_the_command_ends_well_and_inspect_finds_the_row_by_its_kind(
     code = main(["inspect", "latest", "--event", KIND, "--json"], stdout=out, stderr=err, stdin=io.StringIO())
     assert code == 0, err.getvalue()
     assert [e["config"]["case"] for e in json.loads(out.getvalue())["episodes"]] == [BAD], out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("held", "stored"),
+    [
+        ("np.int64(3)", True),
+        ("np.array([0.5, 1.0])", True),
+        ("{7: 'seven'}", False),
+        ("datetime.datetime(2026, 1, 2)", False),
+    ],
+    ids=["numpy-number", "numpy-array", "whole-number-key", "datetime"],
+)
+def test_a_trial_call_takes_and_refuses_what_the_sweep_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str, stored: bool
+) -> None:
+    name = f"unstorable_meta_agent_{next(_N)}"
+    (tmp_path / f"{name}.py").write_text(
+        "import datetime\n\nimport numpy as np\n\nfrom poisson_prove import Episode\n\n\n"
+        f"def rollout(cfg, seed):\n    return Episode(outcome='solved', t=1, horizon=10, meta={{'at': {held}}})\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "prove.toml").write_text(
+        f'target = "{name}:rollout"\ntarget_id = "t@v0"\nt_unit = "steps"\nreplicates = 2\n\n'
+        '[axes.case]\ntype = "categorical"\nvalues = [1]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    for variable in ("PROOFLOAD_STORE", "POISSON_PROVE_STORE"):
+        monkeypatch.delenv(variable, raising=False)
+
+    def sweep(*more: str) -> tuple[int, dict[str, Any]]:
+        out, err = io.StringIO(), io.StringIO()
+        code = main(["sweep", "--yes", "--json", *more], stdout=out, stderr=err, stdin=io.StringIO())
+        return code, json.loads(out.getvalue())
+
+    store = Store(tmp_path / "prove-runs")
+    [row, _] = store.read(sweep("--max-mde", "1")[1]["run_id"]).itertuples()
+    code, tried = sweep("--try")
+    if stored:
+        assert row.outcome == "solved" and (code, tried["verdict"]) == (0, "ok"), (row, code, tried)
+        assert tried["try"]["meta"] == dict(row.meta)
+    else:
+        assert (code, tried["verdict"]) == (1, "failed") and tried["call"]["ended"] == "unstorable", (row, tried)
+        assert row.error == f"{KIND}: {tried['sentence']}"
 
 
 def _captured(root: str, timeout: float | None) -> list[tuple[str | None, list[str]]]:

@@ -67,6 +67,28 @@ def rollout(cfg, seed):
     return Episode(outcome="survived", t=1.0, horizon=10.0)
 """
 
+#: The rollout counts its attempts from 0 in cell ``b``, and catches what ``position()`` says of it.
+CATCHES = """
+import os, uuid
+
+import httpx
+
+from poisson_prove import chaos
+from poisson_prove.episode import Episode
+
+CALLS = {calls!r}
+
+
+def rollout(cfg, seed):
+    open(os.path.join(CALLS, cfg["cell"] + "-" + uuid.uuid4().hex), "w").close()
+    try:
+        with chaos.position("solve", 0 if cfg["cell"] == "b" else 1):
+            pass
+    except Exception:
+        pass
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
 NO_CLIENT = """
 from poisson_prove.episode import Episode
 
@@ -198,6 +220,20 @@ def test_modal_under_a_timeout_stops_at_the_refusal_too(tmp_path: Path) -> None:
     assert store.count(p.run_id) == BATCH and infra_rows(store, p.run_id) == 0
     assert store.manifest(p.run_id).status != "complete"
     assert str(stopped.value) == isolated(_here, str(tmp_path), name, "b", method="spawn")
+
+
+@pytest.mark.parametrize(
+    "timeout", [None, pytest.param(30.0, marks=pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork"))],
+    ids=["in-the-container", "episode-timeout"],
+)
+def test_modal_stops_at_a_refusal_the_agent_caught(tmp_path: Path, timeout: float | None) -> None:
+    name, calls = agent(tmp_path, CATCHES)
+    run, store, p, remote = on_modal(tmp_path, name, "ab", timeout=timeout)
+    with pytest.raises(ChaosError, match="attempt is 1-based"):
+        run()
+    assert remote.inputs == 2 and called(calls, "a") == BATCH and called(calls, "b") == 1
+    assert store.count(p.run_id) == BATCH and infra_rows(store, p.run_id) == 0
+    assert store.manifest(p.run_id).status != "complete"
 
 
 # ---------- a cloud account ----------

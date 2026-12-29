@@ -4,33 +4,49 @@ Python keeps an imported module by its name, and ``agent.py`` is what most folde
 script that sweeps two folders, or the terminal app, would run the first folder's agent under the
 second one's name, exit 0, and say nothing. So before a sweep imports its target, a module the
 spec's folder has itself and that was loaded from another place is forgotten, and the import finds
-the folder's own.
+the folder's own. A helper that only the earlier folder has is forgotten too, so an agent that
+lacks it is refused as it is when its folder is swept alone.
 
-What the folder does not have itself is left alone: a module that both folders' agents import from
+A Modal sweep and a cloud sweep send the folder's own agent as well, and a sweep planned before
+another one started still runs its own.
+
+What came from no swept folder is left alone: a module that both folders' agents import from
 somewhere else keeps its state, and so do the standard library and installed packages.
 
 The last tests hold the same for an edit: a module in a folder with no ``__init__.py`` is read
 again once it has changed, however it is imported.
+
+Nothing here reaches Modal or a cloud. Modal's client is a stand-in that finds the modules it sends
+as the real one does, by asking this process's Python for them by name, and runs each batch in an
+interpreter of its own with what it sent; the cloud is the fakes of ``rb_cloud_support.py``.
 """
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import io
+import itertools
 import json
 import os
 import queue
+import shutil
 import sys
 import time
+import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from poisson_prove import core
 from poisson_prove.cli import main
 from poisson_prove.store import Store
+from rb_cloud_support import CloudWorld, Pool, cloud_table, table_text, world
+from test_rb_cloud_readiness import install_modal
+from test_refused_fault_on_a_worker import Remote
 
 #: Every module these tests load starts with this, and is forgotten after each test.
 MINE = "own_folder_"
@@ -71,15 +87,29 @@ def rollout(cfg, seed):
     return Episode(outcome={says}, t=1, horizon=10)
 """
 
+#: An agent whose helper is imported as the rollout runs, not as the sweep is planned.
+SAYS_LATE = f"""\
+from poisson_prove import Episode
+
+
+def rollout(cfg, seed):
+    import {WORDS}
+
+    return Episode(outcome={WORDS}.WORD, t=1, horizon=10)
+"""
+
+#: What a spec adds to run on Modal, and to send its agent there.
+ON_MODAL = f'\n[modal]\nconcurrency = 1\n\n[modal.image]\nlocal_packages = ["{AGENT}"]\n'
+
 
 class Folder:
     """A spec's folder: its files, its store and its sweeps, all in this process."""
 
-    def __init__(self, path: Path, target: str, files: dict[str, str]) -> None:
+    def __init__(self, path: Path, target: str, files: dict[str, str], tables: str = "") -> None:
         self.path = path
         for name, text in files.items():
             self.write(name, text)
-        (path / "prove.toml").write_text(SPEC.format(target=target), encoding="utf-8")
+        (path / "prove.toml").write_text(SPEC.format(target=target) + tables, encoding="utf-8")
 
     def write(self, name: str, text: str) -> None:
         """Write a file, with a modification time later than any reading of it so far."""
@@ -89,19 +119,34 @@ class Folder:
         later = time.time_ns() + 2_000_000_000
         os.utime(path, ns=(later, later))
 
-    def by_command(self) -> str:
-        """One sweep through the command's entry point, from this folder; the run's id."""
+    def command(self, how: str) -> tuple[int, str, str]:
+        """``sweep`` through the command's entry point, from this folder."""
         out, err = io.StringIO(), io.StringIO()
         with contextlib.chdir(self.path):
-            code = main(["sweep", "--yes", "--max-mde", "1", "--json"], stdout=out, stderr=err, stdin=io.StringIO())
-        assert code == 0, (out.getvalue(), err.getvalue())
-        return str(json.loads(out.getvalue())["run_id"])
+            code = main(["sweep", how, "--max-mde", "1", "--json"], stdout=out, stderr=err, stdin=io.StringIO())
+        return code, out.getvalue(), err.getvalue()
 
-    def by_core(self) -> str:
-        """One sweep through ``core``, the terminal app's own route; the run's id."""
+    def by_command(self) -> str:
+        """One sweep through the command's entry point; the run's id."""
+        code, out, err = self.command("--yes")
+        assert code == 0, (out, err)
+        return str(json.loads(out)["run_id"])
+
+    def planned(self) -> Any:
+        """A plan made through ``core``, the terminal app's own route, and not started."""
         store = core.open_store(self.path / "prove-runs")
         spec = core.read_spec(self.path / "prove.toml")
-        return str(core.start(core.plan(spec, store=store, overrides={"max_mde": 1})).run_id)
+        return core.plan(spec, store=store, overrides={"max_mde": 1})
+
+    def by_core(self) -> str:
+        """One sweep through ``core``; the run's id."""
+        return str(core.start(self.planned()).run_id)
+
+    def refused(self) -> str:
+        """What a sweep of this folder says when it is refused with exit 1."""
+        code, _, err = self.command("--yes")
+        assert code == 1, (code, err, "the sweep was not refused")
+        return err
 
     def outcomes(self, run: str) -> list[str]:
         return sorted(set(Store(self.path / "prove-runs").read(run, meta=False)["outcome"].astype(str)))
@@ -120,12 +165,59 @@ def make(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[.
     for name in ("PROOFLOAD_STORE", "POISSON_PROVE_STORE", "COLUMNS", "LINES"):
         monkeypatch.delenv(name, raising=False)
 
-    def folder(name: str, files: dict[str, str], target: str = f"{AGENT}:rollout") -> Folder:
-        return Folder(tmp_path / name, target, files)
+    def folder(name: str, files: dict[str, str], target: str = f"{AGENT}:rollout", tables: str = "") -> Folder:
+        return Folder(tmp_path / name, target, files, tables)
 
     forget_mine()
     yield folder
     forget_mine()
+
+
+class Image:
+    """A Modal image that holds the modules the client sent. The client asks this process's Python
+    for each by its name, which answers with the module it has imported if there is one."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+
+    def pip_install(self, *_: str) -> Image:
+        return self
+
+    def add_local_python_source(self, *names: str) -> Image:
+        for name in names:
+            if name == "poisson_prove":
+                continue
+            found = importlib.util.find_spec(name)
+            if found is None or found.origin is None:
+                raise ModuleNotFoundError(f"the client has no module named {name} to send")
+            shutil.copy(found.origin, self.folder)
+        return self
+
+
+@pytest.fixture
+def modal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Modal client signed in to nothing, whose containers hold what it sent and nothing else of
+    a spec's folder."""
+    install_modal(monkeypatch, "ak-stand-in")
+    images = itertools.count()
+
+    def image(**_: Any) -> Image:
+        folder = tmp_path / f"image-{next(images)}"
+        folder.mkdir()
+        return Image(folder)
+
+    class App:
+        def __init__(self, *_: Any) -> None:
+            pass
+
+        def function(self, *, image: Image, **_: Any) -> Callable[..., Remote]:
+            return lambda body: Remote(image.folder)
+
+        def run(self) -> contextlib.AbstractContextManager[None]:
+            return contextlib.nullcontext()
+
+    monkeypatch.setattr(sys.modules["modal"], "Image", types.SimpleNamespace(debian_slim=image))
+    monkeypatch.setattr(sys.modules["modal"], "App", App)
 
 
 # ---------- the target ----------
@@ -160,6 +252,68 @@ def test_a_name_that_is_a_file_in_one_folder_and_a_package_in_the_next(make: Cal
     file = make("file", {f"{AGENT}.py": ANSWERS.format(word="file")})
     package = make("package", {f"{AGENT}/run.py": ANSWERS.format(word="package")}, f"{AGENT}.run:rollout")
     assert (file.swept(), package.swept(), file.swept()) == (["file"], ["package"], ["file"])
+
+
+@pytest.mark.parametrize("first", ["", ON_MODAL], ids=["after-one-here", "after-one-on-modal"])
+def test_a_modal_sweep_sends_the_agent_of_its_own_folder(
+    make: Callable[..., Folder], modal: None, first: str
+) -> None:
+    """The plan names the folder's own file, and that file is what the containers ran."""
+    files = {word: {f"{AGENT}.py": ANSWERS.format(word=word)} for word in ("ok", "bad")}
+    one, two = make("ok", files["ok"], tables=first), make("bad", files["bad"], tables=ON_MODAL)
+    before = one.swept()
+    code, out, err = two.command("--dry-run")
+    assert code == 0, err
+    planned = json.loads(out)["target_file"]
+    assert (before, planned, two.swept()) == (["ok"], os.path.realpath(two.path / f"{AGENT}.py"), ["bad"])
+
+
+# ---------- two plans made before either starts ----------
+
+
+def test_two_plans_made_before_either_starts_each_run_their_own_helper(make: Callable[..., Folder]) -> None:
+    """Each agent imports its helper as its rollout runs, so the second sweep would find the first
+    one's."""
+    one, two = (
+        make(word, {f"{AGENT}.py": SAYS_LATE, f"{WORDS}.py": f"WORD = {word!r}\n"}) for word in ("ok", "bad")
+    )
+    plans = [one.planned(), two.planned()]
+    runs = [str(core.start(plan).run_id) for plan in plans]
+    assert (one.outcomes(runs[0]), two.outcomes(runs[1])) == (["ok"], ["bad"])
+
+
+def test_a_modal_plan_started_after_another_folders_plan_sends_its_own_agent(
+    make: Callable[..., Folder], modal: None
+) -> None:
+    files = {word: {f"{AGENT}.py": ANSWERS.format(word=word)} for word in ("ok", "bad")}
+    one, two = make("ok", files["ok"]), make("bad", files["bad"], tables=ON_MODAL)
+    second, first = two.planned(), one.planned()
+    runs = [str(core.start(plan).run_id) for plan in (first, second)]
+    assert (one.outcomes(runs[0]), two.outcomes(runs[1])) == (["ok"], ["bad"])
+
+
+@pytest.fixture
+def w(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[CloudWorld]:
+    pool = Pool(1)
+    try:
+        with world(tmp_path, monkeypatch, pool) as made:
+            yield made
+    finally:
+        pool.stop()
+
+
+def test_a_cloud_plan_started_after_another_folders_plan_bundles_its_own_agent(
+    w: CloudWorld, make: Callable[..., Folder]
+) -> None:
+    """The first plan is started after the second was made, which is when its package is bundled."""
+    tables = table_text("cloud", cloud_table(packages=[AGENT]))
+    one, two = (
+        make(word, {f"{AGENT}/__init__.py": ANSWERS.format(word=word)}, tables=tables) for word in ("ok", "bad")
+    )
+    first = one.planned()
+    two.planned()
+    assert one.outcomes(str(core.start(first).run_id)) == ["ok"]
+    assert w.not_terminated() == [], "the cluster was left running"
 
 
 # ---------- what the agent imports ----------
@@ -205,6 +359,40 @@ def test_a_folder_swept_again_keeps_nothing_that_holds_its_replaced_module(make:
     before, between = one.swept(), two.swept()
     one.write(f"{WORDS}.py", 'WORD = "edited"\n')
     assert (before, between, one.swept()) == (["ok"], ["bad"], ["edited"])
+
+
+@pytest.mark.parametrize(
+    ("helper", "name"),
+    [(f"{WORDS}.py", WORDS), (f"{PACKAGE}/words.py", f"{PACKAGE}.words"), (f"{PACKAGE}/__init__.py", PACKAGE)],
+    ids=["file", "no-init", "init"],
+)
+def test_a_helper_only_the_earlier_folder_has_is_not_lent_to_the_next(
+    make: Callable[..., Folder], helper: str, name: str
+) -> None:
+    """The second folder's agent imports a helper it does not have: it is refused after the first
+    folder's sweep in the words it is refused in alone."""
+    agent = SAYS.format(imports=f"import {name}", says=f"{name}.WORD")
+    one = make("one", {f"{AGENT}.py": agent, helper: 'WORD = "ones"\n'})
+    two = make("two", {f"{AGENT}.py": agent})
+    alone = two.refused()
+    assert "ModuleNotFoundError" in alone
+    assert one.swept() == ["ones"]
+    assert two.refused() == alone
+    assert one.swept() == ["ones"]
+
+
+def test_a_helper_of_the_earlier_folder_gives_way_to_the_one_python_would_find(
+    make: Callable[..., Folder], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first folder has a helper of a name that a third place, on the import path, has too."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / f"{WORDS}.py").write_text('WORD = "shared"\n', encoding="utf-8")
+    monkeypatch.syspath_prepend(str(elsewhere))
+    agent = SAYS.format(imports=f"import {WORDS}", says=f"{WORDS}.WORD")
+    one = make("one", {f"{AGENT}.py": agent, f"{WORDS}.py": 'WORD = "ones"\n'})
+    two = make("two", {f"{AGENT}.py": agent})
+    assert (one.swept(), two.swept(), one.swept()) == (["ones"], ["shared"], ["ones"])
 
 
 # ---------- what is left alone ----------

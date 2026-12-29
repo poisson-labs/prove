@@ -6,7 +6,7 @@ reported the refusal as an error like any other; and where ``position()`` refuse
 was given, which was caught as whatever a rollout raises is. A run like that reads as a
 measurement of a fault that was never injected.
 
-Now each ends the sweep with the reason. What had finished is stored and the run is left partial.
+Now each ends the sweep with the reason, also where the rollout caught what was raised in it. What had finished is stored and the run is left partial.
 Where no fault was asked for, with no ``[chaos]`` table or in the control arm's ``fault = "none"``,
 ``position()``'s refusal is still the rollout's own error, one errored row.
 
@@ -83,6 +83,18 @@ def attempt_zero(cfg: Mapping[str, Any], seed: int) -> Episode:
     return Episode(outcome="survived", t=1.0, horizon=10.0)
 
 
+def attempt_zero_caught(cfg: Mapping[str, Any], seed: int) -> Episode:
+    """The rollout catches ``position()``'s refusal, and carries on with no fault injected."""
+    _note(cfg)
+    if cfg["cell"] == "b":
+        try:
+            with chaos.position("solve", 0):
+                pass
+        except Exception:
+            pass
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+
+
 def asks_again(cfg: Mapping[str, Any], seed: int) -> Episode:
     """The agent takes the refusal for a fault of the network and asks until its time is up."""
     _note(cfg)
@@ -106,6 +118,7 @@ def raises_it(cfg: Mapping[str, Any], seed: int) -> Episode:
 ROLLOUTS = {
     "no-message": (no_message, NOT_THERE),
     "attempt-zero": (attempt_zero, NOT_AN_ATTEMPT),
+    "attempt-zero-caught": (attempt_zero_caught, NOT_AN_ATTEMPT),
     "asks-again": (asks_again, NOT_THERE),
     "raised-by-the-rollout": (raises_it, "the agent has no step to inject into"),
 }
@@ -150,6 +163,8 @@ def _swept(
         ("asks-again", 3.0),
         ("attempt-zero", None),
         ("attempt-zero", 30.0),
+        ("attempt-zero-caught", None),
+        ("attempt-zero-caught", 30.0),
         ("raised-by-the-rollout", None),
         ("raised-by-the-rollout", 30.0),
     ],
