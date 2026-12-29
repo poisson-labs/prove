@@ -120,6 +120,8 @@ refusal. Refused are:
   endings that are not one-dimensional and of one length;
 - by `mde_two_proportion`, an `alpha` or a `power` that is not between 0 and 1;
 - by `fisher_test`, a sample of size 0;
+- by the `at` of a `kaplan_meier` or `aalen_johansen` curve, a time that is not a number (an
+  infinite time is one, and is answered);
 - by the functions of counts, a count that is not a whole number, one below 0 or over its sample,
   and a level or a share outside its range. A whole number held in a float, `2.0`, is a count, and
   so is one in any of NumPy's types: each is read as a plain number before anything is worked out.
