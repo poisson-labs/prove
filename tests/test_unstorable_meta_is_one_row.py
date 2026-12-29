@@ -42,6 +42,7 @@ from poisson_prove.executor import plan, run_local
 from poisson_prove.sampler import SweepSpec
 from poisson_prove.store import Store
 from rb_cloud_support import CloudWorld, Pool, cloud_table, world
+from test_refused_fault_on_a_worker import Remote as Interpreter
 
 CASES = 8
 BAD = 3
@@ -140,6 +141,56 @@ def test_a_meta_that_cannot_be_pickled_is_stored_the_same_with_and_without_a_tim
     without, under = found
     assert without == {case: ("solved", None, {"case": case, "words": {"seen": case}}) for case in range(CASES)}
     assert under == without
+
+
+def counted_in_the_trace(cfg: Mapping[str, Any], seed: int) -> Episode:
+    with trace.collect() as collected:
+        with trace.record("tool", "count") as step:
+            step.output = collections.defaultdict(lambda: 0, {"seen": cfg["case"]})
+    return Episode(outcome="solved", t=1, horizon=10, meta={"trace": collected.trace.to_dict()})
+
+
+@pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork")
+@pytest.mark.parametrize("timeout", [None, 30.0], ids=["in-process", "episode-timeout"])
+def test_a_trace_that_cannot_be_pickled_is_stored(tmp_path: Path, timeout: float | None) -> None:
+    store = Store(tmp_path / "store")
+    p = plan(spec_of("nothing"), store)
+    summary = run_local(p, counted_in_the_trace, store, episode_timeout=timeout)
+    assert (summary.n_ok, summary.n_errored) == (CASES, 0)
+    rows = rows_of(store, p.run_id)
+    assert [rows[case][2]["trace"]["spans"][0]["output"] for case in range(CASES)] == [
+        {"seen": case} for case in range(CASES)
+    ]
+
+
+OWN_WORDS = """
+import enum
+
+from poisson_prove.episode import Episode
+
+
+class Kind(str, enum.Enum):
+    GOOD = "good"
+
+
+def rollout(cfg, seed):
+    return Episode(outcome="solved", t=1, horizon=10, meta={"case": cfg["case"], "kind": Kind.GOOD})
+"""
+
+
+def test_a_word_of_the_agents_own_class_comes_back_from_a_container_as_the_text_it_is(tmp_path: Path) -> None:
+    """This machine has no such module to read the class from; the container does."""
+    name = f"unstorable_meta_words_{next(_N)}"
+    package = tmp_path / "pkgs" / name
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(OWN_WORDS, encoding="utf-8")
+    target = f"{name}:rollout"
+    store, remote = Store(tmp_path / "store"), Interpreter(tmp_path / "pkgs")
+    p = plan(spec_of("nothing"), store, backend="modal", import_path=target)
+    options = em.ModalOptions(batch_size=CASES, infra_retries=0)
+    summary = em.run_with_mapper(p, em._ModalMapper(remote, target, None), store, options=options)
+    assert (summary.n_ok, summary.n_errored) == (CASES, 0), store.read(p.run_id)["error"][0]
+    assert all(row[2]["kind"] == "good" for row in rows_of(store, p.run_id).values())
 
 
 # ---------- a trace that holds one ----------
@@ -247,13 +298,37 @@ def test_a_trial_call_takes_and_refuses_what_the_sweep_does(
 
     store = Store(tmp_path / "prove-runs")
     [row, _] = store.read(sweep("--max-mde", "1")[1]["run_id"]).itertuples()
-    code, tried = sweep("--try")
+    code, tried = sweep("--try", "--config", '{"case": 1}', "--seed", "1")
     if stored:
         assert row.outcome == "solved" and (code, tried["verdict"]) == (0, "ok"), (row, code, tried)
         assert tried["try"]["meta"] == dict(row.meta)
     else:
         assert (code, tried["verdict"]) == (1, "failed") and tried["call"]["ended"] == "unstorable", (row, tried)
         assert row.error == f"{KIND}: {tried['sentence']}"
+
+
+def test_a_trial_call_is_not_misled_by_a_file_named_like_a_standard_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An agent's own ``calendar.py`` beside the spec: Prove's part of the trial, which loads more
+    than the agent does, takes the standard library's."""
+    name = f"unstorable_meta_agent_{next(_N)}"
+    (tmp_path / "calendar.py").write_text("raise RuntimeError('the wrong calendar')\n", encoding="utf-8")
+    (tmp_path / f"{name}.py").write_text(
+        "from poisson_prove import Episode\n\n\n"
+        "def rollout(cfg, seed):\n    return Episode(outcome='solved', t=1, horizon=10)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "prove.toml").write_text(
+        f'target = "{name}:rollout"\ntarget_id = "t@v0"\nt_unit = "steps"\nreplicates = 2\n\n'
+        '[axes.case]\ntype = "categorical"\nvalues = [1]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    out, err = io.StringIO(), io.StringIO()
+    argv = ["sweep", "--try", "--yes", "--json", "--config", '{"case": 1}', "--seed", "1"]
+    code = main(argv, stdout=out, stderr=err, stdin=io.StringIO())
+    assert (code, json.loads(out.getvalue())["verdict"]) == (0, "ok"), err.getvalue()
 
 
 def _captured(root: str, timeout: float | None) -> list[tuple[str | None, list[str]]]:
@@ -331,14 +406,16 @@ def test_a_trace_from_a_modal_container_costs_its_own_row_too(tmp_path: Path) ->
 # ---------- on a cloud account ----------
 
 CLOUD_AGENT = """
+import collections
 import datetime
 
 from poisson_prove.episode import Episode
 
 
 def rollout(cfg, seed):
-    at = {"good": "noon", "date": datetime.datetime(2026, 1, 2), "function": lambda: None}[cfg["cell"]]
-    return Episode(outcome="solved", t=1.0, horizon=10.0, meta={"at": at})
+    at = {"date": datetime.datetime(2026, 1, 2), "function": lambda: None}.get(cfg["cell"], "noon")
+    words = collections.defaultdict(lambda: 0, {"seen": 1}) if cfg["cell"] == "counted" else {}
+    return Episode(outcome="solved", t=1.0, horizon=10.0, meta={"at": at, "words": words})
 """
 
 
@@ -354,20 +431,23 @@ def w(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[CloudWorld]:
 
 
 def test_on_a_cloud_worker_it_is_one_errored_row(w: CloudWorld) -> None:
-    """Three conditions in one batch: the good one is stored beside the two that cannot be."""
+    """Four conditions in one batch: the good one, and one whose ``meta`` the store takes and the
+    worker's reply cannot carry, are stored beside the two that cannot be."""
     name = f"unstorable_meta_cloud_{next(_N)}"
     package = w.root / "pkgs" / name
     package.mkdir(parents=True)
     (package / "__init__.py").write_text(CLOUD_AGENT, encoding="utf-8")
-    w.write_spec(table=cloud_table(packages=[name], batch_size=3), cells=("good", "date", "function"), replicates=1)
+    w.write_spec(table=cloud_table(packages=[name], batch_size=4), replicates=1,
+                 cells=("good", "date", "function", "counted"))
     try:
         done = w.sweep(target=f"{name}:rollout")
         assert done.code == 0, done
         [run] = w.runs()
         store = Store(w.store)
         rows = {row.config["cell"]: row for row in store.read(run["run_id"]).itertuples()}
-        assert run["status"] == "complete" and sorted(rows) == ["date", "function", "good"]
+        assert run["status"] == "complete" and sorted(rows) == ["counted", "date", "function", "good"]
         assert rows["good"].outcome == "solved" and rows["good"].meta["at"] == "noon"
+        assert rows["counted"].outcome == "solved" and rows["counted"].meta["words"] == {"seen": 1}
         assert rows["date"].error == f"{SAID}unserializable value at meta.at: datetime"
         assert rows["function"].error == f"{SAID}unserializable value at meta.at: function"
         assert w.not_terminated() == [], "the cluster was left running"

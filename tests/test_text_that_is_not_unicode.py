@@ -169,7 +169,8 @@ def test_a_trial_call_refuses_it_as_a_sweep_does(
     for variable in ("PROOFLOAD_STORE", "POISSON_PROVE_STORE"):
         monkeypatch.delenv(variable, raising=False)
     out, err = io.StringIO(), io.StringIO()
-    code = main(["sweep", "--try", "--yes", "--json"], stdout=out, stderr=err, stdin=io.StringIO())
+    argv = ["sweep", "--try", "--yes", "--json", "--config", json.dumps({"cell": holds}), "--seed", "1"]
+    code = main(argv, stdout=out, stderr=err, stdin=io.StringIO())
     tried = json.loads(out.getvalue())
     assert (code, tried["verdict"]) == (1, "failed"), (code, err.getvalue())
     assert tried["call"]["ended"] == "unstorable"
