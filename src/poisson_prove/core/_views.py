@@ -1014,6 +1014,8 @@ def episodes_view(ctx: _Context, run: str, event: str, h: str) -> View:
     config = dict(sub.iloc[0]["config"]) if len(sub) else {}
     name = ctx.run_name(run)
     imported = ":" in str((ctx.manifest(run).environment or {}).get("import_path") or "")
+    look = f"{COMMAND} inspect {_look.quoted(name)} "
+    look += _look.command(*_look.option("--event", event))
     episodes = [
         {
             "replicate_index": int(r.replicate_index),
@@ -1047,11 +1049,11 @@ def episodes_view(ctx: _Context, run: str, event: str, h: str) -> View:
         "episodes": episodes,
         "reproduce": (
             "rollout is the run's target, called as the rollout contract does, rollout(cfg, "
-            f"seed); cfg is the condition above. The import line is printed by {COMMAND} inspect "
-            f"{_look.quoted(name)} {_look.command(*_look.option('--event', event))}"
+            f"seed); cfg is the condition above. The import line is printed by {look}"
         )
         if imported
-        else NO_REPLAY,
+        else f"{NO_REPLAY}. Where an episode can be opened, when the run holds that, is printed by "
+        f"{look}",
     }
     if not episodes:
         fields["empty"] = f"No episode of this condition ended in {event} in this run."

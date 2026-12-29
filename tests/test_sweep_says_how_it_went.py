@@ -238,7 +238,8 @@ def test_the_dashboard_and_the_app_give_such_a_run_no_replay_either(tmp_path: Pa
     opened = core.open_store(str(root))
     core.save(opened, core.compare(opened, *runs))
     page = core.view(opened, f"runs/{runs[1]}/episodes/failed/{config_hash({'setting': 'depth:d1'})}.html").document
-    assert page["reproduce"] == "none: this run records no rollout to import", page["reproduce"]
+    assert page["reproduce"].startswith("none: this run records no rollout to import. "), page["reproduce"]
+    assert page["reproduce"].endswith('is printed by poisson-prove inspect "desk-2-aaaaaa" --event failed'), page["reproduce"]
     assert [row["rollout"] for row in page["episodes"]] == ["none", "none"]
 
     async def scenario(s: Any) -> str:

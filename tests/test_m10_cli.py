@@ -249,11 +249,11 @@ def write_run(
     store.mark_complete(run_id)
 
 
-def inspect_blocks(out: str, hashes: set[str]) -> tuple[list[list[str]], list[str]]:
+def inspect_blocks(out: str, hashes: set[str], ends: str = SNIPPET_MARKER) -> tuple[list[list[str]], list[str]]:
     """Split inspect output into per-row blocks (each starting at a line naming a config_hash)
-    and the trailing reproduction snippet."""
-    body, marker, tail = out.partition(SNIPPET_MARKER)
-    assert marker, f"no {SNIPPET_MARKER!r} snippet in inspect output:\n{out}"
+    and the trailing reproduction snippet, or what ``ends`` them where a run has none."""
+    body, marker, tail = out.partition(ends)
+    assert marker, f"no {ends!r} in inspect output:\n{out}"
     blocks: list[list[str]] = []
     current: list[str] | None = None
     for line in body.splitlines():
@@ -1196,7 +1196,8 @@ def test_i16_inspect_without_trace_prints_rows_and_no_step_lines(tmp_path: Path)
     r = run_cli(["--store", str(tmp_path / "syn"), "inspect", "no-trace", "--event", "fell"])
     assert r.code == 0, r.text
     assert "Traceback" not in r.text and not r.err.strip()
-    blocks, _ = inspect_blocks(r.out, set(rows["config_hash"]))
+    # A run written straight into a store names no rollout, so no snippet follows its rows.
+    blocks, _ = inspect_blocks(r.out, set(rows["config_hash"]), ends="  replay  none: this run records no rollout to import")
     assert len(blocks) == 5
     for block, row in zip(blocks, rows.itertuples(index=False), strict=True):
         assert_block_is_row(block, row)
