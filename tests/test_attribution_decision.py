@@ -838,6 +838,18 @@ def test_a_change_the_row_can_flag_and_the_gate_cannot_is_none_detectable() -> N
         assert (shown["naming_rise"], shown["naming_rise_note"]) == (None, _limits.NONE_DETECTABLE)
 
 
+def test_a_row_with_too_few_pairs_to_be_flagged_has_no_naming_limit_either_way() -> None:
+    """Four pairs give no p below 0.125 and seven none below 0.0156, both above a row level of
+    ``q / 4``: nothing such a row holds is flagged, so a rise and a fall both say ``cannot be
+    flagged``, whether or not the gate's level of ``q / 2`` could be reached."""
+    for events, pairs in ((2, 4), (3, 7)):
+        assert _limits.paired_p_min(pairs) > Q / 4
+        found = _limits.naming_limits(events, pairs, Q / 4, Q / 2, POWER)
+        assert (found.rise.value, found.rise.note) == (None, _limits.CANNOT_BE_FLAGGED), pairs
+        assert (found.fall.value, found.fall.note) == (None, _limits.CANNOT_BE_FLAGGED), pairs
+    assert _limits.paired_p_min(4) > Q / 2 > _limits.paired_p_min(7)
+
+
 # ---------- a candidate's row whose naming pairs lost what the change would act on ----------
 
 

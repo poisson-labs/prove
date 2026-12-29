@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -956,6 +957,46 @@ def test_two_arms_that_are_not_the_same_conversations_by_seed_are_refused(tmp_pa
     apart = [(condition(name), {k: OTHER for k in range(24, 48)}) for name in names]
     store = Store(tmp_path / "apart")
     refused_by_both(store, support.plan(), four_arms(store, all_after={"cells": apart}), "not_paired", "all-after")
+
+
+def a_part_of_another_copy(store: Store, run: str, index: int, name: str, cells: support.Cells, folder: Path) -> None:
+    """Put a part that another copy of the run holds into the run's folder, as merging two copies of
+    a store does. The store's own writer refuses a replicate the run already has."""
+    other = Store(folder)
+    assert write_arm(other, index, name, cells) == run
+    episodes = root_of(store) / run / "episodes"
+    assert [path.name for path in episodes.iterdir()] == ["part-00000.parquet"]
+    shutil.copyfile(root_of(other) / run / "episodes" / "part-00000.parquet", episodes / "part-00001.parquet")
+
+
+@pytest.mark.parametrize("name", ["all-before", "all-after", "only-pricing", "only-decoy"])
+def test_an_arm_that_holds_a_replicate_twice_is_refused(tmp_path: Path, name: str) -> None:
+    """One arm holds the first replicate of a condition twice, with one seed and two outcomes, so
+    which of the two a pair would take is anyone's guess: ``not_paired``, with the comparison's later
+    arm. The gate reads the first two arms alone. A replicate held twice in a condition outside the
+    plan refuses nothing."""
+    one, two = two_conditions()
+    counts = {"all-before": 0, "all-after": 24, "only-pricing": 24, "only-decoy": 0}
+    plan = support.plan(scenario_names=[one, two])
+    for where in (one, "elsewhere"):
+        store = Store(tmp_path / where)
+        arms = {}
+        for i, (each, first) in enumerate(counts.items(), start=1):
+            run = write_arm(store, i, each, [*arm(first, 0), (condition("elsewhere"), ended(0))])
+            if each == name:
+                again = [(condition(where), [OTHER if where == one and first else EVENT])]
+                a_part_of_another_copy(store, run, i, each, again, tmp_path / f"{where}-copy")
+            arms[each] = whole(run)
+        if where == one and name in ("all-before", "all-after"):
+            refused_by_both(store, plan, arms, "not_paired", "all-after")
+            continue
+        answer = attribute(store, plan=plan, arms=arms)
+        if where == one:
+            assert answer == Refused(reason="not_paired", detail=name)
+        else:
+            assert isinstance(answer, Attributed), answer
+        gated = gate(store, plan=plan, all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"])
+        assert gated == GateAnswer(moved=True, word="worse")
 
 
 #: An arm read in from another tool's results: one salt and the seed 0 on every row, whatever was
