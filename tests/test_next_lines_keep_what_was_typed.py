@@ -468,8 +468,8 @@ def test_a_sweep_file_with_the_name_of_an_option_stays_in_the_line_that_leaves_t
     assert follow(here, only(refused).replace(" -- ", " --yes -- ")).code == 0
     for option in ("--dry-run", "--ladder"):
         (here / "--resume").rename(here / option)
-        tried = prove(here, "sweep", "--try", option, "--", option)
-        assert tried.code == 2 and tried.nexts[0] == f"{COMMAND} sweep --try -- {option}", tried
+        tried = prove(here, "sweep", "--try", "--max-mde", "1", option, "--", option)
+        assert tried.code == 2 and tried.nexts[0] == f"{COMMAND} sweep --try --max-mde 1 -- {option}", tried
         assert follow(here, tried.nexts[0].replace(" -- ", " --yes -- ")).code == 0
         (here / option).rename(here / "--resume")
 
