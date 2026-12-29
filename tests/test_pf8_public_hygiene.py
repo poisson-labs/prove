@@ -997,7 +997,8 @@ def test_pf8_4_a_parquet_file_is_read_by_its_words() -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    word = TERMS["/Users/"].catches[0]
+    term = "a scratch folder"
+    word = TERMS[term].catches[0]
 
     def words(columns: dict[str, list[object]], metadata: dict[str, str] | None = None, compression: str = "snappy") -> str:
         out = io.BytesIO()
@@ -1016,7 +1017,7 @@ def test_pf8_4_a_parquet_file_is_read_by_its_words() -> None:
         words({**ordinary, word: [1, 2]}),
         words(ordinary, {"written by": word}),
     ]
-    assert [[hit.term for hit in scan("case", "held", text)] for text in held] == [["/Users/"]] * len(held)
+    assert [[hit.term for hit in scan("case", "held", text)] for text in held] == [[term]] * len(held)
 
 
 @pytest.mark.parametrize("part", PARTS)
