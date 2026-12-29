@@ -1485,7 +1485,10 @@ def main(
     store = _app_store(args)
     if store is not None and _app_wanted(io):
         return _open_app(io, store or None)
-    _terminal_rendering(io, args)
+    try:
+        _terminal_rendering(io, args)
+    except KeyboardInterrupt:
+        return _interrupted_first(io, args)
     # A reader that went away is not a result: the streams drop what it would have read (see
     # ``_Pipe``), so the code is the one the command would have had with its output read.
     code = _run(args, io)
@@ -1539,6 +1542,8 @@ def _open_app(io: _IO, store: str | None) -> int:
         io.error("the terminal app cannot start: Textual cannot be imported")
         io.err_next(f"{_COMMAND} --help")
         return 1
+    except KeyboardInterrupt:
+        return _interrupted_first(io, [])
     app = ProveApp(store=store)
     # Textual draws on stderr; the app belongs on the terminal stdout is, so a piped stderr takes
     # stdout's terminal for as long as the app runs.
@@ -1620,9 +1625,22 @@ def _scan_globals(args: list[str]) -> None:
             skip = True
 
 
+def _interrupted_first(io: _IO, args: Sequence[str]) -> int:
+    """A Ctrl-C before the verb started: the line and the exit code of one that comes later. Under
+    ``--json`` stdout holds a document or nothing, so the line is on stderr."""
+    sentence = "interrupted; nothing was written"
+    if "--json" in (args[: args.index("--")] if "--" in args else args):
+        io.err_write(f"stopped  {sentence}\n")
+    else:
+        io.verdict("stopped", sentence)
+    io.flush()
+    io.err.flush()
+    return 130
+
+
 def _run(args: list[str], io: _IO) -> int:
-    parser = _build_parser(io)
     try:
+        parser = _build_parser(io)
         _scan_globals(args)
         ns = parser.parse_args(args)
     except _Exit as exc:
@@ -1630,6 +1648,8 @@ def _run(args: list[str], io: _IO) -> int:
     except _Usage as exc:
         _write_error(io, str(exc), exc.nexts)
         return 2
+    except KeyboardInterrupt:
+        return _interrupted_first(io, args)
     if ns.verb is None:
         _write_error(io, "no verb given", [f"{_COMMAND} --help"])
         return 2
