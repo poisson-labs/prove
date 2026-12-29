@@ -3731,6 +3731,10 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
         kinds = _look.counted(len(hidden), "other error")
         io.line(f"{_look.counted(total, 'episode')} with {kinds}, not shown")
         io.line()
+    if result.replay is not None:
+        for label, value in result.replay:
+            io.detail(label, value)
+        return 0
     reproduce = result.reproduce
     io.code(_SNIPPET_MARKER)
     io.code(f"from {reproduce['module']} import {reproduce['function']}")

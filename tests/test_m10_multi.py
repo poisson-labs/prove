@@ -90,7 +90,8 @@ INFERENCE_MARKER = "inferred: no event was given, so "
 # words: 22 conditions fell and none rose, as scipy's Fisher with one BH family gives
 # (``lattice.fisher``; C1 checks the reference against the literal).
 LATTICE_HEADLINE = "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)"
-FALLBACK_IMPORT = "from your_module import rollout"
+#: What stands in place of the snippet for a run whose manifest names no rollout.
+NO_REPLAY = "  replay  none: this run records no rollout to import"
 REAL_IMPORT = f"from {MOCK_MODULE} import rollout"
 SNIPPET_MARKER = "# reproduce one episode"
 
@@ -915,15 +916,16 @@ def test_c14_modal_run_records_the_same_import_path_and_inspects_the_same(store_
 # ---------- C15: old runs still inspect ----------
 
 
-def test_c15_manifest_without_import_path_prints_the_fallback_snippet(tmp_path: Path) -> None:
+def test_c15_manifest_without_import_path_prints_that_there_is_no_replay(tmp_path: Path) -> None:
+    """It printed ``from your_module import rollout``, two lines that no folder can run."""
     store = Store(tmp_path / "old")
     write_two_event_run(store, "old-run", salt="old", cells={"c": (5, 2)})
     assert "import_path" not in store.manifest("old-run").environment
     r = run_cli(["--store", str(tmp_path / "old"), "inspect", "old-run", "--event", "violated"])
     assert r.code == 0, r.text
     assert "Traceback" not in r.text and not r.err.strip(), r.text
-    assert SNIPPET_MARKER in r.out, r.out
-    assert FALLBACK_IMPORT in r.lines, r.out
+    assert SNIPPET_MARKER not in r.out and "your_module" not in r.out, r.out
+    assert r.lines[-1] == NO_REPLAY, r.out
 
 
 # ---------- C16: exit codes; a usage error is 2, a refusal 1 ----------

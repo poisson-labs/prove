@@ -1762,6 +1762,11 @@ def _error_kind(error: Any) -> str | None:
     return head.rsplit(".", 1)[-1] if head else None
 
 
+def _kept_meta(meta: Any) -> dict[str, Any]:
+    """What a rollout kept in ``meta`` beside its trace, which is shown span by span."""
+    return {k: v for k, v in meta.items() if k != "trace"} if isinstance(meta, Mapping) else {}
+
+
 def _stored_trace(meta: Any) -> Trace | None:
     if not isinstance(meta, Mapping):
         return None
@@ -1916,7 +1921,9 @@ def inspect(
     )
     shown = []
     for row in full.itertuples(index=False):
-        shown.append({**_episode_json(row), "trace": _stored_trace(row.meta)})
+        shown.append(
+            {**_episode_json(row), "trace": _stored_trace(row.meta), "meta": _kept_meta(row.meta)}
+        )
     payload = {
         "run_id": run_id,
         "run_name": name,
@@ -1933,6 +1940,9 @@ def inspect(
     if isinstance(import_path, str) and ":" in import_path:
         reproduce = cast("Mapping[str, Any]", payload["reproduce"])
         try_line, try_first = _inspect_try_line(store, run_id, module, fn, reproduce, typed)
+        replay = None
+    else:
+        replay = _no_replay(st, run_id, first["meta"])
     return InspectResult(
         verdict="ok",
         sentence=sentence,
@@ -1944,7 +1954,34 @@ def inspect(
         errors=tuple(errors.items()),
         try_line=try_line,
         try_first=try_first,
+        replay=replay,
     )
+
+
+#: What stands where a run's replay would, when it records no rollout to import: one another tool
+#: wrote from records of its own, or one swept from Python with a function that has no path.
+NO_REPLAY = "none: this run records no rollout to import"
+
+
+def _no_replay(st: Store, run_id: str, meta: Any) -> tuple[tuple[str, str], ...]:
+    """The lines in place of a replay. An episode a tool made from a transcript of its own says
+    where that is in ``meta``, and the run says in ``produced_by`` the folder it was read from."""
+    lines = [("replay", NO_REPLAY)]
+    transcript = meta.get("transcript") if isinstance(meta, Mapping) else None
+    if isinstance(transcript, str) and transcript:
+        made = st.manifest_extras(run_id).get("produced_by") or {}
+        sources = made.get("from")
+        folders = [
+            source["folder"]
+            for source in (sources if isinstance(sources, list) else [])
+            if isinstance(source, Mapping) and isinstance(source.get("folder"), str)
+        ]
+        where = ""
+        if len(folders) == 1:
+            tool = made.get("tool") or "another tool"
+            where = f" in {folders[0]}, the folder {tool} made this run from"
+        lines.append(("opened at", f"{transcript}{where}"))
+    return tuple(lines)
 
 
 def _inspect_try_line(

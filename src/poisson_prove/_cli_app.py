@@ -231,7 +231,7 @@ class ProveApp(App[int], Screens):
                     ).to_json()
                 )
             found = core.inspect(self.store, run_id, event=event, condition=condition_hash, limit=1)
-            reproduce = found.reproduce if found.rows else None
+            reproduce = found.reproduce if found.rows and found.replay is None else None
         except core.Refusal as exc:
             return self.refused(page, exc)
 

@@ -121,9 +121,18 @@ on `PYTHONPATH`.
 eval "$(poisson-prove inspect latest --event violated --limit 1 | sed -n 's/^  next: //p') --yes"
 ```
 
-When `inspect` lists no episode it prints none of the three lines, and a run that recorded no
-target gets no `next:` line. When the first listed episode
+When `inspect` lists no episode it prints none of the three lines. When the first listed episode
 ended in an error, all three are printed: calling it again is how you see its error.
+
+A run that recorded no target has no rollout to call: one Tasks or Trace made from records of its own,
+or one swept from Python with a function that has no name to import. In place of the three lines
+`inspect` says so, and where the first listed episode can be opened when the run holds that:
+
+<!-- docs-check: skip: the run is one that poisson-tasks made from a desk's records -->
+```text
+  replay  none: this run records no rollout to import
+  opened at  episodes/depth-d2-1/1.json in harbor-1, the folder poisson-tasks made this run from
+```
 
 ### What the two lines and the command promise
 
@@ -135,8 +144,9 @@ own. `python -c` and an interactive
 Python started in the spec's folder have it first on the path; a script run from elsewhere puts
 its own folder first, so it runs `sys.path.insert(0, "<the spec's folder>")` before the import.
 
-- The four values are `inspect --json`'s `reproduce` (`module`, `function`, `config`, `seed`),
-  and the same values are in `runs --json`'s `target` and a `Store.read` row's `config` and
+- The four values are `inspect --json`'s `reproduce` (`module`, `function`, `config`, `seed`; for a
+  run that recorded no target, `module` is `your_module`, which is no module to import), and the same
+  values are in `runs --json`'s `target` and a `Store.read` row's `config` and
   `seed`. [What stays the same](../stability.md#one-conversation) names their keys and types.
 - A stored config comes back as the sweep passed it: a sweep that passed `3` gets `3` back
   from `Store.read`, `inspect --json` and these lines, so the call made from a stored config

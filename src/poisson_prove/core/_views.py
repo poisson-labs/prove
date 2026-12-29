@@ -34,6 +34,7 @@ from poisson_prove import (
 from poisson_prove.core import _artifacts as A
 from poisson_prove.core._ops import (
     COMMAND,
+    NO_REPLAY,
     _index,
     _method_first,
     _note_key,
@@ -1012,13 +1013,14 @@ def episodes_view(ctx: _Context, run: str, event: str, h: str) -> View:
     hit = sub[sub["outcome"] == event].sort_values("replicate_index", kind="stable")
     config = dict(sub.iloc[0]["config"]) if len(sub) else {}
     name = ctx.run_name(run)
+    imported = ":" in str((ctx.manifest(run).environment or {}).get("import_path") or "")
     episodes = [
         {
             "replicate_index": int(r.replicate_index),
             "seed": int(r.seed),
             "outcome": str(r.outcome),
             "t": None if r.t != r.t else float(r.t),
-            "rollout": f"rollout(cfg, seed={int(r.seed)})",
+            "rollout": f"rollout(cfg, seed={int(r.seed)})" if imported else "none",
         }
         for r in hit.itertuples(index=False)
     ]
@@ -1047,7 +1049,9 @@ def episodes_view(ctx: _Context, run: str, event: str, h: str) -> View:
             "rollout is the run's target, called as the rollout contract does, rollout(cfg, "
             f"seed); cfg is the condition above. The import line is printed by {COMMAND} inspect "
             f"{_look.quoted(name)} {_look.command(*_look.option('--event', event))}"
-        ),
+        )
+        if imported
+        else NO_REPLAY,
     }
     if not episodes:
         fields["empty"] = f"No episode of this condition ended in {event} in this run."

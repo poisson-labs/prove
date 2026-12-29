@@ -257,6 +257,10 @@ class InspectResult(Result):
     #: What to do before ``try_line`` when it cannot run from this folder as it stands: the spec
     #: file or the target's module that is not found here. None when nothing is missing.
     try_first: str | None = None
+    #: In place of the Python lines, for a run that records no rollout to import: that it has none,
+    #: and where the first listed episode can be opened when the run holds that. None for a run
+    #: that does record one.
+    replay: tuple[tuple[str, str], ...] | None = None
 
 
 @dataclass(frozen=True, eq=False)
