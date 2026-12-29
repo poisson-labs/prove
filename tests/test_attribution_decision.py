@@ -415,7 +415,7 @@ def test_with_no_candidates_given_the_gate_is_the_one_candidates_test() -> None:
         assert decision.candidates_family == {"n_tests": 8, "read": False, "n_flagged": 0, "n_flagged_only": 0, "interval_level": None}
         assert "no_offset_assumed" not in [s["code"] for s in decision.statements]
     moved = judged(rows(*GATE))
-    assert moved.explained == {"worse": {"explained": True, "by": []}, "safer": None} or moved.explained["worse"]["explained"] is True
+    assert moved.explained == {"worse": {"explained": True, "by": []}, "safer": None}
 
 
 @st.composite
