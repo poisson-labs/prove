@@ -60,12 +60,13 @@ task_id --y tool_fail_rate
   and each condition's share of each outcome with its interval; `g` shows its event log. A run
   swept with `--note` shows its note.
 - **sweep**: the plan `sweep` prints, the same question, then the sweep's progress; declining
-  writes nothing. The app sweeps inside its own process, and each sweep runs your agent's code
-  as it is on disk: when a module loaded from the spec's folder has changed since the last
-  sweep, every module from that folder is imported again, so what those modules held in memory
-  starts over. With no change they are kept as they are. Installed packages are never imported
-  again. A folder with no `__init__.py` is not covered: a module imported from one, as in
-  `from agent import tools`, stays as it was first loaded until the app is started again.
+  writes nothing. The app sweeps inside its own process, and each sweep runs the agent of its own
+  spec's folder, as it is on disk. When a module loaded from that folder has changed since the
+  last sweep, or a module the folder has was loaded from another one (two folders that each hold
+  an `agent.py`), every module from the folder is imported again, so what those modules held in
+  memory starts over. Otherwise they are kept as they are. A module the folder does not have, such
+  as a helper both agents import from a third place, keeps its state, and installed packages are
+  never imported again. A script that sweeps more than once in one process is under the same rules.
 - **compare**: pick two runs, `space` for before then after, or `l` for previous and latest, and
   `enter` compares them; the comparison is saved, as `diff --save` saves it.
 - **comparison**: the verdict block `diff` prints, each run's note under that run, then each

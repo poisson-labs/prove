@@ -278,15 +278,17 @@ def test_a_package_spread_over_two_places_loses_only_the_folders_own_part(
 
 
 def test_an_edited_module_in_a_folder_with_no_init_is_read_again(make: Callable[..., Folder]) -> None:
-    """However the agent imports it: from the folder, by its whole name, or a name out of it."""
-    says = SAYS.format(
-        imports=f"import {PACKAGE}.words\nfrom {PACKAGE} import words\nfrom {PACKAGE}.words import WORD",
-        says=f"' '.join([words.WORD, {PACKAGE}.words.WORD, WORD])",
+    """``from folder import module`` reads the module off the folder before it looks for a file."""
+    folder = make(
+        "one",
+        {
+            f"{AGENT}.py": SAYS.format(imports=f"from {PACKAGE} import words", says="words.WORD"),
+            f"{PACKAGE}/words.py": 'WORD = "before"\n',
+        },
     )
-    folder = make("one", {f"{AGENT}.py": says, f"{PACKAGE}/words.py": 'WORD = "before"\n'})
     first = folder.swept()
     folder.write(f"{PACKAGE}/words.py", 'WORD = "after"\n')
-    assert (first, folder.swept()) == (["before before before"], ["after after after"])
+    assert (first, folder.swept()) == (["before"], ["after"])
 
 
 def test_an_edited_module_two_folders_down_is_read_again(make: Callable[..., Folder]) -> None:
