@@ -274,6 +274,25 @@ def test_a_package_spread_over_two_places_loses_only_the_folders_own_part(
     assert sys.modules[f"{PACKAGE}.shared"] is shared and len(shared.CALLS) == 4
 
 
+def test_a_folder_of_data_named_like_a_shared_module_is_not_that_module(
+    make: Callable[..., Folder], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shared module's own place is off the import path by the second sweep, so a folder of
+    that name is all Python would find: it has no module in it, and the shared one is kept."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / f"{SHARED}.py").write_text("CALLS = []\n", encoding="utf-8")
+    says = SAYS.format(imports=f"import {SHARED}", says=f"{SHARED}.CALLS.append(seed) or {{word!r}}")
+    one = make("one", {f"{AGENT}.py": says.format(word="ok")})
+    two = make("two", {f"{AGENT}.py": says.format(word="bad"), f"{SHARED}/cases.csv": "case\n1\n"})
+    with monkeypatch.context() as path:
+        path.syspath_prepend(str(elsewhere))
+        first = one.swept()
+    shared = sys.modules[SHARED]
+    assert (first, two.swept()) == (["ok"], ["bad"])
+    assert sys.modules[SHARED] is shared and len(shared.CALLS) == 4
+
+
 # ---------- an edit in a folder with no __init__.py ----------
 
 

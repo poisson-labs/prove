@@ -22,6 +22,7 @@ import os
 import platform
 import signal
 import sys
+import threading
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
@@ -43,6 +44,7 @@ from poisson_prove.chaos import (
     ChaosStatus,
     FaultRecord,
     _installed_hooks,
+    _tell_refusals,
     injecting,
 )
 from poisson_prove.chaos import _uninstall as chaos_uninstall
@@ -1088,6 +1090,30 @@ def _child_main(
     # that writes to it, so a run that did not ask keeps the default SIGTERM disposition.
     if capture_call is not None:
         _arm_drain(drain)
+    one_report = threading.Lock()
+    reported = False
+
+    def report(outcome: _Outcome) -> None:
+        # The parent ends this process the moment it has the outcome, so what the rollout wrote
+        # and the interpreter still holds in a buffer goes out first, or it is lost.
+        nonlocal reported
+        with one_report:
+            if reported:
+                return
+            for stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
+                with contextlib.suppress(Exception):
+                    stream.flush()  # type: ignore[union-attr]
+            conn.send(outcome)
+            reported = True
+
+    def refused(error: ChaosError) -> None:
+        # Told as it is made, from inside the rollout: one that keeps asking would run into its
+        # limit, and be stored as an episode that took too long.
+        with contextlib.suppress(OSError):
+            report((_FAULT_REFUSED, str(error)))
+
+    if chaos_call is not None:
+        _tell_refusals(refused)
     try:
         outcome = _call_in_process(rollout, config, seed, capture_call, chaos_call)
     except ChaosError as exc:
@@ -1096,21 +1122,16 @@ def _child_main(
         outcome = (_FAULT_REFUSED, str(exc))
     except BaseException:  # noqa: BLE001 - the child must always report
         outcome = ("error", traceback.format_exc())
-    # The parent ends this process the moment it has the outcome, so what the rollout wrote and
-    # the interpreter still holds in a buffer goes out first, or it is lost.
-    for stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
-        with contextlib.suppress(Exception):
-            stream.flush()  # type: ignore[union-attr]
     try:
         try:
-            conn.send(outcome)
+            report(outcome)
         except Exception:
             # An outcome is packed whole before any of it is sent, so nothing was. A value in the
             # trace that cannot leave this process cannot be stored either, and that is the reason.
             why = _unstorable(outcome[1]["meta"]) if outcome[0] == "ok" else None
             if why is None:
                 raise
-            conn.send(("error", _unstorable_error(why)))
+            report(("error", _unstorable_error(why)))
     finally:
         conn.close()
 
@@ -1261,10 +1282,12 @@ def _call_with_timeout(
             drained.append(_drain(drain_parent))
 
         # A child that reported is done and is ended alone, as before. One that ran past its
-        # time, or that an interrupt found still running, goes with everything it started.
+        # time, that an interrupt found still running, or that told of a refused fault from inside
+        # its rollout goes with everything it started.
+        refused = outcome is not None and outcome[0] == _FAULT_REFUSED
         _end_child(
             proc,
-            group=own_session and (outcome is None or timed_out),
+            group=own_session and (outcome is None or timed_out or refused),
             after_term=drain if capture_call is not None and timed_out else None,
         )
         if drained:
@@ -1273,7 +1296,7 @@ def _call_with_timeout(
         if proc.pid is not None:
             proc.close()
     assert outcome is not None
-    if outcome[0] == _FAULT_REFUSED:
+    if refused:
         raise ChaosError(outcome[1])
     return outcome
 

@@ -230,8 +230,8 @@ class Remote:
             yield pickle.loads(pickle.dumps(em._container_batch(pickle.loads(pickle.dumps(item)))))
 
 
-def _on_modal(root: str, holds: str, timeout: float | None) -> tuple[Any, ...]:
-    target = f"{__name__}:rollout"
+def _on_modal(root: str, holds: str, timeout: float | None, function: str = "rollout") -> tuple[Any, ...]:
+    target = f"{__name__}:{function}"
     store, remote = Store(Path(root)), Remote()
     p = plan(spec_of(holds), store, backend="modal", import_path=target)
     options = em.ModalOptions(batch_size=4, infra_retries=2, episode_timeout=timeout)
@@ -247,6 +247,16 @@ def test_in_a_modal_container_it_is_one_errored_row(tmp_path: Path, holds: str, 
     inputs, n_ok, n_errored, n_infra, rows = isolated(_on_modal, str(tmp_path / "store"), holds, timeout)
     assert (inputs, n_ok, n_errored, n_infra) == (2, CASES - 1, 1, 0)
     one_errored_row(rows, UNSTORABLE[holds][1])
+
+
+@pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork")
+def test_a_trace_from_a_modal_container_costs_its_own_row_too(tmp_path: Path) -> None:
+    """It crosses as it is, and is judged on this machine, which knows what the run keeps."""
+    inputs, n_ok, n_errored, n_infra, rows = isolated(
+        _on_modal, str(tmp_path / "store"), "datetime", None, "traced"
+    )
+    assert (inputs, n_ok, n_errored, n_infra) == (2, CASES - 1, 1, 0)
+    assert rows[BAD][1] == f"{SAID}unserializable value at meta.trace.spans[0].output: datetime"
 
 
 # ---------- on a cloud account ----------

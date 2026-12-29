@@ -7,17 +7,20 @@ was given, which was caught as whatever a rollout raises is. A run like that rea
 measurement of a fault that was never injected.
 
 Now each ends the sweep with the reason. What had finished is stored and the run is left partial.
-With no ``[chaos]`` table no fault was asked for, so there ``position()``'s refusal is still the
-rollout's own error, one errored row.
+Where no fault was asked for, with no ``[chaos]`` table or in the control arm's ``fault = "none"``,
+``position()``'s refusal is still the rollout's own error, one errored row. So is a step the fault
+is not meant for, when the rollout catches it.
 
 Workers are held to the same in ``test_refused_fault_on_a_worker.py``.
 """
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -90,6 +93,28 @@ def attempt_zero_caught(cfg: Mapping[str, Any], seed: int) -> Episode:
         return Episode(outcome="gave_up", t=1.0, horizon=10.0)
 
 
+def asks_again(cfg: Mapping[str, Any], seed: int) -> Episode:
+    """The agent takes the refusal for a fault of the network and asks until its time is up."""
+    _note(cfg)
+    while True:
+        try:
+            _ask(cfg)
+        except Exception:
+            time.sleep(0.05)
+        else:
+            return Episode(outcome="survived", t=1.0, horizon=10.0)
+
+
+def another_step_caught(cfg: Mapping[str, Any], seed: int) -> Episode:
+    """The refused attempt is at a step that ``steps`` leaves out, and the rollout carries on."""
+    _note(cfg)
+    if cfg["cell"] == "b":
+        with contextlib.suppress(ChaosError):
+            with chaos.position("plan", 0):
+                pass
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+
+
 def raises_it(cfg: Mapping[str, Any], seed: int) -> Episode:
     """The rollout raises the refusal itself."""
     _note(cfg)
@@ -102,12 +127,14 @@ ROLLOUTS = {
     "no-message": (no_message, NOT_THERE),
     "attempt-zero": (attempt_zero, NOT_AN_ATTEMPT),
     "attempt-zero-caught": (attempt_zero_caught, NOT_AN_ATTEMPT),
+    "asks-again": (asks_again, NOT_THERE),
+    "another-step-caught": (another_step_caught, NOT_AN_ATTEMPT),
     "raised-by-the-rollout": (raises_it, "the agent has no step to inject into"),
 }
 
 
 def _swept(
-    root: str, which: str, timeout: float | None, faulted: bool = True, captured: bool = False
+    root: str, which: str, timeout: float | None, fault: ChaosSpec | None = FAULT, captured: bool = False
 ) -> dict[str, Any]:
     """One sweep of both cells, and how it ended. Runs in a process of its own: the seam and the
     recorder are armed once per process."""
@@ -119,7 +146,7 @@ def _swept(
     store = Store(Path(root) / "store")
     spec = SweepSpec.build(
         [{"cell": "a"}, {"cell": "b"}], target_id="t@v0", t_unit="steps", replicates=EACH,
-        chaos=FAULT if faulted else None,
+        chaos=fault,
         capture=CaptureSpec(max_observation_bytes=1000) if captured else None,
     )
     p = plan(spec, store)
@@ -142,6 +169,7 @@ def _swept(
     ("which", "timeout"),
     [
         ("no-message", 30.0),
+        ("asks-again", 3.0),
         ("attempt-zero", None),
         ("attempt-zero", 30.0),
         ("attempt-zero-caught", None),
@@ -154,7 +182,7 @@ def test_the_sweep_stops_with_the_reason_and_keeps_what_had_finished(
     tmp_path: Path, which: str, timeout: float | None
 ) -> None:
     """A reply the fault cannot edit always stopped a sweep whose rollouts run in this process, so
-    that one is asked only under a timeout."""
+    that one is asked only under a timeout, and an agent that never stops asking has to be."""
     ended = isolated(_swept, str(tmp_path), which, timeout)
     assert ended["raised"] is not None and ROLLOUTS[which][1] in ended["raised"], ended
     assert "Traceback" not in ended["raised"], ended
@@ -163,16 +191,29 @@ def test_the_sweep_stops_with_the_reason_and_keeps_what_had_finished(
 
 
 @TIMEOUTS
-def test_the_same_with_capture_on_and_as_before_with_no_fault_asked_for(
-    tmp_path: Path, timeout: float | None
-) -> None:
+def test_the_sweep_stops_with_capture_on_too(tmp_path: Path, timeout: float | None) -> None:
     pytest.importorskip("opentelemetry.sdk", reason="capture lives behind the [agent] extra")
-    captured = isolated(_swept, str(tmp_path / "captured"), "attempt-zero", timeout, True, True)
-    assert captured["raised"] is not None and NOT_AN_ATTEMPT in captured["raised"], captured
-    assert captured["cells"] == ["a"] * EACH and captured["errors"] == [], captured
-    plain = isolated(_swept, str(tmp_path / "plain"), "attempt-zero", timeout, False)
-    assert plain["raised"] is None and plain["status"] == "complete", plain
-    assert len(plain["errors"]) == EACH and all(NOT_AN_ATTEMPT in error for error in plain["errors"]), plain
+    for which in ("attempt-zero", "raised-by-the-rollout"):
+        ended = isolated(_swept, str(tmp_path / which), which, timeout, FAULT, True)
+        assert ended["raised"] is not None and ROLLOUTS[which][1] in ended["raised"], ended
+        assert ended["cells"] == ["a"] * EACH and ended["errors"] == [], ended
+
+
+@TIMEOUTS
+@pytest.mark.parametrize("fault", [None, ChaosSpec(fault="none")], ids=["no-table", "control-arm"])
+def test_where_no_fault_was_asked_for_it_is_the_rollouts_own_error(
+    tmp_path: Path, fault: ChaosSpec | None, timeout: float | None
+) -> None:
+    ended = isolated(_swept, str(tmp_path), "attempt-zero", timeout, fault)
+    assert ended["raised"] is None and ended["status"] == "complete", ended
+    assert len(ended["errors"]) == EACH and all(NOT_AN_ATTEMPT in error for error in ended["errors"]), ended
+
+
+@TIMEOUTS
+def test_a_step_the_fault_is_not_for_does_not_end_the_sweep(tmp_path: Path, timeout: float | None) -> None:
+    ended = isolated(_swept, str(tmp_path), "another-step-caught", timeout)
+    assert ended["raised"] is None and ended["status"] == "complete", ended
+    assert ended["errors"] == [] and ended["calls"] == {"a": EACH, "b": EACH}, ended
 
 
 def _by_command(root: str, *more: str) -> tuple[int, str, str, list[dict[str, Any]], str]:
