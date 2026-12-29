@@ -15,10 +15,10 @@ Read these before you upgrade a gate in CI.
   1 at a step the fault is meant for, also when your agent catches the error. The conversations it
   was meant for were stored as errors, as timed out, or as good ones with no fault in them.
 - `poisson_prove.stats` and `poisson_prove.attribution` raise `ValueError` for a number that cannot
-  be, where they returned an answer: a p-value outside 0 to 1, a time that is not finite, a sample
-  of nobody, a level or a power outside its range. The range of a p-value is exact, so one that
-  rounding left just above 1 is refused too. A candidate in an attribution can also read `too small
-  to tell` where it read `no significant change`.
+  be, where they returned an answer: a p-value outside 0 to 1, a time that is not finite, a count
+  that is not a whole number, a sample of nobody, a level or a power outside its range. The range of
+  a p-value is exact, so one that rounding left just above 1 is refused too. A candidate in an
+  attribution can also read `too small to tell` where it read `no significant change`.
 - An agent that imports a helper only another folder has is refused when one process sweeps both
   folders, as it is when its folder is swept alone. It ran on the other folder's helper.
 - `--episode-timeout nan` and `inf`, and a value of the wrong type in `[modal.image]` or in
@@ -29,8 +29,9 @@ Read these before you upgrade a gate in CI.
   does not store it. It exited 0.
 - A script that reads the printed text, or a document's `sentence`, and not the keys of `--json`,
   meets other words: a count of one takes a singular (`in 1 condition`), `check` and `report` name
-  the method as `diff` does, `diff` prints its `intervals` line only with `--full`, a run's number
-  is quoted in a command (`inspect "#2"`), and a long axis value is printed whole.
+  the method as `diff` does, `diff` prints its `intervals` line only with `--full` and `check` does
+  not print one, a run's number is quoted in a command (`inspect "#2"`), and a long axis value is
+  printed whole.
 
 Each is given in full below.
 
@@ -61,7 +62,8 @@ Each is given in full below.
   leave a change for the worse, it also says how many would leave none.
 - `report` and `check` name the method under their counts as `diff` does, and no longer by the
   estimators' own names.
-- `diff` says how the intervals are computed only with `--full`, which prints them.
+- `diff` says how the intervals are computed only with `--full`, which prints them. `check`, which
+  prints none, no longer says it.
 - With no `--max-mde`, a plan and a refusal say that 0.200 is the most accepted by default, not that
   you accept it. `diff --full` says the same of `--max-group-mde`.
 - The conditions tables of the dashboard and of the terminal app, and a saved comparison's charts of
@@ -108,6 +110,9 @@ Each is given in full below.
   such a character is stored with it written out.
 - A `meta` that is plain JSON but cannot be sent between processes, such as a `defaultdict` made with
   a lambda, is stored under `--episode-timeout` and on a cloud account too.
+- So is an outcome of a text type of your agent's own, as the text it is. One of a class made inside
+  the rollout was stored as an error under `--episode-timeout`, and one of a class only the
+  container has could not be read on this machine.
 - `sweep --try` takes NumPy numbers and arrays in `meta`, as a sweep does. It refused them.
 - A script that points `sys.stdout` elsewhere while it sweeps with a timeout no longer prints its
   earlier output once more for each rollout.
@@ -117,8 +122,12 @@ Each is given in full below.
   refuse a time that is not finite, an infinite one included, and times and endings that are not
   flat arrays of one length: a run whose times were all NaN gave a p-value of 1.
   `mde_two_proportion` refuses an `alpha` or a `power` that is not between 0 and 1. `fisher_test`
-  refuses a sample of size 0. Every refusal can be caught as `ValueError`; some were errors of
-  private modules. No comparison is refused that was answered.
+  refuses a sample of size 0. A count that is not a whole number is refused by `wilson`,
+  `one_sided_p`, `mcnemar_test`, `fisher_test`, `mde_two_proportion`, `interval_rd` and
+  `interval_rd_paired`: `fisher_test` read 2.7 as 2, and `one_sided_p(2.5, 3)` gave `(1.0, 1.0)`. A
+  whole number held in a float, `2.0`, still answers, and `mcnemar_test` now takes one on every
+  supported SciPy: with 1.10 and 1.17 it ended in a `TypeError`. Every refusal can be caught as
+  `ValueError`; some were errors of private modules. No comparison is refused that was answered.
   ([#120](https://github.com/poisson-labs/prove/issues/120),
   [#121](https://github.com/poisson-labs/prove/issues/121),
   [#122](https://github.com/poisson-labs/prove/issues/122),
@@ -142,6 +151,12 @@ Each is given in full below.
   `0.3333333333333333`.
 - A condition goes by one name everywhere: `check`'s line printed `n 10000` beside the table's
   `n 10,000`, and the pages printed `yes` and `none` for `True` and `None`.
+- Where the output is not UTF-8, a name that holds a dash, an arrow or another character outside
+  ASCII is no longer printed as another name. A file `none–a.toml`, with an en dash, was printed as
+  `none-a.toml`, in the `next:` command too. It is printed as it is where the output can carry it,
+  and otherwise as `none\u2013a.toml`, or in a command in a form a shell reads back as the same name.
+- A name with a letter such as `ü`, printed to an ASCII stdout, no longer ends the command with an
+  unexpected failure and exit 3.
 - A count of one is followed by a singular: `in 1 condition`, `Sweep: 1 axis`.
 - `diff --full` and the report say that the paired test compares the matched pairs' shares. They
   said the rates.

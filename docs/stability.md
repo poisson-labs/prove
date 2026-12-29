@@ -770,10 +770,10 @@ A bare name is given by place, a name with `=` by keyword.
 
 | Call | Takes | Gives |
 |---|---|---|
-| `poisson_prove.stats.wilson(k, n, level=)` | whole numbers | a `WilsonInterval` with `lo`, `hi`, `level` and `method` |
-| `poisson_prove.stats.fisher_test(events_a, n_a, events_b, n_b)` | whole numbers, the two sizes above 0 | a pair whose second item is the two-sided p-value |
-| `poisson_prove.stats.interval_rd(events_a, n_a, events_b, n_b, alpha=)` | whole numbers | a pair `(lo, hi)` on the share of b minus the share of a |
-| `poisson_prove.stats.mde_two_proportion(p_a, n_a, n_b, alpha=, power=)` | a share, two sizes above 0, and an alpha and a power between 0 and 1 | a float: `NaN` at a share of 1; exactly `1.0 - p_a` when even the largest rise would not be caught |
+| `poisson_prove.stats.wilson(k, n, level=)` | whole numbers; `2.0` is one | a `WilsonInterval` with `lo`, `hi`, `level` and `method` |
+| `poisson_prove.stats.fisher_test(events_a, n_a, events_b, n_b)` | whole numbers, the two sizes above 0; `2.0` is one | a pair whose second item is the two-sided p-value |
+| `poisson_prove.stats.interval_rd(events_a, n_a, events_b, n_b, alpha=)` | whole numbers; `2.0` is one | a pair `(lo, hi)` on the share of b minus the share of a |
+| `poisson_prove.stats.mde_two_proportion(p_a, n_a, n_b, alpha=, power=)` | a share, two whole sizes above 0, and an alpha and a power between 0 and 1 | a float: `NaN` at a share of 1; exactly `1.0 - p_a` when even the largest rise would not be caught |
 | `poisson_prove.stats.holm(p, q)` | p-values from 0 to 1, a tuple of plain Python numbers among them | adjusted p-values, one per input, in the input's order |
 | `poisson_prove.stats.kaplan_meier(t, observed)` | finite times and whether each ended in the event, one ending for each time, tuples of plain Python numbers and bools among them | a `KMCurve` |
 | `poisson_prove.stats.KMCurve.at(t)` | one number | a float |
