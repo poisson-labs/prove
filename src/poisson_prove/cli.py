@@ -452,6 +452,9 @@ class _State:
     #: Whether the verb saved its comparison before it was interrupted (``serve``), so the
     #: stopped line does not say nothing was written.
     saved: bool = False
+    #: The sweep file ``init`` wrote before it asks where sweeps run: a Ctrl-C at that question
+    #: leaves it there, and the stopped line names it.
+    wrote: str | None = None
     #: ``sweep --dry-run``: under ``--json`` its every refusal prints a document.
     dry_run: bool = False
     #: The plan's keys of a sweep's document, once the sweep's plan is made: a sweep that then
@@ -1766,7 +1769,8 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
         io.flush()
         return 130
     except KeyboardInterrupt:
-        sentence = "interrupted" if state.saved else "interrupted; nothing was written"
+        kept = "nothing" if state.wrote is None else state.wrote
+        sentence = "interrupted" if state.saved else f"interrupted; {kept} was written"
         # A sweep says what stopped it, and which signal when one did; the other verbs print
         # the four keys they always have.
         payload = _signalled({"stopped_by": "interrupt"}) if state.verb == "sweep" else {}
@@ -2813,6 +2817,7 @@ def _cmd_init(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
         ns.out, example=ns.example, target=ns.target, force=ns.force, typed=state.argv
     )
     spec = Path(written.paths[0])
+    state.wrote = _look.one_line(str(spec))
     if ns.json:
         if ns.runs_on is None:
             _print_result(io, "init", written)
