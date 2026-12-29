@@ -64,9 +64,11 @@ task_id --y tool_fail_rate
   spec's folder, as it is on disk. When a module loaded from that folder has changed since the
   last sweep, or a module the folder has was loaded from another one (two folders that each hold
   an `agent.py`), every module from the folder is imported again, so what those modules held in
-  memory starts over. Otherwise they are kept as they are. A module the folder does not have, such
-  as a helper both agents import from a third place, keeps its state, and installed packages are
-  never imported again. A script that sweeps more than once in one process is under the same rules.
+  memory starts over. Otherwise they are kept as they are. A helper that only the folder of an
+  earlier sweep has is forgotten, so an agent that needs one it lacks is refused as it is when it
+  is swept alone. A module from anywhere else, such as a helper both agents import from a third
+  place, keeps its state, and installed packages are never imported again. A script that sweeps
+  more than once in one process is under the same rules.
 - **compare**: pick two runs, `space` for before then after, or `l` for previous and latest, and
   `enter` compares them; the comparison is saved, as `diff --save` saves it.
 - **comparison**: the verdict block `diff` prints, each run's note under that run, then each

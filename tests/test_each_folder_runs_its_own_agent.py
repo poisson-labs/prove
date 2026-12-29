@@ -361,6 +361,36 @@ def test_a_folder_swept_again_keeps_nothing_that_holds_its_replaced_module(make:
     assert (before, between, one.swept()) == (["ok"], ["bad"], ["edited"])
 
 
+def test_a_folder_on_the_import_path_keeps_nothing_that_holds_its_replaced_module(
+    make: Callable[..., Folder], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same, where the first folder's modules stay loaded through the second folder's sweep."""
+    one = make(
+        "one",
+        {
+            f"{MINE}one.py": SAYS.format(imports=f"import {MINE}holds", says=f"{MINE}holds.{WORDS}.WORD"),
+            f"{MINE}holds.py": f"import {WORDS}\n",
+            f"{WORDS}.py": 'WORD = "ok"\n',
+        },
+        f"{MINE}one:rollout",
+    )
+    two = make(
+        "two",
+        {
+            f"{MINE}two.py": SAYS.format(imports=f"import {WORDS}", says=f"{WORDS}.WORD"),
+            f"{WORDS}.py": 'WORD = "bad"\n',
+        },
+        f"{MINE}two:rollout",
+    )
+    monkeypatch.syspath_prepend(str(one.path))
+    before = one.swept()
+    holds = sys.modules[f"{MINE}holds"]
+    between = two.swept()
+    assert sys.modules[f"{MINE}holds"] is holds
+    one.write(f"{WORDS}.py", 'WORD = "edited"\n')
+    assert (before, between, one.swept()) == (["ok"], ["bad"], ["edited"])
+
+
 @pytest.mark.parametrize(
     ("helper", "name"),
     [(f"{WORDS}.py", WORDS), (f"{PACKAGE}/words.py", f"{PACKAGE}.words"), (f"{PACKAGE}/__init__.py", PACKAGE)],
@@ -479,6 +509,26 @@ def test_a_folder_of_data_named_like_a_shared_module_is_not_that_module(
     shared = sys.modules[SHARED]
     assert (first, two.swept()) == (["ok"], ["bad"])
     assert sys.modules[SHARED] is shared and len(shared.CALLS) == 4
+
+
+def test_a_helper_of_an_earlier_folder_that_python_still_finds_keeps_its_state(
+    make: Callable[..., Folder], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first folder is on the import path of the process, so its helper is there for both."""
+    one, two = (
+        make(
+            word,
+            {f"{MINE}{word}.py": SAYS.format(imports=f"import {WORDS}", says=f"{WORDS}.CALLS.append(seed) or {word!r}")},
+            f"{MINE}{word}:rollout",
+        )
+        for word in ("ok", "bad")
+    )
+    one.write(f"{WORDS}.py", "CALLS = []\n")
+    monkeypatch.syspath_prepend(str(one.path))
+    first = one.swept()
+    words = sys.modules[WORDS]
+    assert (first, two.swept()) == (["ok"], ["bad"])
+    assert sys.modules[WORDS] is words and len(words.CALLS) == 4
 
 
 # ---------- an edit in a folder with no __init__.py ----------

@@ -7,17 +7,21 @@ process (the terminal app, ``core.plan`` called twice, a script that sweeps two 
 the first sweep's modules whatever its own folder holds, and compare a change with the code it was
 meant to replace.
 
-So before a sweep imports its target, two things are looked for:
+So before a sweep imports its target, three things are looked for:
 
 - a module the spec's folder has itself, loaded from another place: two folders that each hold an
   ``agent.py``. It is forgotten, with everything inside it, and the import finds the folder's own;
+- a module loaded from the folder of an earlier sweep that Python would not find there now: a
+  helper only that folder has. It is forgotten, so an agent that lacks it is refused as it is when
+  its folder is swept alone;
 - a module loaded from the spec's folder whose file has changed since Prove last saw it.
 
-When either is found, every module loaded from that folder is forgotten too, and the import that
-follows reads them all again: all of them, because a module that did not change may hold names it
-took from one that did. When neither is, nothing is forgotten and the modules' state lives on
-between sweeps. A module the folder does not have itself is never forgotten: a helper that two
-folders' agents import from a third place keeps its state.
+When the first or the last is found, every module loaded from the spec's folder is forgotten too,
+and the import that follows reads them all again: all of them, because a module that did not
+change may hold names it took from one that did. Otherwise they are kept and their state lives on
+between sweeps. A module from any other place keeps its state: a helper that two folders' agents
+import from a third place, and one from an earlier sweep's folder that is on the import path
+still.
 
 A module counts as loaded from the spec's folder when its source file is under that folder and
 is not part of an installed environment (the running Python's own folders, ``site-packages`` or
@@ -48,7 +52,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-__all__ = ["forget_edited", "remember"]
+__all__ = ["forget_edited", "forget_others", "remember"]
 
 _OWN_PACKAGE = __name__.split(".", 1)[0]
 _INSTALLED_PARTS = frozenset({"site-packages", "dist-packages"})
@@ -56,7 +60,8 @@ _INSTALLED_PARTS = frozenset({"site-packages", "dist-packages"})
 _lock = threading.Lock()
 #: Each module Prove has seen, by name: its source file and the digest of that file's bytes.
 _seen: dict[str, tuple[str, str]] = {}
-#: When the modules of each folder were last looked at, in nanoseconds since the epoch.
+#: When the modules of each folder were last looked at, in nanoseconds since the epoch: one entry
+#: for each folder a sweep in this process imported its target from.
 _looked: dict[str, int] = {}
 
 
@@ -188,6 +193,47 @@ def _from_elsewhere(root: Path) -> set[str]:
     return found
 
 
+def _found_now(name: str, path: Sequence[str] | None) -> importlib.machinery.ModuleSpec | None:
+    """What an import of ``name`` would find now, were it not imported already. Every finder is
+    asked, as an import does: one that an editable install adds knows modules the path does not."""
+    for finder in list(sys.meta_path):
+        find = getattr(finder, "find_spec", None)
+        try:
+            spec = None if find is None else find(name, path)
+        except Exception:  # noqa: BLE001 - a finder that fails here fails the import that follows
+            continue
+        if isinstance(spec, importlib.machinery.ModuleSpec):
+            return spec
+    return None
+
+
+def _left_behind(root: Path) -> set[str]:
+    """The modules loaded from the folder of an earlier sweep, not ``root``, that Python would not
+    find where they were loaded from now that ``root`` is first on the import path."""
+    left: set[str] = set()
+    for folder in _looked:
+        if folder == str(root):
+            continue
+        theirs = set(_modules_of(Path(folder)))
+        for name, module in list(sys.modules.items()):
+            # A package with no __init__.py has no file of its own.
+            places, are_folders = _places(getattr(module, "__spec__", None))
+            if are_folders and places and all(_is_inside(place, folder) for place in places):
+                if not any(_is_installed(place) for place in places):
+                    theirs.add(name)
+        # A package comes before what is inside it, which is found through it.
+        for name in sorted(theirs - left):
+            package = name.rpartition(".")[0]
+            if package in left:
+                left.add(name)
+                continue
+            path = getattr(sys.modules.get(package), "__path__", None) if package else None
+            now = None if package and path is None else _found_now(name, path)
+            if _places(now) != _places(getattr(sys.modules.get(name), "__spec__", None)):
+                left.add(name)
+    return left
+
+
 def _forget(names: set[str]) -> None:
     """Take the modules out of ``sys.modules``, and off a package that stays and holds one."""
     modules = {name: sys.modules.pop(name, None) for name in names}
@@ -220,25 +266,36 @@ def _edited(name: str, path: Path, looked: int | None) -> bool:
         return True
 
 
-def forget_edited(folder: str | os.PathLike[str]) -> tuple[str, ...]:
-    """Forget what a sweep of ``folder``, first on the import path, must import again; the names
-    forgotten. Those are each module the folder has itself that was loaded from another place, and
-    every module loaded from the folder when there is one such or when one of the folder's own has
-    changed on disk since Prove last saw it."""
+def forget_others(folder: str | os.PathLike[str]) -> tuple[str, ...]:
+    """Forget what the sweeps of other folders imported that a sweep of ``folder``, first on the
+    import path, must not find; the names forgotten. Those are each module the folder has itself
+    that was loaded from another place, with every module loaded from the folder when there is one
+    such, and each module of an earlier sweep's folder that Python would not find there now."""
     root = Path(folder).resolve()
     with _lock:
         importlib.invalidate_caches()
         elsewhere = _from_elsewhere(root)
+        gone = elsewhere | _left_behind(root)
+        inside = tuple(f"{name}." for name in gone)
+        gone.update(name for name in list(sys.modules) if name.startswith(inside))
+        if elsewhere:
+            gone.update(_modules_of(root))
+        if gone:
+            _forget(gone)
+        return tuple(sorted(gone))
+
+
+def forget_edited(folder: str | os.PathLike[str]) -> tuple[str, ...]:
+    """Forget every module loaded from ``folder`` when one of them has changed on disk since Prove
+    last saw it; the names forgotten."""
+    root = Path(folder).resolve()
+    with _lock:
         modules = _modules_of(root)
         looked = _looked.get(str(root))
-        if not elsewhere and not any(_edited(name, path, looked) for name, path in modules.items()):
+        if not any(_edited(name, path, looked) for name, path in modules.items()):
             return ()
-        inside = tuple(f"{name}." for name in elsewhere)
-        gone = elsewhere.union(
-            modules, (name for name in list(sys.modules) if name.startswith(inside))
-        )
-        _forget(gone)
-        return tuple(sorted(gone))
+        _forget(set(modules))
+        return tuple(sorted(modules))
 
 
 def remember(folder: str | os.PathLike[str]) -> None:

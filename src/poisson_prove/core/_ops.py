@@ -2709,8 +2709,10 @@ def _resolve_target(
         params, origin = _checked_import(target, module_name, attr, folder, typed)
         _fits_the_call(params)
         return None, params, origin
-    # A process that has swept before holds the modules that sweep imported: the ones loaded
-    # from the spec's folder are imported again when one of them has changed on disk.
+    # A process that has swept before holds the modules that sweep imported: another folder's are
+    # forgotten, and the ones loaded from the spec's folder are imported again when one of them
+    # has changed on disk.
+    _fresh.forget_others(folder)
     _fresh.forget_edited(folder)
     try:
         importlib.import_module(module_name)
