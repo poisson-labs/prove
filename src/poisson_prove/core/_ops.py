@@ -3342,7 +3342,7 @@ def _planned(
         if resume_ref == LATEST_PARTIAL:
             partial = idx.partial
             if not partial:
-                anew = [word for word in typed if word != "--resume"]
+                anew = drop_flags(typed, "--resume")
                 raise refusal(
                     f"no partial run to resume in {store.shown}",
                     [join([COMMAND, *anew]) if anew else _first_sweep(store.root)],

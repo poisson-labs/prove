@@ -2545,13 +2545,12 @@ def _named_case(ns: argparse.Namespace) -> dict[str, Any]:
 
 def _plain_trial(ns: argparse.Namespace, state: _State) -> str:
     """The trial as typed, without the options ``--try`` does not take."""
-    from poisson_prove.core._ops import drop_option
+    from poisson_prove.core._ops import drop_flags, drop_option
 
     words = drop_option(state.argv, "--pair-with")
     if ns.resume not in (None, _LATEST_PARTIAL):
         words = drop_option(words, "--resume")
-    refused = ("--dry-run", "--ladder", "--resume")
-    return _look.command(_COMMAND, *(w for w in words if w not in refused))
+    return _look.command(_COMMAND, *drop_flags(words, "--dry-run", "--ladder", "--resume"))
 
 
 def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
