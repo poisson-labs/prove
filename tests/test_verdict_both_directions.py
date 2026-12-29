@@ -388,29 +388,41 @@ def test_a_comparison_saved_before_0_7_0_shows_its_two_sided_value(tmp_path: Pat
 
 
 def test_the_terminal_app_shows_the_two_sided_value_of_a_comparison_saved_before_0_7_0(tmp_path: Path) -> None:
+    """Three condition screens, each beside that condition's own cells: after ``Holm's p`` each event
+    shows its own ``q_holm``. One of the three has 0.109375, and no event but ``timeout`` has 1."""
     from test_pf6_app import BIG, reach
 
     folder = tmp_path / "w"
     shutil.copytree(SAVED_BEFORE, folder / "prove-runs", symlinks=True)
     saved = json.loads((folder / "prove-runs" / ".poisson" / "artifacts" / "comparison" / SAVED_BEFORE_ID / "comparison.json").read_text(encoding="utf-8"))
-    values = sorted({c["q_holm"] for e in saved["events"] for c in saved["by_event"][e]["cells"]})
+    own: dict[tuple[str, ...], dict[str, float]] = {}
+    for event in saved["events"]:
+        for cell in saved["by_event"][event]["cells"]:
+            own.setdefault(tuple(sorted(map(str, cell["config"].values()))), {})[event] = cell["q_holm"]
 
-    async def scenario(s: Session) -> list[str]:
+    async def scenario(s: Session) -> dict[str, str]:
         await reach(s, "conditions", saved=True)
-        seen = []
+        seen: dict[str, str] = {}
         for i in range(3):
             await s.press("home", *(["down"] * i), "enter")
-            await s.wait_title("condition")
-            seen.append(await s.read_through())
+            g = await s.wait_title("condition")
+            seen[" ".join(g.header.split())] = await s.read_through()
             await s.press("escape")
             await s.wait_title("conditions")
         return seen
 
     _, seen = drive(scenario, cwd=folder, size=BIG)
-    shown = [value for text in seen for value in _after_holms_p(text)]
-    assert len(shown) >= 3, seen[0][:600]
-    for value in shown:
-        assert value != "none" and any(screen_shows(value, v) for v in values), (value, values)
+    visited = []
+    for header, text in seen.items():
+        (condition_,) = [values for values in own if set(values) <= set(header.split())]
+        visited.append(own[condition_])
+        # each event's own line, up to its value: never over the start of another event's
+        shown = re.findall(r"had (\S+) only after(?:(?! only after).)*?Holm's p\s+([^\s,;]+)", " ".join(text.split()))
+        assert {event for event, _ in shown} == set(own[condition_]), (header, shown)
+        for event, value in shown:
+            assert screen_shows(value, own[condition_][event]), (header, event, value, own[condition_][event])
+    assert len(visited) == 3 and 0.109375 in [cells["violated"] for cells in visited], visited
+    assert all(cells["violated"] < 1.0 == cells["timeout"] for cells in visited), visited
 
 
 # ---------- the pages that describe it ----------

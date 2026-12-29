@@ -3,7 +3,7 @@
 A test copies this file into a folder of its own on ``PATH`` as ``aws`` (with a shebang naming the
 test's interpreter), beside ``aws-state.json``:
 
-    {"account": "603052864933", "signed_in": true | false | "expired",
+    {"account": "123456789012", "signed_in": true | false | "expired",
      "quota": 40 | "denied" | null, "hangs": ["sts"] | ["service-quotas"] | ["ec2"],
      "answers_after": 2.0, "ec2": {"state": "<the fake's state folder>", "fixtures": "<bu_fixtures>"},
      "ec2_denied": ["describe-instances", "terminate-instances"]}
@@ -50,7 +50,7 @@ def main():
         while True:
             time.sleep(0.5)
     time.sleep(float(state.get("answers_after", 0) or 0))
-    account = state.get("account", "603052864933")
+    account = state.get("account", "123456789012")
     if args[:2] == ["sts", "get-caller-identity"]:
         signed_in = state.get("signed_in", True)
         if signed_in is True:
@@ -105,7 +105,7 @@ def _ec2(args, state):
             "Name=tag:burla-cluster-node,Values=true"]:
         print("fake aws: describe-instances without the burla-cluster-node filter", file=sys.stderr)
         return 252
-    account = state.get("account", "603052864933")
+    account = state.get("account", "123456789012")
     if verb in state.get("ec2_denied", []):
         operation = "DescribeInstances" if verb == "describe-instances" else "TerminateInstances"
         print(f"\nAn error occurred (UnauthorizedOperation) when calling the {operation} operation: "

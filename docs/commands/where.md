@@ -151,7 +151,7 @@ one:
 ```console
 $ poisson-prove where cloud --region us-east-2 --nodes 4 --yes
 …
-  signed in  AWS 6030…4933
+  signed in  AWS 1234…9012
   wrote  [cloud] into prove.toml
   next: poisson-prove sweep --dry-run
 ```
@@ -180,7 +180,7 @@ Bare `where` then gives the answer and whether it is ready, and `next:` is the s
 ```console
 $ poisson-prove where
 where  your AWS account, us-east-2, 4 × m7i.2xlarge; signed in, ready
-  signed in  AWS 6030…4933
+  signed in  AWS 1234…9012
   next: poisson-prove sweep
 ```
 
@@ -271,7 +271,7 @@ the one command moves it:
 ```console
 $ poisson-prove where cloud --cloud aws --region us-east-2 --yes
 …
-  signed in  AWS 6030…4933
+  signed in  AWS 1234…9012
   wrote  [cloud] into prove.toml
   next: poisson-prove sweep --dry-run
 ```

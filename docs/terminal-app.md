@@ -116,7 +116,7 @@ says `checking this machine` for a moment before they return. On a spec set to y
 poisson-prove · where  prove.toml                                     prove-runs
 ────────────────────────────────────────────────────────────────────────────────
   where  your AWS account, us-east-2, 4 × m7i.2xlarge; signed in, ready
-  signed in  AWS 6030…4933
+  signed in  AWS 1234…9012
   next       poisson-prove sweep --dry-run
 
 ────────────────────────────────────────────────────────────────────────────────

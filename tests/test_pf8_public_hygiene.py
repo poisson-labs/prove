@@ -45,7 +45,8 @@ names) masked, at word boundaries, before it is read.
   (``PROSE_ONLY_TERMS``) only in docstrings and comments (a test's own data may say them); ids
   stay in test names. This file spells the patterns between two markers, and only those lines are
   left out. A hit is fixed in a docstring or comment, never in an assertion; the digests over test
-  files are over their code (``conftest.code_of``), so such a fix moves none of them.
+  files are over their code (``conftest.code_of``), so such a fix moves none of them. A Parquet file
+  is read by its words, here and in every other part: its names, its metadata and its strings.
 - **r6** The old name may appear in the wheel only in the package's compatibility module, in the
   CHANGELOG on one line, and in the output of a command given a store the private builds wrote.
 - **r7** The terminal app's screens are read from its home screen, opened on a pseudo-terminal
@@ -85,14 +86,15 @@ hold), PF4.11 (paths in output), PF0's accept-list (the old name read back).
 | PF8.3 LICENSE is MIT with the copyright line | ``test_pf8_3_license_is_mit_with_the_copyright_line`` (tree, sdist, wheel) |
 | PF8.3 NOTICE lists every third-party item that ships, with its URL | ``test_pf8_3_notice_names_every_third_party_item_that_ships`` (tree, sdist, wheel) |
 | PF8.4 the pattern list catches every family, passes ordinary words, and each exception allows its case and no more | ``test_pf8_4_each_family_catches_its_terms_and_passes_ordinary_words`` (one case per family) |
+| PF8.4 a Parquet file is read by its words | ``test_pf8_4_a_parquet_file_is_read_by_its_words`` |
 | PF8.4 the plain-words test passes over its whole corpus | ``test_pf8_4_the_plain_words_test_passes_over_its_whole_corpus`` (one case per part) |
 | PF8.5 no skip caused by data outside the repo | ``test_pf8_5_no_test_names_a_place_outside_the_repository``; ``test_pf8_5_with_home_empty_no_skip_names_a_place`` (slow, one case per part of the suite) |
 | PF8.6 the CHANGELOG has the form of r9 | ``test_pf8_6_the_changelog_has_the_keep_a_changelog_form`` |
 | PF8.7 ``docs/repo-hygiene.md`` equals the canonical copy | ``test_pf8_7_repo_hygiene_md_equals_the_canonical_copy`` (tree, sdist) |
 
-PF8.4 has two tests because the pattern list is the instrument the second one reads with: each
-family needs a case, and a pattern or an exception that also caught plain English, or let a code
-through, would make the corpus test meaningless. PF8.5 has two because the rule as stated costs a
+PF8.4 has three tests because the pattern list and the Parquet reader are the instruments the last
+one reads with: each family needs a case, and a pattern or an exception that also caught plain
+English, or let a code through, would make the corpus test meaningless. PF8.5 has two because the rule as stated costs a
 whole suite run (r10).
 """
 
@@ -520,8 +522,39 @@ def dist_info(archive: Archive, name: str) -> str:
     return path
 
 
+def strings_in(value: object) -> Iterable[str]:
+    """Every string a value read from a Parquet file holds, at any depth; bytes as the text they are."""
+    if isinstance(value, bytes):
+        yield value.decode("utf-8", "replace")
+    elif isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for pair in value.items():
+            yield from strings_in(pair)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from strings_in(item)
+
+
+def parquet_text(data: bytes) -> str:
+    """The words of a Parquet file, one after another on lines of their own: its columns' names and
+    types, its own metadata and theirs, and each different string its columns hold, once."""
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(io.BytesIO(data))
+    words = [f"{field.name}: {field.type}" for field in table.schema]
+    for metadata in (table.schema.metadata, *(field.metadata for field in table.schema)):
+        words += strings_in(metadata or {})
+    for column in table.columns:
+        words += dict.fromkeys(word for value in column.to_pylist() for word in strings_in(value))
+    return "\n".join(words)
+
+
 def text_of(data: bytes) -> str | None:
-    """The bytes as UTF-8 text, or ``None`` for a file that is not text."""
+    """The bytes as UTF-8 text, the words of a Parquet file, or ``None`` for any other file that is
+    not text."""
+    if data[:4] == data[-4:] == b"PAR1":
+        return parquet_text(data)
     if b"\0" in data:
         return None
     try:
@@ -956,6 +989,35 @@ def test_pf8_4_each_family_catches_its_terms_and_passes_ordinary_words(family: F
         terms = [label for label in a.terms]
         assert scan(part, place, line, terms) and not failures(scan(part, place, line, terms)), (a.reason, "allows", line)
         assert failures(scan(r_part, r_place, r_line, terms)), (a.reason, "refuses", r_line)
+
+
+def test_pf8_4_a_parquet_file_is_read_by_its_words() -> None:
+    """A Parquet file is not text, and its words are read all the same: a string of a column, one
+    deep inside a value, a name and the metadata, compressed or not."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    term = "a scratch folder"
+    word = TERMS[term].catches[0]
+
+    def words(columns: dict[str, list[object]], metadata: dict[str, str] | None = None, compression: str = "snappy") -> str:
+        out = io.BytesIO()
+        pq.write_table(pa.table(columns).replace_schema_metadata(metadata), out, compression=compression)
+        text = text_of(out.getvalue())
+        assert text is not None
+        return text
+
+    ordinary = {"outcome": ["ok", None], "steps": [[{"tool": "search"}], None], "n": [1, 2]}
+    assert "search" in words(ordinary) and not scan("case", "ordinary", words(ordinary))
+    held = [
+        words({**ordinary, "error": [f"raised in\n  {word}", None]}),
+        words({**ordinary, "error": [word, word]}, compression="none"),
+        words({**ordinary, "steps": [[{"tool": "search"}, {"tool": word}], None]}),
+        words({**ordinary, "body": [word.encode(), None]}),
+        words({**ordinary, word: [1, 2]}),
+        words(ordinary, {"written by": word}),
+    ]
+    assert [[hit.term for hit in scan("case", "held", text)] for text in held] == [[term]] * len(held)
 
 
 @pytest.mark.parametrize("part", PARTS)
