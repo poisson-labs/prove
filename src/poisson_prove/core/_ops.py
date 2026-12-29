@@ -4742,6 +4742,8 @@ def start(
     if before is not None:
         _record_resume(st, p, before)
     result = _sweep_result(plan, store, st, p, summary)
+    if result.verdict == "done":
+        _notes.extend(_unanswered(st, p.run_id))
     if cluster:
         result = _with_cluster(result, cluster)
     for note in _notes:
@@ -4946,6 +4948,16 @@ def _local_run(
     )
 
 
+def _unanswered(st: Store, run_id: str) -> list[str]:
+    """The note of a sweep that ended with a condition in which no episode was an answer: what
+    ``check`` would fail on, said before a second run is swept to compare with it."""
+    try:
+        rows = _answers.without(st.read(run_id, meta=False), st.manifest(run_id))
+    except StoreError:
+        return []
+    return [_answers.clause(rows)] if rows else []
+
+
 def _sweep_result(
     plan: Plan, store: OpenedStore, st: Store, p: Any, summary: RunSummary
 ) -> RunResult:
@@ -5028,6 +5040,15 @@ def _sweep_result(
             f'{_look.counted(kept, "rollout")} in run "{name}" ({status}) in '
             f"{_look.fmt_duration(summary.wall_time)}{paired_clause}{unrecorded}"
         )
+    # How the kept conversations ended, and, for a complete run that qualifies, the figure, as
+    # ``runs --json --baseline`` gives them for this run.
+    try:
+        facts = _run_facts(st, st.manifest(run_id), baseline=True)
+    except StoreError:
+        facts = {}
+    if verdict == "done" and "outcomes" in facts:
+        ended = facts["outcomes"]["by_name"]
+        details.append(("outcomes", " · ".join(f"{name} {n(k)}" for name, k in ended.items())))
     details += [
         ("episodes with an outcome", n(with_outcome)),
         ("episodes with no outcome", n(no_outcome)),
@@ -5049,12 +5070,6 @@ def _sweep_result(
         "wall_time_s": summary.wall_time,
         "stopped_by": summary.stopped_by,
     }
-    # How the kept conversations ended, and, for a complete run that qualifies, the figure, as
-    # ``runs --json --baseline`` gives them for this run.
-    try:
-        facts = _run_facts(st, st.manifest(run_id), baseline=True)
-    except StoreError:
-        facts = {}
     payload.update({key: facts[key] for key in ("outcomes", "baseline") if key in facts})
     return RunResult(
         verdict=verdict,
