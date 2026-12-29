@@ -60,7 +60,8 @@ open):
   ``n_discordant >= 6``.
 - *The outcome.* With ``floor`` declared: ``"A"`` when ``lo == 0 and hi < floor``, ``"B"`` when
   ``lo > 0``, ``"C"`` when ``lo == 0 and hi >= floor``, decided from the pooled ``flip_rate``
-  interval; ``None`` without a floor. ``hi == floor`` exactly is not pinned.
+  interval; ``None`` without a floor. ``hi`` is compared as the exact value of its double, so an
+  upper bound that is the floor itself is ``"C"``.
 - *The two artifacts.* ``contingency_json()`` and ``intervals_json()`` each return one JSON object
   with exactly the top-level keys ``declaration_digest`` and ``cuts``; ``cuts`` is keyed by cut
   name in declaration order. A contingency cut block carries ``threshold`` (the literal text),
@@ -95,10 +96,9 @@ time and a failure does not depend on a seed.
 
 **Named gaps, not pinned.** Which function raises ``NoEligiblePairs`` and what an empty cut does
 (no test here empties a cut; every declaration lists exactly the cuts its rows carry); a row whose
-``cut`` names no declared cut; ``m_bar`` on unbalanced clusters and ``icc`` at ``m_bar = 1``;
-``hi == floor`` exactly; a per-sweep interval on the net swing; pooled arm rates (if emitted they
-carry no ``lo``/``hi``, which PR27's scan enforces); the order of observations within one cluster
-(the mean does not see it).
+``cut`` names no declared cut; ``m_bar`` on unbalanced clusters and ``icc`` at ``m_bar = 1``; a
+per-sweep interval on the net swing; pooled arm rates (if emitted they carry no ``lo``/``hi``, which
+PR27's scan enforces); the order of observations within one cluster (the mean does not see it).
 """
 
 from __future__ import annotations
@@ -1266,6 +1266,20 @@ def test_pr38_outcome_c_under_the_fallback_when_the_upper_bound_reaches_the_floo
     assert c.outcome == "C"
     a = cut_of(analyse(assertion(rows, floor="0.20", b=50)))
     assert a.pooled["flip_rate"]["hi"] < 0.20 and a.outcome == "A"
+
+
+@pytest.mark.math
+@pytest.mark.parametrize(("items", "flips"), [(40, 2), (300, 0)])
+def test_pr38_an_upper_bound_at_the_floor_itself_is_outcome_c(items: int, flips: int) -> None:
+    """The floor declared as the exact value of the upper bound, digit for digit: flips at the floor
+    are not ruled out, so the reading is C. Under a floor one float higher the same rows read A."""
+    rows = grid(items, ["S1"], lambda i, s: (1, 0) if i < flips else (1, 1))
+    hi = cut_of(analyse(assertion(rows, b=50))).pooled["flip_rate"]["hi"]
+    at = cut_of(analyse(assertion(rows, floor=str(Decimal(hi)), b=50)))
+    assert (at.pooled["flip_rate"]["lo"], at.pooled["flip_rate"]["hi"]) == (0.0, hi)
+    assert at.outcome == "C"
+    above = cut_of(analyse(assertion(rows, floor=str(Decimal(math.nextafter(hi, 1.0))), b=50)))
+    assert above.pooled["flip_rate"]["hi"] == hi and above.outcome == "A"
 
 
 @pytest.mark.math
