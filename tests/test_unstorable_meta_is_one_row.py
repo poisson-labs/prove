@@ -8,7 +8,7 @@ stored, and the sweep goes on: on this machine, in a process of its own under
 
 What decides is what the store itself takes, so a NumPy number or array, which it stores as plain
 JSON, is as good as before, and so is a value it stores that cannot be sent from one process to
-another. ``sweep --try`` decides by the same. The trace in ``meta["trace"]`` is judged with it where the run keeps it,
+another. An outcome of a text type of the agent's own is stored, and sent, as the text it is. ``sweep --try`` decides by the same. The trace in ``meta["trace"]`` is judged with it where the run keeps it,
 and not where ``retain_traces_for`` leaves it out.
 
 Nothing here reaches Modal, a cloud or a model: a container is the function Prove ships, handed
@@ -163,6 +163,32 @@ def test_a_trace_that_cannot_be_pickled_is_stored(tmp_path: Path, timeout: float
     ]
 
 
+# ---------- an outcome of the agent's own text type ----------
+
+
+def labelled(cfg: Mapping[str, Any], seed: int) -> Episode:
+    """An outcome of a class made inside the rollout, which no other process can read. It prints
+    itself in words of its own, and those are not what is stored."""
+
+    class Label(str):
+        def __str__(self) -> str:
+            return f"Label.{super().__str__()}"
+
+    return Episode(outcome=Label("solved"), t=1, horizon=10, meta={"case": cfg["case"]})
+
+
+@pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork")
+@pytest.mark.parametrize("timeout", [None, 30.0], ids=["in-process", "episode-timeout"])
+def test_an_outcome_of_a_text_type_of_the_agents_own_is_stored_as_the_text_it_is(
+    tmp_path: Path, timeout: float | None
+) -> None:
+    store = Store(tmp_path / "store")
+    p = plan(spec_of("nothing"), store)
+    summary = run_local(p, labelled, store, episode_timeout=timeout)
+    assert (summary.n_ok, summary.n_errored) == (CASES, 0), store.read(p.run_id)["error"][0]
+    assert rows_of(store, p.run_id) == {case: ("solved", None, {"case": case}) for case in range(CASES)}
+
+
 OWN_WORDS = """
 import enum
 
@@ -174,12 +200,13 @@ class Kind(str, enum.Enum):
 
 
 def rollout(cfg, seed):
-    return Episode(outcome="solved", t=1, horizon=10, meta={"case": cfg["case"], "kind": Kind.GOOD})
+    return Episode(outcome=Kind.GOOD, t=1, horizon=10, meta={"case": cfg["case"], "kind": Kind.GOOD})
 """
 
 
 def test_a_word_of_the_agents_own_class_comes_back_from_a_container_as_the_text_it_is(tmp_path: Path) -> None:
-    """This machine has no such module to read the class from; the container does."""
+    """In the outcome and in ``meta``. This machine has no such module to read the class from; the
+    container does."""
     name = f"unstorable_meta_words_{next(_N)}"
     package = tmp_path / "pkgs" / name
     package.mkdir(parents=True)
@@ -190,7 +217,7 @@ def test_a_word_of_the_agents_own_class_comes_back_from_a_container_as_the_text_
     options = em.ModalOptions(batch_size=CASES, infra_retries=0)
     summary = em.run_with_mapper(p, em._ModalMapper(remote, target, None), store, options=options)
     assert (summary.n_ok, summary.n_errored) == (CASES, 0), store.read(p.run_id)["error"][0]
-    assert all(row[2]["kind"] == "good" for row in rows_of(store, p.run_id).values())
+    assert all((row[0], row[2]["kind"]) == ("good", "good") for row in rows_of(store, p.run_id).values())
 
 
 # ---------- a trace that holds one ----------
@@ -219,6 +246,36 @@ def test_a_trace_that_cannot_be_stored_costs_its_own_row_too(
     kind = UNSTORABLE[holds][1].rpartition(" ")[2]
     assert rows[BAD][:2] == (None, f"{SAID}unserializable value at meta.trace.spans[0].output: {kind}")
     assert all(row[0] == "solved" and row[2]["trace"]["spans"] for case, row in rows.items() if case != BAD)
+
+
+def bad_twice(cfg: Mapping[str, Any], seed: int) -> Episode:
+    """In one case neither ``meta`` nor the trace beside it can be stored, or the trace can and cannot
+    be sent from one process to another."""
+    if cfg["case"] != BAD:
+        return rollout(cfg, seed)
+    held = {"function": lambda: None, "nothing": collections.defaultdict(lambda: 0, {"seen": BAD})}
+    with trace.collect() as collected:
+        with trace.record("tool", "look_up") as step:
+            step.output = held[cfg["holds"]]
+    at = UNSTORABLE["datetime"][0]
+    return Episode(outcome="solved", t=1, horizon=10, meta={"at": at, "trace": collected.trace.to_dict()})
+
+
+@pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork")
+@pytest.mark.parametrize("timeout", [None, 30.0], ids=["in-process", "episode-timeout"])
+@pytest.mark.parametrize("holds", ["function", "nothing"], ids=["trace-not-storable", "trace-storable"])
+def test_a_meta_that_cannot_be_stored_gives_its_reason_beside_a_trace_that_cannot_be_sent(
+    tmp_path: Path, holds: str, timeout: float | None
+) -> None:
+    """The row says the same with a timeout as without one, and keeps the trace where it can be stored."""
+    store = Store(tmp_path / "store")
+    p = plan(spec_of(holds), store)
+    summary = run_local(p, bad_twice, store, episode_timeout=timeout)
+    assert summary.complete and (summary.n_ok, summary.n_errored) == (CASES - 1, 1)
+    rows = rows_of(store, p.run_id)
+    one_errored_row(rows, UNSTORABLE["datetime"][1])
+    kept = [span["output"] for span in rows[BAD][2].get("trace", {}).get("spans", [])]
+    assert kept == ([] if holds == "function" else [{"seen": BAD}]), rows[BAD]
 
 
 @pytest.mark.parametrize(("kept", "errored"), [(("solved",), 1), (("lost",), 0)], ids=["kept", "left-out"])

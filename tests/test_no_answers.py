@@ -15,6 +15,8 @@ outcome of the provider's, ``api_error`` say, which is declared neither. Both ru
 - The comparison's word, its shares and its tests are what they were.
 - The words are written once: ``diff``, ``report``, ``serve``, the dashboard, the terminal app and the
   end of a sweep all print the sentence ``check`` fails with.
+- A sweep that ends with such a condition says how to look at it, before it says to sweep again:
+  ``inspect``, of the outcome or the error most of those conditions' episodes ended in, once.
 """
 
 from __future__ import annotations
@@ -276,10 +278,24 @@ def test_the_dashboard_says_it_on_the_comparison_the_run_and_the_list(dead_store
     ui = dead_store / ".poisson" / "ui"
     assert OF_TWO in plain((ui / "comparisons" / f"{saved.id}.html").read_text(encoding="utf-8"))
     assert OF_ONE in plain((ui / "runs" / f"{B}.html").read_text(encoding="utf-8"))
-    listed = plain((ui / "index.html").read_text(encoding="utf-8"))
-    assert "2 conditions with no answers" in listed, listed[-600:]
+    # The row itself: a fact that no part of a page shows is printed at the page's foot all the same.
+    (table,) = re.findall(r'<table id="comparisons".*?</table>', (ui / "index.html").read_text(encoding="utf-8"), re.S)
+    (listed,) = [plain(line) for line in re.findall(r"<tr.*?</tr>", table, re.S) if "<td" in line]
+    assert "2 conditions with no answers" in listed, listed
     (row,) = core.view(opened, "index.html").document["comparisons"]
     assert row["no_answers"] == "2 conditions with no answers"
+
+
+def test_a_runs_page_says_it_beside_the_comparison_the_run_is_in(dead_store: Path) -> None:
+    """Each run of the pair, the answered one too, says it of the comparison in its line of comparisons."""
+    opened = core.open_store(str(dead_store))
+    core.save(opened, core.compare(opened, A, B))
+    built = prove(dead_store, "ui")
+    assert built.code == 0, built.err
+    for run in (A, B):
+        page = (dead_store / ".poisson" / "ui" / "runs" / f"{run}.html").read_text(encoding="utf-8")
+        (line,) = [plain(found) for found in re.findall(r"<dt>compared in</dt><dd>(.*?)</dd>", page, re.S)]
+        assert ", 2 conditions with no answers, " in line, (run, line)
 
 
 def test_the_terminal_app_says_it_on_the_comparison_and_on_its_home(dead_store: Path, tmp_path: Path) -> None:
@@ -304,7 +320,50 @@ def test_the_terminal_app_says_it_on_the_comparison_and_on_its_home(dead_store: 
 # ---------- the end of a sweep ----------
 
 TARGETS = """\
+from collections import Counter
+
 from poisson_prove import Episode
+
+CALLS = Counter()
+
+
+def _nth(cfg):
+    CALLS[cfg["case"]] += 1
+    return CALLS[cfg["case"]]
+
+
+def _ended(how):
+    return Episode(outcome=how, t=1, horizon=1)
+
+
+def mostly_blocked(cfg, seed):
+    # Of the run's 40 episodes 27 end in api_error; of case b's 20, which has no answers, 12 are blocked.
+    n = _nth(cfg)
+    if cfg["case"] == "a":
+        return _ended("ok" if n == 1 else "api_error")
+    return _ended("blocked" if n <= 12 else "api_error")
+
+
+def as_often(cfg, seed):
+    return _ended("ok" if cfg["case"] == "a" else "blocked" if _nth(cfg) <= 10 else "api_error")
+
+
+def raised_in_one(cfg, seed):
+    if cfg["case"] == "a":
+        return _ended("ok")
+    raise PermissionError("the key was refused")
+
+
+def two_errors(cfg, seed):
+    # The run's commonest error is case a's, which has answers; case b's is another.
+    n = _nth(cfg)
+    if cfg["case"] == "a":
+        if n <= 14:
+            raise TimeoutError("slow")
+        return _ended("ok")
+    if n <= 12:
+        raise PermissionError("the key was refused")
+    return _ended("api_error")
 
 
 def refused(cfg, seed):
@@ -335,13 +394,13 @@ failures = ["fail"]
 """
 
 
-def _sweep(folder: Path, monkeypatch: pytest.MonkeyPatch, target: str, successes: bool = True) -> Any:
+def _sweep(folder: Path, monkeypatch: pytest.MonkeyPatch, target: str, successes: bool = True, more: tuple[str, ...] = ()) -> Any:
     name = "no_answers_" + re.sub(r"\W", "_", folder.name)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.py").write_text(TARGETS, encoding="utf-8")
     (folder / "prove.toml").write_text(SPEC + ('successes = ["ok"]\n' if successes else ""), encoding="utf-8")
     monkeypatch.chdir(folder)
-    ran = prove("prove-runs", "sweep", "--yes", "--max-mde", "1", "--target", f"{name}:{target}")
+    ran = prove("prove-runs", "sweep", "--yes", "--max-mde", "1", "--target", f"{name}:{target}", *more)
     assert ran.code == 0, (ran.out, ran.err)
     return ran
 
@@ -393,3 +452,69 @@ def test_one_run_alone_is_read_as_it_was_written(tmp_path: Path) -> None:
     _write(tmp_path, A, {"x": {"api_error": 1}, "y": HELD}, DECLARED, partial=True)
     sentence = core.view(core.open_store(str(tmp_path)), f"runs/{A}.html").document["sentence"]
     assert sentence.endswith("; 1 condition with no answers (0 of 1 answers; it ended in api_error): case x"), sentence
+
+
+def _nexts(text: str) -> list[str]:
+    return [line.removeprefix("  next: ") for line in text.splitlines() if line.startswith("  next: ")]
+
+
+def _look_at(event: str, run: str = "latest") -> str:
+    return f"poisson-prove inspect {run} --event {event} --limit 3 --store prove-runs"
+
+
+@pytest.mark.parametrize(("target", "event"), [
+    ("refused", "api_error"), ("one_dead_model", "api_error"), ("mostly_blocked", "blocked"), ("as_often", "api_error"),
+])
+def test_a_sweep_with_no_answers_says_to_look_at_them_before_it_says_to_sweep_again(
+    target: str, event: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first next line is ``inspect`` of what most episodes of the conditions with no answers ended
+    in, whatever the rest of the run ended in, and by name where two are as common. It finds three."""
+    first, second = _nexts(_sweep(tmp_path, monkeypatch, target).out)
+    assert first == _look_at(event)
+    assert second.startswith("poisson-prove sweep --pair-with "), second
+    seen = prove("prove-runs", *first.split()[1:-2])
+    assert seen.code == 0 and seen.out.count("config_hash: ") == 3, (seen.out, seen.err)
+
+
+@pytest.mark.parametrize(("target", "events"), [("raised_in_one", ["PermissionError"]), ("two_errors", ["PermissionError", "TimeoutError"])])
+def test_an_error_is_looked_at_once_and_another_one_still_has_its_line(
+    target: str, events: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A condition whose episodes raised has no answers either. Where the run's commonest error is the
+    one they ended in, its line is not printed twice; where it is another, that one's line stays last."""
+    first, second, *rest = _nexts(_sweep(tmp_path, monkeypatch, target).out)
+    assert first == _look_at(events[0]) and second.startswith("poisson-prove sweep --pair-with "), (first, second)
+    # The line for the run's commonest error names the run, as it did.
+    (run,) = [r.run_name for r in core.runs(core.open_store("prove-runs"))]
+    assert rest == [_look_at(event, f'"{run}"') for event in events[1:]], rest
+
+
+def test_a_paired_sweep_with_no_answers_says_it_before_the_comparison_and_the_document_says_it_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sweep(tmp_path, monkeypatch, "answered")
+    paired = _nexts(_sweep(tmp_path, monkeypatch, "refused", more=("--pair-with", "latest")).out)
+    assert paired == [_look_at("api_error"), "poisson-prove diff --store prove-runs"]
+    document = strict(_sweep(tmp_path, monkeypatch, "refused", more=("--json",)).out)
+    assert document["next"][0] == _look_at("api_error"), document["next"]
+
+
+def test_a_sweep_resumed_after_a_newer_one_names_its_own_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``latest`` is the newest complete run, and a sweep resumed to its end need not be that one."""
+    _sweep(tmp_path, monkeypatch, "answered", more=("--name", "older"))
+    module = "no_answers_" + re.sub(r"\W", "_", tmp_path.name)
+    stopped = prove("prove-runs", "sweep", "--yes", "--max-mde", "1", "--target", f"{module}:refused", "--name", "half", "--max-rollouts", "30")
+    assert stopped.code == 3 and not [line for line in _nexts(stopped.out) if " inspect " in line], stopped.out
+    _sweep(tmp_path, monkeypatch, "answered", more=("--name", "newer"))
+    resumed = prove("prove-runs", "sweep", "--yes", "--max-mde", "1", "--resume", "half", "--target", f"{module}:refused")
+    assert resumed.code == 0, (resumed.out, resumed.err)
+    assert _nexts(resumed.out)[0] == _look_at("api_error", "half")
+
+
+@pytest.mark.parametrize(("target", "successes"), [("answered", True), ("refused", False)], ids=["answered", "failures declared alone"])
+def test_a_sweep_the_warning_is_not_read_for_goes_on_as_it_did(
+    target: str, successes: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (only,) = _nexts(_sweep(tmp_path, monkeypatch, target, successes).out)
+    assert only.startswith("poisson-prove sweep "), only

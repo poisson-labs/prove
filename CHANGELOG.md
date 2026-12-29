@@ -48,6 +48,172 @@ All notable changes to Poisson Prove are written here. The format follows
 - A process's number is printed as digits alone, `process 91625`. From 1,000 up it was printed with
   a separator, `process 91,625`, which `kill` and `ps` do not take.
 
+## 0.7.6 — 2026-12-29
+
+### What can turn a build red
+
+Read these before you upgrade a gate in CI.
+
+- **A sweep with a fault that cannot be applied now stops, exit 3, in two cases where it could end
+  complete, exit 0:** under `--episode-timeout`, and where `position()` is given an `attempt` below
+  1 at a step the fault is meant for, also when your agent catches the error. The conversations it
+  was meant for were stored as errors, as timed out, or as good ones with no fault in them.
+- `poisson_prove.stats` and `poisson_prove.attribution` raise `ValueError` for a number that cannot
+  be, where they returned an answer: a p-value outside 0 to 1, a time that is not finite, a count
+  that is not a whole number, a sample of nobody, a level or a power outside its range. The range of
+  a p-value is exact, so one that rounding left just above 1 is refused too. A candidate in an
+  attribution can also read `too small to tell` where it read `no significant change`.
+- An agent that imports a helper only another folder has is refused when one process sweeps both
+  folders, as it is when its folder is swept alone. It ran on the other folder's helper.
+- `--episode-timeout nan` and `inf`, and a value of the wrong type in `[modal.image]` or in
+  `[cloud] packages`, such as `pip = "openai"`, are refused when the sweep is planned, exit 1. So
+  are a batch size or a rollout limit that is not a whole number, and a timeout that is not a
+  number, given from Python: `batch_size=4.0` ran before.
+- `sweep --try` refuses, exit 1, a `meta` whose dictionary has a key that is not text, since a sweep
+  does not store it. It exited 0.
+- A script that reads the printed text, or a document's `sentence`, and not the keys of `--json`,
+  meets other words: a count of one takes a singular (`in 1 condition`), `check` and `report` name
+  the method as `diff` does, `diff` prints its `intervals` line only with `--full` and `check` does
+  not print one, a run's number is quoted in a command (`inspect "#2"`), and a long axis value is
+  printed whole.
+
+Each is given in full below.
+
+### Added
+
+- `sweep --ladder` prints what the change you accept, a larger one and a smaller one would each take
+  to catch: the replicates, the price of one sweep and of the whole comparison, and the command.
+  Nothing is run. `sweep --ladder --json` carries the same as `ladder`, a new and optional key within
+  `poisson-prove.sweep/1`.
+
+### Changed
+
+- A sweep starts faster. The plan's detection limits are worked out without importing
+  `scipy.stats`, and for every base rate at once: on an Apple silicon Mac a dry run of the
+  quickstart takes about 0.5 s where it took 1.5 s, and a refused design is answered about four
+  times sooner. A finished sweep's baseline figure no longer imports it either. A count above
+  5,000 replicates a side is worked out as before; a design that passes Fisher's test is also
+  checked at larger counts than its own, so one of 5,000 a side imports it still. No limit changes.
+  ([#185](https://github.com/poisson-labs/prove/issues/185))
+- The report `poisson-prove report` writes puts the answer first: the heat map and the tables stand
+  right under the verdict, and the omnibus, the fault lines, the cells and the bound follow them, in
+  `receipt.html` and in `report.md`. No number left either.
+- `inspect` on a terminal, with no `--limit`, prints the first three episodes, how many more there
+  are and the command that prints them all. A pipe, `--plain`, `--json` and a typed `--limit` still
+  get every episode asked for.
+- The `fragility` line names the word its outcomes would change the verdict to, and says episodes of
+  the before run and the after run where it said runs of A and B. Where those outcomes would still
+  leave a change for the worse, it also says how many would leave none.
+- `report` and `check` name the method under their counts as `diff` does, and no longer by the
+  estimators' own names.
+- `diff` says how the intervals are computed only with `--full`, which prints them. `check`, which
+  prints none, no longer says it.
+- With no `--max-mde`, a plan and a refusal say that 0.200 is the most accepted by default, not that
+  you accept it. `diff --full` says the same of `--max-group-mde`.
+- The conditions tables of the dashboard and of the terminal app, and a saved comparison's charts of
+  differences and limits, are in the order of the axes' values.
+- A run's number is printed in quotes in a command, `inspect "#2"`: a shell reads a bare `#2` as a
+  comment.
+- `poisson_prove.stats.holm_directional` takes the default `q` of 0.05 that `holm` and `bh` have.
+
+### Fixed
+
+- The commands Prove prints for you to run next do what the one you typed did:
+  - The next sweep, a stopped sweep's `--resume` and the sweep offered after `--try` keep the
+    `--backend`, the `--max-cost`, the other options of where a sweep runs, and the
+    `--episode-timeout` that were typed. They left them out, so the second sweep of a pair, or the
+    rest of a stopped one, could run somewhere else, with no cap or no limit.
+    ([#254](https://github.com/poisson-labs/prove/issues/254))
+  - `sweep --pair-with` a run that is too short offers a new baseline of the agent that run swept. It
+    offered the changed agent, with the change's `--name` and `--note`.
+  - A file, store, target, image, outcome or axis whose name begins with `-`, `#` or `=`, or holds a
+    space, a `$` or a backquote, is written so that sh, bash and zsh read it back. A pasted
+    `--resume` line for `#plan.toml` ran the default file, with no cap.
+  - A command typed with a bare `--` is offered again with its new options before it, where they are
+    read.
+  - `report` and `serve` without `--x` offer a command that keeps the axes you typed, and none when
+    every axis is already placed.
+  - The command `inspect` prints to replay an episode names the sweep file by its path from the
+    folder you are in. When the file, or the target's module, is not found from there, a line says
+    so.
+  - `sweep --pair-with` on a store with no run names the first sweep to run. The terminal app's home
+    and compare screens, with one complete run, name the sweep that pairs with it.
+- A script or the terminal app that sweeps two folders runs each folder's own agent, on this
+  machine, on Modal and on a cloud account, also when both sweeps are planned before either starts.
+  The second sweep ran the first folder's `agent.py` and stored its answers under the second one's
+  name. A Modal sweep finds `local_packages` in the spec's folder first.
+- An edited module in a folder with no `__init__.py` is read again by the next sweep in the same
+  process. ([#146](https://github.com/poisson-labs/prove/issues/146))
+- A fault that cannot be applied stops a sweep under `--episode-timeout`, on every backend, as it
+  did without one: exit 3, the run partial. So does a `position()` whose `attempt` is below 1, at a
+  step the fault is meant for, whether your agent catches the error or not.
+- A rollout whose `meta` cannot be stored is one errored row that names the key, and the sweep goes
+  on. It lost up to 64 finished rollouts and ended the sweep.
+  ([#129](https://github.com/poisson-labs/prove/issues/129))
+- The same holds for an outcome or a `case_id` that is not valid Unicode. An error's text that holds
+  such a character is stored with it written out.
+- A `meta` that is plain JSON but cannot be sent between processes, such as a `defaultdict` made with
+  a lambda, is stored under `--episode-timeout` and on a cloud account too.
+- So is an outcome of a text type of your agent's own, as the text it is. One of a class made inside
+  the rollout was stored as an error under `--episode-timeout`, and one of a class only the
+  container has could not be read on this machine.
+- `sweep --try` takes NumPy numbers and arrays in `meta`, as a sweep does. It refused them.
+- A script that points `sys.stdout` elsewhere while it sweeps with a timeout no longer prints its
+  earlier output once more for each rollout.
+- `poisson_prove.stats` refuses a number that cannot be, where it returned a wrong answer. `bh`,
+  `holm` and `holm_directional` refuse a p-value that is not a number from 0 to 1: one NaN made every
+  value of `bh` NaN, so nothing was flagged. `logrank_test`, `kaplan_meier` and `aalen_johansen`
+  refuse a time that is not finite, an infinite one included, and times and endings that are not
+  flat arrays of one length: a run whose times were all NaN gave a p-value of 1.
+  `mde_two_proportion` refuses an `alpha` or a `power` that is not between 0 and 1. `fisher_test`
+  refuses a sample of size 0. A count that is not a whole number is refused by `wilson`,
+  `one_sided_p`, `mcnemar_test`, `fisher_test`, `mde_two_proportion`, `interval_rd` and
+  `interval_rd_paired`: `fisher_test` read 2.7 as 2, and `one_sided_p(2.5, 3)` gave `(1.0, 1.0)`. A
+  whole number held in a float, `2.0`, still answers, and `mcnemar_test` now takes one on every
+  supported SciPy: with 1.10 and 1.17 it ended in a `TypeError`. Every refusal can be caught as
+  `ValueError`; some were errors of private modules. No comparison is refused that was answered.
+  ([#120](https://github.com/poisson-labs/prove/issues/120),
+  [#121](https://github.com/poisson-labs/prove/issues/121),
+  [#122](https://github.com/poisson-labs/prove/issues/122),
+  [#124](https://github.com/poisson-labs/prove/issues/124))
+- `poisson_prove.attribution.decide` and `stage_inputs` refuse, with `ValueError`, a level, a power
+  or an accepted change outside its range, counts no two arms could have given, and a candidate of
+  no rows. `decide` with an accepted change of NaN said `no significant change`. `gate` and
+  `attribute` already checked their plan and are not affected.
+  ([#123](https://github.com/poisson-labs/prove/issues/123))
+- A candidate's row in an attribution shows its own test's reason where that test has no limit. It
+  could say `no room`, from the replicates that ended in all three arms, where its own test had room
+  and could catch nothing. `could_tell` is no longer true where the row's own limits say no, and a
+  candidate that read `no significant change` on such a row now reads `too small to tell`.
+  ([#117](https://github.com/poisson-labs/prove/issues/117))
+- A table prints one detection limit for the rise and the fall only where both print the same.
+  0.1004 and 0.1006 printed as `0.100`; they print as `rise 0.100, fall 0.101`.
+  ([#119](https://github.com/poisson-labs/prove/issues/119))
+- Two conditions of one run whose numbers differ never print the same name. An axis value too long
+  for three decimals is printed whole, `lr 0.0001` and `lr 0.0002` where both read `lr 0.000`, in the
+  tables, `check`'s lines, the report, the charts and the pages. A computed value can be long: 1/3 is
+  `0.3333333333333333`.
+- A condition goes by one name everywhere: `check`'s line printed `n 10000` beside the table's
+  `n 10,000`, and the pages printed `yes` and `none` for `True` and `None`.
+- Where the output is not UTF-8, a name that holds a dash, an arrow or another character outside
+  ASCII is no longer printed as another name. A file `none–a.toml`, with an en dash, was printed as
+  `none-a.toml`, in the `next:` command too. It is printed as it is where the output can carry it,
+  and otherwise as `none\u2013a.toml`, or in a command in a form a shell reads back as the same name.
+- A name with a letter such as `ü`, printed to an ASCII stdout, no longer ends the command with an
+  unexpected failure and exit 3.
+- A count of one is followed by a singular: `in 1 condition`, `Sweep: 1 axis`.
+- `diff --full` and the report say that the paired test compares the matched pairs' shares. They
+  said the rates.
+- The report's heat map was drawn wider than its frame and stretched to the page: the legend, the
+  axis's name and long names were cut. It is whole, at its own size, on the page `serve` opens too.
+  A one-run report's legend reads 0.000 to 1.000, as its cells do, and the middle of a comparison's
+  reads `0.000`.
+- On a comparison's page `verdict` stands beside `change` and is in view on a laptop, the
+  threshold's label is whole in the limits charts, and the caption speaks of an interval only where
+  one is printed. At 80 columns the terminal app's conditions screen does the same. A comparison
+  saved by an earlier version keeps the charts it was saved with; save it again to draw them anew.
+- The `diff` example in `docs/your-own-agent.md` left out the outcome its spec declares a success.
+
 ## 0.7.5 — 2026-12-27
 
 ### What can turn a build red
