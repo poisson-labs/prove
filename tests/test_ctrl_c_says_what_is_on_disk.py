@@ -92,6 +92,14 @@ def test_the_child_runs_the_command_when_nothing_is_pressed(tmp_path: Path) -> N
     assert done.returncode == 0 and (tmp_path / "prove.toml").is_file(), done
 
 
+def ended(words: list[str], out: io.StringIO, err: io.StringIO, typed: io.StringIO) -> int:
+    """The exit code of the command run here. A Ctrl-C that it lets out would end the tests too."""
+    try:
+        return cli.main(words, stdout=out, stderr=err, stdin=typed)
+    except KeyboardInterrupt:
+        pytest.fail("the Ctrl-C left the command as a KeyboardInterrupt")
+
+
 def interrupts(*_: Any, **__: Any) -> Any:
     raise KeyboardInterrupt
 
@@ -99,7 +107,7 @@ def interrupts(*_: Any, **__: Any) -> Any:
 def test_ctrl_c_while_the_command_line_is_read_gives_the_plain_line(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "_build_parser", interrupts)
     out, err = io.StringIO(), io.StringIO()
-    assert cli.main(["runs"], stdout=out, stderr=err, stdin=io.StringIO()) == 130
+    assert ended(["runs"], out, err, io.StringIO()) == 130
     assert (out.getvalue(), err.getvalue()) == (NOTHING + "\n", "")
 
 
@@ -114,7 +122,7 @@ def test_ctrl_c_while_the_terminal_app_loads_gives_the_plain_line(monkeypatch: p
     monkeypatch.delitem(sys.modules, "poisson_prove._cli_app", raising=False)
     monkeypatch.setattr(sys, "meta_path", [Press, *sys.meta_path])
     out, err = io.StringIO(), io.StringIO()
-    assert cli.main([], stdout=out, stderr=err, stdin=io.StringIO()) == 130
+    assert ended([], out, err, io.StringIO()) == 130
     assert (out.getvalue(), err.getvalue()) == (NOTHING + "\n", "")
 
 
@@ -136,7 +144,7 @@ class Terminal(io.StringIO):
 
 def init(*words: str, typed: str = "") -> tuple[int, str, str]:
     out, err = Terminal(), Terminal()
-    code = cli.main(["init", *words], stdout=out, stderr=err, stdin=Terminal(typed))
+    code = ended(["init", *words], out, err, Terminal(typed))
     return code, out.getvalue(), err.getvalue()
 
 
