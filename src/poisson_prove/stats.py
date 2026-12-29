@@ -61,6 +61,7 @@ POWER: float = 0.8
 from poisson_prove.diff import (  # noqa: E402
     _fisher,
     _logrank,
+    _require_whole,
     bh,
     holm,
     interval_rd,
@@ -85,8 +86,8 @@ class WilsonInterval:
 def wilson(k: int, n: int, *, level: float | None = None) -> WilsonInterval:
     """The Wilson score interval on ``k`` events in ``n`` trials at the level asked for
     (``WILSON_LEVEL``, 0.95, by default), with that level and its ``z``: the quantile that
-    leaves ``(1 - level) / 2`` in each tail. A level outside (0, 1) is refused with
-    ``ValueError``.
+    leaves ``(1 - level) / 2`` in each tail. A level outside (0, 1) and a count that is not a
+    whole number are refused with ``ValueError``.
 
     >>> round(wilson(3, 20).hi, 3)
     0.36
@@ -96,6 +97,7 @@ def wilson(k: int, n: int, *, level: float | None = None) -> WilsonInterval:
     chosen = WILSON_LEVEL if level is None else float(level)
     if not 0.0 < chosen < 1.0:
         raise ValueError(f"level must be between 0 and 1, got {level!r}")
+    _require_whole(k, n)
     z = float(_scipy_stats.norm.isf((1.0 - chosen) / 2.0))
     lo, hi = _survival.wilson(k, n, z=z)
     return WilsonInterval(lo=lo, hi=hi, level=chosen, z=z)
@@ -104,7 +106,9 @@ def wilson(k: int, n: int, *, level: float | None = None) -> WilsonInterval:
 def fisher_test(events_a: int, n_a: int, events_b: int, n_b: int) -> tuple[float, float]:
     """Fisher's exact test on two separate samples, ``events_a`` of ``n_a`` against
     ``events_b`` of ``n_b``: the odds ratio and the two-sided p-value. A sample of size 0 has no
-    share to compare and is refused with ``ValueError``, as is a count its sample cannot hold."""
+    share to compare and is refused with ``ValueError``, as is a count its sample cannot hold and
+    one that is not a whole number."""
+    _require_whole(events_a, n_a, events_b, n_b)
     if n_a <= 0 or n_b <= 0:
         raise ValueError(f"both samples must have a size above 0, got {n_a} and {n_b}")
     return _fisher(int(events_a), int(n_a), int(events_b), int(n_b))
@@ -113,9 +117,11 @@ def fisher_test(events_a: int, n_a: int, events_b: int, n_b: int) -> tuple[float
 def mcnemar_test(only_a: int, only_b: int) -> tuple[float, float]:
     """The paired test on matched pairs (McNemar's, exact): ``only_a`` pairs had the event in the
     first run only and ``only_b`` in the second only. The difference ``only_a - only_b`` and the
-    two-sided p-value, 1 when no pair differs."""
+    two-sided p-value, 1 when no pair differs. A count that is not a whole number of 0 or more is
+    refused with ``ValueError``."""
     from scipy import stats as _scipy_stats
 
+    _require_whole(only_a, only_b)
     if only_a < 0 or only_b < 0:
         raise ValueError(f"the counts must not be negative, got {only_a} and {only_b}")
     if only_a + only_b == 0:
@@ -130,9 +136,11 @@ def one_sided_p(n01: int, n10: int) -> tuple[float, float]:
     first is against "the share did not rise": the chance that ``n01`` or more of the differing
     pairs fall that way when each falls either way at one half. The second is against "the share
     did not fall": the chance of ``n01`` or fewer. Both are 1 when no pair differs, and twice the
-    smaller, at most 1, is the two-sided p of ``mcnemar_test``."""
+    smaller, at most 1, is the two-sided p of ``mcnemar_test``. A count that is not a whole number
+    of 0 or more is refused with ``ValueError``."""
     from scipy import stats as _scipy_stats
 
+    _require_whole(n01, n10)
     if n01 < 0 or n10 < 0:
         raise ValueError(f"the counts must not be negative, got {n01} and {n10}")
     differing = n01 + n10

@@ -277,6 +277,13 @@ def _p_values(p: NDArray[Any]) -> NDArray[np.float64]:
     return arr
 
 
+def _require_whole(*counts: float) -> None:
+    """Refuse a count that is not a whole number. ``2.0`` is one, and so is a NumPy number."""
+    for count in counts:
+        if not float(count).is_integer():
+            raise DiffError(f"every count must be a whole number, got {count}")
+
+
 def holm(p: NDArray[Any], q: float = 0.05) -> NDArray[np.float64]:
     """Holm's step-down adjusted p-values, the same shape as ``p``: in ascending order of ``p``
     (ties in their own order), each is the largest so far of ``min(1, (M - j + 1) * p_(j))``. A
@@ -346,8 +353,9 @@ def mde_two_proportion(
     bisection. A share of exactly 0 uses a ``0.5 / n_a`` guard; at a share of 1 no rise is
     possible and the result is NaN; if even the largest possible rise would not be caught, that
     largest rise is returned. Not the limit a comparison prints, which is computed for the test
-    it ran. A share outside 0 to 1, a sample of nobody, and an ``alpha`` or a ``power`` that is not
-    between 0 and 1 are refused with ``ValueError``."""
+    it ran. A share outside 0 to 1, a sample of nobody or of a size that is not a whole number, and
+    an ``alpha`` or a ``power`` that is not between 0 and 1 are refused with ``ValueError``."""
+    _require_whole(n_a, n_b)
     if n_a <= 0 or n_b <= 0:
         raise DiffError(f"mde needs positive sample sizes, got n_a={n_a}, n_b={n_b}")
     if not 0.0 <= p_a <= 1.0:
@@ -2856,6 +2864,7 @@ def _threshold(manifest_a: RunManifest | None, manifest_b: RunManifest | None) -
 
 
 def _require_arm(events: int, n: int, label: str) -> None:
+    _require_whole(events, n)
     if n <= 0:
         raise DiffError(f"n_{label} must be positive, got {n}")
     if not 0 <= events <= n:
@@ -2863,6 +2872,7 @@ def _require_arm(events: int, n: int, label: str) -> None:
 
 
 def _require_pairs(b: int, c: int, n: int) -> None:
+    _require_whole(b, c, n)
     if n <= 0:
         raise DiffError(f"n must be positive, got {n}")
     if b < 0 or c < 0 or b + c > n:
@@ -2988,7 +2998,7 @@ def interval_rd(
 
     Always contains ``p_b_hat - p_a_hat`` and always lies inside ``[-1.0, 1.0]``. The endpoints
     solve ``p(delta) == alpha`` and not ``alpha / 2``: ``score_p_rd`` already returns a
-    two-sided p-value.
+    two-sided p-value. A count that is not a whole number is refused with ``ValueError``.
     """
     _require_arm(events_a, n_a, "a")
     _require_arm(events_b, n_b, "b")
@@ -3002,7 +3012,7 @@ def interval_rd(
 
 
 def interval_rd_paired(b: int, c: int, n: int, *, alpha: float) -> tuple[float, float]:
-    """``interval_rd``'s paired twin, inverting ``score_p_rd_paired``."""
+    """``interval_rd``'s paired twin, inverting ``score_p_rd_paired``. It refuses the same."""
     _require_pairs(b, c, n)
     _require_alpha(alpha)
 
