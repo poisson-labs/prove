@@ -44,6 +44,7 @@ from poisson_prove import (
     _where_checks,
     stats,
 )
+from poisson_prove import chaos as _chaos
 from poisson_prove import executor_modal as _modal
 from poisson_prove._compat import (
     RETIRED_STORE_VARIABLE,
@@ -166,6 +167,7 @@ MOCK_PATCHED = "poisson_prove.examples.mock_agent:rollout_patched"
 SWEEP_NEXT = "sweep SPEC.toml --target pkg.module:rollout"
 #: The page a refusal sends its reader to. ``pip`` installs no docs, so it is the site's.
 YOUR_AGENT_PAGE = f"{_look.DOCS}/your-own-agent/"
+FAULT_PAGE = f"{_look.DOCS}/fault-injection/"
 LATEST_PARTIAL = "\0latest-partial"
 EXTRA_HINTS = {
     "modal": 'pip install "poisson-prove[modal]"',
@@ -4557,6 +4559,8 @@ def start(
             rehearse_cloud(p, plan.target, plan.cloud)
     if p.backend == "modal" and p.resumed:
         _modal_can_start(p, plan)
+    if p.backend == "local":
+        _fault_has_a_client(p)
     try:
         if p.resumed:
             before = _resume_before(st, p)
@@ -4852,6 +4856,27 @@ def _starting(
         on_progress(done, total)
 
     return call
+
+
+def _fault_has_a_client(p: Any) -> None:
+    """Refuse a faulted sweep on this machine whose target has loaded no client library the fault
+    could reach, before anything of the sweep is written. The seam says so itself when it is armed;
+    here it is armed for the asking and left as it was found."""
+    declared = p.spec.chaos
+    if declared is None or _chaos.installed():
+        return
+    try:
+        _chaos.install(declared)
+    except _chaos.ChaosError as exc:
+        reason, _, _ = str(exc).partition(". Import ")
+        raise refusal(
+            reason,
+            [
+                "import the model client at the top of the module the target is in, not inside the "
+                f"rollout: {FAULT_PAGE}"
+            ],
+        ) from exc
+    _chaos._uninstall()  # noqa: SLF001
 
 
 def _modal_can_start(p: Any, plan: Plan) -> None:
