@@ -44,6 +44,7 @@ from typing import Any
 import pytest
 
 from poisson_prove import core
+from shell_support import as_read
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -141,8 +142,8 @@ def sweep(base: Path, store: str, target: str, *more: str) -> Result:
 
 
 def follow(base: Path, command: str, *more: str, **extra: str) -> Result:
-    """Run a printed ``next:`` command as a person would, word for word."""
-    words = shlex.split(command)
+    """Run a printed ``next:`` command as a person would, word for word, as a real shell reads it."""
+    words = as_read(command)
     assert words[0] == COMMAND, command
     return prove(base, *words[1:], *more, **extra)
 

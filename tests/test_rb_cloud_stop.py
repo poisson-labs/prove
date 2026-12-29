@@ -67,7 +67,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import signal
 import subprocess
 import sys
@@ -92,6 +91,7 @@ from rb_cloud_support import (
     wait_for,
     world,
 )
+from shell_support import as_read
 from test_rb_cloud_life import (
     DONE_ORDER,
     NOTE_SECOND,
@@ -671,7 +671,7 @@ def test_a_ledger_that_cannot_be_read_names_where_for_the_spec_typed(w: CloudWor
     swept = w.sweep()
     said = "mend it, then run poisson-prove where --spec old.toml"
     assert swept.code == 1 and swept.errors[0].endswith(said), swept
-    typed = shlex.split(swept.errors[0].rsplit("then run ", 1)[1])
+    typed = as_read(swept.errors[0].rsplit("then run ", 1)[1])
     again = w.run(*typed[1:])
     assert again.code == 3 and again.errors[0].endswith(said), again
     _mend(ledger, "cut-short")

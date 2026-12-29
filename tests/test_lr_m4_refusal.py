@@ -90,6 +90,7 @@ import pytest
 
 from poisson_prove import cli
 from poisson_prove.store import Store
+from shell_support import as_read
 from test_pf1_look import world  # noqa: F401  (PF1.2's world, for G7)
 from wording_support import one_of_each
 
@@ -281,7 +282,7 @@ class Folder:
 
     def follow(self, line: str) -> Result:
         """A ``next:`` line typed as it was printed."""
-        words = shlex.split(line)
+        words = as_read(line)
         assert words[0] == COMMAND, line
         return self.run(*words[1:])
 

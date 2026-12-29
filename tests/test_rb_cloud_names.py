@@ -31,7 +31,6 @@ import ast
 import importlib.machinery
 import json
 import re
-import shlex
 import sys
 import tomllib
 import types
@@ -58,6 +57,7 @@ from rb_cloud_support import (
     cloud_table,
     world,
 )
+from shell_support import as_read
 
 SRC = REPO / "src" / "poisson_prove"
 BURLA_TABLE = {
@@ -112,7 +112,7 @@ def test_the_move_from_burla_names_the_spec_typed_and_runs_as_printed(w: CloudWo
     refused = w.run("sweep", "old specs/old.toml", *typed)
     (line,) = refused.nexts
     assert line == "next: poisson-prove where cloud --spec \"old specs/old.toml\"", refused
-    moved = w.run(*shlex.split(line)[2:], "--yes")
+    moved = w.run(*as_read(line.removeprefix("next: "))[1:], "--yes")
     assert moved.code == 0, moved
     held = tomllib.loads(old.read_text(encoding="utf-8"))
     assert "cloud" in held and "burla" not in held, held

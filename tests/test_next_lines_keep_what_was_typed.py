@@ -42,6 +42,7 @@ import pytest
 from conftest import skip_if_still_writable
 from poisson_prove.store import Store
 from rb_cloud_support import CloudWorld, Pool, cloud_table, world
+from shell_support import as_read
 from stop_support import FAKE_MODAL, Child, reap
 from test_next_chain import COMMAND, Result, child_env
 from test_next_commands_as_printed import errors, follow, only, prove
@@ -246,7 +247,7 @@ def test_on_a_cloud_account_the_next_sweep_runs_there_under_the_cap_that_was_typ
     first = w.sweep(*where, "--name", "first")
     assert first.code == 0, first
     (line,) = [n.removeprefix("next: ") for n in first.nexts]
-    words = shlex.split(line)
+    words = as_read(line)
     kept = ["--target", "bu_targets.cloud:quick", "--max-mde", "1", "--backend", "cloud", *where, "--store", str(w.store)]
     assert words == [COMMAND, "sweep", w.spec.name, "--pair-with", "first", *kept] or words == [
         COMMAND, "sweep", w.spec.name, "--pair-with", "first", *kept[:-2]], line
@@ -344,7 +345,7 @@ def test_a_stopped_sweeps_line_names_no_cap_where_none_was_typed(here: Path) -> 
 
 def on_the_cloud(w: CloudWorld, line: str, *more: str) -> Any:
     """A printed line run as printed, on the fakes. The world's store is named in its environment and in the line."""
-    words = shlex.split(line.removeprefix("next: "))
+    words = as_read(line.removeprefix("next: "))
     assert words[:2] == [COMMAND, "sweep"], line
     return w.run(*words[1:], *more)
 
