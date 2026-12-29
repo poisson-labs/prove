@@ -12,7 +12,6 @@ import json
 import math
 import os
 import re
-import shlex
 import signal
 import subprocess
 import sys
@@ -329,7 +328,7 @@ def _first_sweep(root: Path) -> str:
     if Path(DEFAULT_SPEC).is_file():
         default = root == Path(os.environ.get(ENV_STORE) or DEFAULT_STORE)
         return join([COMMAND, *([] if default else _look.option("--store", str(root))), "sweep"])
-    return f"{COMMAND} {shlex.join(_look.option('--store', str(root)))} {SWEEP_NEXT}"
+    return f"{join([COMMAND, *_look.option('--store', str(root))])} {SWEEP_NEXT}"
 
 
 def open_store(path: Path | str | None = None, *, verb: str | None = None) -> OpenedStore:

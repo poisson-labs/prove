@@ -5,7 +5,8 @@ row counts, so the next command can name a run. Any of the three works wherever 
 run: the name (`"mock-agent 2026-10-26 a"`), the id, or the number (`#1` is the newest complete
 run). So do `latest` and `previous`, the two newest complete runs, and `latest:TARGET`, the newest
 complete run of one target. A partial run has no number and is never `latest`; name it by its name
-or id.
+or id. On a command line a number is typed in quotes, `"#1"`, as Prove prints it in a command: a
+shell reads a bare `#` as the start of a comment, and drops the rest of the line.
 
 <!-- docs-check: setup quickstart -->
 
