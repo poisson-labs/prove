@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from poisson_prove import _limits, _look, _verdict
+from poisson_prove import _answers, _limits, _look, _verdict
 from poisson_prove._names import imported
 from poisson_prove.store import RunManifest
 from poisson_prove.survival import aalen_johansen, competing_set
@@ -186,6 +186,7 @@ _ONLY_A, _ONLY_B, _NO_OUTCOME_BOTH, _NO_OUTCOME_A, _NO_OUTCOME_B = _CAUSES
 
 #: Why a gate failed, the words of a check's ``failed_for``.
 FAILED_CHANGE, FAILED_NO_OUTCOME, FAILED_NO_PAIRS = "change", "no_outcome", "no_pairs"
+FAILED_NO_ANSWERS = "no_answers"
 
 SUMMARY_FIELDS = (
     "method",
@@ -1267,6 +1268,9 @@ class MultiDiffResult:
     horizon_b: float | None = None
     #: Whether the first run is partial: a condition it does not hold may be one it never reached.
     partial_a: bool = False
+    #: The compared conditions with no answer in a run, each with the ``run`` (``a`` or ``b``) and
+    #: what its episodes ended in (``poisson_prove._answers``).
+    no_answers: tuple[Mapping[str, Any], ...] = ()
     #: The fragility search, run the first time the fragility is read, so a caller that
     #: reads only the word never pays for it.
     fragility_search: Callable[[], _verdict.Fragility] | None = field(default=None, repr=False)
@@ -1587,6 +1591,9 @@ class MultiDiffResult:
         if self.left_out:
             # Optional, and present only when an outcome was left out (poisson-prove.diff/1).
             out["left_out"] = list(self.left_out)
+        if self.no_answers:
+            # Optional, and present only when a condition had no answers (poisson-prove.diff/1).
+            out["no_answers"] = [dict(row) for row in self.no_answers]
         out["by_event"] = {e: self.by_event[e].to_json() for e in self.events}
         out["trades"] = [
             {col: _native(value) for col, value in record.items()}
@@ -1686,8 +1693,8 @@ class MultiDiffResult:
 
     def check(self, fail_on: str = "worse") -> bool:
         """True if the diff passes: no row that counts for the verdict changed the way
-        ``fail_on`` names, and there is no ``lost_conditions`` and no
-        ``conditions_without_pairs``.
+        ``fail_on`` names, and there is no ``lost_conditions``, no
+        ``conditions_without_pairs`` and no ``no_answers``.
         'worse': no condition worse in any event, which needs every event's kind (refused with
         ``DiffError`` otherwise, as the command line refuses it); 'any': nothing either way;
         'higher' / 'lower': no event's rate rose / fell."""
@@ -1696,11 +1703,13 @@ class MultiDiffResult:
     def failed_for(self, fail_on: str = "worse") -> tuple[str, ...]:
         """Why ``check`` fails, empty when it passes: ``change`` when a row that counts changed
         the way ``fail_on`` names, ``no_outcome`` when there are ``lost_conditions``, ``no_pairs``
-        when there are ``conditions_without_pairs``. No ``fail_on`` turns the last two off."""
+        when there are ``conditions_without_pairs``, ``no_answers`` when a compared condition has
+        no answer in a run. No ``fail_on`` turns the last three off."""
         reasons = (
             (FAILED_CHANGE, self._changed(fail_on)),
             (FAILED_NO_OUTCOME, bool(self.lost_conditions())),
             (FAILED_NO_PAIRS, bool(self.conditions_without_pairs())),
+            (FAILED_NO_ANSWERS, bool(self.no_answers)),
         )
         return tuple(word for word, found in reasons if found)
 
@@ -2771,7 +2780,29 @@ def multi_diff(
         horizon_a=float(horizon_a) if reached else None,
         horizon_b=float(horizon_b) if reached else None,
         partial_a=manifest_a is not None and manifest_a.status == "partial",
+        no_answers=_no_answers(event_set, (a, manifest_a), (b, manifest_b)),
         fragility_search=search,
+    )
+
+
+def _no_answers(
+    events: Sequence[str],
+    first: tuple[pd.DataFrame, RunManifest | None],
+    second: tuple[pd.DataFrame, RunManifest | None],
+) -> tuple[Mapping[str, Any], ...]:
+    """The compared conditions with no answer in a run, the first run's then the second's. A
+    condition is compared when each run has an outcome in it; one that has none is lost, and is
+    said to be. Nothing is asked of a comparison that reads no declared failure or success."""
+    if not set(events) & set(declared_events(first[1], second[1])):
+        return ()
+    held = [
+        set(frame.loc[frame["outcome"].notna(), "config_hash"].astype(str))
+        for frame, _ in (first, second)
+    ]
+    return tuple(
+        {"run": run, **row}
+        for run, (frame, manifest) in (("a", first), ("b", second))
+        for row in _answers.without(frame, manifest, held[0] & held[1])
     )
 
 

@@ -22,7 +22,7 @@ replicates = 200
 
 [axes.model]
 type = "categorical"
-values = ["gpt-4.1", "gpt-4.1-mini"]
+values = ["gpt-6.1-terra", "gpt-6-luna"]
 
 [axes.ticket]
 type = "categorical"
@@ -47,18 +47,20 @@ poisson-prove report both-models --x model --y ticket --event unresolved
 
 The report shows each model's share of unresolved tickets, per ticket type, with a 95% interval on
 each. That is a description, not a test: `diff` compares the same condition across two runs, and
-`model=gpt-4.1` and `model=gpt-4.1-mini` are different conditions of one run.
+`model=gpt-6.1-terra` and `model=gpt-6-luna` are different conditions of one run.
 
 A model axis is one you ask for. It doubles the rollouts here, and one model's requests cost more
 than the other's, so the setup skill never adds one unasked. To have the plan price the sweep,
 declare what a rollout costs under `[cost]`. One figure prices every rollout, so declare the
-costlier model's, and the plan's dollars are an upper bound:
+costlier model's, and the plan's dollars are an upper bound. At OpenAI's prices on 2026-12-29, a
+conversation of 9,000 input and 1,200 output tokens costs $0.015 on `gpt-6.1-terra` ($1.00 and
+$5.00 a million) and $0.0015 on `gpt-6-luna` ($0.10 and $0.50):
 
 <!-- docs-check: run -->
 ```toml
 [cost]
-usd_per_rollout = 0.0274
-basis = "costliest conversation measured on gpt-4.1"
+usd_per_rollout = 0.015
+basis = "9,000 tokens in and 1,200 out on gpt-6.1-terra, at $1.00 and $5.00 a million"
 ```
 
 Without the table the plan says your agent's own calls are not priced; it never guesses.
@@ -71,11 +73,11 @@ function per model, the conditions without a model axis, the second run paired w
 <!-- docs-check: skip: needs two model keys -->
 ```python
 def rollout_current(cfg, seed):
-    return run_ticket(cfg["ticket"], model="gpt-4.1", seed=seed)
+    return run_ticket(cfg["ticket"], model="gpt-6.1-terra", seed=seed)
 
 
 def rollout_cheaper(cfg, seed):
-    return run_ticket(cfg["ticket"], model="gpt-4.1-mini", seed=seed)
+    return run_ticket(cfg["ticket"], model="gpt-6-luna", seed=seed)
 ```
 
 <!-- docs-check: skip: needs two model keys -->

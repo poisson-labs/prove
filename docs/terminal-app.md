@@ -59,8 +59,8 @@ task_id --y tool_fail_rate
 - **run**: one run: its status, target, outcomes and their kinds, the design it was swept with,
   and each condition's share of each outcome with its interval; `g` shows its event log. A run
   swept with `--note` shows its note.
-- **sweep**: the plan `sweep` prints, the same question, then the sweep's progress; declining
-  writes nothing. The app sweeps inside its own process, and each sweep runs the agent of its own
+- **sweep**: the plan `sweep` prints, the same question, then the sweep's progress, with the time
+  left when it runs on this machine; declining writes nothing. The app sweeps inside its own process, and each sweep runs the agent of its own
   spec's folder, as it is on disk. When a module loaded from that folder has changed since the
   last sweep, or a module the folder has was loaded from another one (two folders that each hold
   an `agent.py`), every module from the folder is imported again, so what those modules held in

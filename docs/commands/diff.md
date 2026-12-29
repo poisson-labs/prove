@@ -122,6 +122,7 @@ examples:
 - `--json` prints the comparison as one JSON document, `poisson-prove.diff/1`. A tool that reads
   `diff` reads this, not the text. Its optional `left_out` list holds the names of the outcomes
   left out, and is present only when there are any; a comparison saved before 0.5.0 has none.
+  Its optional `no_answers` list is the one [`check`](check.md) describes.
   It names the two runs it compared, `runs` by id and `run_names` by name, each with `a` for the
   baseline and `b` for the candidate, and gives what each was priced at, `cost`: each side is the
   `cost` that run's entry in `runs --json` gives, or null for a run that recorded no price (every
@@ -163,6 +164,12 @@ The first word is the verdict: `worse`, `safer`, `trade` (both), `no significant
 event, how many conditions were flagged safer and worse at the false discovery rate, and the test.
 A clause after the test, `counted at the family-wise level`, gives the changes the word counts
 when they differ from the flags; an event it does not name counted as flagged.
+
+When a condition has no answers in a run, as [`check`](check.md) counts them, the line says so right
+after the word, with what its episodes ended in: `safer  2 conditions with no answers in the second
+run (in each, 0 of 200 answers; all 200 ended in api_error): …`. The word stays what the comparison
+found, and with no answers it says nothing of the agent: a run whose every call was refused has
+fewer failures than a good one, and reads `safer`.
 
 ## Reading the table
 

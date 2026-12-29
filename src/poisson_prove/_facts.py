@@ -15,7 +15,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from poisson_prove import _look
+from poisson_prove import _answers, _look
 from poisson_prove.stats import POWER as _POWER
 
 if TYPE_CHECKING:
@@ -103,6 +103,12 @@ def no_pairs_clauses(multi: MultiDiffResult) -> list[str]:
     rows = multi.conditions_without_pairs()
     words = "with no replicate that has an outcome in both runs"
     return [_named_conditions(rows, words)] if rows else []
+
+
+def no_answers_clauses(multi: MultiDiffResult) -> list[str]:
+    """The compared conditions with no answer in a run, named under the run and what their
+    episodes ended in."""
+    return _answers.compared_clauses(multi.no_answers)
 
 
 def new_clauses(multi: MultiDiffResult) -> list[str]:
@@ -215,7 +221,8 @@ def limit_clause(multi: MultiDiffResult) -> str | None:
 
 def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
     """The verdict line's sentence: the counts, then, when they differ from the flags', the
-    counts that decided the word; under ``no significant change`` the limit first."""
+    counts that decided the word; under ``no significant change`` the limit first. The
+    conditions with no answers come before everything, since the word says nothing of them."""
     sentence = base
     decided = []
     for event in sorted(multi.events):
@@ -228,7 +235,7 @@ def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
         clause = limit_clause(multi)
         if clause is not None:
             sentence = f"{clause}; {sentence}"
-    return sentence
+    return "; ".join([*no_answers_clauses(multi), sentence])
 
 
 def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> list[tuple[str, str]]:

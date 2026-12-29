@@ -1077,7 +1077,14 @@ def _plan_lines(child: Child) -> None:
     assert found, child.spec
     assert rollouts and rollouts.group(1) == f"{16 * int(found.group(1)):,}", first
     assert detail(child.out, "target") == ["prove_rollout:rollout (imports, takes cfg and seed)"], child.out
-    (outcomes,) = detail(child.out, "outcomes")
+    # The plan's line says what each outcome counts as. A sweep that ran ends with one of its own, how
+    # many episodes ended in each.
+    outcomes, *ended = detail(child.out, "outcomes")
+    assert len(ended) == ("\ndone  " in child.out), child.out
+    for counts in ended:
+        kept = {name: int(n.replace(",", "")) for name, n in (part.rsplit(" ", 1) for part in counts.split(" · "))}
+        assert set(kept) == {"resolved", "escalated", "wrong_refund", "timeout"}, counts
+        assert f"{sum(kept.values()):,}" == rollouts.group(1), (counts, first)
     failures = re.search(r"failures: ([^;]+)", outcomes)
     successes = re.search(r"successes: ([^;]+)", outcomes)
     assert failures and {w.strip() for w in failures.group(1).split(",")} == {"wrong_refund", "timeout"}, outcomes

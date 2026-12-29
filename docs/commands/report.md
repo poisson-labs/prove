@@ -113,6 +113,9 @@ examples:
   does: those the runs declare or hold that are neither a failure nor a success. It is printed,
   and written into `report.md` and `receipt.html`; a report of one run names them the same way.
   `--event NAME` reports one of them.
+- A condition with no answers in a run, as [`check`](check.md) counts them, is named on the
+  terminal and first in `report.md` and `receipt.html`, whichever events were asked for in a report
+  of one run. `--json` lists such conditions as `no_answers`.
 - `--permutations N`, `--seed N`, `--by KEY`, `--max-group-mde FRACTION` and `--depth N` set the
   layered report as they do for `diff` (the group-level limit defaults to 0.200, the constant
   `--max-mde` of `sweep` uses): see [The layered report](../concepts/the-layered-report.md).

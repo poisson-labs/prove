@@ -1,10 +1,10 @@
 # In CI
 
-Make a change to the agent fail the build when it makes the agent fail more often. `check` is the
-gate: it compares the baseline run with the candidate over the events you name and exits 4 when a
-condition counted as worse, is lost, as when the agent now crashes in all its episodes, or has no
-episode that can be paired; otherwise it exits 0. This page gives every file a GitHub repository
-needs beside your agent and its `prove.toml`: a comment script and two workflows.
+Fail the build when a change makes the agent fail more often. `check` is the gate: it compares the
+baseline run with the candidate over the events you name. It exits 4 when a condition counted as
+worse, is lost (the agent now crashes in all its episodes), has no episode that can be paired, or has
+[no answers](../commands/check.md) (the provider refused every call); otherwise it exits 0. This page
+gives every file GitHub needs beside your agent and `prove.toml`: a comment script and two workflows.
 
 <!-- docs-check: setup quickstart -->
 
@@ -249,7 +249,8 @@ A pull request that adds a condition passes if nothing else fails the gate. The 
 new condition as not compared, and it is compared from the next baseline on; with no outcome in any
 of its episodes, the gate fails. More conditions need more replicates on both sides: when the baseline
 has too few, `sweep` refuses with exit 1 and says how many it needs. Sweep the baseline with more than
-its own conditions need to leave room.
+its own conditions need to leave room. A baseline with no answers fails every pull request compared
+with it until main is swept again.
 
 ## What this does not tell you
 

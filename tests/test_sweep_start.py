@@ -52,7 +52,7 @@ from conftest import shared
 from poisson_prove import _limits
 from test_pf4_stats import assert_limit
 from test_worst_base_rate_limit import largest
-from wording_support import block_since
+from wording_support import block_since, plan_since
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sweep-start-0.7.5"
 #: 0.7.5's ``src/poisson_prove/_limits.py``: ``git show v0.7.5:src/poisson_prove/_limits.py``.
@@ -532,7 +532,8 @@ def test_a_command_prints_what_0_7_5_printed(world: Path, name: str) -> None:
     document are held to one part in 1e9, since a p's last digit is the machine's. A command that
     typed no ``--max-mde`` is told since that 0.200 is the default and not what the person accepts,
     the new baseline of a sweep refused for its earlier run reads as ``baseline_since`` says, and
-    ``diff``'s and ``check``'s lines under the verdict's as ``block_since`` says."""
+    ``diff``'s and ``check``'s lines under the verdict's as ``block_since`` says. A plan that can run
+    has the one line ``plan_since`` adds."""
     folder, words = printed.COMMANDS[name]
     ran, kept = printed.run(world / folder, words), PRINTED[name]
     typed = "--max-mde" in words
@@ -549,6 +550,8 @@ def test_a_command_prints_what_0_7_5_printed(world: Path, name: str) -> None:
         assert now_floats == pytest.approx(then_floats, rel=1e-9, abs=0)
     elif words[0] in ("diff", "check") and any(line.startswith("  fragility  ") for line in then):
         then = block_since("\n".join(then), "\n".join(now), words[0]).splitlines()
+    elif kept["exit"] == 0 and then and then[0].startswith("plan  "):
+        then = plan_since("\n".join(then)).splitlines()
     assert now == then
 
 

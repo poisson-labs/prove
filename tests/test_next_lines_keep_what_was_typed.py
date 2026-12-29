@@ -381,6 +381,8 @@ def test_a_cloud_sweep_ended_by_its_stop_goes_on_as_printed_once_the_stop_is_rai
 
 #: Eight rollouts, two of them of the one condition whose agent sleeps past the limit.
 LIMITED = ("--target", "agent:stuck", "--replicates", "2", "--max-mde", "1", "--episode-timeout", "2")
+#: What the end of such a sweep prints after its next sweep: how to look at the episodes that timed out.
+LOOK = f"{COMMAND} inspect first --event episode_timeout --limit 3"
 
 
 @pytest.mark.parametrize("backend", ["local", "modal"])
@@ -388,8 +390,8 @@ def test_the_next_sweep_gives_an_episode_the_time_that_was_typed(here: Path, bac
     (here / "prove.toml").write_text(SPEC + (MODAL_TABLE if backend == "modal" else ""), encoding="utf-8")
     first = prove(here, "sweep", "--yes", "--name", "first", *LIMITED)
     assert first.code == 0 and timed_out(here) == [2], first
-    assert only(first) == f"{COMMAND} sweep --pair-with first {' '.join(LIMITED)}", first
-    second = follow(here, only(first), "--yes")
+    assert first.nexts == [f"{COMMAND} sweep --pair-with first {' '.join(LIMITED)}", LOOK], first
+    second = follow(here, first.nexts[0], "--yes")
     assert second.code == 0 and timed_out(here) == [2, 2], second
     assert [m["backend"] for m in manifests(here)] == [backend] * 2, manifests(here)
 
@@ -404,7 +406,7 @@ def test_the_rest_of_a_stopped_sweep_gives_an_episode_the_time_that_was_typed(he
     rest = follow(here, only(stopped), "--yes")
     assert rest.code == 0 and timed_out(here) == [2], rest
     sized = "--target agent:stuck --replicates 2 --max-mde 1"
-    assert only(rest) == f"{COMMAND} sweep --pair-with first {sized} {ran}--episode-timeout 2", rest
+    assert rest.nexts == [f"{COMMAND} sweep --pair-with first {sized} {ran}--episode-timeout 2", LOOK], rest
 
 
 def test_the_lines_after_a_trial_give_an_episode_the_time_that_was_typed(here: Path) -> None:

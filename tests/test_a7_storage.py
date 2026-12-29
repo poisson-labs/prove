@@ -922,7 +922,8 @@ def assert_lattice_verb_facts(results: Mapping[str, Result], out_dir: Path) -> N
     # inspect: the run's rows with the event, in store order, each with its hash, config, seed and t.
     frame = store.read(lattice.RUN_A)
     rows_with_event = frame[frame["outcome"] == lattice.EVENT].sort_values(["config_hash", "replicate_index"], kind="stable")
-    body, marker, _ = results["inspect"].out.partition(SNIPPET_MARKER)
+    # The run was swept by no one here, so what ends its episodes is that it has no replay.
+    body, marker, _ = results["inspect"].out.partition("\n  replay  none: this run records no rollout to import")
     assert marker, results["inspect"].out
     blocks: list[list[str]] = []
     for line in body.splitlines():
