@@ -293,9 +293,10 @@ def test_a_modal_plan_started_after_another_folders_plan_sends_its_own_agent(
 
 
 def test_an_edit_between_the_plan_and_its_start_does_not_change_what_runs(make: Callable[..., Folder]) -> None:
-    folder = make("one", {f"{AGENT}.py": ANSWERS.format(word="planned")})
+    files = {f"{AGENT}.py": f"import {WORDS}\n{SAYS_LATE}", f"{WORDS}.py": 'WORD = "planned"\n'}
+    folder = make("one", files)
     plan = folder.planned()
-    folder.write(f"{AGENT}.py", ANSWERS.format(word="edited"))
+    folder.write(f"{WORDS}.py", 'WORD = "edited"\n')
     assert folder.outcomes(str(core.start(plan).run_id)) == ["planned"]
 
 
@@ -532,6 +533,32 @@ def test_a_helper_of_an_earlier_folder_that_python_still_finds_keeps_its_state(
     )
     one.write(f"{WORDS}.py", "CALLS = []\n")
     monkeypatch.syspath_prepend(str(one.path))
+    first = one.swept()
+    words = sys.modules[WORDS]
+    assert (first, two.swept()) == (["ok"], ["bad"])
+    assert sys.modules[WORDS] is words and len(words.CALLS) == 4
+
+
+def test_a_helper_that_only_an_editable_install_finds_keeps_its_state(
+    make: Callable[..., Folder], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An editable install can add a finder of its own and leave the import path as it is."""
+    one, two = (
+        make(
+            word,
+            {f"{MINE}{word}.py": SAYS.format(imports=f"import {WORDS}", says=f"{WORDS}.CALLS.append(seed) or {word!r}")},
+            f"{MINE}{word}:rollout",
+        )
+        for word in ("ok", "bad")
+    )
+    one.write(f"{WORDS}.py", "CALLS = []\n")
+
+    class Finder:
+        @staticmethod
+        def find_spec(name: str, path: Any = None, target: Any = None) -> Any:
+            return importlib.util.spec_from_file_location(name, one.path / f"{WORDS}.py") if name == WORDS else None
+
+    monkeypatch.setattr(sys, "meta_path", [*sys.meta_path, Finder])
     first = one.swept()
     words = sys.modules[WORDS]
     assert (first, two.swept()) == (["ok"], ["bad"])
