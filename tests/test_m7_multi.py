@@ -82,6 +82,7 @@ from poisson_prove.report import (
 from poisson_prove.store import RunManifest, Store, config_hash
 from poisson_prove.survival import cell_table, censor
 from conftest import blas_thread_cap, quickstart_design
+from test_m7_report import cell_labels
 from test_pf4_stats import POWER, ref_fisher_power
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1724,7 +1725,7 @@ TASKS = ["search", "checkout", "refund"]
 RATES = [0.0, 0.5]
 
 
-def _survival_inputs() -> tuple[pd.DataFrame, pd.DataFrame]:
+def _survival_inputs(more_timeouts: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
     def rows(n: int, timeout: int, violated: int) -> list[tuple[str, float]]:
         out = [("timeout", H)] * timeout + [("violated", 30.0)] * violated
         return out + [("completed", 20.0)] * (n - len(out))
@@ -1735,15 +1736,15 @@ def _survival_inputs() -> tuple[pd.DataFrame, pd.DataFrame]:
         ("checkout", 0.0): rows(8, 2, 1),         # n < 16
         ("checkout", 0.5): rows(12, 6, 3),        # n < 16
         ("refund", 0.0): rows(16, 4, 8),
-        ("refund", 0.5): rows(20, 10, 2),
+        ("refund", 0.5): rows(20, 10 + more_timeouts, 2),
     }
     df = raw_frame(cells, horizon=H)
     table = cell_table(df, "timeout", method="aj", events=["timeout", "violated"], horizon=H)
     return df, table
 
 
-def _survival_report(theme: str = "dark") -> tuple[pd.DataFrame, SurvivalReport]:
-    _, table = _survival_inputs()
+def _survival_report(theme: str = "dark", more_timeouts: int = 0) -> tuple[pd.DataFrame, SurvivalReport]:
+    _, table = _survival_inputs(more_timeouts)
     rep = build_survival_report(
         table, ReportSpec(title="first sweep", x_axis="rate", y_axis="task", theme=theme),
         events=["timeout", "violated"], horizon=H,
@@ -1946,10 +1947,33 @@ def _word_multi(**overrides: Any) -> MultiDiffResult:
      ("p", 0.4), ("q", 0.6), ("mde", 0.45)],
 )
 def test_b19a_changing_a_cell_field_in_one_event_changes_the_visible_output(field: str, value: Any) -> None:
+    """The Markdown prints every field. The stacked heatmaps write one of them in its cell, the
+    change in points, and only the changed event's panel differs."""
     spec = ReportSpec(title="t", x_axis="col", y_axis="row", top_n=10)
     base = build_multi_report(_word_multi(), spec)
     changed = build_multi_report(_word_multi(**{field: value}), spec)
-    assert visible_texts(base)[:2] != visible_texts(changed)[:2]
+    assert base.to_markdown() != changed.to_markdown()
+    if field in ("delta", "mde"):
+        assert visible_texts(base)[1] != visible_texts(changed)[1]
+    before, after = ([cell_labels(g) for g in panel_groups(svg_root(rep))] for rep in (base, changed))
+    assert base.events == changed.events == ("ev1", "ev2")
+    assert [list(labels.values()) for labels in before] == [["12.5"] * 4] * 2
+    moved = {config_hash({"row": "north", "col": "alpha"}): "-40.0"} if field == "delta" else {}
+    assert after == [{**before[0], **moved}, before[1]]
+
+
+def test_b19a_changing_a_cells_rate_changes_its_label_on_a_survival_report() -> None:
+    """A survival report's cells hold the rate itself. Three more conversations of one condition end
+    in the timeout: that condition's label changes in both panels, and no other condition's does."""
+    (_, base), (_, changed) = _survival_report(), _survival_report(more_timeouts=3)
+    assert base.to_markdown() != changed.to_markdown()
+    target = config_hash({"task": "refund", "rate": 0.5})
+    drawn = zip(base.events, panel_groups(svg_root(base)), panel_groups(svg_root(changed)), strict=True)
+    for e, first, second in drawn:
+        before, after = cell_labels(first), cell_labels(second)
+        for rep, labels in ((base, before), (changed, after)):
+            assert labels == {c.config_hash: f"{100 * c.rate_a:.1f}" for c in present_cells(rep.panels[e])}, e
+        assert {h for h in before if before[h] != after[h]} == {target}, e
 
 
 def test_b19b_all_zero_multi_prints_only_zeros_in_tables_captions_and_honesty() -> None:
