@@ -2740,7 +2740,7 @@ def _cmd_init(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
         return _cmd_init_agent(ns, io, state)
     if ns.repo is not None or ns.print:
         flag = "--repo" if ns.repo is not None else "--print"
-        repo = ["--repo", ns.repo] if ns.repo is not None else []
+        repo = _look.option("--repo", ns.repo) if ns.repo is not None else []
         shown = _look.command(_COMMAND, "init", "--agent", *repo)
         if ns.print:
             raise _Usage(
@@ -3948,7 +3948,8 @@ def _cmd_where(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
                 f"no sweep spec here: no ./{_DEFAULT_SPEC} in this folder", [f"{_COMMAND} init"]
             )
         raise _Refusal(
-            f"no sweep spec at {spec}", [_look.command(_COMMAND, "init", "--out", str(spec))]
+            f"no sweep spec at {spec}",
+            [_look.command(_COMMAND, "init", *_look.option("--out", str(spec)))],
         )
     try:
         held = _where.tables(spec)

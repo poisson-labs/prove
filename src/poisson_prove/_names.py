@@ -419,7 +419,7 @@ class Index:
 
     def reach(self) -> tuple[str, ...]:
         """The words a command carries to read this store."""
-        return ("--store", self.store)
+        return tuple(_look.option("--store", self.store))
 
     def listing(self) -> str:
         """The command that lists this store's runs."""

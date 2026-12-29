@@ -11,6 +11,9 @@ Each test runs a command, takes the ``next:`` line it printed and runs that line
 - **How long an episode may take.** A typed ``--episode-timeout`` is in the next sweep's line, in the
   stopped sweep's and in a trial's, so both runs of a pair, and all of one run, have one limit.
 - **A sweep file whose name begins with ``-``** stands behind a bare ``--``, where it is read as a file.
+- **Any other value that begins with ``-``** is in one word with its option, ``--store=-kept``: a store, a
+  target, an image, a Modal app's name, a folder or a file ``init`` writes, an axis, an outcome, and the last
+  line of an error. In two words the command line reads it as an option of its own.
 - **The new baseline.** When the earlier run of a pair is too small, the first command sweeps the agent
   that run called, not the changed one, and leaves out the name and the note typed for the change.
 - **A bare ``--``.** An option a command adds to the words that were typed goes before the ``--`` that
@@ -22,20 +25,25 @@ the cloud is the fakes of ``rb_cloud_support``. No test here makes a paid call o
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import shlex
 import shutil
+import stat
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from conftest import skip_if_still_writable
 from poisson_prove.store import Store
 from rb_cloud_support import CloudWorld, Pool, cloud_table, world
 from stop_support import FAKE_MODAL, Child, reap
-from test_next_chain import COMMAND, Result
+from test_next_chain import COMMAND, Result, child_env
 from test_next_commands_as_printed import errors, follow, only, prove
 
 PATCHED = "poisson_prove.examples.mock_agent:rollout_patched"
@@ -505,6 +513,265 @@ def test_the_sweep_after_a_trial_has_the_cap_only_where_it_holds_something(here:
     assert tried.code == 0, tried
     assert only(tried) == f"{COMMAND} sweep --max-mde 1" + (" --max-cost 2" if priced else ""), tried
     assert follow(here, only(tried), "--yes").code == 0
+
+
+# ---------- any other value that begins with - ----------
+
+KEPT = "--store=-kept"
+#: The yes and the size a sweep of 20 replicates a condition needs.
+GO = ("--yes", "--max-mde", "1")
+#: What a store's first sweep is offered as where no sweep file is found, and the same with its two words filled in.
+FORM = "sweep SPEC.toml --target pkg.module:rollout"
+FILLED = "sweep mine.toml --target agent:before"
+#: An error whose text ends on a line that begins with ``-``: the word ``inspect`` finds it by.
+LISTS = '''
+
+def lists(cfg, seed):
+    raise ValueError("two fields are missing:\\n-b: not given")
+'''
+
+
+def test_a_store_named_like_an_option_is_read_from_the_first_sweep_to_the_dashboard(here: Path) -> None:
+    none = prove(here, KEPT, "runs")
+    assert none.nexts[0] == f"{COMMAND} --store=-kept sweep", none
+    first = follow(here, none.nexts[0], *GO, "--name", "one")
+    assert first.code == 0 and only(first) == f"{COMMAND} sweep --pair-with one --max-mde 1 --store=-kept", first
+    alone = prove(here, "diff", KEPT)
+    assert only(alone) == only(first), alone
+    second = follow(here, only(first), "--yes", "--target", "agent:after", "--name", "two")
+    assert second.code == 0 and only(second) == f"{COMMAND} diff --store=-kept", second
+    compared = follow(here, only(second))
+    assert compared.code == 0 and only(compared) == f"{COMMAND} report --x cell --y kind --store=-kept", compared
+    reported = follow(here, only(compared))
+    assert reported.code == 0 and only(reported) == f"{COMMAND} ui --store=-kept", reported
+    built = follow(here, only(reported))
+    assert built.code == 0 and "-kept/.poisson/ui/index.html" in built.out, built
+    assert len(manifests(here, "-kept")) == 2 and not (here / "prove-runs").exists()
+
+
+def test_a_store_with_a_space_in_its_name_is_in_one_word_however_it_was_typed(here: Path) -> None:
+    """``-`` and a space is the one name the command line reads in two words, so it can be typed so."""
+    first = prove(here, "sweep", *GO, "--store", "-my runs", "--name", "one")
+    assert first.code == 0 and only(first) == f'{COMMAND} sweep --pair-with one --max-mde 1 "--store=-my runs"', first
+    second = follow(here, only(first), "--yes")
+    assert second.code == 0 and len(manifests(here, "-my runs")) == 2, second
+
+
+def test_a_store_named_like_an_option_is_read_in_the_lines_that_go_on_with_a_sweep(here: Path) -> None:
+    tried = prove(here, "sweep", "--try", *GO, KEPT)
+    assert tried.code == 0 and only(tried) == f"{COMMAND} sweep --max-mde 1 --store=-kept", tried
+    stopped = follow(here, only(tried), "--yes", "--name", "one", "--max-rollouts", "9")
+    assert stopped.code == 3 and only(stopped) == f"{COMMAND} sweep --resume --store=-kept", stopped
+    rest = follow(here, only(stopped), "--yes")
+    assert rest.code == 0 and [m["status"] for m in manifests(here, "-kept")] == ["complete"], rest
+
+
+def test_a_store_named_like_an_option_is_read_in_the_lines_that_look_into_it(here: Path) -> None:
+    assert prove(here, "sweep", *GO, KEPT, "--name", "one").code == 0
+    seen = prove(here, KEPT, "inspect", "one", "--event", "bad", "--limit", "1")
+    (command,) = [n for n in seen.nexts if " sweep " in n]
+    assert command.startswith(f"{COMMAND} sweep --try --target agent:before ") and command.endswith(" --store=-kept"), command
+    assert 'returned "bad"' in follow(here, command, "--yes").out
+    refused = prove(here, "runs", "--baseline", KEPT)
+    assert refused.nexts[0] == f"{COMMAND} runs --json --baseline --store=-kept", refused
+    assert follow(here, refused.nexts[0]).code == 0
+    unknown = prove(here, KEPT, "diff", "nosuch", "one")
+    assert only(unknown) == f"{COMMAND} --store=-kept runs", unknown
+    assert follow(here, only(unknown)).code == 0
+    (here / "-kept" / "trace-names.toml").write_text('version = 1\n\n[names]\n"old" = "gone"\n', encoding="utf-8")
+    stale = prove(here, KEPT, "runs")
+    assert only(stale) == "poisson-trace name old --forget --store=-kept", stale  # Trace's command, which is not installed here
+
+
+@pytest.mark.parametrize("argv", [("runs",), ("diff",)])
+@pytest.mark.parametrize("folder", ["missing", "empty"])
+def test_a_store_named_like_an_option_is_read_in_the_form_of_a_first_sweep(here: Path, folder: str, argv: tuple[str, ...]) -> None:
+    (here / "prove.toml").rename(here / "mine.toml")
+    if folder == "empty":
+        (here / "-kept").mkdir()
+    done = prove(here, KEPT, *argv)
+    assert done.nexts[0] == f"{COMMAND} --store=-kept {FORM}", done
+    swept = follow(here, done.nexts[0].replace(FORM, FILLED), *GO)
+    assert swept.code == 0 and len(manifests(here, "-kept")) == 1, swept
+
+
+def test_an_error_and_a_store_named_like_options_are_read_by_inspect(here: Path) -> None:
+    """The whole of a sweep on this machine, the first batch of one on Modal, and a comparison of such a run."""
+    (here / "agent.py").write_text(AGENT + LISTS, encoding="utf-8")
+    (here / "prove.toml").write_text(SPEC + MODAL_TABLE, encoding="utf-8")
+    errored = "--event=-b --limit 3 --store=-kept"
+    whole = prove(here, "sweep", *GO, KEPT, "--target", "agent:lists", "--name", "one", "--backend", "local")
+    assert whole.code == 3 and only(whole) == f"{COMMAND} inspect latest {errored}", whole
+    batch = prove(here, "sweep", *GO, KEPT, "--target", "agent:lists", "--name", "two")
+    assert batch.code == 3 and only(batch) == f"{COMMAND} inspect two {errored}", batch
+    compared = prove(here, KEPT, "diff", "one", "one")
+    assert compared.nexts == [f"{COMMAND} inspect one {errored}"], compared
+    for command in (only(whole), only(batch), only(compared)):
+        seen = follow(here, command)
+        assert seen.code == 0 and 'with outcome or error "-b"' in seen.out, seen
+
+
+def test_a_store_named_like_an_option_is_read_after_the_note_on_a_dashboard_not_refreshed(here: Path) -> None:
+    assert prove(here, "sweep", *GO, KEPT, "--name", "one").code == 0
+    assert prove(here, "sweep", *GO, KEPT, "--name", "two", "--pair-with", "one").code == 0
+    assert prove(here, "diff", KEPT, "--event", "ok", "--save").code == 0 and prove(here, "ui", KEPT).code == 0
+    dot = here / "-kept" / ".poisson"
+    mode = dot.stat().st_mode
+    dot.chmod(stat.S_IRUSR | stat.S_IXUSR)  # the pages are rebuilt beside the ones that stand
+    try:
+        skip_if_still_writable(dot)
+        done = prove(here, "diff", KEPT, "--event", "bad", "--save")
+    finally:
+        dot.chmod(mode)
+    (note,) = [line for line in done.err.splitlines() if "were not refreshed" in line]
+    command = note.rpartition("; run ")[2]
+    assert command == f"{COMMAND} ui --store=-kept", note
+    assert follow(here, command).code == 0
+
+
+def test_a_store_named_like_an_option_is_read_in_the_terminal_apps_lines(here: Path) -> None:
+    from poisson_prove._cli_app import ProveApp
+
+    assert prove(here, "sweep", *GO, KEPT, "--name", "one").code == 0
+    command = ProveApp(store="-kept").on_store(f"{COMMAND} runs")
+    assert command == f"{COMMAND} runs --store=-kept"
+    assert "1 run in -kept" in follow(here, command).out
+
+
+def test_an_image_and_an_app_named_like_options_are_read_where_the_sweep_goes_on(here: Path) -> None:
+    (here / "prove.toml").write_text(SPEC + MODAL_TABLE.replace("[modal.other]", "[modal.-other]"), encoding="utf-8")
+    typed = "--app-name=-app --image=-other"
+    tried = prove(here, "sweep", "--try", *GO, *typed.split())
+    assert tried.code == 0 and only(tried) == f"{COMMAND} sweep --max-mde 1 {typed}", tried
+    stopped = follow(here, only(tried), "--yes", "--name", "one", "--max-rollouts", "9")
+    assert stopped.code == 3 and only(stopped) == f"{COMMAND} sweep --resume --backend modal {typed}", stopped
+    rest = follow(here, only(stopped), "--yes")
+    assert rest.code == 0 and only(rest) == f"{COMMAND} sweep --pair-with one --max-mde 1 --backend modal {typed}", rest
+    second = follow(here, only(rest), "--yes")
+    assert second.code == 0, second
+    ran = [(m["environment"]["modal_app"], m["environment"]["image"]["python"]) for m in manifests(here)]
+    assert ran == [("-app", "3.12")] * 2, ran
+
+
+#: A sweep a script plans and stops, which prints the command that goes on with it: no command was typed.
+SCRIPT = """
+from poisson_prove import core
+store = core.open_store("prove-runs", verb="sweep")
+asked = {"max_mde": 1, "max_rollouts": 9, "backend": "modal", "image": "-other"}
+print(core.start(core.plan(None, store=store, overrides=asked)).next[0])
+"""
+
+
+def test_an_image_named_like_an_option_is_read_after_a_sweep_a_script_stopped(here: Path) -> None:
+    (here / "prove.toml").write_text(SPEC + MODAL_TABLE.replace("[modal.other]", "[modal.-other]"), encoding="utf-8")
+    done = subprocess.run([sys.executable, "-c", SCRIPT], cwd=here, env=child_env(here), capture_output=True, text=True, timeout=300)
+    command = done.stdout.strip()
+    assert command == f"{COMMAND} sweep --resume --backend modal --image=-other", (command, done.stderr[-2000:])
+    rest = follow(here, command, "--yes")
+    assert rest.code == 0 and [m["status"] for m in manifests(here)] == ["complete"], rest
+
+
+@pytest.fixture
+def option_like(here: Path) -> Path:
+    """The agent in a module whose name begins with ``-``."""
+    (here / "agent.py").rename(here / "-agent.py")
+    return here
+
+
+def test_a_target_named_like_an_option_is_read_where_the_sweep_goes_on(option_like: Path) -> None:
+    typed = "--target=-agent:before"
+    tried = prove(option_like, "sweep", "--try", *GO, typed)
+    assert tried.code == 0 and only(tried) == f"{COMMAND} sweep {typed} --max-mde 1", tried
+    stopped = follow(option_like, only(tried), "--yes", "--name", "one", "--max-rollouts", "9")
+    assert stopped.code == 3 and only(stopped) == f"{COMMAND} sweep --resume {typed}", stopped
+    rest = follow(option_like, only(stopped), "--yes")
+    assert rest.code == 0 and only(rest) == f"{COMMAND} sweep --pair-with one {typed} --max-mde 1", rest
+    alone = prove(option_like, "diff")
+    assert only(alone) == only(rest), alone
+    seen = prove(option_like, "inspect", "one", "--event", "bad", "--limit", "1")
+    (command,) = [n for n in seen.nexts if " sweep " in n]
+    assert command.startswith(f"{COMMAND} sweep --try {typed} --config "), command
+    assert 'returned "bad"' in follow(option_like, command, "--yes").out
+    second = follow(option_like, only(rest), "--yes")
+    assert second.code == 0 and [m["environment"]["import_path"] for m in manifests(option_like)] == ["-agent:before"] * 2, second
+
+
+@pytest.mark.parametrize("typed", [("--target", "agent:after"), ()], ids=["over-a-typed-target", "over-the-files"])
+def test_a_new_baseline_reads_a_target_named_like_an_option(here: Path, typed: tuple[str, ...]) -> None:
+    """The earlier run's own agent, put where the changed one was typed, or after what was typed."""
+    (here / "-agent.py").write_text(AGENT, encoding="utf-8")
+    (here / "prove.toml").write_text(SPEC.replace("agent:before", "agent:after"), encoding="utf-8")
+    assert prove(here, "sweep", *GO, "--target=-agent:before", "--name", "short").code == 0
+    command, size = refused_for_its_baseline(here, *typed)
+    assert command == f"{COMMAND} sweep --yes --target=-agent:before --replicates {size}", command
+    swept = follow(here, command)
+    assert swept.code == 0 and manifests(here)[-1]["environment"]["import_path"] == "-agent:before", swept
+
+
+def test_a_folder_a_file_and_a_target_named_like_options_are_read_by_init(tmp_path: Path) -> None:
+    alone = prove(tmp_path, "init", "--repo=-demo")
+    assert alone.code == 2 and alone.nexts[:2] == [f"{COMMAND} init --agent --repo=-demo", f"{COMMAND} init --demo --repo=-demo"], alone
+    made = follow(tmp_path, alone.nexts[1])
+    assert made.code == 0 and only(made) == f"{COMMAND} init --agent --repo=-demo", made
+    assert follow(tmp_path, only(made)).code == 0 and (tmp_path / "-demo" / ".agents").is_dir()
+    absent = prove(tmp_path, "where", "--spec=-y.toml")
+    assert only(absent) == f"{COMMAND} init --out=-y.toml", absent
+    assert follow(tmp_path, only(absent)).code == 0 and (tmp_path / "-y.toml").is_file()
+    both = prove(tmp_path, "init", "--example", "--target=-agent:before")
+    assert both.code == 2 and both.nexts[1] == f"{COMMAND} init --target=-agent:before", both
+    assert follow(tmp_path, both.nexts[1]).code == 0
+    assert 'target = "-agent:before"' in (tmp_path / "prove.toml").read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def named_like_options(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Two paired runs whose three axes and whose one bad outcome have names that begin with ``-``."""
+    folder = tmp_path_factory.mktemp("named-like-options")
+    agent = AGENT.replace('"bad"', '"-bad"')
+    (folder / "agent.py").write_text(agent, encoding="utf-8")
+    axes = SPEC.replace("[axes.cell]", "[axes.-cell]").replace("[axes.kind]", "[axes.-kind]")
+    (folder / "prove.toml").write_text(axes + '\n[axes.-last]\ntype = "categorical"\nvalues = ["only"]\n', encoding="utf-8")
+    assert prove(folder, "sweep", *GO, "--name", "one").code == 0
+    assert prove(folder, "sweep", *GO, "--name", "two", "--target", "agent:after", "--pair-with", "one").code == 0
+    return folder
+
+
+def test_axes_and_an_outcome_named_like_options_are_read_in_the_command_a_refusal_fills_in(named_like_options: Path) -> None:
+    placed = "--x=-cell --y=-kind"
+    for argv, filled in (("report", f"{placed} --fix=-last=only"), ("inspect one", "--event=-bad"), ("check", "--event=-bad")):
+        refused = prove(named_like_options, *argv.split())
+        assert refused.code == 1 and only(refused) == f"{COMMAND} {argv} {filled}", refused
+        followed = follow(named_like_options, only(refused), *(("--fail-on", "higher") if argv == "check" else ()))
+        assert followed.code in ((0, 4) if argv == "check" else (0,)), followed
+
+
+def test_axes_named_like_options_are_read_in_the_report_diff_offers(here: Path) -> None:
+    axes = SPEC.replace("[axes.cell]", "[axes.-cell]").replace("[axes.kind]", "[axes.-kind]")
+    (here / "prove.toml").write_text(axes, encoding="utf-8")
+    assert prove(here, "sweep", *GO, "--name", "one").code == 0
+    assert prove(here, "sweep", *GO, "--pair-with", "one").code == 0
+    compared = prove(here, "diff")
+    assert only(compared) == f"{COMMAND} report --x=-cell --y=-kind", compared
+    assert follow(here, only(compared)).code == 0
+
+
+def test_an_outcome_named_like_an_option_is_read_after_a_pair_that_declares_none(here: Path) -> None:
+    (here / "agent.py").write_text(AGENT.replace('"ok"', '"-ok"'), encoding="utf-8")
+    assert prove(here, "sweep", *GO, "--target", "agent:always", "--name", "one").code == 0
+    second = prove(here, "sweep", *GO, "--target", "agent:always", "--pair-with", "one")
+    assert second.code == 0 and only(second) == f"{COMMAND} diff --event=-ok", second
+    refused = prove(here, "diff")
+    assert refused.code == 1 and only(refused) == only(second), refused
+    assert follow(here, only(refused)).code == 0
+
+
+def test_an_outcome_named_like_an_option_is_read_in_the_command_on_its_page(named_like_options: Path) -> None:
+    assert prove(named_like_options, "diff", "--event=-bad", "--save").code == 0 and prove(named_like_options, "ui").code == 0
+    pages = (named_like_options / "prove-runs" / ".poisson" / "ui" / "runs").glob("*/episodes/*/*.html")
+    said = {html.unescape(found) for page in pages for found in re.findall(rf">[^<]*printed by ({COMMAND} inspect [^<]*)<", page.read_text(encoding="utf-8"))}
+    assert f'{COMMAND} inspect "one" --event=-bad' in said, said
+    for command in said:
+        assert follow(named_like_options, command).code == 0, command
 
 
 # ---------- the new baseline ----------

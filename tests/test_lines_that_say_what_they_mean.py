@@ -28,6 +28,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from pf12_support import copy_store
 from reading_support import _child_env, cli, reading_world  # noqa: F401
 
 from poisson_prove import _facts
@@ -147,7 +148,8 @@ def test_no_change_for_the_worse_is_spoken_of_where_the_events_kinds_are_not_kno
 @pytest.mark.parametrize("verb", ["diff", "report", "check"])
 def test_every_command_prints_the_same_fragility(verb: str, reading_world: dict[str, Path], tmp_path: Path) -> None:  # noqa: F811
     more = {"diff": (), "check": ("--fail-on", "worse", "--event", "timeout", "--event", "violated"), "report": ("--x", "task_id", "--y", "tool_fail_rate", "--out", str(tmp_path / "out"))}[verb]
-    result = cli(reading_world["kinds"], verb, *more)
+    store = copy_store(reading_world["kinds"], tmp_path / "prove-runs")  # report saves the comparison it shows
+    result = cli(store, verb, *more)
     text = result.out if verb != "report" else (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
     assert re.search(r'would change the word to "(safer|worse)"', text), text[:1500]
     assert "runs of B" not in text and "runs of A" not in text
@@ -171,9 +173,10 @@ def test_the_intervals_line_is_printed_where_intervals_are(name: str, reading_wo
 @pytest.mark.parametrize("method", [None, "fisher_bh", "logrank_bh"])
 def test_reports_lines_name_the_method_as_diff_does(method: str | None, reading_world: dict[str, Path], tmp_path: Path) -> None:  # noqa: F811
     named = () if method is None else ("--method", method)
-    (diffs,) = _detail(cli(reading_world["kinds"], "diff", *named).out, "method")
-    report = cli(reading_world["kinds"], "report", "--x", "task_id", "--y", "tool_fail_rate", "--out", str(tmp_path / "out"), *named)
-    checked = cli(reading_world["kinds"], "check", "--fail-on", "worse", "--event", "timeout", "--event", "violated", *named)
+    store = copy_store(reading_world["kinds"], tmp_path / "prove-runs")
+    (diffs,) = _detail(cli(store, "diff", *named).out, "method")
+    report = cli(store, "report", "--x", "task_id", "--y", "tool_fail_rate", "--out", str(tmp_path / "out"), *named)
+    checked = cli(store, "check", "--fail-on", "worse", "--event", "timeout", "--event", "violated", *named)
     for text in (report.out, checked.out):
         (said,) = [line for line in text.splitlines() if line.startswith("method: ")]
         assert said.startswith(f"method: {diffs}"), (said, diffs)

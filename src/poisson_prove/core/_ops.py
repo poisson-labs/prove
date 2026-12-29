@@ -307,8 +307,8 @@ def _all_errored(
         if commonest is None:
             nexts.append(join([COMMAND, "runs", *store]))
             continue
-        words = [COMMAND, "inspect", idx.word_for(r), "--event", commonest, "--limit", "3"]
-        nexts.append(join([*words, *store]))
+        words = [COMMAND, "inspect", idx.word_for(r), *_look.option("--event", commonest)]
+        nexts.append(join([*words, "--limit", "3", *store]))
     return refusal(
         f"every episode errored in {runs_word} {named}; there is nothing to {doing}", nexts
     )
@@ -327,9 +327,9 @@ def _first_sweep(root: Path) -> str:
     folder the plain one, which names the store only where it is not the default already, and
     else a form to fill in."""
     if Path(DEFAULT_SPEC).is_file():
-        store = [] if root == Path(os.environ.get(ENV_STORE) or DEFAULT_STORE) else [str(root)]
-        return join([COMMAND, *(["--store", *store] if store else []), "sweep"])
-    return f"{COMMAND} --store {shlex.quote(str(root))} {SWEEP_NEXT}"
+        default = root == Path(os.environ.get(ENV_STORE) or DEFAULT_STORE)
+        return join([COMMAND, *([] if default else _look.option("--store", str(root))), "sweep"])
+    return f"{COMMAND} {shlex.join(_look.option('--store', str(root)))} {SWEEP_NEXT}"
 
 
 def open_store(path: Path | str | None = None, *, verb: str | None = None) -> OpenedStore:
@@ -796,7 +796,8 @@ def _report_next(
     if not axes:
         return []
     command = [COMMAND, "report", *([idx.word_for(a), idx.word_for(b)] if named else [])]
-    command += ["--x", axes[0], *(["--y", axes[1]] if len(axes) > 1 else [])]
+    for flag, axis in zip(("--x", "--y"), axes, strict=False):
+        command += _look.option(flag, axis)
     return [join(command)]
 
 
@@ -983,18 +984,18 @@ def _missing_flags_refusal(
     message = f"{verb} requires {flags}, {given}{reason}. {who} {'; '.join(carried)}."
     filled: list[str] = []
     if x_missing and axes:
-        filled.extend(["--x", axes[0]])
+        filled.extend(_look.option("--x", axes[0]))
         if verb in ("report", "serve"):
             # Every other axis must be across, down or pinned, or the filled command is refused.
             free = [a for a in axes[1:] if not _typed_axis(argv, a)]
             if free and "--y" not in argv:
-                filled.extend(["--y", free.pop(0)])
+                filled.extend(_look.option("--y", free.pop(0)))
             for name in free:
                 values = [c[name] for frame in frames for c in frame["config"] if name in c]
                 value = min(values, key=lambda v: (str(type(v)), v))
-                filled.extend(["--fix", f"{name}={value}"])
+                filled.extend(_look.option("--fix", f"{name}={value}"))
     if event_missing and events:
-        filled.extend(["--event", _suggested_event(store, runs_, frames, events)])
+        filled.extend(_look.option("--event", _suggested_event(store, runs_, frames, events)))
     fillable = (not x_missing or axes) and (not event_missing or events)
     words = _look.with_options(_named_argv(argv, idx), *filled)
     return refusal(message, [join([COMMAND, *words])] if fillable else [])
@@ -1040,8 +1041,8 @@ def _event_named(
     events = list(competing_set(*frames))
     if not typed or not events:
         return []
-    event = _suggested_event(store, runs_, frames, events)
-    return [join([COMMAND, *_look.with_options(_named_argv(typed, idx), "--event", event)])]
+    event = _look.option("--event", _suggested_event(store, runs_, frames, events))
+    return [join([COMMAND, *_look.with_options(_named_argv(typed, idx), *event)])]
 
 
 def _event_to_name(store: Store, a: str, b: str) -> str | None:
@@ -1456,12 +1457,11 @@ def set_option(typed: Sequence[str], option: str, value: str) -> list[str]:
     end = _look.options_end(words)
     for at in reversed(range(end)):
         if words[at] == option and at + 1 < end:
-            words[at + 1] = value
-            return words
+            return [*words[:at], *_look.option(option, value), *words[at + 2 :]]
         if words[at].startswith(option + "="):
             words[at] = f"{option}={value}"
             return words
-    return _look.with_options(words, option, value)
+    return _look.with_options(words, *_look.option(option, value))
 
 
 def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
@@ -1931,8 +1931,7 @@ def _inspect_try_line(
     if first is None:
         first = _module_first(module, os.path.dirname(os.path.abspath(spec_path or DEFAULT_SPEC)))
     options = [
-        "--target",
-        f"{module}:{function}",
+        *_look.option("--target", f"{module}:{function}"),
         "--config",
         case_json(reproduce["config"]),
         "--seed",
@@ -2122,7 +2121,10 @@ def init(
     if example and target is not None:
         raise refusal(
             "--example writes the quickstart with its own target; --target fills the template",
-            [f"{COMMAND} init --example", join([COMMAND, "init", "--target", target])],
+            [
+                f"{COMMAND} init --example",
+                join([COMMAND, "init", *_look.option("--target", target)]),
+            ],
             usage=True,
         )
     out = Path(DEFAULT_SPEC if path is None else path)
@@ -2352,7 +2354,7 @@ def init_demo(
             staged.unlink(missing_ok=True)
         written.append(name)
     shown = [shown_as(name) for name in written]
-    into = () if repo is None else ("--repo", str(repo))
+    into = [] if repo is None else _look.option("--repo", str(repo))
     if with_setup:
         spec = shown_as(DEFAULT_SPEC)
         nexts = [_sweep_command(None if repo is None else spec, [])]
@@ -3991,7 +3993,7 @@ def _resume_command(o: Mapping[str, Any], typed_target: str | None) -> str:
     if resumed is not None and resumed != LATEST_PARTIAL:
         words.append(str(resumed))  # a run that was named, which need not be the latest partial
     if typed_target is not None:
-        words += ["--target", typed_target]
+        words += _look.option("--target", typed_target)
     if o.get("replicates") is not None:
         words += ["--replicates", str(o["replicates"])]
     ran: dict[str, str] = {}
@@ -4001,7 +4003,7 @@ def _resume_command(o: Mapping[str, Any], typed_target: str | None) -> str:
         ran["--image"] = str(o["image"])
     typed = list(o.get("typed") or [])
     for option in RUN_OPTIONS:
-        kept = [option, ran[option]] if option in ran else []
+        kept = _look.option(option, ran[option]) if option in ran else []
         words += _look.typed_option(typed, option) or kept
     return _sweep_command(o.get("spec_typed"), [*words, *_typed_store(o)])
 
@@ -4068,7 +4070,7 @@ def _carried(o: Mapping[str, Any], typed_target: str | None) -> tuple[str | None
     spec = None if o.get("spec_typed") is None else str(o["spec_typed"])
     if typed_target is None:
         typed_target = asked_for.get("--target")
-    options = [] if typed_target is None else ["--target", typed_target]
+    options = [] if typed_target is None else _look.option("--target", typed_target)
     for option in ("--replicates", "--max-mde", *RUN_OPTIONS):
         kept = [option, asked_for[option]] if option in asked_for else []
         options += _look.typed_option(typed, option) or kept
@@ -4136,7 +4138,7 @@ def _after_sweep(
         event = None if st is None else _event_to_name(st, pair_with, run_id)
         if event is None:
             return [join([*words, *store])], None
-        return [join([*words, "--event", event, *store])], _then_declare(o)
+        return [join([*words, *_look.option("--event", event), *store])], _then_declare(o)
     if target == MOCK_ROLLOUT:
         spec, options = _carried(o, MOCK_PATCHED)
         target_words, size = options[:2], options[2:]
@@ -4720,7 +4722,7 @@ def _sweep_result(
             details.append(("the commonest error", f"{line} ({n(count)} of {n(kept)})"))
         inspect = [COMMAND, "inspect", idx.word_for(run_id)]
         if kind is not None:
-            inspect += ["--event", kind]
+            inspect += _look.option("--event", kind)
         nexts.append(join([*inspect, "--limit", "3", *_typed_store(o)]))
         error = "every rollout of the first batch had no outcome; the rest of the sweep was not run"
         stopped = True
@@ -4743,8 +4745,8 @@ def _sweep_result(
         if line is not None:
             details.append(("the commonest error", f"{line} ({n(count)} of {n(kept)})"))
         if commonest is not None:
-            inspect = [COMMAND, "inspect", "latest", "--event", commonest, "--limit", "3"]
-            nexts.append(join([*inspect, *_typed_store(o)]))
+            inspect = [COMMAND, "inspect", "latest", *_look.option("--event", commonest)]
+            nexts.append(join([*inspect, "--limit", "3", *_typed_store(o)]))
         stopped = True
     else:
         verdict = "done"

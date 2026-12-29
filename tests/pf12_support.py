@@ -10,7 +10,8 @@ private module of Prove.
 a dozen small sweeps; under ``-n`` every worker would otherwise build its own. ``shared_world``
 builds each store once, behind a lock file in the folder the workers share, and the other workers
 wait for it and read it. Nothing a test does may change a shared store: a test that writes copies
-one first (``copy_store``).
+one first (``copy_store``), and ``report`` and ``serve`` write, for they save the comparison they show.
+A test that leaves one changed fails (``conftest._a_shared_store_is_left_as_it_was_given``).
 """
 
 from __future__ import annotations
@@ -662,6 +663,19 @@ def config_hash_of(config: dict[str, Any]) -> str:
 
 # ---------- the shared stores ----------
 
+#: Each shared store this process has asked for, with the files it held when it was given.
+GIVEN: dict[Path, dict[str, tuple[int, int]]] = {}
+
+
+def held(folder: Path) -> dict[str, tuple[int, int]]:
+    """Every file under ``folder``, with its size and the time it was last written."""
+    files = {}
+    for at, _, names in os.walk(folder):
+        for name in names:
+            found = os.lstat(os.path.join(at, name))
+            files[os.path.relpath(os.path.join(at, name), folder)] = (found.st_size, found.st_mtime_ns)
+    return files
+
 
 def _shared_base(factory: pytest.TempPathFactory) -> Path:
     base = factory.getbasetemp()
@@ -682,6 +696,7 @@ def shared_world(factory: pytest.TempPathFactory, name: str, build: Callable[[Pa
         if time.monotonic() > deadline:
             raise RuntimeError(f"the shared store {name} was not built within 30 min ({lock} is held)")
         if done.exists():
+            GIVEN.setdefault(folder, held(folder))
             return folder, json.loads(done.read_text(encoding="utf-8"))
         if failed.exists():
             raise RuntimeError(f"building the shared store {name} failed:\n{failed.read_text(encoding='utf-8')}")
