@@ -830,7 +830,7 @@ The endings that exit 1, each with its `error:` line:
 | ran past its limit | `the rollout ran past 300 s and was ended`, with the limit that applied |
 | returned something that is not an Episode | the type it returned |
 | returned an outcome `[declare]` does not list | the outcome, and the outcomes the table lists |
-| returned an Episode whose `meta` cannot be stored as JSON | what could not be stored |
+| returned an Episode a sweep could not store: a `meta` that is not JSON, or an outcome that is not valid Unicode | what could not be stored, in the words a sweep stores with its errored episode |
 | ended its own process before it returned | the exit code |
 
 With `--json`, a good call prints one `poisson-prove.sweep/1` document, verdict `ok`, with a `try`
@@ -923,7 +923,7 @@ The `call` object says how the call ended, on which case and seed:
 | Key | What it is |
 |---|---|
 | `call.condition`, `call.seed`, `call.in_spec` | the case and the seed the call was made with, as a good call's `try` object gives them; with `--config` alone, the seed the call used |
-| `call.ended` | `raised` (in the rollout, or while the call's own process imported the target), `timeout` (it ran past its limit and was ended), `exited` (its process ended itself before returning), `not_an_episode` (it returned something else), `unstorable` (an Episode whose `meta` cannot be stored as JSON), `undeclared_outcome` (an outcome `[declare]` does not list). The list may gain a word |
+| `call.ended` | `raised` (in the rollout, or while the call's own process imported the target), `timeout` (it ran past its limit and was ended), `exited` (its process ended itself before returning), `not_an_episode` (it returned something else), `unstorable` (an Episode a sweep could not store: its `meta` is not JSON, or its outcome is not valid Unicode), `undeclared_outcome` (an outcome `[declare]` does not list). The list may gain a word |
 | `call.during` | for `raised` and `timeout`, `import` or `call`: whether the call's own process was importing the target or running the rollout; null for the others |
 | `call.outcome` | for `undeclared_outcome`, the outcome the rollout returned; null for the others |
 | `call.seconds` | how long the call's process ran |

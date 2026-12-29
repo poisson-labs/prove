@@ -43,7 +43,7 @@ import json
 import random
 import sys
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -149,6 +149,9 @@ class _Decision:
 #: not inherit the caller's position -- which is the asymmetry a test pins.
 _BLOCK: _Block | None = None
 
+#: Whom a refusal is told to as it is made; see ``_tell_refusals``.
+_TELL: Callable[[ChaosError], None] | None = None
+
 _POSITION: contextvars.ContextVar[tuple[str, int] | None] = contextvars.ContextVar(
     "poisson_prove_chaos_position", default=None
 )
@@ -204,9 +207,18 @@ def position(name: str, attempt: int = 1) -> Iterator[None]:
     Under a faulted arm it also hooks a client library the process loaded after the seam was
     armed: a target that imports its model client inside the rollout has it loaded by the time
     it declares a position, so the call inside is reached like any other.
+
+    An ``attempt`` that is not one leaves the calls of this step with no position to inject at, so
+    at a step the fault is meant for it is a refusal, and ends the sweep even when the rollout
+    catches what is raised here.
     """
     if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 1:
-        raise ChaosError(f"position() attempt is 1-based and must be an int >= 1, got {attempt!r}")
+        error = ChaosError(
+            f"position() attempt is 1-based and must be an int >= 1, got {attempt!r}"
+        )
+        if _BLOCK is not None and _eligible(_BLOCK.spec, str(name)):
+            _refuse(_BLOCK, error)
+        raise error
     if _ORIGINALS:
         _hook_loaded()
     token = _POSITION.set((str(name), attempt))
@@ -362,10 +374,22 @@ def _refuse(block: _Block, error: ChaosError) -> ChaosError:
     An SDK between the seam and the target wraps whatever ``send`` raises in a connection
     error of its own, so the caller's exception type is not the seam's to choose. The block
     keeps the original and raises it on the way out.
+
+    A rollout that never comes out, because it asks again until its time is up, would take the
+    refusal with it, so a process that runs one rollout under a limit is told at once.
     """
     if block.refusal is None:
         block.refusal = error
+        if _TELL is not None:
+            _TELL(error)
     return error
+
+
+def _tell_refusals(to: Callable[[ChaosError], None]) -> None:
+    """Have ``to`` called with an episode's first refusal as it is made, for the rest of this
+    process: the one a timed rollout runs in."""
+    global _TELL
+    _TELL = to
 
 
 def _request_body(request: Any) -> dict[str, Any]:
@@ -382,6 +406,11 @@ def _request_body(request: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def _eligible(spec: ChaosSpec, step_name: str) -> bool:
+    """Whether the declared fault can be injected at this step."""
+    return spec.fault != _NONE and spec.rate > 0 and (not spec.steps or step_name in spec.steps)
+
+
 def _decide(request: Any) -> _Decision | None:
     """What to do with one call, before the transport is reached. ``None`` is pass-through."""
     block = _BLOCK
@@ -393,11 +422,7 @@ def _decide(request: Any) -> _Decision | None:
     step_name, attempt = current
     rendered = f"{step_name}:{attempt}"
     spec = block.spec
-    inject = (
-        spec.fault != _NONE
-        and (not spec.steps or step_name in spec.steps)
-        and _variate(block.seed, step_name, attempt) < spec.rate
-    )
+    inject = _eligible(spec, step_name) and _variate(block.seed, step_name, attempt) < spec.rate
     if inject and _request_body(request).get("stream") is True:
         raise _refuse(
             block,

@@ -643,18 +643,22 @@ def child_threads() -> dict[str, Any]:
         return name
 
     zero_error: dict[str, Any] | None = None
-    with chaos.injecting(chaos.ChaosSpec(fault=INSTALL_FAULT), 5) as records:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            list(pool.map(call_at, ["alpha", "beta"]))
-        n_threaded = len(records)
-        with chaos.position("caller", 1), ThreadPoolExecutor(max_workers=1) as pool:
-            pool.submit(client.post, CHAT_PATH, json=_request()).result()
-        try:
-            with chaos.position("a", attempt=0):
-                pass
-        except Exception as exc:  # noqa: BLE001 - shipped to the parent, which decides
-            zero_error = _exc_dict(exc)
-    return {"records": _records(records), "n_threaded": n_threaded, "zero_error": zero_error}
+    block_error: dict[str, Any] | None = None
+    try:
+        with chaos.injecting(chaos.ChaosSpec(fault=INSTALL_FAULT), 5) as records:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(call_at, ["alpha", "beta"]))
+            n_threaded = len(records)
+            with chaos.position("caller", 1), ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(client.post, CHAT_PATH, json=_request()).result()
+            try:
+                with chaos.position("a", attempt=0):
+                    pass
+            except Exception as exc:  # noqa: BLE001 - shipped to the parent, which decides
+                zero_error = _exc_dict(exc)
+    except Exception as exc:  # noqa: BLE001 - shipped to the parent, which decides
+        block_error = _exc_dict(exc)
+    return {"records": _records(records), "n_threaded": n_threaded, "zero_error": zero_error, "block_error": block_error}
 
 
 def child_both_hooks() -> dict[str, Any]:
@@ -947,6 +951,8 @@ def test_m11a_13_position_is_context_local_and_one_based() -> None:
             pass
     r = isolated(child_threads)
     assert r["zero_error"] is not None and r["zero_error"]["type"] == "ChaosError", r["zero_error"]
+    assert r["block_error"] is not None and r["block_error"]["type"] == "ChaosError", "the caught refusal was dropped"
+    assert r["block_error"]["message"] == r["zero_error"]["message"], r["block_error"]
     threaded = r["records"][: r["n_threaded"]]
     assert sorted(rec["position"] for rec in threaded) == ["alpha:1", "beta:1"], threaded
     assert all(rec["applied"] for rec in threaded)

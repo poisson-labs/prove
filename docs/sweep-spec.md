@@ -211,7 +211,9 @@ otherwise, and `poisson-prove where modal` writes it. Every key is optional; the
 ## `[modal.<image>]`
 
 The container image, a table under `[modal]`. The section named `image`, `[modal.image]`, is used
-unless `--image SECTION` names another, so one spec can hold several images.
+unless `--image SECTION` names another, so one spec can hold several images. A value of another
+type than its key takes is refused when the sweep is planned: `pip = "openai"` is, and
+`pip = ["openai"]` is the list it takes.
 
 | key | type | default | what it is |
 |---|---|---|---|
@@ -219,7 +221,7 @@ unless `--image SECTION` names another, so one spec can hold several images.
 | `pip` | list of requirements | none | packages to install, your agent's dependencies among them |
 | `apt` | list of packages | none | system packages |
 | `dockerfile` | path | none | build from this Dockerfile instead |
-| `local_packages` | list of package names | none | importable local packages shipped into the image (Prove itself always is); `dockerfile` excludes `pip` and `apt` |
+| `local_packages` | list of package names | none | local packages shipped into the image (Prove itself always is), looked for in the spec's folder first; `dockerfile` excludes `pip` and `apt` |
 | `gpu` | a GPU type, or none | no GPU | the GPU to attach, such as `"A10G"` |
 
 ## `[cloud]`

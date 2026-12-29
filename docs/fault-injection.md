@@ -58,10 +58,12 @@ loaded by then. A library loaded later, inside the rollout, is hooked at the nex
 A target path missing from a response, a mutation that changes nothing, or a streamed response at
 an eligible position is never a quiet no-op either. It fails the whole sweep, as an unexpected
 failure (exit 3): on this machine that keeps the conversations that had finished, and on Modal and
-a cloud account the batches that had come back, with nothing run again. With `--episode-timeout`,
-where each conversation runs in a process of its own, it is one errored row on every backend and
-the sweep goes on. The table is not part of the sweep's identity, so a faulted run
-paired with a clean one shares its seeds.
+a cloud account the batches that had come back, with nothing run again. `--episode-timeout`,
+where each conversation runs in a process of its own, changes none of this. Neither does an agent
+that catches the error its model call raised, or makes the call again. A `position()` whose
+`attempt` is below 1 raises, and at a step the fault is meant for that stops the sweep in the same
+way, also when your agent catches it. The table is not part of the sweep's identity, so a faulted run paired with a
+clean one shares its seeds.
 
 ## The faults
 

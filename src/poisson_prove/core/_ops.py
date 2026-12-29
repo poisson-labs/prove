@@ -2709,8 +2709,10 @@ def _resolve_target(
         params, origin = _checked_import(target, module_name, attr, folder, typed)
         _fits_the_call(params)
         return None, params, origin
-    # A process that has swept before holds the modules that sweep imported: the ones loaded
-    # from the spec's folder are imported again when one of them has changed on disk.
+    # A process that has swept before holds the modules that sweep imported: another folder's are
+    # forgotten, and the ones loaded from the spec's folder are imported again when one of them
+    # has changed on disk.
+    _fresh.forget_others(folder)
     _fresh.forget_edited(folder)
     try:
         importlib.import_module(module_name)
@@ -2756,6 +2758,8 @@ def _find_modal_target(target: str, *, folder: str, typed: Sequence[str]) -> str
     except ValueError:
         return None
     if "." not in module_name:
+        # What an earlier sweep in this process imported is what would be found, and sent.
+        _fresh.forget_others(folder)
         return _origin_here(module_name)
     return _run_check(target, module_name, "", folder, typed, find=True).get("origin")
 
@@ -4012,10 +4016,7 @@ def try_once(
             ended="not_an_episode",
         )
     if call.ended == "unstorable":
-        return failed(
-            f"the rollout returned an Episode whose meta cannot be stored: {call.message}",
-            ended="unstorable",
-        )
+        return failed(call.message, ended="unstorable")
     episode = dict(call.episode or {})
     outcome = str(episode["outcome"])
     declared = spec.declare
@@ -4473,12 +4474,18 @@ def start(
 
     summary: RunSummary
     stopped_by_cancel = False
+    folder = o.get("spec_folder") or os.getcwd()
+    with _folder_first(folder):
+        # Another folder's sweep may have been planned or run since this one was planned. What it
+        # imported is what the rollout's own imports, Modal's client and the cloud's bundle would
+        # find.
+        _fresh.forget_others(folder)
     if p.backend == "cloud" and p.resumed:
         # A resumed run is already in the store, so a refusal below would be told as a run that
         # stopped. The rehearsal comes before anything of the resume is written: a job 0 that
         # differs is refused as it is on a new run, with the run and its log as they were.
         assert plan.cloud is not None
-        with _folder_first(o.get("spec_folder") or os.getcwd()):
+        with _folder_first(folder):
             rehearse_cloud(p, plan.target, plan.cloud)
     try:
         if p.resumed:
@@ -4488,7 +4495,9 @@ def start(
             assert plan.modal is not None
             if p.resumed:
                 begin()
-            summary = _modal_run(p, plan, st, on_progress, begin)
+            # Modal's client asks this process's Python where each local package is.
+            with _folder_first(folder):
+                summary = _modal_run(p, plan, st, on_progress, begin)
         elif p.backend == "cloud":
             assert plan.cloud is not None and plan.cloud_account is not None
 
@@ -4509,7 +4518,7 @@ def start(
                 if on_event is not None:
                     on_event(Event("cluster", detail))
 
-            with _folder_first(o.get("spec_folder") or os.getcwd()):
+            with _folder_first(folder):
                 if not p.resumed:
                     # The sweep is confirmed and nothing is started: job 0 in both views, compared.
                     rehearse_cloud(p, plan.target, plan.cloud)
@@ -4525,7 +4534,7 @@ def start(
                     cancel=cancel,
                 )
         else:
-            with _folder_first(o.get("spec_folder") or os.getcwd()):
+            with _folder_first(folder):
                 summary = _local_run(p, plan, st, o, on_progress, begin)
     except _Cancelled:
         # Set during a rollout: the run stops at the next boundary, partial and resumable.

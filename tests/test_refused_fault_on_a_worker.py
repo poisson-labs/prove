@@ -7,8 +7,8 @@ model calls repeated each time, and then stored as ``infra: ... ChaosError`` row
 could end ``complete``. The case that hides is a fault that applies in the first condition and
 cannot in a later one, so nothing before the workers meets it.
 
-Under ``episode_timeout`` a refused fault is one errored row on every backend, as
-``docs/fault-injection.md`` says; the last tests hold the workers to that.
+Under ``episode_timeout``, where a worker runs each rollout in a process of its own, it ends the
+sweep the same way.
 
 Nothing here reaches Modal, a cloud or a model: a container is a fresh interpreter that runs the
 function Prove ships, the cloud is the fakes of ``rb_cloud_support.py``, and the target's model
@@ -64,6 +64,28 @@ def rollout(cfg, seed):
     with httpx.Client(transport=httpx.MockTransport(answer), base_url="http://model.invalid") as c:
         with chaos.position("solve", 1):
             c.post("/v1/chat/completions", json={{"model": "m", "messages": []}})
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+#: The rollout counts its attempts from 0 in cell ``b``, and catches what ``position()`` says of it.
+CATCHES = """
+import os, uuid
+
+import httpx
+
+from poisson_prove import chaos
+from poisson_prove.episode import Episode
+
+CALLS = {calls!r}
+
+
+def rollout(cfg, seed):
+    open(os.path.join(CALLS, cfg["cell"] + "-" + uuid.uuid4().hex), "w").close()
+    try:
+        with chaos.position("solve", 0 if cfg["cell"] == "b" else 1):
+            pass
+    except Exception:
+        pass
     return Episode(outcome="survived", t=1.0, horizon=10.0)
 """
 
@@ -188,13 +210,30 @@ def test_modal_keeps_the_batches_stored_before_a_later_conditions_refusal(tmp_pa
 
 
 @pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork")
-def test_modal_under_a_timeout_still_stores_one_errored_row_each(tmp_path: Path) -> None:
+def test_modal_under_a_timeout_stops_at_the_refusal_too(tmp_path: Path) -> None:
+    """A rollout in a process of its own, inside the container: the same end, the same reason."""
     name, calls = agent(tmp_path, AGENT)
     run, store, p, remote = on_modal(tmp_path, name, "ab", timeout=30.0)
-    summary = run()
-    assert summary.complete and remote.inputs == 2 and called(calls, "b") == BATCH
-    errors = store.read(p.run_id)["error"].fillna("")
-    assert int(errors.str.contains("ChaosError").sum()) == BATCH and infra_rows(store, p.run_id) == 0
+    with pytest.raises(ChaosError) as stopped:
+        run()
+    assert remote.inputs == 2 and called(calls, "a") == BATCH and called(calls, "b") == 1
+    assert store.count(p.run_id) == BATCH and infra_rows(store, p.run_id) == 0
+    assert store.manifest(p.run_id).status != "complete"
+    assert str(stopped.value) == isolated(_here, str(tmp_path), name, "b", method="spawn")
+
+
+@pytest.mark.parametrize(
+    "timeout", [None, pytest.param(30.0, marks=pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork"))],
+    ids=["in-the-container", "episode-timeout"],
+)
+def test_modal_stops_at_a_refusal_the_agent_caught(tmp_path: Path, timeout: float | None) -> None:
+    name, calls = agent(tmp_path, CATCHES)
+    run, store, p, remote = on_modal(tmp_path, name, "ab", timeout=timeout)
+    with pytest.raises(ChaosError, match="attempt is 1-based"):
+        run()
+    assert remote.inputs == 2 and called(calls, "a") == BATCH and called(calls, "b") == 1
+    assert store.count(p.run_id) == BATCH and infra_rows(store, p.run_id) == 0
+    assert store.manifest(p.run_id).status != "complete"
 
 
 # ---------- a cloud account ----------
@@ -219,10 +258,11 @@ def cloud_sweep(w: CloudWorld, name: str, **table: Any) -> Any:
     return w.sweep(target=f"{name}:rollout")
 
 
-def test_a_cloud_sweep_ends_at_a_later_conditions_refusal(w: CloudWorld) -> None:
+@pytest.mark.parametrize("timeout", [None, 30.0], ids=["in-the-worker", "episode-timeout"])
+def test_a_cloud_sweep_ends_at_a_later_conditions_refusal(w: CloudWorld, timeout: float | None) -> None:
     """Job 0 is of the first condition, so the rehearsal passes and the workers meet it."""
     name, calls = agent(w.root, AGENT)
-    done = cloud_sweep(w, name)
+    done = cloud_sweep(w, name, episode_timeout=timeout)
     assert done.code == 3 and "ChaosError" in done.err, done
     assert called(calls, "b") == 1, "the refused batch was run again"
     [run] = w.runs()

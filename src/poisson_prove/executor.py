@@ -14,13 +14,16 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import json
 import logging
 import math
 import multiprocessing
+import numbers
 import os
 import platform
 import signal
 import sys
+import threading
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
@@ -28,19 +31,21 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection
 from types import FrameType
-from typing import Any
+from typing import Any, cast
 
 from poisson_prove import __version__, _cost, _look, _reason, _stop, stats
 from poisson_prove import capture as capture_module
 from poisson_prove._limits import Design, design
 from poisson_prove._names import imported
 from poisson_prove.capture import CaptureSpec, CaptureStatus, Recorder, capture, install
+from poisson_prove.chaos import _NONE as _NO_FAULT
 from poisson_prove.chaos import (
     ChaosError,
     ChaosSpec,
     ChaosStatus,
     FaultRecord,
     _installed_hooks,
+    _tell_refusals,
     injecting,
 )
 from poisson_prove.chaos import _uninstall as chaos_uninstall
@@ -48,7 +53,15 @@ from poisson_prove.chaos import install as chaos_install
 from poisson_prove.chaos import installed as chaos_installed
 from poisson_prove.episode import Episode
 from poisson_prove.sampler import SweepSpec
-from poisson_prove.store import EpisodeRecord, RunManifest, Store, StoreError
+from poisson_prove.store import (
+    EpisodeRecord,
+    MetaNotSerializable,
+    RunManifest,
+    Store,
+    StoreError,
+    _case_id,
+    _encode_json,
+)
 from poisson_prove.trace import (
     ALIAS_MAP_VERSION,
     OTEL_SEMCONV_VERSION,
@@ -64,6 +77,8 @@ Rollout = Callable[[Mapping[str, Any], int], Episode]
 _LOG = logging.getLogger(__name__)
 
 _TIMEOUT_ERROR = "timeout"
+#: What a timed rollout's process reports when the fault the sweep declared could not be applied.
+_FAULT_REFUSED = "fault refused"
 _POLL_STEP_S = 0.05
 _JOIN_GRACE_S = 5.0
 #: How long the parent waits, after SIGTERM, for the child's handler to drain its snapshot.
@@ -823,6 +838,84 @@ def _errored(text: str, recorder: Recorder | None) -> str | dict[str, Any]:
     return {"error": text, "meta": {"trace": captured}}
 
 
+def _written_out(text: str) -> str:
+    """``text`` as a store can hold it: a character that is not valid Unicode (half of a pair, or
+    a byte of a file name that was not UTF-8) is written out, as ``\\udcff``."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _unstorable(meta: Mapping[str, Any]) -> str | None:
+    """Why the store cannot write ``meta``, in one line that names the key; None when it can. The
+    store's own encoder is asked, so what is judged here is what a write would do. JSON takes any
+    text; the case id has a column of its own, which takes only valid Unicode."""
+    try:
+        _encode_json(meta, "meta")
+        case = _case_id(meta)
+        if case is None or _written_out(case) == case:
+            return None
+        why = f"meta.case_id is not valid Unicode: {case}"
+    except MetaNotSerializable as exc:
+        why = str(exc)
+    except Exception as exc:  # noqa: BLE001 - a value the encoder fails on without naming it
+        why = f"{type(exc).__name__}: {exc}"
+        for key, value in meta.items():
+            try:
+                _encode_json({key: value}, "meta")
+            except Exception as inner:  # noqa: BLE001
+                why = f"meta.{key}: {type(inner).__name__}: {inner}"
+                break
+    # The reason is stored as the row's error, so it is text a store can hold.
+    return _written_out(" ".join(why.split()))
+
+
+def _plain(meta: Mapping[str, Any]) -> dict[str, Any]:
+    """``meta``, which the store can write, as the store writes it: JSON's own types alone."""
+    return cast("dict[str, Any]", json.loads(_encode_json(meta, "meta")))
+
+
+def _unstorable_error(why: str) -> str:
+    """The error of a row whose ``meta`` cannot be stored, in the words of ``sweep --try``. It
+    starts with a kind, as the text of anything a rollout raised ends with one."""
+    return (
+        f"{MetaNotSerializable.__name__}: the rollout returned an Episode whose meta cannot be "
+        f"stored: {why}"
+    )
+
+
+def _not_unicode(outcome: str | None) -> str | None:
+    """Why the store cannot write ``outcome``, in the words of ``sweep --try``; None when it can."""
+    if outcome is None or _written_out(outcome) == outcome:
+        return None
+    return (
+        "the rollout returned an Episode whose outcome is not valid Unicode: "
+        f"{_written_out(outcome)}"
+    )
+
+
+def _judged(outcome: _Outcome) -> _Outcome:
+    """A finished rollout's outcome, or an errored one when its ``meta`` cannot be stored.
+
+    Judged where the rollout ran, because a value the store refuses may not cross to the process
+    that stores either: a function in ``meta`` ended a timed rollout's process, and a value of the
+    agent's own class cannot be read where the agent is not installed. For the same reasons a
+    ``meta`` the store takes leaves as the plain JSON it is stored as: a dict that counts from a
+    function, or a string of the agent's own class, is one the store takes and a process may not
+    be able to send. The trace is left to
+    ``_storable``, which knows whether the run keeps it; an errored row keeps it here as one that
+    raised does."""
+    kind, payload = outcome
+    if kind != "ok":
+        return outcome
+    meta = dict(payload["meta"])
+    trace = meta.pop("trace", None)
+    why = _unstorable(meta)
+    if why is None:
+        plain = _plain(meta)
+        return kind, {**payload, "meta": plain if trace is None else {**plain, "trace": trace}}
+    text = _unstorable_error(why)
+    return ("error", text if trace is None else {"error": text, "meta": {"trace": trace}})
+
+
 def _classify(result: Any, recorder: Recorder | None = None) -> _Outcome:
     if not isinstance(result, Episode):
         # The capture block completed normally and the recorder is full: the same payload a
@@ -859,7 +952,8 @@ def _call_in_process(
     already current when a call is intercepted and the fault can be stamped on it. A
     ``ChaosError`` is the one exception that is not turned into an errored episode: a run that
     could not apply the fault it declared is not a measurement of anything, so it propagates
-    and the run fails as a run.
+    and the run fails as a run, whether the seam raised it on the way out or the rollout let it
+    through. In a run that declares no fault it is the rollout's own error, like any other.
     """
     if chaos_call is not None:
         # Memoized, so this is inert in a forked child, which inherited the parent's patched
@@ -867,21 +961,26 @@ def _call_in_process(
         # its own interpreter: without it the block would open over an unpatched client and
         # the faulted arm would run as a second control arm.
         chaos_install(chaos_call.spec)
+    faulted = chaos_call is not None and chaos_call.spec.fault != _NO_FAULT
     chaos_scope: contextlib.AbstractContextManager[list[FaultRecord]] = (
         contextlib.nullcontext([]) if chaos_call is None else injecting(chaos_call.spec, seed)
     )
     if capture_call is None:
         with chaos_scope:
             try:
-                return _classify(rollout(config, seed))
-            except Exception:
+                return _judged(_classify(rollout(config, seed)))
+            except Exception as exc:
+                if faulted and isinstance(exc, ChaosError):
+                    raise
                 return ("error", traceback.format_exc())
     install(capture_call.spec)  # once per process; inert and memoized after the first call
     try:
         with capture(capture_call.run_id, capture_call.episode_id) as recorder, chaos_scope:
             try:
-                return _classify(rollout(config, seed), recorder)
-            except Exception:
+                return _judged(_classify(rollout(config, seed), recorder))
+            except Exception as exc:
+                if faulted and isinstance(exc, ChaosError):
+                    raise
                 # Caught inside the block: the rollout's own spans have already ended (their
                 # ``with`` blocks ran before the exception reached here), the recorder is in
                 # scope and its bucket is still open. The traceback first -- nothing that runs
@@ -1004,6 +1103,14 @@ def _await_report(proc: Any, conn: Connection, deadline: float) -> tuple[str, An
             return "late", None
 
 
+def _flush_output() -> None:
+    """Send on what the interpreter still holds of this process's output: ``sys.stdout`` and
+    ``sys.stderr``, and the streams it started with, where a script has replaced those."""
+    for stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
+        with contextlib.suppress(Exception):
+            stream.flush()  # type: ignore[union-attr]
+
+
 def _child_main(
     conn: Connection,
     drain: Connection,
@@ -1022,17 +1129,51 @@ def _child_main(
     # that writes to it, so a run that did not ask keeps the default SIGTERM disposition.
     if capture_call is not None:
         _arm_drain(drain)
+    one_report = threading.Lock()
+    reported = False
+
+    def report(outcome: _Outcome) -> None:
+        # The parent ends this process the moment it has the outcome, so what the rollout wrote
+        # and the interpreter still holds in a buffer goes out first, or it is lost.
+        nonlocal reported
+        with one_report:
+            if reported:
+                return
+            _flush_output()
+            conn.send(outcome)
+            reported = True
+
+    def refused(error: ChaosError) -> None:
+        # Told as it is made, from inside the rollout: one that keeps asking would run into its
+        # limit, and be stored as an episode that took too long.
+        with contextlib.suppress(OSError):
+            report((_FAULT_REFUSED, str(error)))
+
+    if chaos_call is not None:
+        _tell_refusals(refused)
     try:
         outcome = _call_in_process(rollout, config, seed, capture_call, chaos_call)
+    except ChaosError as exc:
+        # Not this episode's error: the parent raises it, and the sweep ends as it does when the
+        # rollout runs in the sweep's own process.
+        outcome = (_FAULT_REFUSED, str(exc))
     except BaseException:  # noqa: BLE001 - the child must always report
         outcome = ("error", traceback.format_exc())
-    # The parent ends this process the moment it has the outcome, so what the rollout wrote and
-    # the interpreter still holds in a buffer goes out first, or it is lost.
-    for stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
-        with contextlib.suppress(Exception):
-            stream.flush()  # type: ignore[union-attr]
     try:
-        conn.send(outcome)
+        try:
+            report(outcome)
+        except Exception:
+            # An outcome is packed whole before any of it is sent, so nothing was. A value in the
+            # trace cannot leave this process: one that cannot be stored either is the reason the
+            # row gives, and one that can is sent as it is stored.
+            if outcome[0] != "ok":
+                raise
+            kind, payload = outcome
+            why = _unstorable(payload["meta"])
+            if why is None:
+                report((kind, {**payload, "meta": _plain(payload["meta"])}))
+            else:
+                report(("error", _unstorable_error(why)))
     finally:
         conn.close()
 
@@ -1131,7 +1272,8 @@ def _call_with_timeout(
     interrupted, everything it started goes with it. A worker's batch does not ask: there the
     process stays in the worker's group, which whatever ends the worker ends whole. A process
     that ends without reporting (killed, ``os._exit``, a crash in native code) is one errored
-    outcome that gives its exit code; the sweep goes on.
+    outcome that gives its exit code; the sweep goes on. A fault that could not be applied there
+    is raised here as its ``ChaosError``, once the process has ended.
     """
     own_session = own_session and _forks(ctx)
     parent_conn, child_conn = ctx.Pipe(duplex=False)
@@ -1156,6 +1298,9 @@ def _call_with_timeout(
         ),
     )
     outcome: _Outcome | None = None
+    # A forked process has a copy of whatever output waits here, and sends it on as its own when
+    # it reports.
+    _flush_output()
     try:
         _start_held(proc)
         child_conn.close()
@@ -1182,10 +1327,12 @@ def _call_with_timeout(
             drained.append(_drain(drain_parent))
 
         # A child that reported is done and is ended alone, as before. One that ran past its
-        # time, or that an interrupt found still running, goes with everything it started.
+        # time, that an interrupt found still running, or that told of a refused fault from inside
+        # its rollout goes with everything it started.
+        refused = outcome is not None and outcome[0] == _FAULT_REFUSED
         _end_child(
             proc,
-            group=own_session and (outcome is None or timed_out),
+            group=own_session and (outcome is None or timed_out or refused),
             after_term=drain if capture_call is not None and timed_out else None,
         )
         if drained:
@@ -1194,6 +1341,8 @@ def _call_with_timeout(
         if proc.pid is not None:
             proc.close()
     assert outcome is not None
+    if refused:
+        raise ChaosError(outcome[1])
     return outcome
 
 
@@ -1452,6 +1601,46 @@ def _with_capture_envelope(
     return replace(record, meta={**record.meta, "trace": _empty_envelope()})
 
 
+def _storable(record: EpisodeRecord, retain: Sequence[str] | None) -> EpisodeRecord:
+    """The row as a store can write it: one whose outcome or ``meta`` it cannot write is an errored
+    row that says why, so that the row costs itself and not the batch it is written with. An
+    error's text is stored with what is not valid Unicode written out.
+
+    The trace is judged as the store will treat it: a run that keeps traces only for some
+    outcomes (``retain``) drops the others unread, and such a row is as good as any. An errored
+    row keeps its own error, and a trace that can be stored."""
+    if record.error is not None:
+        record = replace(record, error=_written_out(record.error))
+    wrong = _not_unicode(record.outcome)
+    if wrong is not None:
+        record = replace(
+            record,
+            outcome=None,
+            t=None,
+            horizon=None,
+            confidence=None,
+            error=f"{UnicodeEncodeError.__name__}: {wrong}",
+            meta={key: value for key, value in record.meta.items() if key == "trace"},
+        )
+    trace = {key: value for key, value in record.meta.items() if key == "trace"}
+    why = _unstorable({key: value for key, value in record.meta.items() if key != "trace"})
+    if why is None and record.error is None and retain is not None and record.outcome not in retain:
+        return record
+    of_the_trace = _unstorable(trace)
+    why = why or of_the_trace
+    if why is None:
+        return record
+    return replace(
+        record,
+        outcome=None,
+        t=None,
+        horizon=None,
+        confidence=None,
+        error=_unstorable_error(why) if record.error is None else record.error,
+        meta=trace if of_the_trace is None else {},
+    )
+
+
 def _record(
     p: Plan,
     pair: Pair,
@@ -1510,15 +1699,40 @@ def _record(
     )
 
 
+def _check_kinds(*, whole: Mapping[str, Any], number: Mapping[str, Any]) -> None:
+    """Refuse an option that is not the kind of number its name takes, or is not finite; None is
+    "not given". ``nan`` compares false with everything, so a check of the least value lets it
+    through: an estimate of ``nan`` is over no cap and a cap of ``nan`` holds nothing. ``inf`` is a
+    cap that holds nothing and a timeout that never ends. A boolean is an ``int`` to Python and
+    is refused with them."""
+    for name, value in whole.items():
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+            raise ExecutorError(f"{name} must be a whole number, got {value!r}")
+    for name, value in number.items():
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, numbers.Real):
+            raise ExecutorError(f"{name} must be a number, got {value!r}")
+        if not math.isfinite(value):
+            raise ExecutorError(f"{name} must be a finite number, got {value!r}")
+
+
 def check_local_options(
     *,
     batch_size: int | None = None,
     max_rollouts: int | None = None,
     episode_timeout: float | None = None,
 ) -> None:
-    """Refuse a batch size, a rollout limit or a per-rollout timeout under its least value.
-    ``run_local`` asks when a sweep starts; the plan asks first, so a sweep that would be
-    refused at its start is refused while it is planned. None is "not given"."""
+    """Refuse a batch size, a rollout limit or a per-rollout timeout that is not a number of its
+    kind, is not finite or is under its least value. ``run_local`` asks when a sweep starts; the
+    plan asks first, so a sweep that would be refused at its start is refused while it is
+    planned. None is "not given"."""
+    _check_kinds(
+        whole={"batch_size": batch_size, "max_rollouts": max_rollouts},
+        number={"episode_timeout": episode_timeout},
+    )
     if batch_size is not None and batch_size < 1:
         raise ExecutorError(f"batch_size must be >= 1, got {batch_size}")
     if max_rollouts is not None and max_rollouts < 1:
@@ -1721,7 +1935,7 @@ def _run_local_armed(
                 # conversation ended, so it is not stored: a resume runs it again.
                 raise KeyboardInterrupt
             wall_time = time.perf_counter() - t0
-            batch.append(
+            record = _storable(
                 _record(
                     p,
                     pair,
@@ -1729,10 +1943,12 @@ def _run_local_armed(
                     outcome,
                     wall_time,
                     capture_active=capture_status is not None and capture_status.active,
-                )
+                ),
+                p.spec.retain_traces_for,
             )
+            batch.append(record)
             executed += 1
-            if outcome[0] == "ok":
+            if record.error is None:
                 n_ok += 1
             else:
                 n_errored += 1

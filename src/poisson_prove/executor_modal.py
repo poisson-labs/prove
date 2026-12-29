@@ -18,12 +18,11 @@ from __future__ import annotations
 import copy
 import importlib.metadata
 import math
-import numbers
 import os
 import re
 import time
 import traceback
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -50,12 +49,14 @@ from poisson_prove.executor import (
     _CaptureCall,
     _chaos_record,
     _ChaosCall,
+    _check_kinds,
     _declared_limit,
     _design_record,
     _environment,
     _episode_id,
     _mp_context,
     _spec_declared,
+    _storable,
     _sweep_line,
     _with_capture_envelope,
 )
@@ -125,9 +126,32 @@ def _split_import_path(import_path: str) -> tuple[str, str]:
     return split_import_path(import_path)
 
 
+#: The image's lists, and what each one takes in the words of a refusal.
+_IMAGE_LISTS = {
+    "pip": "a list of requirements",
+    "apt": "a list of packages",
+    "local_packages": "a list of package names",
+}
+
+
+def _texts(name: str, takes: str, value: Any) -> tuple[str, ...]:
+    """The entries of one of a table's lists. A lone string is refused and not read letter by
+    letter: ``pip = "openai"`` is a list left out, not six packages."""
+    if isinstance(value, (str, bytes, Mapping)) or not isinstance(value, Iterable):
+        raise ValueError(f"{name} must be {takes}, got {type(value).__name__}")
+    entries = tuple(value)
+    for position, entry in enumerate(entries):
+        if not isinstance(entry, str):
+            raise ValueError(f"{name}[{position}] must be text, got {type(entry).__name__}")
+    return entries
+
+
 @dataclass(frozen=True)
 class ImageSpec:
     """What the container image is built from. Nothing is inferred: the user lists it.
+
+    A value of another kind than its key takes is refused by the key and never repeated: a
+    requirement can be an address that holds a token.
 
     ``dockerfile`` replaces the ``python``/``pip``/``apt`` build and is exclusive with ``pip``
     and ``apt``. ``local_packages`` are importable local packages shipped into the image
@@ -142,9 +166,15 @@ class ImageSpec:
     gpu: str | None = None
 
     def __post_init__(self) -> None:
-        for name in ("pip", "apt", "local_packages"):
-            object.__setattr__(self, name, tuple(getattr(self, name)))
+        for name, takes in _IMAGE_LISTS.items():
+            object.__setattr__(self, name, _texts(name, takes, getattr(self, name)))
+        if self.gpu is not None and not isinstance(self.gpu, str):
+            raise ValueError(
+                f'gpu must be a GPU type such as "A10G", got {type(self.gpu).__name__}'
+            )
         if self.dockerfile is not None:
+            if not isinstance(self.dockerfile, (str, os.PathLike)):
+                raise ValueError(f"dockerfile must be a path, got {type(self.dockerfile).__name__}")
             object.__setattr__(self, "dockerfile", Path(self.dockerfile))
             if self.pip or self.apt:
                 raise ValueError("ImageSpec: dockerfile is mutually exclusive with pip and apt")
@@ -286,29 +316,11 @@ _WHOLE_OPTIONS = ("concurrency", "batch_size", "infra_retries", "max_rollouts")
 _NUMBER_OPTIONS = ("episode_timeout", "max_cost", "est_seconds_per_episode")
 
 
-def _validate_kinds(options: ModalOptions) -> None:
-    """Each number is one, and finite. ``nan`` compares false with everything, so the range
-    checks below would let it through: an estimate of ``nan`` is over no cap and a cap of ``nan``
-    holds nothing. ``inf`` is a cap that holds nothing and a timeout that never ends. A boolean
-    is an ``int`` to Python and is refused with them."""
-    for name in _WHOLE_OPTIONS:
-        value = getattr(options, name)
-        if value is None:
-            continue
-        if isinstance(value, bool) or not isinstance(value, numbers.Integral):
-            raise ExecutorError(f"{name} must be a whole number, got {value!r}")
-    for name in _NUMBER_OPTIONS:
-        value = getattr(options, name)
-        if value is None:
-            continue
-        if isinstance(value, bool) or not isinstance(value, numbers.Real):
-            raise ExecutorError(f"{name} must be a number, got {value!r}")
-        if not math.isfinite(value):
-            raise ExecutorError(f"{name} must be a finite number, got {value!r}")
-
-
 def _validate_options(options: ModalOptions) -> None:
-    _validate_kinds(options)
+    _check_kinds(
+        whole={name: getattr(options, name) for name in _WHOLE_OPTIONS},
+        number={name: getattr(options, name) for name in _NUMBER_OPTIONS},
+    )
     if options.concurrency < 1:
         raise ExecutorError(f"concurrency must be >= 1, got {options.concurrency}")
     if options.batch_size < 1:
@@ -954,7 +966,10 @@ def run_with_mapper(
                     records: list[EpisodeRecord] = []
                     batch_capture = _batch_capture_active(payload)
                     for job, result in zip(batch, payload, strict=True):
-                        record = _record(p, job, result, attempts[k], capture_active=batch_capture)
+                        record = _storable(
+                            _record(p, job, result, attempts[k], capture_active=batch_capture),
+                            p.spec.retain_traces_for,
+                        )
                         records.append(record)
                         if record.error is None:
                             n_ok += 1

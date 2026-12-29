@@ -1,19 +1,40 @@
-"""A sweep runs the agent's code as it is on disk, in a process that has swept before.
+"""A sweep runs the agent of its own spec's folder, as it is on disk, in a process that has swept
+before.
 
-Python imports a module once and keeps it. A sweep imports the rollout's module, and whatever
-that imports, with the spec's folder first on the import path; a later sweep in the same process
-(the terminal app, ``core.plan`` called twice) would run the first sweep's modules whatever the
-files hold by then, and compare a change with the code it was meant to replace.
+Python imports a module once and keeps it by its name. A sweep imports the rollout's module, and
+whatever that imports, with the spec's folder first on the import path; a later sweep in the same
+process (the terminal app, ``core.plan`` called twice, a script that sweeps two folders) would run
+the first sweep's modules whatever its own folder holds, and compare a change with the code it was
+meant to replace.
 
-So before a sweep imports its target, the modules loaded from the spec's folder are checked
-against their files. When one has changed since Prove last saw it, every module loaded from that
-folder is forgotten, and the import that follows reads them all again: all of them, because a
-module that did not change may hold names it took from one that did. When none has changed,
-nothing is forgotten and the modules' state lives on between sweeps.
+So before a sweep imports its target, three things are looked for:
+
+- a module the spec's folder has itself, loaded from another place: two folders that each hold an
+  ``agent.py``. It is forgotten, with everything inside it, and the import finds the folder's own;
+- a module loaded from the folder of an earlier sweep that Python would not find there now: a
+  helper only that folder has. It is forgotten, so an agent that lacks it is refused as it is when
+  its folder is swept alone;
+- a module loaded from the spec's folder whose file has changed since Prove last saw it.
+
+When the first or the last is found, every module loaded from the spec's folder is forgotten too,
+and the import that follows reads them all again: all of them, because a module that did not
+change may hold names it took from one that did. Otherwise they are kept and their state lives on
+between sweeps. A module from any other place keeps its state: a helper that two folders' agents
+import from a third place, and one from an earlier sweep's folder that is on the import path
+still.
+
+A sweep starts some time after it is planned, and another folder's sweep may have been planned in
+between, so the first two are looked for once more as it starts. An edit is not: what runs is
+what was planned.
 
 A module counts as loaded from the spec's folder when its source file is under that folder and
 is not part of an installed environment (the running Python's own folders, ``site-packages`` or
-``dist-packages``). ``__main__`` and Prove's own modules are never forgotten.
+``dist-packages``). An installed module, one of the standard library, ``__main__`` and Prove's own
+are never forgotten, whatever the folder holds.
+
+A folder with no ``__init__.py`` is a package too, and stays imported while what is in it is
+forgotten. It holds each of its modules under its name, which ``from agent import tools`` reads
+before it looks for a file, so a forgotten module is taken off the package that holds it.
 
 "Since Prove last saw it" is exact for a module Prove has seen: its file's bytes are compared by
 digest. A module first imported after the last sweep's check (a rollout that imports as it
@@ -26,14 +47,16 @@ from __future__ import annotations
 import functools
 import hashlib
 import importlib
+import importlib.machinery
 import os
 import sys
 import sysconfig
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
-__all__ = ["forget_edited", "remember"]
+__all__ = ["forget_edited", "forget_others", "remember"]
 
 _OWN_PACKAGE = __name__.split(".", 1)[0]
 _INSTALLED_PARTS = frozenset({"site-packages", "dist-packages"})
@@ -41,7 +64,8 @@ _INSTALLED_PARTS = frozenset({"site-packages", "dist-packages"})
 _lock = threading.Lock()
 #: Each module Prove has seen, by name: its source file and the digest of that file's bytes.
 _seen: dict[str, tuple[str, str]] = {}
-#: When the modules of each folder were last looked at, in nanoseconds since the epoch.
+#: When the modules of each folder were last looked at, in nanoseconds since the epoch: one entry
+#: for each folder a sweep in this process imported its target from.
 _looked: dict[str, int] = {}
 
 
@@ -56,6 +80,17 @@ def _installed_roots() -> tuple[Path, ...]:
         except OSError:
             continue
     return tuple(found)
+
+
+@functools.lru_cache(maxsize=1)
+def _library_roots() -> tuple[str, ...]:
+    """The standard library's folders. Not the running Python's prefix, which can be ``/usr`` or a
+    person's home and hold their own code."""
+    return tuple(
+        os.path.realpath(path)
+        for path in (sysconfig.get_path("stdlib"), sysconfig.get_path("platstdlib"))
+        if path
+    )
 
 
 @functools.lru_cache(maxsize=4096)
@@ -93,6 +128,128 @@ def _modules_of(folder: Path) -> dict[str, Path]:
     return found
 
 
+def _is_inside(place: str, folder: str) -> bool:
+    return place == folder or place.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def _places(spec: importlib.machinery.ModuleSpec | None) -> tuple[list[str], bool]:
+    """Where a module was found, symbolic links in its folder resolved: its one file, or, with
+    True, the folders of a package that has no ``__init__.py``. Nothing for a module that came from
+    no file: a built-in one, or one made by hand."""
+    if spec is None:
+        return [], False
+    if spec.has_location and isinstance(spec.origin, str):
+        directory, file = os.path.split(spec.origin)
+        return [os.path.join(_real(directory), file)], False
+    if spec.loader is None or isinstance(spec.loader, importlib.machinery.NamespaceLoader):
+        return [_real(str(place)) for place in spec.submodule_search_locations or ()], True
+    return [], False
+
+
+def _is_installed(place: str) -> bool:
+    return bool(_INSTALLED_PARTS.intersection(Path(place).parts)) or any(
+        _is_inside(place, root) for root in _library_roots()
+    )
+
+
+def _holds_python(directory: str) -> bool:
+    """Whether a folder with no ``__init__.py`` has a module in it, at any depth. One that has none
+    is a folder of something else, such as data."""
+    return any(file.endswith(".py") for _, _, files in os.walk(directory) for file in files)
+
+
+def _from_elsewhere(root: Path) -> set[str]:
+    """The imported modules that the folder ``root`` has itself and that were loaded from another
+    place. The folder is first on the import path, so what Python would find now is asked of the
+    path: a module found outside the folder is not the folder's, and is left out."""
+    folder = str(root)
+    try:
+        here = {entry.split(".", 1)[0] for entry in os.listdir(folder)}
+    except OSError:
+        return set()
+    waiting: list[tuple[str, Sequence[str] | None]] = [
+        (name, None)
+        for name in sorted(here & set(sys.modules))
+        if name not in ("__main__", _OWN_PACKAGE)
+    ]
+    found: set[str] = set()
+    while waiting:
+        name, path = waiting.pop()
+        loaded, loaded_is_folders = _places(getattr(sys.modules.get(name), "__spec__", None))
+        if not loaded:
+            continue
+        spec = importlib.machinery.PathFinder.find_spec(name, path)
+        now, now_is_folders = _places(spec)
+        if now_is_folders and loaded_is_folders:
+            # One package spread over several places: each module in it is asked for by itself.
+            inside = name + "."
+            waiting += [
+                (child, now)
+                for child in list(sys.modules)
+                if child.startswith(inside) and "." not in child[len(inside) :]
+            ]
+            continue
+        own = [place for place in now if _is_inside(place, folder)]
+        if now_is_folders:
+            own = [place for place in own if _holds_python(place)]
+        if own and loaded != now and not any(_is_installed(place) for place in loaded):
+            found.add(name)
+    return found
+
+
+def _found_now(name: str, path: Sequence[str] | None) -> importlib.machinery.ModuleSpec | None:
+    """What an import of ``name`` would find now, were it not imported already. Every finder is
+    asked, as an import does: one that an editable install adds knows modules the path does not."""
+    for finder in list(sys.meta_path):
+        find = getattr(finder, "find_spec", None)
+        try:
+            spec = None if find is None else find(name, path)
+        except Exception:  # noqa: BLE001 - a finder that fails here fails the import that follows
+            continue
+        if isinstance(spec, importlib.machinery.ModuleSpec):
+            return spec
+    return None
+
+
+def _left_behind(root: Path) -> set[str]:
+    """The modules loaded from the folder of an earlier sweep, not ``root``, that Python would not
+    find where they were loaded from now that ``root`` is first on the import path."""
+    left: set[str] = set()
+    for folder in _looked:
+        if folder == str(root):
+            continue
+        theirs = set(_modules_of(Path(folder)))
+        for name, module in list(sys.modules.items()):
+            # A package with no __init__.py has no file of its own.
+            places, are_folders = _places(getattr(module, "__spec__", None))
+            if are_folders and places and all(_is_inside(place, folder) for place in places):
+                if not any(_is_installed(place) for place in places):
+                    theirs.add(name)
+        # A package comes before what is inside it, which is found through it.
+        for name in sorted(theirs - left):
+            package = name.rpartition(".")[0]
+            if package in left:
+                left.add(name)
+                continue
+            path = getattr(sys.modules.get(package), "__path__", None) if package else None
+            now = None if package and path is None else _found_now(name, path)
+            if _places(now) != _places(getattr(sys.modules.get(name), "__spec__", None)):
+                left.add(name)
+    return left
+
+
+def _forget(names: set[str]) -> None:
+    """Take the modules out of ``sys.modules``, and off a package that stays and holds one."""
+    modules = {name: sys.modules.pop(name, None) for name in names}
+    for name, module in modules.items():
+        _seen.pop(name, None)
+        package, _, last = name.rpartition(".")
+        held = getattr(sys.modules.get(package), "__dict__", {})
+        if module is not None and held.get(last) is module:
+            del held[last]
+    importlib.invalidate_caches()
+
+
 def _digest(path: Path) -> str | None:
     try:
         return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -113,19 +270,35 @@ def _edited(name: str, path: Path, looked: int | None) -> bool:
         return True
 
 
+def forget_others(folder: str | os.PathLike[str]) -> tuple[str, ...]:
+    """Forget what the sweeps of other folders imported that a sweep of ``folder``, first on the
+    import path, must not find; the names forgotten. Those are each module the folder has itself
+    that was loaded from another place, with every module loaded from the folder when there is one
+    such, and each module of an earlier sweep's folder that Python would not find there now."""
+    root = Path(folder).resolve()
+    with _lock:
+        importlib.invalidate_caches()
+        elsewhere = _from_elsewhere(root)
+        gone = elsewhere | _left_behind(root)
+        inside = tuple(f"{name}." for name in gone)
+        gone.update(name for name in list(sys.modules) if name.startswith(inside))
+        if elsewhere:
+            gone.update(_modules_of(root))
+        if gone:
+            _forget(gone)
+        return tuple(sorted(gone))
+
+
 def forget_edited(folder: str | os.PathLike[str]) -> tuple[str, ...]:
-    """Forget every module loaded from ``folder`` when one of them has changed on disk since
-    Prove last saw it; the names forgotten, none when nothing changed."""
+    """Forget every module loaded from ``folder`` when one of them has changed on disk since Prove
+    last saw it; the names forgotten."""
     root = Path(folder).resolve()
     with _lock:
         modules = _modules_of(root)
         looked = _looked.get(str(root))
         if not any(_edited(name, path, looked) for name, path in modules.items()):
             return ()
-        for name in modules:
-            sys.modules.pop(name, None)
-            _seen.pop(name, None)
-        importlib.invalidate_caches()
+        _forget(set(modules))
         return tuple(sorted(modules))
 
 
