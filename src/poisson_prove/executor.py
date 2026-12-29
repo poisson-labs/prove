@@ -1103,6 +1103,14 @@ def _await_report(proc: Any, conn: Connection, deadline: float) -> tuple[str, An
             return "late", None
 
 
+def _flush_output() -> None:
+    """Send on what the interpreter still holds of this process's output: ``sys.stdout`` and
+    ``sys.stderr``, and the streams it started with, where a script has replaced those."""
+    for stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
+        with contextlib.suppress(Exception):
+            stream.flush()  # type: ignore[union-attr]
+
+
 def _child_main(
     conn: Connection,
     drain: Connection,
@@ -1131,9 +1139,7 @@ def _child_main(
         with one_report:
             if reported:
                 return
-            for stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
-                with contextlib.suppress(Exception):
-                    stream.flush()  # type: ignore[union-attr]
+            _flush_output()
             conn.send(outcome)
             reported = True
 
@@ -1292,6 +1298,9 @@ def _call_with_timeout(
         ),
     )
     outcome: _Outcome | None = None
+    # A forked process has a copy of whatever output waits here, and sends it on as its own when
+    # it reports.
+    _flush_output()
     try:
         _start_held(proc)
         child_conn.close()
