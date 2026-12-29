@@ -2,8 +2,9 @@
 
 A store path that is a file, or that sits under one, was answered with "No directory exists at that
 path" and a sweep into the same path, which a sweep refuses. A store under a folder this user may
-not enter ended as an unexpected failure, exit 3. Each is refused in the words a sweep on that path
-is refused in, and the one command offered is the same one on another store.
+not enter, or in a folder whose files this user may not list, ended as an unexpected failure,
+exit 3. Each is refused in the words a sweep on that path is refused in, and the one command offered
+is the same one on another store.
 
 The sweep's own refusals are in ``test_store_path_not_a_folder.py``, whose folder and cases these
 tests use.
@@ -22,6 +23,7 @@ from test_store_path_not_a_folder import (
     Scene,
     a_file,
     a_folder_not_entered,
+    a_folder_not_listed,
     error_line,
     modes_hold,
     next_lines,
@@ -63,6 +65,7 @@ CASES = [
     pytest.param(a_folder_not_entered, id="a-folder-not-entered", marks=modes_hold),
     pytest.param(under_a_folder_not_entered, id="under-a-folder-not-entered", marks=modes_hold),
     pytest.param(a_link_into_a_folder_not_entered, id="a-link-into-one", marks=modes_hold),
+    pytest.param(a_folder_not_listed, id="a-folder-not-listed", marks=modes_hold),
 ]
 
 
