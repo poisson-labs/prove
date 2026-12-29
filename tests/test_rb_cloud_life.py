@@ -679,7 +679,7 @@ def test_l13_the_ledger_opens_before_the_coordinator_and_closes_after_the_stop(w
     opened = [json.loads(line) for line in start["snapshots"]["ledger"].splitlines() if line.strip()]
     assert [e["event"] for e in opened] == ["open"], opened
     assert {"provider", "region", "machine_type", "account"} <= set(opened[0]), opened[0]
-    assert opened[0]["account"] == "6030…4933" and ACCOUNT not in json.dumps(w.ledger()), opened[0]
+    assert opened[0]["account"] == "1234…9012" and ACCOUNT not in json.dumps(w.ledger()), opened[0]
     stop_answered = max(e["time"] for e in w.answers() if e["route"].startswith("POST /v1/management/cluster/stop"))
     close = w.ledger()[-1]
     assert close["event"] == "close" and close["end"] >= stop_answered, (close, stop_answered)

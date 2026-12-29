@@ -64,8 +64,8 @@ SITE_PACKAGES = sysconfig.get_paths()["purelib"]
 SRC = Path(__file__).resolve().parents[1] / "src" / "poisson_prove"
 
 PIN = "1.8.4"
-ACCOUNT = "603052864933"
-MASKED = "6030…4933"
+ACCOUNT = "123456789012"
+MASKED = "1234…9012"
 REGION = "us-east-2"
 MACHINE = "m7i.2xlarge"
 PRICE = 0.4687

@@ -146,7 +146,7 @@ def describe(state_dir: str, region: str) -> dict[str, Any]:
                 node["ended_at"] = now
             reservations.append({
                 "ReservationId": "r-" + node["id"][2:],
-                "OwnerId": "603052864933",
+                "OwnerId": "123456789012",
                 "Instances": [{
                     "InstanceId": node["id"],
                     "InstanceType": node.get("machine_type") or machine,

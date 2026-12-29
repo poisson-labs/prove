@@ -287,7 +287,7 @@ def test_r2_the_account_is_the_one_the_probe_reports_masked(w: CloudWorld) -> No
     [
         ("[default]\nregion = us-east-2\n", None, "aws login"),
         ("[profile work]\nregion = us-east-2\n", "work", "aws login"),
-        ("[profile work]\nsso_session = lab\nsso_account_id = 603052864933\n\n[sso-session lab]\n"
+        ("[profile work]\nsso_session = lab\nsso_account_id = 123456789012\n\n[sso-session lab]\n"
          "sso_start_url = https://lab.awsapps.com/start\nsso_region = us-east-1\n", "work", "aws sso login"),
         ("[default]\nsso_start_url = https://lab.awsapps.com/start\nsso_region = us-east-1\n", None,
          "aws sso login"),

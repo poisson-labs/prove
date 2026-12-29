@@ -103,7 +103,7 @@ def test_run_cloud_is_refused(w: CloudWorld) -> None:
     p = plan(SweepSpec.load("prove.toml"), store, backend="cloud", import_path="win_agent:rollout")
     options = ec.CloudOptions(**cloud_table(packages=["win_agent"]))
     with pytest.raises(ec.CloudRefusal) as refused:
-        ec.run_cloud(p, "win_agent:rollout", store, options=options, account="603052864933")
+        ec.run_cloud(p, "win_agent:rollout", store, options=options, account="123456789012")
     assert str(refused.value) == SENTENCE
     assert w.software_starts() == [] and w.ledger() == [] and w.records() == {}
 
