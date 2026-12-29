@@ -61,7 +61,7 @@ POWER: float = 0.8
 from poisson_prove.diff import (  # noqa: E402
     _fisher,
     _logrank,
-    _require_whole,
+    _whole,
     bh,
     holm,
     interval_rd,
@@ -97,7 +97,7 @@ def wilson(k: int, n: int, *, level: float | None = None) -> WilsonInterval:
     chosen = WILSON_LEVEL if level is None else float(level)
     if not 0.0 < chosen < 1.0:
         raise ValueError(f"level must be between 0 and 1, got {level!r}")
-    _require_whole(k, n)
+    k, n = _whole(k, n)
     z = float(_scipy_stats.norm.isf((1.0 - chosen) / 2.0))
     lo, hi = _survival.wilson(k, n, z=z)
     return WilsonInterval(lo=lo, hi=hi, level=chosen, z=z)
@@ -108,10 +108,10 @@ def fisher_test(events_a: int, n_a: int, events_b: int, n_b: int) -> tuple[float
     ``events_b`` of ``n_b``: the odds ratio and the two-sided p-value. A sample of size 0 has no
     share to compare and is refused with ``ValueError``, as is a count its sample cannot hold and
     one that is not a whole number."""
-    _require_whole(events_a, n_a, events_b, n_b)
+    events_a, n_a, events_b, n_b = _whole(events_a, n_a, events_b, n_b)
     if n_a <= 0 or n_b <= 0:
         raise ValueError(f"both samples must have a size above 0, got {n_a} and {n_b}")
-    return _fisher(int(events_a), int(n_a), int(events_b), int(n_b))
+    return _fisher(events_a, n_a, events_b, n_b)
 
 
 def mcnemar_test(only_a: int, only_b: int) -> tuple[float, float]:
@@ -121,14 +121,12 @@ def mcnemar_test(only_a: int, only_b: int) -> tuple[float, float]:
     refused with ``ValueError``."""
     from scipy import stats as _scipy_stats
 
-    _require_whole(only_a, only_b)
+    only_a, only_b = _whole(only_a, only_b)
     if only_a < 0 or only_b < 0:
         raise ValueError(f"the counts must not be negative, got {only_a} and {only_b}")
     if only_a + only_b == 0:
         return 0.0, 1.0
-    # Some versions of SciPy refuse a whole number held in a float here.
-    fewer, differing = int(min(only_a, only_b)), int(only_a + only_b)
-    p = float(_scipy_stats.binomtest(fewer, differing, 0.5).pvalue)
+    p = float(_scipy_stats.binomtest(min(only_a, only_b), only_a + only_b, 0.5).pvalue)
     return float(only_a - only_b), p
 
 
@@ -142,7 +140,7 @@ def one_sided_p(n01: int, n10: int) -> tuple[float, float]:
     of 0 or more is refused with ``ValueError``."""
     from scipy import stats as _scipy_stats
 
-    _require_whole(n01, n10)
+    n01, n10 = _whole(n01, n10)
     if n01 < 0 or n10 < 0:
         raise ValueError(f"the counts must not be negative, got {n01} and {n10}")
     differing = n01 + n10

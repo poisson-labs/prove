@@ -277,11 +277,14 @@ def _p_values(p: NDArray[Any]) -> NDArray[np.float64]:
     return arr
 
 
-def _require_whole(*counts: float) -> None:
-    """Refuse a count that is not a whole number. ``2.0`` is one, and so is a NumPy number."""
+def _whole(*counts: float) -> tuple[int, ...]:
+    """The counts as plain ``int``, one that is not a whole number refused. ``2.0`` is one, and so
+    is a NumPy number. What is worked out from them is worked out in Python's own numbers: in a
+    NumPy type of few bits, or of none below 0, 2 less 3 is 255, and 100 and 90 make -66."""
     for count in counts:
         if not float(count).is_integer():
             raise DiffError(f"every count must be a whole number, got {count}")
+    return tuple(int(count) for count in counts)
 
 
 def holm(p: NDArray[Any], q: float = 0.05) -> NDArray[np.float64]:
@@ -355,7 +358,7 @@ def mde_two_proportion(
     largest rise is returned. Not the limit a comparison prints, which is computed for the test
     it ran. A share outside 0 to 1, a sample of nobody or of a size that is not a whole number, and
     an ``alpha`` or a ``power`` that is not between 0 and 1 are refused with ``ValueError``."""
-    _require_whole(n_a, n_b)
+    n_a, n_b = _whole(n_a, n_b)
     if n_a <= 0 or n_b <= 0:
         raise DiffError(f"mde needs positive sample sizes, got n_a={n_a}, n_b={n_b}")
     if not 0.0 <= p_a <= 1.0:
@@ -2863,20 +2866,24 @@ def _threshold(manifest_a: RunManifest | None, manifest_b: RunManifest | None) -
 # ---------- the interval on the delta ----------
 
 
-def _require_arm(events: int, n: int, label: str) -> None:
-    _require_whole(events, n)
+def _arm(events: int, n: int, label: str) -> tuple[int, int]:
+    """One arm's counts as plain ``int``, refused when they are not counts of one sample."""
+    events, n = _whole(events, n)
     if n <= 0:
         raise DiffError(f"n_{label} must be positive, got {n}")
     if not 0 <= events <= n:
         raise DiffError(f"events_{label} must be in [0, {n}], got {events}")
+    return events, n
 
 
-def _require_pairs(b: int, c: int, n: int) -> None:
-    _require_whole(b, c, n)
+def _pairs(b: int, c: int, n: int) -> tuple[int, int, int]:
+    """The counts of matched pairs as plain ``int``, refused when they do not fit together."""
+    b, c, n = _whole(b, c, n)
     if n <= 0:
         raise DiffError(f"n must be positive, got {n}")
     if b < 0 or c < 0 or b + c > n:
         raise DiffError(f"discordant counts must satisfy 0 <= b + c <= n, got b={b}, c={c}, n={n}")
+    return b, c, n
 
 
 def _require_alpha(alpha: float) -> None:
@@ -2917,8 +2924,8 @@ def score_p_rd(events_a: int, n_a: int, events_b: int, n_b: int, *, delta: float
     """
     from scipy import stats
 
-    _require_arm(events_a, n_a, "a")
-    _require_arm(events_b, n_b, "b")
+    events_a, n_a = _arm(events_a, n_a, "a")
+    events_b, n_b = _arm(events_b, n_b, "b")
     rate_a = _maximise(
         lambda rate: (
             (events_a / rate if events_a else 0.0)
@@ -2953,7 +2960,7 @@ def score_p_rd_paired(b: int, c: int, n: int, *, delta: float = 0.0) -> float:
     """
     from scipy import stats
 
-    _require_pairs(b, c, n)
+    b, c, n = _pairs(b, c, n)
     concordant = n - b - c
     discordance = _maximise(
         lambda psi: (
@@ -3000,8 +3007,8 @@ def interval_rd(
     solve ``p(delta) == alpha`` and not ``alpha / 2``: ``score_p_rd`` already returns a
     two-sided p-value. A count that is not a whole number is refused with ``ValueError``.
     """
-    _require_arm(events_a, n_a, "a")
-    _require_arm(events_b, n_b, "b")
+    events_a, n_a = _arm(events_a, n_a, "a")
+    events_b, n_b = _arm(events_b, n_b, "b")
     _require_alpha(alpha)
 
     def p_at(delta: float) -> float:
@@ -3013,7 +3020,7 @@ def interval_rd(
 
 def interval_rd_paired(b: int, c: int, n: int, *, alpha: float) -> tuple[float, float]:
     """``interval_rd``'s paired twin, inverting ``score_p_rd_paired``. It refuses the same."""
-    _require_pairs(b, c, n)
+    b, c, n = _pairs(b, c, n)
     _require_alpha(alpha)
 
     def p_at(delta: float) -> float:
