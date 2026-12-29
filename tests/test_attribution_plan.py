@@ -64,6 +64,17 @@ def refused_everywhere(plan: dict[str, Any], reason: str, detail: str | None) ->
         assert answer == Refused(reason=reason, detail=detail), answer
 
 
+def read_everywhere(plan: dict[str, Any]) -> None:
+    """``read_plan`` reads the plan, and ``gate`` and ``attribute`` refuse nothing in it: each goes on
+    to open the store."""
+    assert isinstance(read_plan(plan), dict)
+    arms = {"all-before": support.whole("run-1"), "all-after": support.whole("run-2")}
+    with pytest.raises(AssertionError, match="the store was opened"):
+        attribution.gate(support.Closed(), plan=plan, all_before="run-1", all_after="run-2")  # type: ignore[arg-type]
+    with pytest.raises(AssertionError, match="the store was opened"):
+        attribution.attribute(support.Closed(), plan=plan, arms=arms)  # type: ignore[arg-type]
+
+
 def entries(plan: dict[str, Any], arm: str) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = next(a for a in plan["arms"] if a["arm"] == arm)["list"]["entries"]
     return found
@@ -243,6 +254,72 @@ def test_the_two_copies_of_the_level_and_of_the_power_must_be_one_text() -> None
     refused_everywhere(support.changed(plan, plan_budget={**plan["plan_budget"], "power": "0.80"}), "plan_invalid", "power")
 
 
+#: Plans whose keys are all there and of the right kind, and that nothing can be computed from: the
+#: keys changed, those of the budget changed, and the refusal.
+UNFIT: dict[str, tuple[dict[str, Any], dict[str, Any], str, str | None]] = {
+    "two stages": ({}, {"stages": 2}, "mode_not_built", None),
+    "no stage": ({}, {"stages": 0}, "plan_invalid", "plan_budget"),
+    "no event": ({"events": []}, {}, "plan_invalid", "events"),
+    **{f"q of {value}": ({"q": value}, {"q": value}, "plan_invalid", "q") for value in ("0", "-0.05", "1.0", "1.5")},
+    **{f"power of {value}": ({"power": value}, {"power": value}, "plan_invalid", "power") for value in ("0", "-1", "1.0", "1.5")},
+    **{f"accepted change of {value}": ({"accepted_change": value}, {}, "plan_invalid", "accepted_change") for value in ("0", "-0.2", "1.5")},
+    **{
+        f"an event twice, {label}": ({"events": [{"name": support.EVENT, "kind": kind} for kind in kinds]}, {}, "plan_invalid", "events")
+        for label, kinds in (("one kind", ("failure", "failure")), ("two kinds", ("failure", "success")))
+    },
+}
+
+
+@pytest.mark.parametrize("unfit", UNFIT)
+def test_a_plan_nothing_can_be_computed_from_is_refused(unfit: str) -> None:
+    """A number of stages other than one, no event, an event named twice, and a level, a power or an
+    accepted change outside its range. Each once passed the plan's checks: ``gate`` then raised, or
+    gave a word read at a power or a change that means nothing."""
+    keys, budget, reason, detail = UNFIT[unfit]
+    plan = support.plan(["pricing"])
+    refused_everywhere(support.changed(plan, plan_budget={**plan["plan_budget"], **budget}, **keys), reason, detail)
+
+
+def test_an_accepted_change_of_one_is_read() -> None:
+    read_everywhere(support.plan(accepted_change="1"))
+
+
+def test_a_tested_change_named_twice_is_refused_by_its_key() -> None:
+    refused_everywhere(support.plan(("pricing", "pricing")), "plan_invalid", "tested")
+
+
+def _also_tested(plan: dict[str, Any]) -> None:
+    plan["not_tested"][0]["candidate"] = plan["tested"][0]
+
+
+def _named_twice(plan: dict[str, Any]) -> None:
+    plan["not_tested"].append(copy.deepcopy(plan["not_tested"][0]))
+
+
+def _key_not_text(plan: dict[str, Any]) -> None:
+    plan["not_tested"][0]["candidate"] = 7
+
+
+def _held_elsewhere(plan: dict[str, Any]) -> None:
+    plan["not_tested"][0]["held_at"] = "sideways"
+
+
+@pytest.mark.parametrize("change", [_also_tested, _named_twice, _key_not_text, _held_elsewhere], ids=lambda f: f.__name__.strip("_"))
+def test_a_candidate_not_tested_that_the_format_does_not_allow_is_refused_by_its_key(change: Any) -> None:
+    """A candidate the plan did not test that it also tests, one named twice, one whose key is not
+    text, and one held somewhere other than ``before``, ``after`` or null (outside the replay)."""
+    plan = support.plan(["pricing"], held={"cache": "before"})
+    change(plan)
+    refused_everywhere(plan, "plan_invalid", "not_tested")
+
+
+@pytest.mark.parametrize("held_at", ["before", "after", None])
+def test_a_candidate_not_tested_held_where_the_format_allows_is_read(held_at: str | None) -> None:
+    plan = support.plan(["pricing"], held={"cache": "before"})
+    plan["not_tested"][0]["held_at"] = held_at
+    read_everywhere(plan)
+
+
 def test_what_a_candidate_reaches_is_a_part_of_the_plans_scenarios_in_their_order() -> None:
     """For each tested candidate the plan lists the scenarios it reaches: a list that is empty,
     names a scenario the plan does not hold, is out of the plan's order, or is missing for a tested
@@ -281,16 +358,13 @@ def test_the_arms_are_the_plans_and_no_others() -> None:
 
 def test_only_a_flat_plan_is_built() -> None:
     """The mode is ``flat``. ``bisection`` is kept for later and answered ``mode_not_built``, as is
-    a stage other than the first. No other mode runs: a factorial is refused, with one of the two
-    words."""
+    a stage other than the first. Any other mode, a factorial or ``flat`` in capitals or no word at
+    all, is ``plan_invalid``, naming the key."""
     plan = support.plan()
     refused_everywhere(support.changed(plan, mode="bisection"), "mode_not_built", None)
     refused_everywhere(support.changed(plan, stage_index=1), "mode_not_built", None)
     for mode in ("factorial", "interaction", "FLAT", ""):
-        answer = read_plan(support.changed(plan, mode=mode))
-        assert isinstance(answer, Refused) and answer.reason in ("plan_invalid", "mode_not_built"), mode
-        answer = attribution.gate(support.Closed(), plan=support.changed(plan, mode=mode), all_before="a", all_after="b")  # type: ignore[arg-type]
-        assert isinstance(answer, Refused) and answer.reason in ("plan_invalid", "mode_not_built"), mode
+        refused_everywhere(support.changed(plan, mode=mode), "plan_invalid", "mode")
     with pytest.raises(ValueError):
         stage_inputs(plan["plan_budget"], 1)
 
@@ -411,6 +485,45 @@ def test_two_candidates_arms_that_move_the_same_pin_are_refused() -> None:
     for answer in (read_plan(plan), attribution.attribute(support.Closed(), plan=plan, arms=arms)):  # type: ignore[arg-type]
         assert isinstance(answer, Refused) and answer.reason == "pins_not_isolated"
         assert answer.detail in ("only-pricing", "only-decoy")
+
+
+@pytest.mark.parametrize(("tested", "at", "arm"), [(["pricing"], 0, "all-before"), (["pricing"], 1, "all-after"), (["pricing", "decoy"], 3, "only-decoy")])
+def test_a_pin_list_giving_its_arm_as_null_is_refused_with_that_arm(tested: list[str], at: int, arm: str) -> None:
+    """A list that names no arm is refused with the arm it sits under, as one naming another arm is."""
+    plan = support.plan(tested)
+    assert plan["arms"][at]["arm"] == arm
+    plan["arms"][at]["list"]["arm"] = None
+    refused_everywhere(plan, "pins_not_isolated", arm)
+
+
+def test_an_only_arms_pin_list_that_names_another_change_is_refused() -> None:
+    """Two candidates' own arms with their pin lists the other way round: each would be read for the
+    other's change. The same plan is read with the lists in their places."""
+    plan = support.plan(("pricing", "decoy"))
+    read_everywhere(plan)
+    one, two = plan["arms"][2], plan["arms"][3]
+    assert (one["arm"], two["arm"]) == ("only-pricing", "only-decoy")
+    one["list"], two["list"] = two["list"], one["list"]
+    refused_everywhere(plan, "pins_not_isolated", "only-pricing")
+
+
+def test_an_only_arms_pin_list_that_names_its_candidate_is_read() -> None:
+    plan = support.plan(("pricing", "decoy"))
+    for arm in plan["arms"][2:]:
+        arm["list"]["candidate"] = arm["arm"][len("only-") :]
+    read_everywhere(plan)
+
+
+def test_a_candidate_named_on_an_only_arms_pin_list_must_be_its_own() -> None:
+    plan = support.plan(("pricing", "decoy"))
+    plan["arms"][2]["list"]["candidate"] = "decoy"
+    refused_everywhere(plan, "pins_not_isolated", "only-pricing")
+
+
+def test_a_gate_arms_pin_list_names_no_candidate() -> None:
+    plan = support.plan(("pricing", "decoy"))
+    plan["arms"][1]["list"]["candidate"] = "pricing"
+    refused_everywhere(plan, "pins_not_isolated", "all-after")
 
 
 def test_a_pin_is_its_service_and_kind_and_its_state_is_how_side_and_version() -> None:

@@ -28,7 +28,7 @@ import attribution_support as support
 from attribution_support import EVENT, OTHER, condition, ended, whole, write_arm
 from conftest import skip_if_still_writable
 from poisson_prove import _limits, attribution, compare, core, stats
-from poisson_prove.attribution import Attributed, GateAnswer, Refused, attribute, gate
+from poisson_prove.attribution import Attributed, GateAnswer, Refused, attribute, gate, read_plan
 from poisson_prove.core import _artifacts, _ops
 from poisson_prove.store import EpisodeRecord, Store, StoreError, config_hash
 
@@ -885,6 +885,46 @@ def test_a_comparisons_two_arms_must_carry_one_salt(tmp_path: Path) -> None:
     assert attribute(store, plan=support.plan(), arms=arms) == Refused(reason="salt_mismatch", detail="only-decoy")
     assert not (root_of(store) / ".poisson" / "artifacts").exists()
     assert gate(store, plan=support.plan(), all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"]) == GateAnswer(moved=True, word="worse")
+
+
+#: The smallest positive float: over a family of two rows it is zero.
+SMALLEST = "5e-324"
+
+
+def test_a_q_whose_row_level_is_zero_in_the_gates_family_is_refused_once_the_runs_are_read(tmp_path: Path) -> None:
+    """A row is tested at ``q`` over its family's size, which is the runs' conditions times the
+    events: the plan alone cannot say it, so ``read_plan`` reads such a plan and ``gate`` and
+    ``attribute`` refuse it, ``plan_invalid`` with the key. The gate's family is two rows here."""
+    one, two = two_conditions()
+    store = Store(tmp_path / "runs")
+    arms = {"all-before": whole(write_arm(store, 1, "all-before", arm(0, 8))), "all-after": whole(write_arm(store, 2, "all-after", arm(10, 2)))}
+    plan = support.plan(["pricing"], scenario_names=[one, two], q=SMALLEST)
+    assert isinstance(read_plan(plan), dict)
+    refused_by_both(store, plan, arms, "plan_invalid", "q")
+
+
+def test_a_q_whose_row_level_is_zero_only_in_the_candidates_family_is_refused_by_the_attribution(tmp_path: Path) -> None:
+    """One condition: the gate's family is one row and is answered, the candidates' is two."""
+    (name,) = support.scenarios(1)
+    store = Store(tmp_path / "runs")
+    before = write_arm(store, 1, "all-before", [(condition(name), ended(0))])
+    after = write_arm(store, 2, "all-after", [(condition(name), ended(10))])
+    plan = support.plan(["pricing", "decoy"], scenario_names=[name], q=SMALLEST)
+    assert isinstance(read_plan(plan), dict)
+    arms = {"all-before": whole(before), "all-after": whole(after)}
+    refused_by_both(store, plan, arms, "plan_invalid", "q", gate_too=False)
+    assert isinstance(gate(store, plan=plan, all_before=before, all_after=after), GateAnswer)
+
+
+def test_the_next_q_up_is_read_and_answered(tmp_path: Path) -> None:
+    """The control: ``q`` at twice the smallest float, over two rows, is a level above zero."""
+    one, two = two_conditions()
+    store = Store(tmp_path / "runs")
+    before, after = write_arm(store, 1, "all-before", arm(0, 8)), write_arm(store, 2, "all-after", arm(10, 2))
+    plan = support.plan(["pricing"], scenario_names=[one, two], q="1e-323")
+    assert isinstance(read_plan(plan), dict)
+    assert isinstance(gate(store, plan=plan, all_before=before, all_after=after), GateAnswer)
+    assert isinstance(attribute(store, plan=plan, arms={"all-before": whole(before), "all-after": whole(after)}), Attributed)
 
 
 def test_a_run_that_declares_another_kind_or_other_outcomes_is_a_conflict(tmp_path: Path) -> None:
