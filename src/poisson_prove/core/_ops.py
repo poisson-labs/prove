@@ -993,6 +993,11 @@ def _missing_flags_refusal(
     if verb in ("report", "serve"):
         carried.append(f"axes: {', '.join(axes) or 'none stored'}")
     carried.append(f"events: {', '.join(events) or 'none stored'}")
+    # ``inspect`` takes an error's name too. A timed-out episode's is among the events already.
+    errors = _error_kinds(*frames) if verb == "inspect" else []
+    named = [kind for kind, _ in errors if kind != EPISODE_TIMEOUT]
+    if named:
+        carried.append(f"errors: {', '.join(named)}")
     message = f"{verb} requires {flags}, {given}{reason}. {who} {'; '.join(carried)}."
     filled: list[str] = []
     # An axis is across, down or pinned, once: one the command as typed places is not offered again.
@@ -1009,7 +1014,9 @@ def _missing_flags_refusal(
             filled.extend(_look.option("--fix", f"{name}={value}"))
     if event_missing and events:
         filled.extend(_look.option("--event", _suggested_event(store, runs_, frames, events)))
-    fillable = (not x_missing or across) and (not event_missing or events)
+    elif event_missing and named:
+        filled.extend(_look.option("--event", named[0]))
+    fillable = (not x_missing or across) and (not event_missing or events or named)
     words = _look.with_options(_named_argv(argv, idx), *filled)
     return refusal(message, [join([COMMAND, *words])] if fillable else [])
 
@@ -4341,6 +4348,36 @@ def _after_sweep(
     return [_sweep_command(spec, paired)], THEN_CHANGE
 
 
+def _errors_kept(st: Store, run_id: str) -> tuple[str | None, str | None]:
+    """The errors a run's episodes kept, counted by name, the commonest first, and the commonest's
+    name to ``inspect``; both None when there is none. One error alone has its condition and
+    replicate too, which is all there is to look for."""
+    try:
+        frame = st.read(run_id, meta=False)
+    except StoreError:
+        return None, None
+    kinds = _error_kinds(frame)
+    if not kinds:
+        return None, None
+    said = " · ".join(f"{kind} {_look.fmt_count(k)}" for kind, k in kinds)
+    if sum(k for _, k in kinds) == 1:
+        (row,) = frame[frame["error"].map(_error_kind).notna()].to_dict(orient="records")
+        said += (
+            f" ({_look.condition_words(row['config'])}, "
+            f"replicate {_look.fmt_count(row['replicate_index'])})"
+        )
+    return said, kinds[0][0]
+
+
+def _error_kinds(*frames: pd.DataFrame) -> list[tuple[str, int]]:
+    """The names of the errors the rows hold, each with how many have it, the commonest first and
+    those as common by name."""
+    kinds = Counter(
+        kind for frame in frames for kind in map(_error_kind, frame["error"].tolist()) if kind
+    )
+    return sorted(kinds.items(), key=lambda entry: (-entry[1], entry[0]))
+
+
 def _commonest_error(store: Store, run_id: str) -> str | None:
     try:
         frame = store.read(run_id, meta=False)
@@ -5046,12 +5083,18 @@ def _sweep_result(
         facts = _run_facts(st, st.manifest(run_id), baseline=True)
     except StoreError:
         facts = {}
+    # A sweep in which every episode errored has said its commonest error, and names it in ``next``.
+    errors, look_at = _errors_kept(st, run_id) if with_outcome else (None, None)
+    if look_at is not None:
+        look = [COMMAND, "inspect", idx.word_for(run_id), *_look.option("--event", look_at)]
+        nexts.append(join([*look, "--limit", "3", *_typed_store(o)]))
     if verdict == "done" and "outcomes" in facts:
         ended = facts["outcomes"]["by_name"]
         details.append(("outcomes", " · ".join(f"{name} {n(k)}" for name, k in ended.items())))
     details += [
         ("episodes with an outcome", n(with_outcome)),
         ("episodes with no outcome", n(no_outcome)),
+        *([] if errors is None else [("errors", errors)]),
         ("episodes timed out", n(timed_out)),
         ("wall time", _look.fmt_duration(summary.wall_time)),
     ]

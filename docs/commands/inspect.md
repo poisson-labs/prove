@@ -48,7 +48,8 @@ examples:
 
 - `RUN` is the run to read, `latest` when none is named; a name, an id or `#N` from `runs` works.
 - `--event NAME` is required: an outcome (`timeout`), or the kind of error an errored episode
-  stored. Without it the refusal lists the events the run carries.
+  stored (`TimeoutError`). Without it the refusal lists the events the run carries and the errors its
+  episodes stored, the commonest first.
 - `--where KEY=VALUE` keeps only the episodes whose condition has that value; repeat it to narrow
   further. The value is read as TOML, so a word is quoted: `--where 'task_id="refund"'`.
 - `--limit N` prints at most `N` episodes; `N` is 1 or more. Without it, a terminal shows the first
@@ -174,7 +175,10 @@ $ poisson-prove inspect latest --event timeout --limit 1 --json
 }
 ```
 
-With no event, the refusal lists what the run carries:
+With no event, the refusal lists what the run carries: its events, and by name the errors its
+episodes stored when it has any (`events: resolved, violated; errors: ConnectionError, ValueError`).
+A sweep that ended with such errors counts them by name and prints the `inspect` command for the
+commonest.
 
 <!-- docs-check: run -->
 ```console
