@@ -195,8 +195,8 @@ def _imported(root: Path, meta: dict[str, Any], folder: str = "desk-1") -> str:
             run_id=run_id, target_id="desk", t_unit="jobs", run_salt="s" * 32, axis_types={"setting": "categorical"},
             backend="poisson-tasks", environment={"agent": "python v2.py"}, created_at=f"2026-12-20T10:0{folder[-1]}:00Z", name=run_id,
             declared=Declaration(outcomes=("failed", "passed"), failures=("failed",)),
-            produced_by={"tool": "poisson-tasks", "form": "runs-in-prove/1", "from": [{"folder": folder, "version": "0.7.0"}]},
-        )
+        ),
+        produced_by={"tool": "poisson-tasks", "form": "runs-in-prove/1", "from": [{"folder": folder, "version": "0.7.0"}]},
     )
     store.append(run_id, [
         EpisodeRecord(

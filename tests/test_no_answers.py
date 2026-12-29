@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from collections.abc import Mapping
 from html import unescape
 from pathlib import Path
@@ -193,7 +194,8 @@ def test_the_comparison_reads_as_it_did_but_for_what_is_said_of_the_answers(tmp_
     assert both["sentence"] == f"{clause}; {alone['sentence']}"
     assert both.pop("no_answers") == [entry("b", "y", {"api_error": 100})]
     for document in documents:
-        document.pop("sentence")
+        # Where to look next names the store, and each has its own.
+        document.pop("sentence"), document.pop("next")
     assert json.dumps(both, sort_keys=True) == json.dumps(alone, sort_keys=True)
 
 
@@ -205,9 +207,11 @@ def _build(folder: Path) -> dict[str, str]:
     return {"root": str(folder / "prove-runs")}
 
 
-@pytest.fixture(scope="module")
-def dead_store(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return Path(shared(tmp_path_factory, "no-answers", _build)["root"])
+@pytest.fixture
+def dead_store(tmp_path_factory: pytest.TempPathFactory, tmp_path: Path) -> Path:
+    """The pair in a store of the test's own, since a report and a served page save what they compare."""
+    built = Path(shared(tmp_path_factory, "no-answers", _build)["root"])
+    return Path(shutil.copytree(built, tmp_path / "prove-runs"))
 
 
 OF_TWO = f"2 conditions with no answers in the second run (in each, {ALL_DEAD}): case x, case y"
@@ -264,16 +268,12 @@ def test_the_served_page_says_it_on_its_verdict_line(dead_store: Path) -> None:
     assert line.split("  ", 1)[1].startswith(f"{OF_TWO}; "), line
 
 
-def test_the_dashboard_says_it_on_the_comparison_the_run_and_the_list(dead_store: Path, tmp_path: Path) -> None:
-    import shutil
-
-    store = tmp_path / "prove-runs"
-    shutil.copytree(dead_store, store)
-    opened = core.open_store(str(store))
+def test_the_dashboard_says_it_on_the_comparison_the_run_and_the_list(dead_store: Path) -> None:
+    opened = core.open_store(str(dead_store))
     saved = core.save(opened, core.compare(opened, A, B))
-    built = prove(store, "ui")
+    built = prove(dead_store, "ui")
     assert built.code == 0, built.err
-    ui = store / ".poisson" / "ui"
+    ui = dead_store / ".poisson" / "ui"
     assert OF_TWO in plain((ui / "comparisons" / f"{saved.id}.html").read_text(encoding="utf-8"))
     assert OF_ONE in plain((ui / "runs" / f"{B}.html").read_text(encoding="utf-8"))
     listed = plain((ui / "index.html").read_text(encoding="utf-8"))
@@ -283,24 +283,22 @@ def test_the_dashboard_says_it_on_the_comparison_the_run_and_the_list(dead_store
 
 
 def test_the_terminal_app_says_it_on_the_comparison_and_on_its_home(dead_store: Path, tmp_path: Path) -> None:
-    import shutil
-
     pytest.importorskip("textual")
     from pf6_support import drive
+    from test_pf6_app import reach
 
-    shutil.copytree(dead_store, tmp_path / "prove-runs")
+    opened = core.open_store(str(dead_store))
+    core.save(opened, core.compare(opened, A, B))
 
     async def scenario(s: Any) -> tuple[str, str]:
-        await s.press("c")
-        compared = (await s.wait_text("conditions with no answers in the second run")).text()
-        await s.press("escape")
-        home = (await s.wait_text("2 conditions with no answers")).text()
+        home = s.grid().text()
+        compared = (await reach(s, "comparison", saved=True)).text()
         await s.press("q")
-        return compared, home
+        return home, compared
 
-    _, (compared, home) = drive(scenario, cwd=tmp_path, store="prove-runs", size=(200, 50))
-    assert " ".join(OF_TWO.split()) in " ".join(compared.split()), compared
+    _, (home, compared) = drive(scenario, cwd=tmp_path, size=(200, 50))
     assert "2 conditions with no answers" in home, home
+    assert OF_TWO in " ".join(compared.split()), compared
 
 
 # ---------- the end of a sweep ----------
