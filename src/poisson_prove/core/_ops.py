@@ -4481,6 +4481,8 @@ def start(
         if started_once["done"]:
             return
         started_once["done"] = True
+        if p.resumed and p.backend == "cloud":
+            _record_growth(st, p)
         try:
             _artifacts.ensure_descriptor(store.root)
         except (OSError, ValueError):
@@ -4516,6 +4518,18 @@ def start(
             return False
 
     cluster: dict[str, Any] = {}
+    nodes_ready = threading.Event()
+
+    def refused_at_its_start(exc: BaseException, stopped_by: str) -> bool:
+        """Whether a cloud account's resume was refused before anything of it ran: no node of its
+        own came up and nothing was added to the run. A new sweep is told apart by not being in
+        the store; a resumed one always is there."""
+        return (
+            p.resumed
+            and p.backend == "cloud"
+            and stopped_by == "error"
+            and not (started_once["done"] or nodes_ready.is_set() or getattr(exc, "spent", False))
+        )
 
     def with_cluster(payload: dict[str, Any]) -> dict[str, Any]:
         return {**payload, "cluster": _cluster_shown(cluster)} if cluster else payload
@@ -4541,10 +4555,15 @@ def start(
         assert plan.cloud is not None
         with _folder_first(folder):
             rehearse_cloud(p, plan.target, plan.cloud)
+    if p.backend == "modal" and p.resumed:
+        _modal_can_start(p, plan)
     try:
         if p.resumed:
             before = _resume_before(st, p)
-            _record_growth(st, p)
+            if p.backend != "cloud":
+                # A cloud account can still refuse the sweep: its run is told once the nodes are
+                # there, or once it is known to have stopped (``begin``).
+                _record_growth(st, p)
         if p.backend == "modal":
             assert plan.modal is not None
             if p.resumed:
@@ -4562,6 +4581,10 @@ def start(
                     return run_id
 
             def on_cluster(detail: dict[str, Any]) -> None:
+                if detail.get("phase") == "ready":
+                    nodes_ready.set()
+                    if p.resumed:
+                        _record_growth(st, p)
                 if detail.get("phase") == "summary":
                     cluster.update(detail)
                 if detail.get("phase") == "note":
@@ -4637,6 +4660,8 @@ def start(
         _where_on_spec(exc, str(o.get("spec_typed") or DEFAULT_SPEC))
         # What ended the sweep: an error, or a limit the sweep file set that says so itself.
         stopped_by = str(getattr(exc, "stopped_by", "error"))
+        if refused_at_its_start(exc, stopped_by):
+            raise
         if not written() and getattr(exc, "spent", False):
             # Nodes were started and nothing was stored: work started, money spent.
             raise Stopped(
@@ -4827,6 +4852,19 @@ def _starting(
         on_progress(done, total)
 
     return call
+
+
+def _modal_can_start(p: Any, plan: Plan) -> None:
+    """What ``run_modal`` checks before it starts anything, for a resumed run: asked before the
+    resume writes to the run, so that one refused here leaves the run and its log as they were."""
+    target, options = plan.modal
+    try:
+        importlib.import_module("modal")
+    except ImportError as exc:
+        raise _modal.ModalNotInstalled(
+            f"the Modal backend needs the `modal` package: {_modal._INSTALL_HINT}"  # noqa: SLF001
+        ) from exc
+    _modal._check_cost(p, options, target.image)  # noqa: SLF001
 
 
 def _modal_run(
