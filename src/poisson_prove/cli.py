@@ -302,8 +302,9 @@ class _IO:
     _partial: str = ""
     _table: list[str] = field(default_factory=list)
 
-    def _a(self, text: str) -> str:
-        return _look.ascii_only(text) if self.ascii else text
+    def _a(self, text: str, stream: TextIO | None = None) -> str:
+        """``text`` as ``stream``, stdout by default, can carry it."""
+        return _look.ascii_only(text, stream or self.out) if self.ascii else text
 
     def write(self, text: str) -> None:
         """Body text: on a terminal line by line, a markdown table as a whole."""
@@ -392,7 +393,7 @@ class _IO:
             self.flush()
         except (OSError, ValueError):
             pass
-        self.err.write(self._a(text))
+        self.err.write(self._a(text, self.err))
 
     def err_line(self, text: str) -> None:
         """A line on stderr that is none of the kinds below (a traceback's, under ``--debug``)."""
@@ -411,10 +412,12 @@ class _IO:
 
     def err_detail(self, label: str, value: str) -> None:
         """A ``label  value`` line under an ``error:`` line, on stderr."""
-        self._err(f"  {label}  {value}", lambda term, t: term.detail(label, self._a(value)))
+        self._err(
+            f"  {label}  {value}", lambda term, t: term.detail(label, self._a(value, self.err))
+        )
 
     def _err(self, line: str, draw: Callable[[Terminal, str], str]) -> None:
-        line = self._a(line)
+        line = self._a(line, self.err)
         if self.err_term is None:
             self.err_write(line + "\n")
             return
