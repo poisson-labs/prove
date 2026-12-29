@@ -7,7 +7,8 @@ stored, and the sweep goes on: on this machine, in a process of its own under
 ``episode_timeout``, in a Modal container and on a cloud worker.
 
 What decides is what the store itself takes, so a NumPy number or array, which it stores as plain
-JSON, is as good as before.
+JSON, is as good as before. The trace in ``meta["trace"]`` is judged with it where the run keeps it,
+and not where ``retain_traces_for`` leaves it out.
 
 Nothing here reaches Modal, a cloud or a model: a container is the function Prove ships, handed
 its batch and handing back its answer as bytes, and the cloud is the fakes of
@@ -31,6 +32,7 @@ import pytest
 
 import poisson_prove.executor_modal as em
 from isolated_support import FORK_AVAILABLE, isolated
+from poisson_prove import trace
 from poisson_prove.capture import CaptureSpec
 from poisson_prove.cli import main
 from poisson_prove.episode import Episode
@@ -115,7 +117,49 @@ def test_on_this_machine_it_is_one_errored_row(tmp_path: Path, holds: str, timeo
     one_errored_row(rows_of(store, p.run_id), UNSTORABLE[holds][1])
 
 
-def test_the_command_ends_well_and_inspect_finds_the_row_by_its_kind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+# ---------- a trace that holds one ----------
+
+
+def traced(cfg: Mapping[str, Any], seed: int) -> Episode:
+    """A tool step whose output, kept in the rollout's own trace, cannot be stored in one case."""
+    with trace.collect() as collected:
+        with trace.record("tool", "look_up") as step:
+            step.output = UNSTORABLE[cfg["holds"]][0] if cfg["case"] == BAD else "noon"
+    meta = {"case": cfg["case"], "trace": collected.trace.to_dict()}
+    return Episode(outcome="solved", t=1, horizon=10, meta=meta)
+
+
+@pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork")
+@pytest.mark.parametrize("timeout", [None, 30.0], ids=["in-process", "episode-timeout"])
+@pytest.mark.parametrize("holds", ["datetime", "function"])
+def test_a_trace_that_cannot_be_stored_costs_its_own_row_too(
+    tmp_path: Path, holds: str, timeout: float | None
+) -> None:
+    store = Store(tmp_path / "store")
+    p = plan(spec_of(holds), store)
+    summary = run_local(p, traced, store, episode_timeout=timeout)
+    assert summary.complete and (summary.n_ok, summary.n_errored) == (CASES - 1, 1)
+    rows = rows_of(store, p.run_id)
+    kind = UNSTORABLE[holds][1].rpartition(" ")[2]
+    assert rows[BAD][:2] == (None, f"{SAID}unserializable value at meta.trace.spans[0].output: {kind}")
+    assert all(row[0] == "solved" and row[2]["trace"]["spans"] for case, row in rows.items() if case != BAD)
+
+
+@pytest.mark.parametrize(("kept", "errored"), [(("solved",), 1), (("lost",), 0)], ids=["kept", "left-out"])
+def test_a_trace_the_run_does_not_keep_is_not_judged(tmp_path: Path, kept: tuple[str, ...], errored: int) -> None:
+    store = Store(tmp_path / "store")
+    configs = [{"case": case, "holds": "datetime"} for case in range(CASES)]
+    spec = SweepSpec.build(configs, target_id="t@v0", t_unit="steps", replicates=1, retain_traces_for=kept)
+    summary = run_local(plan(spec, store), traced, store)
+    assert summary.complete and (summary.n_ok, summary.n_errored) == (CASES - errored, errored)
+
+
+# ---------- the command, and a captured trace ----------
+
+
+def test_the_command_ends_well_and_inspect_finds_the_row_by_its_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     name = f"unstorable_meta_agent_{next(_N)}"
     (tmp_path / f"{name}.py").write_text(
         "import datetime\n\nfrom poisson_prove import Episode\n\n\n"
@@ -145,15 +189,15 @@ def test_the_command_ends_well_and_inspect_finds_the_row_by_its_kind(tmp_path: P
 
 def _captured(root: str, timeout: float | None) -> list[tuple[str | None, list[str]]]:
     """A sweep under ``[capture]`` whose bad rollout made a span: each row's error and span names."""
-    from opentelemetry import trace
+    from opentelemetry.trace import get_tracer
 
-    def traced(cfg: Mapping[str, Any], seed: int) -> Episode:
-        with trace.get_tracer("test").start_as_current_span(f"step {cfg['case']}"):
+    def spanned(cfg: Mapping[str, Any], seed: int) -> Episode:
+        with get_tracer("test").start_as_current_span(f"step {cfg['case']}"):
             return rollout(cfg, seed)
 
     store = Store(Path(root))
     p = plan(spec_of("datetime", CaptureSpec(max_observation_bytes=1000)), store)
-    run_local(p, traced, store, episode_timeout=timeout)
+    run_local(p, spanned, store, episode_timeout=timeout)
     return [
         (error, [span["name"] for span in meta.get("trace", {}).get("spans", [])])
         for _, (_, error, meta) in sorted(rows_of(store, p.run_id).items())

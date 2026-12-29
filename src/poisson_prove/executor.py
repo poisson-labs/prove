@@ -48,7 +48,14 @@ from poisson_prove.chaos import install as chaos_install
 from poisson_prove.chaos import installed as chaos_installed
 from poisson_prove.episode import Episode
 from poisson_prove.sampler import SweepSpec
-from poisson_prove.store import EpisodeRecord, RunManifest, Store, StoreError
+from poisson_prove.store import (
+    EpisodeRecord,
+    MetaNotSerializable,
+    RunManifest,
+    Store,
+    StoreError,
+    _encode_json,
+)
 from poisson_prove.trace import (
     ALIAS_MAP_VERSION,
     OTEL_SEMCONV_VERSION,
@@ -823,6 +830,55 @@ def _errored(text: str, recorder: Recorder | None) -> str | dict[str, Any]:
     return {"error": text, "meta": {"trace": captured}}
 
 
+def _unstorable(meta: Mapping[str, Any]) -> str | None:
+    """Why the store cannot write ``meta``, in one line that names the key; None when it can. The
+    store's own encoder is asked, so what is judged here is what a write would do."""
+    try:
+        _encode_json(meta, "meta")
+        return None
+    except MetaNotSerializable as exc:
+        why = str(exc)
+    except Exception as exc:  # noqa: BLE001 - a value the encoder fails on without naming it
+        why = f"{type(exc).__name__}: {exc}"
+        for key, value in meta.items():
+            try:
+                _encode_json({key: value}, "meta")
+            except Exception as inner:  # noqa: BLE001
+                why = f"meta.{key}: {type(inner).__name__}: {inner}"
+                break
+    # The reason is stored as the row's error, so it is text a store can hold.
+    return " ".join(why.split()).encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _unstorable_error(why: str) -> str:
+    """The error of a row whose ``meta`` cannot be stored, in the words of ``sweep --try``. It
+    starts with a kind, as the text of anything a rollout raised ends with one."""
+    return (
+        f"{MetaNotSerializable.__name__}: the rollout returned an Episode whose meta cannot be "
+        f"stored: {why}"
+    )
+
+
+def _judged(outcome: _Outcome) -> _Outcome:
+    """A finished rollout's outcome, or an errored one when its ``meta`` cannot be stored.
+
+    Judged where the rollout ran, because a value the store refuses may not cross to the process
+    that stores either: a function in ``meta`` ended a timed rollout's process, and a value of the
+    agent's own class cannot be read where the agent is not installed. The trace is left to
+    ``_storable``, which knows whether the run keeps it; an errored row keeps it here as one that
+    raised does."""
+    kind, payload = outcome
+    if kind != "ok":
+        return outcome
+    meta = dict(payload["meta"])
+    trace = meta.pop("trace", None)
+    why = _unstorable(meta)
+    if why is None:
+        return outcome
+    text = _unstorable_error(why)
+    return ("error", text if trace is None else {"error": text, "meta": {"trace": trace}})
+
+
 def _classify(result: Any, recorder: Recorder | None = None) -> _Outcome:
     if not isinstance(result, Episode):
         # The capture block completed normally and the recorder is full: the same payload a
@@ -873,14 +929,14 @@ def _call_in_process(
     if capture_call is None:
         with chaos_scope:
             try:
-                return _classify(rollout(config, seed))
+                return _judged(_classify(rollout(config, seed)))
             except Exception:
                 return ("error", traceback.format_exc())
     install(capture_call.spec)  # once per process; inert and memoized after the first call
     try:
         with capture(capture_call.run_id, capture_call.episode_id) as recorder, chaos_scope:
             try:
-                return _classify(rollout(config, seed), recorder)
+                return _judged(_classify(rollout(config, seed), recorder))
             except Exception:
                 # Caught inside the block: the rollout's own spans have already ended (their
                 # ``with`` blocks ran before the exception reached here), the recorder is in
@@ -1032,7 +1088,15 @@ def _child_main(
         with contextlib.suppress(Exception):
             stream.flush()  # type: ignore[union-attr]
     try:
-        conn.send(outcome)
+        try:
+            conn.send(outcome)
+        except Exception:
+            # An outcome is packed whole before any of it is sent, so nothing was. A value in the
+            # trace that cannot leave this process cannot be stored either, and that is the reason.
+            why = _unstorable(outcome[1]["meta"]) if outcome[0] == "ok" else None
+            if why is None:
+                raise
+            conn.send(("error", _unstorable_error(why)))
     finally:
         conn.close()
 
@@ -1452,6 +1516,32 @@ def _with_capture_envelope(
     return replace(record, meta={**record.meta, "trace": _empty_envelope()})
 
 
+def _storable(record: EpisodeRecord, retain: Sequence[str] | None) -> EpisodeRecord:
+    """The row as a store can write it: one whose ``meta`` it cannot write is an errored row that
+    says why, so that the row costs itself and not the batch it is written with.
+
+    The trace is judged as the store will treat it: a run that keeps traces only for some
+    outcomes (``retain``) drops the others unread, and such a row is as good as any. An errored
+    row keeps its own error, and a trace that can be stored."""
+    trace = {key: value for key, value in record.meta.items() if key == "trace"}
+    why = _unstorable({key: value for key, value in record.meta.items() if key != "trace"})
+    if why is None and record.error is None and retain is not None and record.outcome not in retain:
+        return record
+    of_the_trace = _unstorable(trace)
+    why = why or of_the_trace
+    if why is None:
+        return record
+    return replace(
+        record,
+        outcome=None,
+        t=None,
+        horizon=None,
+        confidence=None,
+        error=_unstorable_error(why) if record.error is None else record.error,
+        meta=trace if of_the_trace is None else {},
+    )
+
+
 def _record(
     p: Plan,
     pair: Pair,
@@ -1721,7 +1811,7 @@ def _run_local_armed(
                 # conversation ended, so it is not stored: a resume runs it again.
                 raise KeyboardInterrupt
             wall_time = time.perf_counter() - t0
-            batch.append(
+            record = _storable(
                 _record(
                     p,
                     pair,
@@ -1729,10 +1819,12 @@ def _run_local_armed(
                     outcome,
                     wall_time,
                     capture_active=capture_status is not None and capture_status.active,
-                )
+                ),
+                p.spec.retain_traces_for,
             )
+            batch.append(record)
             executed += 1
-            if outcome[0] == "ok":
+            if record.error is None:
                 n_ok += 1
             else:
                 n_errored += 1

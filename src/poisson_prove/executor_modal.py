@@ -56,6 +56,7 @@ from poisson_prove.executor import (
     _episode_id,
     _mp_context,
     _spec_declared,
+    _storable,
     _sweep_line,
     _with_capture_envelope,
 )
@@ -954,7 +955,10 @@ def run_with_mapper(
                     records: list[EpisodeRecord] = []
                     batch_capture = _batch_capture_active(payload)
                     for job, result in zip(batch, payload, strict=True):
-                        record = _record(p, job, result, attempts[k], capture_active=batch_capture)
+                        record = _storable(
+                            _record(p, job, result, attempts[k], capture_active=batch_capture),
+                            p.spec.retain_traces_for,
+                        )
                         records.append(record)
                         if record.error is None:
                             n_ok += 1
