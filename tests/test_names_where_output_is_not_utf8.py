@@ -5,7 +5,8 @@ same characters: a file called ``none–a.toml``, with an en dash, is not the fi
 
 - **What the output can carry is printed as it is.** Windows' cp1252 has the en dash.
 - **In a command**, a character the output cannot carry is written the way a shell reads it back, so the
-  pasted line names the same file. Each line here is read by the real shells.
+  pasted line names the same file, also where the name holds a line break. Each line here is read by
+  the real shells. Half of a character pair has no bytes a shell could print, so it is its escape.
 - **Anywhere else** it is written as its escape, ``none\\u2013a.toml``, as Python writes it to stderr.
 - **Prove's own characters** are in ASCII as they were, and a UTF-8 output is not touched.
 """
@@ -28,7 +29,7 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 SHELLS = ("sh", "bash", "zsh")
 
 #: Names a file, a store or a run can have, each with a character ASCII does not.
-NAMES = ["none–a", "none—a", "none→b", "a·b", "2×3", "wait…", "±5", "prüfung–1", "a – b", "a → b", "$a–`b`", 'a"–"b', "it's–a", "–", "日本", "a–!b"]
+NAMES = ["none–a", "none—a", "none→b", "a·b", "2×3", "wait…", "±5", "prüfung–1", "a – b", "a → b", "$a–`b`", 'a"–"b', "it's–a", "–", "日本", "a–!b", "one\ntwo–a", "–\n–", "it's\na–b", 'a"\n–"b', "a!\n–b", "a\\\n–b"]
 
 
 def stream(encoding: str, errors: str = "strict") -> io.TextIOWrapper:
@@ -147,6 +148,24 @@ def test_a_byte_that_is_no_character_goes_through_as_it_came() -> None:
     name = os.fsdecode(b"none\xffa")
     assert shown(f"no file {name} · here", "ascii", "surrogateescape") == f"no file {name} | here"
     assert shown(f"no file {name}", "ascii") == "no file none\\udcffa"
+
+
+def test_the_lines_after_a_command_are_not_taken_for_a_word_of_it() -> None:
+    """A quote that ends a word, or stands inside one, opens nothing on the next line."""
+    own = 'run "poisson-prove sweep" first\n2 axes · 4 cells – "b–c"\nrun poisson-prove sweep 5" · x\n1 → 2 "–"\n'
+    ascii_ = 'run "poisson-prove sweep" first\n2 axes | 4 cells - "b\\u2013c"\nrun poisson-prove sweep 5" | x\n1 -> 2 "\\u2013"\n'
+    assert shown(own, "ascii") == ascii_
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "latin-1", "cp1252"])
+@pytest.mark.parametrize("half", ["\ud800", "\udbff", "\udc00", "\udfff"])
+def test_half_of_a_character_pair_in_a_command_is_written_out(half: str, encoding: str) -> None:
+    """As a sentence writes it. A character beside it is still put back by the shell."""
+    escape = half.encode("ascii", "backslashreplace").decode()
+    assert shown(f'poisson-prove inspect "#1" --event "{half}"', encoding) == f'poisson-prove inspect "#1" --event "{escape}"'
+    printed = shown(f'poisson-prove inspect "#1" --event "日{half}日"', encoding)
+    assert printed == f"poisson-prove inspect \"#1\" --event \"$(printf '\\346\\227\\245'){escape}$(printf '\\346\\227\\245')\""
+    assert shown(f"no outcome {half}", encoding) == f"no outcome {escape}"
 
 
 # ---------- Prove's own characters ----------
