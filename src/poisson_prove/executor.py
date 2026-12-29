@@ -898,11 +898,10 @@ def _judged(outcome: _Outcome) -> _Outcome:
     Judged where the rollout ran, because a value the store refuses may not cross to the process
     that stores either: a function in ``meta`` ended a timed rollout's process, and a value of the
     agent's own class cannot be read where the agent is not installed. For the same reasons a
-    ``meta`` the store takes leaves as the plain JSON it is stored as: a dict that counts from a
-    function, or a string of the agent's own class, is one the store takes and a process may not
-    be able to send. The trace is left to
-    ``_storable``, which knows whether the run keeps it; an errored row keeps it here as one that
-    raised does."""
+    ``meta`` the store takes leaves as the plain JSON it is stored as, and an outcome as plain
+    text: a dict that counts from a function, or a string of the agent's own class, is one the
+    store takes and a process may not be able to send. The trace is left to ``_storable``, which
+    knows whether the run keeps it; an errored row keeps it here as one that raised does."""
     kind, payload = outcome
     if kind != "ok":
         return outcome
@@ -911,7 +910,12 @@ def _judged(outcome: _Outcome) -> _Outcome:
     why = _unstorable(meta)
     if why is None:
         plain = _plain(meta)
-        return kind, {**payload, "meta": plain if trace is None else {**plain, "trace": trace}}
+        # ``str.__str__``, since the agent's own class may print itself in other words.
+        return kind, {
+            **payload,
+            "outcome": str.__str__(payload["outcome"]),
+            "meta": plain if trace is None else {**plain, "trace": trace},
+        }
     text = _unstorable_error(why)
     return ("error", text if trace is None else {"error": text, "meta": {"trace": trace}})
 
@@ -1174,16 +1178,17 @@ def _child_main(
             report(outcome)
         except Exception:
             # An outcome is packed whole before any of it is sent, so nothing was. A value in the
-            # trace cannot leave this process: one that cannot be stored either is the reason the
-            # row gives, and one that can is sent as it is stored.
-            if outcome[0] != "ok":
-                raise
+            # trace cannot leave this process: a trace that can be stored is sent as it is stored.
+            # One that cannot is the reason the row gives, unless the row is an error already: that
+            # one keeps its own reason and goes without the trace.
             kind, payload = outcome
+            if not isinstance(payload, dict):
+                raise
             why = _unstorable(payload["meta"])
             if why is None:
                 report((kind, {**payload, "meta": _plain(payload["meta"])}))
             else:
-                report(("error", _unstorable_error(why)))
+                report(("error", _unstorable_error(why) if kind == "ok" else payload["error"]))
     finally:
         conn.close()
 
