@@ -490,17 +490,23 @@ def option(name: str, value: str) -> list[str]:
     return [f"{name}={value}"] if value.startswith("-") else [name, value]
 
 
-def typed_option(argv: Sequence[str], name: str) -> list[str]:
-    """The option ``name`` and its value (``option``) as the command was typed with it, however it
-    was written, else nothing. An option typed twice has its last value, as the command read it."""
-    typed: list[str] = []
+def typed_values(argv: Sequence[str], name: str) -> list[str]:
+    """Every value the option ``name`` was typed with, in one word or in two, in order."""
+    typed = []
     end = options_end(argv)
     for i, token in enumerate(argv[:end]):
         if token == name and i + 1 < end:
-            typed = option(name, argv[i + 1])
+            typed.append(argv[i + 1])
         elif token.startswith(name + "="):
-            typed = option(name, token.split("=", 1)[1])
+            typed.append(token.split("=", 1)[1])
     return typed
+
+
+def typed_option(argv: Sequence[str], name: str) -> list[str]:
+    """The option ``name`` and its value (``option``) as the command was typed with it, however it
+    was written, else nothing. An option typed twice has its last value, as the command read it."""
+    typed = typed_values(argv, name)
+    return option(name, typed[-1]) if typed else []
 
 
 def with_file(file: str | None, options: Sequence[str]) -> list[str]:

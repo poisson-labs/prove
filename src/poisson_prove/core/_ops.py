@@ -982,33 +982,31 @@ def _missing_flags_refusal(
     carried.append(f"events: {', '.join(events) or 'none stored'}")
     message = f"{verb} requires {flags}, {given}{reason}. {who} {'; '.join(carried)}."
     filled: list[str] = []
-    if x_missing and axes:
-        filled.extend(_look.option("--x", axes[0]))
-        if verb in ("report", "serve"):
-            # Every other axis must be across, down or pinned, or the filled command is refused.
-            free = [a for a in axes[1:] if not _typed_axis(argv, a)]
-            if free and "--y" not in argv:
-                filled.extend(_look.option("--y", free.pop(0)))
-            for name in free:
-                values = [c[name] for frame in frames for c in frame["config"] if name in c]
-                value = min(values, key=lambda v: (str(type(v)), v))
-                filled.extend(_look.option("--fix", f"{name}={value}"))
+    # An axis is across, down or pinned, once: one the command as typed places is not offered again.
+    free = [a for a in axes if a not in _typed_axes(argv)]
+    across = x_missing and bool(free)
+    if across:
+        filled.extend(_look.option("--x", free.pop(0)))
+        # Every other axis must be placed too, or the filled command is refused.
+        if free and not _look.typed_values(argv, "--y"):
+            filled.extend(_look.option("--y", free.pop(0)))
+        for name in free:
+            values = [c[name] for frame in frames for c in frame["config"] if name in c]
+            value = min(values, key=lambda v: (str(type(v)), v))
+            filled.extend(_look.option("--fix", f"{name}={value}"))
     if event_missing and events:
         filled.extend(_look.option("--event", _suggested_event(store, runs_, frames, events)))
-    fillable = (not x_missing or axes) and (not event_missing or events)
+    fillable = (not x_missing or across) and (not event_missing or events)
     words = _look.with_options(_named_argv(argv, idx), *filled)
     return refusal(message, [join([COMMAND, *words])] if fillable else [])
 
 
-def _typed_axis(argv: Sequence[str], name: str) -> bool:
-    """Whether the command as typed already places the axis: across, down or pinned."""
-    for i, token in enumerate(argv[:-1]):
-        nxt = argv[i + 1]
-        if token in ("--x", "--y") and nxt == name:
-            return True
-        if token == "--fix" and nxt.split("=", 1)[0] == name:
-            return True
-    return False
+def _typed_axes(argv: Sequence[str]) -> set[str]:
+    """The axes the command as typed already places, across, down or pinned, each option in one
+    word or in two."""
+    named = {v for flag in ("--x", "--y") for v in _look.typed_values(argv, flag)[-1:]}
+    pinned = {v.split("=", 1)[0].strip() for v in _look.typed_values(argv, "--fix")}
+    return named | pinned
 
 
 def _suggested_event(

@@ -210,3 +210,42 @@ def test_the_errors_log_holds_the_command_as_a_shell_reads_it(tmp_path: Path, mo
     cli._record_failure(["sweep", "=plan.toml", "--store", "two words"], ValueError("no"))
     (logged,) = [line for line in (tmp_path / ".cache/poisson-prove/errors.log").read_text(encoding="utf-8").splitlines() if "plan.toml" in line]
     assert as_read(f"{COMMAND} {logged.partition('  ')[2]}") == [COMMAND, "sweep", "=plan.toml", "--store", "two words"]
+
+
+# ---------- an axis typed in one word ----------
+
+
+@pytest.fixture(scope="module")
+def two_axes(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    folder = tmp_path_factory.mktemp("two-axes")
+    (folder / "agent.py").write_text(AGENT, encoding="utf-8")
+    (folder / "prove.toml").write_text(SPEC, encoding="utf-8")
+    assert prove(folder, "sweep", *GO, "--name", "one").code == 0
+    assert prove(folder, "sweep", *GO, "--name", "two", "--target", "agent:after", "--pair-with", "one").code == 0
+    return folder
+
+
+@pytest.mark.parametrize(("typed", "added"), [
+    ("--y=cell", "--x kind"), ("--y cell", "--x kind"), ("--y=kind", "--x cell"),
+    ("--fix=cell=a", "--x kind"), ("--fix cell=a", "--x kind"), ("--y=kind --y=cell", "--x kind"), ("", "--x cell --y kind"),
+])
+def test_the_report_a_refusal_offers_keeps_the_axes_typed_and_places_the_others(two_axes: Path, tmp_path: Path, typed: str, added: str) -> None:
+    refused = prove(two_axes, "report", *typed.split())
+    assert refused.code == 1 and only(refused) == " ".join([COMMAND, "report", *typed.split(), added]), refused
+    done = follow(two_axes, only(refused), "--out", str(tmp_path / "out"))
+    assert done.code == 0, done
+
+
+def test_a_third_axis_is_pinned_where_the_other_two_are_across_and_down(here: Path) -> None:
+    (here / "prove.toml").write_text(SPEC + '\n[axes.last]\ntype = "categorical"\nvalues = ["only"]\n', encoding="utf-8")
+    assert prove(here, "sweep", *GO, "--name", "one").code == 0
+    assert prove(here, "sweep", *GO, "--name", "two", "--pair-with", "one").code == 0
+    refused = prove(here, "report", "--y=cell")
+    assert only(refused) == f"{COMMAND} report --y=cell --x kind --fix last=only", refused
+    assert follow(here, only(refused)).code == 0
+
+
+def test_a_report_with_every_axis_placed_offers_no_command(two_axes: Path) -> None:
+    """Nothing is left to put across, so no command that keeps what was typed can run."""
+    refused = prove(two_axes, "report", "--fix=cell=a", "--y=kind")
+    assert refused.code == 1 and refused.nexts == [] and "report requires --x AXIS" in refused.err, refused
