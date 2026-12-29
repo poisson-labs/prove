@@ -42,10 +42,13 @@ example's spec declares that a rollout costs nothing, so its plan, below, reads 
 
 `--episode-timeout S` limits one episode to `S` seconds: each episode then runs in a child process,
 and one past the limit is stopped and stored with no outcome, as an error of kind `episode_timeout`, with
-the trace it had so far. Without it an episode that hangs holds up the sweep. A rollout that
-raises is stored as an errored episode either way, and the sweep goes on. So is one whose `meta`
-cannot be stored as JSON (a `datetime`, a set, an object of your own), here and on every other
-backend: the episode's error names the key, and `inspect --event MetaNotSerializable` finds it.
+the trace it had so far. Without it an episode that hangs holds up the sweep. `nan` and `inf` are
+no limit, so either is refused when the sweep is planned.
+
+A rollout that raises is stored as an errored episode either way, and the sweep goes on. So is one
+whose `meta` cannot be stored as JSON (a `datetime`, a set, an object of your own), here and on
+every other backend: the episode's error names the key, and `inspect --event MetaNotSerializable`
+finds it.
 
 <!-- docs-check: run -->
 ```console

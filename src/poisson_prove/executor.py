@@ -17,6 +17,7 @@ import hashlib
 import logging
 import math
 import multiprocessing
+import numbers
 import os
 import platform
 import signal
@@ -1616,15 +1617,40 @@ def _record(
     )
 
 
+def _check_kinds(*, whole: Mapping[str, Any], number: Mapping[str, Any]) -> None:
+    """Refuse an option that is not the kind of number its name takes, or is not finite; None is
+    "not given". ``nan`` compares false with everything, so a check of the least value lets it
+    through: an estimate of ``nan`` is over no cap and a cap of ``nan`` holds nothing. ``inf`` is a
+    cap that holds nothing and a timeout that never ends. A boolean is an ``int`` to Python and
+    is refused with them."""
+    for name, value in whole.items():
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+            raise ExecutorError(f"{name} must be a whole number, got {value!r}")
+    for name, value in number.items():
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, numbers.Real):
+            raise ExecutorError(f"{name} must be a number, got {value!r}")
+        if not math.isfinite(value):
+            raise ExecutorError(f"{name} must be a finite number, got {value!r}")
+
+
 def check_local_options(
     *,
     batch_size: int | None = None,
     max_rollouts: int | None = None,
     episode_timeout: float | None = None,
 ) -> None:
-    """Refuse a batch size, a rollout limit or a per-rollout timeout under its least value.
-    ``run_local`` asks when a sweep starts; the plan asks first, so a sweep that would be
-    refused at its start is refused while it is planned. None is "not given"."""
+    """Refuse a batch size, a rollout limit or a per-rollout timeout that is not a number of its
+    kind, is not finite or is under its least value. ``run_local`` asks when a sweep starts; the
+    plan asks first, so a sweep that would be refused at its start is refused while it is
+    planned. None is "not given"."""
+    _check_kinds(
+        whole={"batch_size": batch_size, "max_rollouts": max_rollouts},
+        number={"episode_timeout": episode_timeout},
+    )
     if batch_size is not None and batch_size < 1:
         raise ExecutorError(f"batch_size must be >= 1, got {batch_size}")
     if max_rollouts is not None and max_rollouts < 1:

@@ -211,7 +211,9 @@ otherwise, and `poisson-prove where modal` writes it. Every key is optional; the
 ## `[modal.<image>]`
 
 The container image, a table under `[modal]`. The section named `image`, `[modal.image]`, is used
-unless `--image SECTION` names another, so one spec can hold several images.
+unless `--image SECTION` names another, so one spec can hold several images. A value of another
+type than its key takes is refused when the sweep is planned: `pip = "openai"` is, and
+`pip = ["openai"]` is the list it takes.
 
 | key | type | default | what it is |
 |---|---|---|---|

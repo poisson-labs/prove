@@ -96,14 +96,15 @@ def test_an_episode_timeout_that_is_not_finite_is_refused(command: Command, give
 def test_a_value_of_the_wrong_kind_is_refused_from_python(
     command: Command, tmp_path: Path, option: str, given: Any, takes: str
 ) -> None:
-    """By the plan, and by ``run_local`` called on its own, before a run is made."""
+    """By the plan, and by ``run_local`` called on its own, before a run is made. A refusal quotes
+    with double quotes only."""
     said = f"{option} must be {takes}, got {given!r}"
     spec_file = tmp_path / "prove.toml"
     spec_file.write_text(SPEC, encoding="utf-8")
     store = core.open_store(tmp_path / "prove-runs")
     with pytest.raises(core.Refusal) as refused:
         core.plan(core.read_spec(spec_file), store=store, overrides={"max_mde": 1, option: given})
-    assert str(refused.value) == said
+    assert str(refused.value) == said.replace("'", '"')
     runs = Store(tmp_path / "direct")
     p = plan(SweepSpec.build([{"x": 1}], target_id="t", t_unit="steps", replicates=2), runs)
     with pytest.raises(ExecutorError) as raised:
