@@ -410,7 +410,8 @@ paired with this one by the run's name, on the spec, `--target`, `--replicates`,
 an episode: a `--backend`, a `--max-cost`, the other remote options (`--concurrency`,
 `--infra-retries`, `--est-seconds`, `--app-name`, `--image`) and an `--episode-timeout` are in it
 when you typed them. What the sweep file sets is not repeated. A sweep file whose name begins with
-`-` stands last in these commands, after a bare `--`.
+`-` stands last in these commands, after a bare `--`, and an option's value that begins with `-` is
+in one word with the option, as in `--store=-kept`.
 Here on the demo agent `init --demo --with-setup` writes:
 
 <!-- docs-check: run -->

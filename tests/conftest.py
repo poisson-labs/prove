@@ -568,6 +568,30 @@ def resume_world(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[s
     return shared_world(tmp_path_factory, "resume-old", build_resume_old)
 
 
+#: The fixtures that give a store the tests of more than one file read.
+SHARED_STORES = {"reading_world", "old_world", "stats_world", "sweep_world", "bytes_world", "resume_world"}
+
+
+@pytest.fixture(autouse=True)
+def _a_shared_store_is_left_as_it_was_given(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Fail the test that changes a store built once for the run. What it writes there is read by every
+    test after it, whatever its file, and one of those would fail in its place, on some orders only."""
+    yield
+    if SHARED_STORES.isdisjoint(request.fixturenames):
+        return
+    from pf12_support import GIVEN, held
+
+    changed = []
+    for folder, given in GIVEN.items():
+        now = held(folder)
+        changed += [str(folder / name) for name in sorted(given.keys() | now.keys()) if given.get(name) != now.get(name)]
+        GIVEN[folder] = now  # said once, not by every test after this one
+    if changed:
+        pytest.fail(
+            f"this test, or one running beside it on another worker, changed a store the whole run shares "
+            f"({len(changed)} of its files: {', '.join(changed[:3])}). A test that writes works on a copy (pf12_support.copy_store).", pytrace=False)
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     """``--update-snapshots``: the snapshot tests write the snapshots instead of comparing against
     them (PF6.14 and PF12.13; the one documented command is in ``CONTRIBUTING.md``)."""

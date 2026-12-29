@@ -464,16 +464,22 @@ def with_options(argv: Sequence[str], *more: str) -> list[str]:
     return [*argv[:end], *more, *argv[end:]]
 
 
-def typed_option(argv: Sequence[str], option: str) -> list[str]:
-    """``[option, VALUE]`` as the command was typed with it, however it was written, else nothing.
-    An option typed twice has its last value, as the command read it."""
+def option(name: str, value: str) -> list[str]:
+    """The option ``name`` with its value, as they are typed: two words, or the one word
+    ``NAME=VALUE`` where the value begins with ``-`` and would be read as an option of its own."""
+    return [f"{name}={value}"] if value.startswith("-") else [name, value]
+
+
+def typed_option(argv: Sequence[str], name: str) -> list[str]:
+    """The option ``name`` and its value (``option``) as the command was typed with it, however it
+    was written, else nothing. An option typed twice has its last value, as the command read it."""
     typed: list[str] = []
     end = options_end(argv)
     for i, token in enumerate(argv[:end]):
-        if token == option and i + 1 < end:
-            typed = [option, argv[i + 1]]
-        elif token.startswith(option + "="):
-            typed = [option, token.split("=", 1)[1]]
+        if token == name and i + 1 < end:
+            typed = option(name, argv[i + 1])
+        elif token.startswith(name + "="):
+            typed = option(name, token.split("=", 1)[1])
     return typed
 
 
@@ -487,15 +493,14 @@ def with_file(file: str | None, options: Sequence[str]) -> list[str]:
 
 
 def spec_option(file: str) -> list[str]:
-    """``--spec FILE``, in one word where the file's name begins with ``-`` and would be read as an
-    option of its own."""
-    return [f"--spec={file}"] if file.startswith("-") else ["--spec", file]
+    """``--spec FILE``, as ``option`` writes it."""
+    return option("--spec", file)
 
 
 def typed_store(argv: Sequence[str]) -> list[str]:
-    """``["--store", PATH]`` when the command was typed with it, else nothing: a ``next:`` line
-    acts on the store that was typed, and names none when none was (the tool's options are
-    accepted after the verb)."""
+    """``--store PATH``, as ``option`` writes it, when the command was typed with it, else nothing:
+    a ``next:`` line acts on the store that was typed, and names none when none was (the tool's
+    options are accepted after the verb)."""
     return typed_option(argv, "--store")
 
 
