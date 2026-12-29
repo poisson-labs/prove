@@ -458,8 +458,8 @@ def _nexts(text: str) -> list[str]:
     return [line.removeprefix("  next: ") for line in text.splitlines() if line.startswith("  next: ")]
 
 
-def _look_at(event: str) -> str:
-    return f"poisson-prove inspect latest --event {event} --limit 3 --store prove-runs"
+def _look_at(event: str, run: str = "latest") -> str:
+    return f"poisson-prove inspect {run} --event {event} --limit 3 --store prove-runs"
 
 
 @pytest.mark.parametrize(("target", "event"), [
@@ -472,7 +472,7 @@ def test_a_sweep_with_no_answers_says_to_look_at_them_before_it_says_to_sweep_ag
     in, whatever the rest of the run ended in, and by name where two are as common. It finds three."""
     first, second = _nexts(_sweep(tmp_path, monkeypatch, target).out)
     assert first == _look_at(event)
-    assert second.startswith("poisson-prove sweep ") and " --pair-with latest " in second, second
+    assert second.startswith("poisson-prove sweep --pair-with "), second
     seen = prove("prove-runs", *first.split()[1:-2])
     assert seen.code == 0 and seen.out.count("config_hash: ") == 3, (seen.out, seen.err)
 
@@ -483,9 +483,11 @@ def test_an_error_is_looked_at_once_and_another_one_still_has_its_line(
 ) -> None:
     """A condition whose episodes raised has no answers either. Where the run's commonest error is the
     one they ended in, its line is not printed twice; where it is another, that one's line stays last."""
-    nexts = _nexts(_sweep(tmp_path, monkeypatch, target).out)
-    assert [line for line in nexts if " inspect " in line] == [_look_at(event) for event in events], nexts
-    assert nexts[0] == _look_at(events[0]) and nexts[1].startswith("poisson-prove sweep "), nexts
+    first, second, *rest = _nexts(_sweep(tmp_path, monkeypatch, target).out)
+    assert first == _look_at(events[0]) and second.startswith("poisson-prove sweep --pair-with "), (first, second)
+    # The line for the run's commonest error names the run, as it did.
+    (run,) = [r.run_name for r in core.runs(core.open_store("prove-runs"))]
+    assert rest == [_look_at(event, f'"{run}"') for event in events[1:]], rest
 
 
 def test_a_paired_sweep_with_no_answers_says_it_before_the_comparison_and_the_document_says_it_too(
@@ -496,6 +498,18 @@ def test_a_paired_sweep_with_no_answers_says_it_before_the_comparison_and_the_do
     assert paired == [_look_at("api_error"), "poisson-prove diff --store prove-runs"]
     document = strict(_sweep(tmp_path, monkeypatch, "refused", more=("--json",)).out)
     assert document["next"][0] == _look_at("api_error"), document["next"]
+
+
+def test_a_sweep_resumed_after_a_newer_one_names_its_own_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``latest`` is the newest complete run, and a sweep resumed to its end need not be that one."""
+    _sweep(tmp_path, monkeypatch, "answered", more=("--name", "older"))
+    module = "no_answers_" + re.sub(r"\W", "_", tmp_path.name)
+    stopped = prove("prove-runs", "sweep", "--yes", "--max-mde", "1", "--target", f"{module}:refused", "--name", "half", "--max-rollouts", "30")
+    assert stopped.code == 3 and not [line for line in _nexts(stopped.out) if " inspect " in line], stopped.out
+    _sweep(tmp_path, monkeypatch, "answered", more=("--name", "newer"))
+    resumed = prove("prove-runs", "sweep", "--yes", "--max-mde", "1", "--resume", "half", "--target", f"{module}:refused")
+    assert resumed.code == 0, (resumed.out, resumed.err)
+    assert _nexts(resumed.out)[0] == _look_at("api_error", "half")
 
 
 @pytest.mark.parametrize(("target", "successes"), [("answered", True), ("refused", False)], ids=["answered", "failures declared alone"])
