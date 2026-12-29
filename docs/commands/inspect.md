@@ -4,8 +4,10 @@ Prints the episodes of one run that ended in an outcome, or in an error of a kin
 condition, its seed and, when the run stored one, its trace, step by step. It ends with a snippet
 that reproduces the first of them: the rollout, called with that condition and that seed, as two
 lines of Python and as the command that makes the same call. It is
-the one verb that reads what a rollout put in `meta`. Identical errors print as one traceback with
-a count of the episodes that have it, each of them on a line of its own under it.
+the one verb that prints what a rollout put in `meta`, on a `meta:` line of JSON: the answer an agent
+kept, or the name of the error behind an `api_error`. A long one is cut and says its length; the
+run's stored episodes have it whole. Identical errors print as one traceback with a count of the
+episodes that have it, each of them on a line of its own under it, with no `meta:` line.
 
 <!-- docs-check: setup quickstart -->
 

@@ -3618,6 +3618,20 @@ def _cmd_serve(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
 # ---------- inspect / runs ----------
 
 
+#: How much of an episode's ``meta`` ``inspect`` prints: it is one line, and the store has it all.
+_META_SHOWN = 500
+
+
+def _meta_text(meta: Mapping[str, Any]) -> str:
+    """What an episode kept in ``meta``, as one line of JSON, cut where it is long. A character a
+    terminal would act on or not show is written as its escape: a model wrote some of this."""
+    text = json.dumps(meta, sort_keys=True, ensure_ascii=False, default=str)
+    text = "".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in text)
+    if len(text) <= _META_SHOWN:
+        return text
+    return f"{text[:_META_SHOWN]}… ({_look.counted(len(text), 'character')})"
+
+
 def _inspect_episode(io: _IO, row: Mapping[str, Any], result: Any, *, one_line: bool) -> None:
     """One episode ``inspect`` lists: its fields one to a line, or on one line under the
     traceback its group shares; then its trace, when the run stored one."""
@@ -3638,6 +3652,8 @@ def _inspect_episode(io: _IO, row: Mapping[str, Any], result: Any, *, one_line: 
             io.line(f"error: {row['error']}")
         else:
             io.line(f"t: {_look.fmt_num(row['t'])}")
+        if row["meta"]:
+            io.line(f"meta: {_meta_text(row['meta'])}")
     trace = row["trace"]
     if trace is None:
         return
