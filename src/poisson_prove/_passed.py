@@ -63,9 +63,8 @@ NOTHING = Passed()
 
 def set_here(names: Iterable[object]) -> Passed:
     """The variables of ``names`` that are set on this machine; any other entry is left out."""
-    return Passed(
-        {name: os.environ[name] for name in names if isinstance(name, str) and name in os.environ}
-    )
+    here = dict(os.environ)
+    return Passed({name: here[name] for name in names if isinstance(name, str) and name in here})
 
 
 def listed(spec_path: Path) -> Passed:

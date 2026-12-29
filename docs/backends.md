@@ -266,11 +266,6 @@ and the rehearsal, a passed value of eight characters or more is replaced by its
 you did not pass is not. Naming `AWS_SECRET_ACCESS_KEY` gives your agent, on every node, whatever
 that credential may do in your account.
 
-Some names cannot be passed, because they change how the worker itself runs: `PATH`, `HOME`,
-`TMPDIR`, `TEMP`, `TMP`, `VIRTUAL_ENV`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`,
-`CURL_CA_BUNDLE`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` in either case, and any
-name starting `PYTHON`, `LD_`, `DYLD_`, `BURLA_`, `DISABLE_BURLA_` or `UV_`.
-
 The plan also builds the bundle a worker would get and imports your rollout from it the way a worker
 would: in an interpreter of its own, with the unpacked bundle and this environment's installed
 packages on its path, an environment that holds only the variables `pass_env` names, and connections
@@ -435,6 +430,11 @@ reinstalled there at the same version, so a version that is not on PyPI cannot b
 workers. An editable checkout of Prove is shipped in the bundle, not installed. Either way the
 bundle goes first on each worker's path, so the code that runs your rollouts is the Prove on this
 machine.
+
+Some names cannot be passed, because they change how the worker itself runs: `PATH`, `HOME`,
+`TMPDIR`, `TEMP`, `TMP`, `VIRTUAL_ENV`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`,
+`CURL_CA_BUNDLE`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` in either case, and any
+name starting `PYTHON`, `LD_`, `DYLD_`, `BURLA_`, `DISABLE_BURLA_` or `UV_`.
 
 The store stays on this machine. Prove itself sends nothing to Poisson Labs or anyone else.
 

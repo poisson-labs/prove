@@ -128,7 +128,7 @@ def _process(pid: int) -> _Process:
             [ps, "-o", "stat=", "-o", "lstart=", "-p", str(pid)],
             capture_output=True,
             text=True,
-            env={"PATH": os.environ.get("PATH", ""), "LC_ALL": "C", "TZ": "UTC"},
+            env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},
             timeout=10,
         )
     except (OSError, ValueError, subprocess.SubprocessError):

@@ -382,7 +382,7 @@ def _listed_names(listed: object) -> tuple[str, ...]:
             raise ValueError(f"pass_env, entry {place}, repeats entry {names.index(entry) + 1}")
         if entry in _RESERVED or entry.startswith(_RESERVED_STARTS):
             why = "it changes how the worker itself runs"
-            if entry in os.environ:
+            if _passed.set_here([entry]).values:
                 raise ValueError(f"pass_env names {entry}, which Prove does not send: {why}")
             raise ValueError(f"pass_env, entry {place}, is a name Prove does not send: {why}")
         names.append(entry)
