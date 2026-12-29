@@ -5037,6 +5037,21 @@ def _unanswered(st: Store, run_id: str) -> list[str]:
     return [_answers.clause(rows)] if rows else []
 
 
+def _unanswered_end(st: Store, run_id: str) -> str | None:
+    """What most episodes of the conditions with no answers ended in, an outcome or an error's name,
+    for ``inspect --event``; of those as common, the first by name. None when every condition had an
+    answer."""
+    try:
+        frame = st.read(run_id, meta=False)
+        dead = {row["config_hash"] for row in _answers.without(frame, st.manifest(run_id))}
+    except StoreError:
+        return None
+    rows = frame[frame["config_hash"].isin(dead)]
+    ends = Counter(str(outcome) for outcome in rows["outcome"].dropna())
+    ends.update(dict(_error_kinds(rows)))
+    return min(ends, key=lambda name: (-ends[name], name), default=None)
+
+
 def _sweep_result(
     plan: Plan, store: OpenedStore, st: Store, p: Any, summary: RunSummary
 ) -> RunResult:
@@ -5065,7 +5080,13 @@ def _sweep_result(
     stopped = False
     error: str | None = None
     then: str | None = None
+    unanswered: str | None = None
     details: list[tuple[str, str]] = []
+
+    def look(run: str, event: str) -> str:
+        words = [COMMAND, "inspect", run, *_look.option("--event", event)]
+        return join([*words, "--limit", "3", *_typed_store(o)])
+
     if summary.stopped_by == _modal.FIRST_BATCH_ERRORED:
         # No resume line: resuming would run the same broken target. The one next is a look at
         # three of the episodes that errored.
@@ -5107,6 +5128,12 @@ def _sweep_result(
         stopped = True
     else:
         verdict = "done"
+        unanswered = _unanswered_end(st, run_id)
+        if unanswered is not None:
+            # Before the sweep or the comparison that would read a run that was never answered. A
+            # sweep resumed to its end can be older than ``latest``, the newest complete run.
+            newest = [r.run_id for r in idx.complete[:1]] == [run_id]
+            nexts.append(look("latest" if newest else idx.word_for(run_id), unanswered))
         after, then = _after_sweep(
             o, idx, run_id, plan.target, st=st, typed_target=plan.typed_target
         )
@@ -5127,9 +5154,8 @@ def _sweep_result(
         facts = {}
     # A sweep in which every episode errored has said its commonest error, and names it in ``next``.
     errors, look_at = _errors_kept(st, run_id) if with_outcome else (None, None)
-    if look_at is not None:
-        look = [COMMAND, "inspect", idx.word_for(run_id), *_look.option("--event", look_at)]
-        nexts.append(join([*look, "--limit", "3", *_typed_store(o)]))
+    if look_at is not None and look_at != unanswered:
+        nexts.append(look(idx.word_for(run_id), look_at))
     if verdict == "done" and "outcomes" in facts:
         ended = facts["outcomes"]["by_name"]
         details.append(("outcomes", " · ".join(f"{name} {n(k)}" for name, k in ended.items())))
