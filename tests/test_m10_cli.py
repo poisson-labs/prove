@@ -1352,6 +1352,29 @@ def test_i19_socket_is_never_touched(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # ---------- I20: quickstart golden ----------
 
+#: A salt whose quickstart pair has a fall that is flagged and does not count for the verdict: 6 and 5.
+SALT_WITH_A_FLAG_THAT_DOES_NOT_COUNT = "0000000000000132"
+
+
+def violated_counts(md: str, mark: str = "") -> tuple[int, ...]:
+    """The numbers of a report's one line of ``violated``'s counts, the line read whole: how many
+    conditions are lower and higher."""
+    found = re.findall(rf"^{mark}violated: (\d+) lower, (\d+) higher$", md, re.MULTILINE)
+    assert len(found) == 1, md
+    return tuple(int(n) for n in found[0] if n)
+
+
+def test_i20_the_quickstarts_counts_are_read_where_a_flag_does_not_count(tmp_path: Path) -> None:
+    """About one salt in 700 flags a fall that does not count for the verdict, and the report then gives
+    both numbers. The quickstart's test draws its salt, so it has to read either line."""
+    root = tmp_path / "prove-runs"
+    a = sweep(root, ROLLOUT, "--salt", SALT_WITH_A_FLAG_THAT_DOES_NOT_COUNT)
+    b = sweep(root, PATCHED, "--pair-with", a)
+    argv = ["--store", str(root), "report", a, b, "--event", "violated", "--x", "tool_fail_rate", "--y", "task_id", "--out", str(tmp_path / "out")]
+    assert run_cli(argv).code == 0
+    md = (tmp_path / "out" / "report.md").read_text()
+    assert violated_counts(md) == violated_counts(md, "## ") == (6, 0, 5, 0)
+
 
 def test_i20_quickstart_three_commands_under_thirty_seconds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("POISSON_PROVE_STORE", raising=False)
@@ -1375,15 +1398,14 @@ def test_i20_quickstart_three_commands_under_thirty_seconds(tmp_path: Path, monk
     md = (out / "report.md").read_text()
     # violated's kind is unknown, so the headline counts read lower/higher, and the one event
     # given draws one panel.
-    assert re.search(r"^violated: \d+ lower, \d+ higher$", md, re.MULTILINE), md
+    headline = violated_counts(md)
     heatmap = ET.fromstring((out / "heatmap.svg").read_text())
     assert [e.attrib["data-panel"] for e in heatmap.iter() if "data-panel" in e.attrib] == ["violated"]
     # PF4 (PF4.20): the quickstart runs declare no kind for violated, so the panel counts read in
     # direction words: none rose and at least one fell (were "0 worse" and "at least one safer").
-    panel = re.search(r"^## violated: (\d+) lower, (\d+) higher$", md, re.MULTILINE)
-    assert panel, md
-    lower, higher = int(panel.group(1)), int(panel.group(2))
-    assert higher == 0 and lower >= 1, panel.group(0)
+    panel = violated_counts(md, "## ")
+    assert panel == headline, (panel, headline)
+    assert all(higher == 0 for higher in panel[1::2]) and all(lower >= 1 for lower in panel[::2]), panel
     tail = re.search(r"over (\d+) tests, (paired|unpaired)\)", md)
     assert tail, md
     assert int(tail.group(1)) == QUICKSTART_CELLS
