@@ -120,8 +120,8 @@ refusal. Refused are:
   endings that are not one-dimensional and of one length;
 - by `mde_two_proportion`, an `alpha` or a `power` that is not between 0 and 1;
 - by `fisher_test`, a sample of size 0;
-- by the functions of counts, a count below 0 or over its sample, and a level or a share outside its
-  range.
+- by the functions of counts, a count that is not a whole number, one below 0 or over its sample,
+  and a level or a share outside its range. A whole number held in a float, `2.0`, is a count.
 
 The adjusted p-values of `bh`, `holm` and `holm_directional` do not depend on `q`: it says the level
 they are read at, and each takes 0.05 when none is given.

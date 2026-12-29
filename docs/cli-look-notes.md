@@ -51,3 +51,9 @@ a rule in Prove's own commands, one dated line each.
   shows the first three episodes, the count of the rest and the command that prints them all, where
   a pipe, `--plain` and `--json` print every one: a run of thousands of episodes scrolled the way to
   reproduce one off the screen ([inspect](commands/inspect.md)).
+- 2026-12-28: rule 16, a name in the ASCII fallback. Only Prove's own characters are replaced: ` · `,
+  ` → `, ` × ` and ` – ` between spaces, `…` and `±`. A name that holds one of them, or any other
+  character outside ASCII, is printed as it is where the stream can carry it (cp1252 has the en
+  dash). Where it cannot, a sentence or a table shows the escape, `plan\u2013a.toml`, and a command to
+  copy has it in a form sh, bash and zsh read back as the same name,
+  `"plan$(printf '\342\200\223')a.toml"`.
