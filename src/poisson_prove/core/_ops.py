@@ -1709,7 +1709,7 @@ def run(
     shares = _single_run_shares(df, cells, found, at)
     design = _recorded_design(manifest)
     name = idx.name_of(run_id)
-    payload = {
+    payload: dict[str, Any] = {
         "run_id": run_id,
         "run_name": name,
         "status": manifest.status,
