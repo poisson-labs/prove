@@ -60,10 +60,14 @@ _WITH = re.compile(r"^  episodes with an outcome  ([\d,]+)$", re.M)
 
 
 def plan_since(before: str) -> str:
-    """``before``, one plan of more than one rollout on this machine, with the line that says they run one at a time."""
+    """``before``, one plan of more than one rollout on this machine, with the line that says they run one at a time:
+    above the design's limit, or last of a plan that accepts any change, which gives no limit and ends with its cost."""
     sized = _SIZED.findall(before)
-    assert len(sized) == 1 and sized != ["1"] and before.count(_LIMIT) == 1 and ORDER not in before, before
-    return before.replace(_LIMIT, f"{ORDER}\n{_LIMIT}")
+    assert len(sized) == 1 and sized != ["1"] and before.count(_LIMIT) <= 1 and ORDER not in before, before
+    if _LIMIT in before:
+        return before.replace(_LIMIT, f"{ORDER}\n{_LIMIT}")
+    assert before.splitlines()[-1].startswith("  Cost: "), before
+    return f"{before}{'' if before.endswith(chr(10)) else chr(10)}{ORDER}"
 
 
 def ended_since(before: str, now: str, names: tuple[str, ...]) -> str:

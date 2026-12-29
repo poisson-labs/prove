@@ -2332,8 +2332,10 @@ def _cluster_words(detail: Mapping[str, Any]) -> str | None:
 
 class TimeLeft:
     """How long a sweep on this machine still takes: its rollouts run one at a time, so those that
-    ended since it started say how long the rest will. A resumed sweep counts none it did not run
-    itself, and one that stops after ``limit`` rollouts has only those to run."""
+    ended since it started say how long the rest will. It is made just before the sweep starts,
+    since the sweep's own ``started`` is sent only once its first rollout has ended. A resumed sweep
+    counts none it did not run itself, and one that stops after ``limit`` rollouts has only those to
+    run."""
 
     def __init__(self, limit: int | None = None) -> None:
         self.began = time.monotonic()
@@ -2341,8 +2343,8 @@ class TimeLeft:
         self.limit = limit
 
     def begin(self, detail: Mapping[str, Any]) -> None:
-        """At ``started`` or ``resumed``: the rollouts the run held before this one."""
-        self.began, self.held = time.monotonic(), int(detail.get("already_stored", 0))
+        """At ``started`` or ``resumed``: the rollouts the run held before this sweep."""
+        self.held = int(detail.get("already_stored", 0))
 
     def words(self, done: int, total: int) -> str:
         """`` · about 2 min 42 s left``; empty before the first rollout has ended, once the last

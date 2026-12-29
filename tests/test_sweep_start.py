@@ -550,7 +550,7 @@ def test_a_command_prints_what_0_7_5_printed(world: Path, name: str) -> None:
         assert now_floats == pytest.approx(then_floats, rel=1e-9, abs=0)
     elif words[0] in ("diff", "check") and any(line.startswith("  fragility  ") for line in then):
         then = block_since("\n".join(then), "\n".join(now), words[0]).splitlines()
-    elif name.startswith("plan") and kept["exit"] == 0:
+    elif kept["exit"] == 0 and then and then[0].startswith("plan  "):
         then = plan_since("\n".join(then)).splitlines()
     assert now == then
 
