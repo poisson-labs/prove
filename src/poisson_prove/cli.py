@@ -452,8 +452,8 @@ class _State:
     #: Whether the verb saved its comparison before it was interrupted (``serve``), so the
     #: stopped line does not say nothing was written.
     saved: bool = False
-    #: The sweep file ``init`` wrote before it asks where sweeps run: a Ctrl-C at that question
-    #: leaves it there, and the stopped line names it.
+    #: The sweep file ``init`` wrote before it asks where sweeps run, or ``where`` changed before it
+    #: checks the place: a Ctrl-C after that leaves it so, and the stopped line names it.
     wrote: str | None = None
     #: ``sweep --dry-run``: under ``--json`` its every refusal prints a document.
     dry_run: bool = False
@@ -2843,7 +2843,7 @@ def _cmd_init(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
             return 0
         # ``--runs-on`` under ``--json``: the same document, with where the spec runs, whether
         # that is ready on this machine, and the next that follows from it.
-        placed = _place(io, spec, ns.runs_on, {}, ask=False, yes=True)
+        placed = _place(io, spec, ns.runs_on, {}, state, ask=False, yes=True)
         doc = dict(written.to_json())
         doc.update(runs_on=placed.choice, ready=not placed.readiness.failed)
         nexts = list(written.next) if placed.choice == "local" else placed.nexts
@@ -2857,7 +2857,7 @@ def _cmd_init(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
             io.next(command)
         return 0
     try:
-        placed = _place(io, spec, choice, {}, ask=ask, yes=not ask)
+        placed = _place(io, spec, choice, {}, state, ask=ask, yes=not ask)
     except _Refusal as exc:
         # The spec is written and runs on this machine; ``where`` asks again.
         raise _Refusal(str(exc), [_where_command(spec, choice)]) from None
@@ -3885,7 +3885,14 @@ def _ask_where(io: _IO, spec: Path) -> str:
 
 
 def _place(
-    io: _IO, spec: Path, choice: str, given: Mapping[str, Any], *, ask: bool, yes: bool
+    io: _IO,
+    spec: Path,
+    choice: str,
+    given: Mapping[str, Any],
+    state: _State,
+    *,
+    ask: bool,
+    yes: bool,
 ) -> _Placed:
     """Write ``choice`` into ``spec`` as its where-to-run table and check it on this machine.
 
@@ -3935,6 +3942,8 @@ def _place(
         wrote = f"{spec} without {' and '.join(f'[{name}]' for name in held)}"
     else:
         wrote = None
+    if wrote is not None:
+        state.wrote = _look.one_line(str(spec))
     readiness = _where.ready(choice, answers)
     sentence = _where.sentence(choice, answers, list(readiness.checks))
     if readiness.failed:
@@ -4048,7 +4057,7 @@ def _cmd_where(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
             "max_cost": ns.max_cost,
         }
         ask = not ns.yes and not ns.json and _tty(io.inp)
-        placed = _place(io, spec, ns.choice, given, ask=ask, yes=ns.yes)
+        placed = _place(io, spec, ns.choice, given, state, ask=ask, yes=ns.yes)
         if ns.json:
             for note in placed.readiness.notes:
                 io.note(note)
