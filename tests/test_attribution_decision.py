@@ -1149,6 +1149,8 @@ IMPOSSIBLE: dict[str, dict[str, Any]] = {
     "more naming pairs than pairs": {"naming_pairs": 30, "naming_events_before": 0},
     "more naming events than naming pairs": {"naming_pairs": 2, "naming_events_before": 3},
     "more naming events than events": {"naming_pairs": 20, "naming_events_before": 5},
+    "more naming pairs without the event than pairs without it": {"naming_pairs": 24, "naming_events_before": 0},
+    "one more naming pair without the event than pairs without it": {"naming_pairs": 21, "naming_events_before": 0},
     "a naming count that is not a number": {"naming_pairs": 20, "naming_events_before": math.nan},
 }
 
@@ -1164,6 +1166,15 @@ def test_counts_that_cannot_be_are_refused_and_the_row_is_named(name: str) -> No
         several = [Candidate(key="a", n_rows=1, rows=[bad]), candidate("b", (0, 0))]
         with pytest.raises(ValueError, match=bad.config_hash):
             judged(rows(moved), several)
+
+
+@pytest.mark.parametrize("naming", [(20, 0), (4, 4), (23, 3), (24, 4), (0, 0)])
+def test_every_naming_count_the_pairs_hold_is_answered(naming: tuple[int, int]) -> None:
+    """Of 24 pairs, 4 had the event before: the pairs that ended in all three arms can have lost any of
+    either kind."""
+    pairs, events = naming
+    held = dataclasses.replace(row(3, 1, before=4, at=5), naming_pairs=pairs, naming_events_before=events)
+    judged(rows((21, 0)), [Candidate(key="a", n_rows=1, rows=[held]), candidate("b", (0, 0))])
 
 
 @pytest.mark.parametrize("n_rows", [0, -1, 1.5, math.nan])
