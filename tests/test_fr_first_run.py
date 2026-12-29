@@ -60,6 +60,7 @@ from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 from poisson_prove.survival import competing_set
 import lattice
 from conftest import quickstart_design
+from shell_support import as_read
 
 LATTICE_ROOT = lattice.root()
 # The packaged spec's design at 100 replicates, the count this file's numbers are for.
@@ -111,8 +112,12 @@ def hinted_commands(err: str) -> list[list[str]]:
     commands = []
     for line in err.splitlines():
         if line.startswith("  ") and ": " in line:
+            hint = line.strip().partition(": ")[2]
+            if hint.startswith("poisson-prove "):
+                commands.append(as_read(hint))
+                continue
             try:
-                commands.append(shlex.split(line.strip().partition(": ")[2]))
+                commands.append(shlex.split(hint))
             except ValueError:
                 continue
     return commands
@@ -245,7 +250,7 @@ def run_names(root: Path | str) -> dict[str, str]:
 
 def next_commands(err: str) -> list[list[str]]:
     """Every ``  next: `` line's command, read back the way a shell would read it."""
-    return [shlex.split(line.partition("next: ")[2]) for line in err.splitlines() if line.startswith("  next: ")]
+    return [as_read(line.partition("next: ")[2]) for line in err.splitlines() if line.startswith("  next: ")]
 
 
 def e3_problems(err: str, old: str, names: Mapping[str, str]) -> list[str]:
