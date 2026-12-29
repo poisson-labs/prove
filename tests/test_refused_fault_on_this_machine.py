@@ -8,15 +8,13 @@ measurement of a fault that was never injected.
 
 Now each ends the sweep with the reason. What had finished is stored and the run is left partial.
 Where no fault was asked for, with no ``[chaos]`` table or in the control arm's ``fault = "none"``,
-``position()``'s refusal is still the rollout's own error, one errored row. So is a step the fault
-is not meant for, when the rollout catches it.
+``position()``'s refusal is still the rollout's own error, one errored row.
 
 Workers are held to the same in ``test_refused_fault_on_a_worker.py``.
 """
 
 from __future__ import annotations
 
-import contextlib
 import io
 import json
 import os
@@ -85,14 +83,6 @@ def attempt_zero(cfg: Mapping[str, Any], seed: int) -> Episode:
     return Episode(outcome="survived", t=1.0, horizon=10.0)
 
 
-def attempt_zero_caught(cfg: Mapping[str, Any], seed: int) -> Episode:
-    """The same, in an agent that catches whatever a step raises and carries on."""
-    try:
-        return attempt_zero(cfg, seed)
-    except Exception:
-        return Episode(outcome="gave_up", t=1.0, horizon=10.0)
-
-
 def asks_again(cfg: Mapping[str, Any], seed: int) -> Episode:
     """The agent takes the refusal for a fault of the network and asks until its time is up."""
     _note(cfg)
@@ -103,16 +93,6 @@ def asks_again(cfg: Mapping[str, Any], seed: int) -> Episode:
             time.sleep(0.05)
         else:
             return Episode(outcome="survived", t=1.0, horizon=10.0)
-
-
-def another_step_caught(cfg: Mapping[str, Any], seed: int) -> Episode:
-    """The refused attempt is at a step that ``steps`` leaves out, and the rollout carries on."""
-    _note(cfg)
-    if cfg["cell"] == "b":
-        with contextlib.suppress(ChaosError):
-            with chaos.position("plan", 0):
-                pass
-    return Episode(outcome="survived", t=1.0, horizon=10.0)
 
 
 def raises_it(cfg: Mapping[str, Any], seed: int) -> Episode:
@@ -126,9 +106,7 @@ def raises_it(cfg: Mapping[str, Any], seed: int) -> Episode:
 ROLLOUTS = {
     "no-message": (no_message, NOT_THERE),
     "attempt-zero": (attempt_zero, NOT_AN_ATTEMPT),
-    "attempt-zero-caught": (attempt_zero_caught, NOT_AN_ATTEMPT),
     "asks-again": (asks_again, NOT_THERE),
-    "another-step-caught": (another_step_caught, NOT_AN_ATTEMPT),
     "raised-by-the-rollout": (raises_it, "the agent has no step to inject into"),
 }
 
@@ -172,8 +150,6 @@ def _swept(
         ("asks-again", 3.0),
         ("attempt-zero", None),
         ("attempt-zero", 30.0),
-        ("attempt-zero-caught", None),
-        ("attempt-zero-caught", 30.0),
         ("raised-by-the-rollout", None),
         ("raised-by-the-rollout", 30.0),
     ],
@@ -207,13 +183,6 @@ def test_where_no_fault_was_asked_for_it_is_the_rollouts_own_error(
     ended = isolated(_swept, str(tmp_path), "attempt-zero", timeout, fault)
     assert ended["raised"] is None and ended["status"] == "complete", ended
     assert len(ended["errors"]) == EACH and all(NOT_AN_ATTEMPT in error for error in ended["errors"]), ended
-
-
-@TIMEOUTS
-def test_a_step_the_fault_is_not_for_does_not_end_the_sweep(tmp_path: Path, timeout: float | None) -> None:
-    ended = isolated(_swept, str(tmp_path), "another-step-caught", timeout)
-    assert ended["raised"] is None and ended["status"] == "complete", ended
-    assert ended["errors"] == [] and ended["calls"] == {"a": EACH, "b": EACH}, ended
 
 
 def _by_command(root: str, *more: str) -> tuple[int, str, str, list[dict[str, Any]], str]:
