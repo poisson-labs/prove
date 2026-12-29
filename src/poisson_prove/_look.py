@@ -24,7 +24,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import ROUND_HALF_EVEN, Decimal
-from typing import Any
+from itertools import groupby
+from typing import Any, TextIO
 
 __all__: list[str] = []
 
@@ -383,6 +384,12 @@ def one_line(message: str) -> str:
 
 _ASCII = str.maketrans({"·": "|", "→": "->", "×": "x", "–": "-", "—": "-", "…": "...", "±": "+/-"})
 _GLYPHS = "·→×–…±"
+#: Where one of them is Prove's own and not a character of a name: a separator, an arrow, a times
+#: sign or a dash with nothing beside it, and an ellipsis or a plus-minus wherever it stands.
+_OWN = re.compile(r"(?<!\S)[·→×–—](?!\S)|[…±]")
+#: A line from the command it carries to its end, and a quoted word of that command.
+_COMMAND_ON = re.compile(r"\bpoisson-(?:prove|trace) .*")
+_QUOTED_WORD = re.compile(r'"(?:\\.|[^"\\])*"' r"|(?<=[\s=\"'])'[^']*'")
 
 
 def can_encode(encoding: str | None) -> bool:
@@ -396,8 +403,56 @@ def can_encode(encoding: str | None) -> bool:
     return True
 
 
-def ascii_only(text: str) -> str:
-    return text.translate(_ASCII)
+def ascii_only(text: str, stream: TextIO) -> str:
+    """``text`` for a ``stream`` that cannot carry Prove's glyphs: each of them in ASCII, and every
+    name still the name it is. A character of a name stays where the stream can carry it. One it
+    cannot carry is written as its escape, ``\\u2013`` for an en dash, as Python writes it to
+    stderr; in a quoted word of a command it is written the way a shell reads it back."""
+    if text.isascii():
+        return text
+    out, at = [], 0
+    for line in _COMMAND_ON.finditer(text):
+        for quoted_word in _QUOTED_WORD.finditer(text, line.start(), line.end()):
+            out.append(_sentence(text[at : quoted_word.start()], stream))
+            out.append(_shell_word(quoted_word.group(), stream))
+            at = quoted_word.end()
+    out.append(_sentence(text[at:], stream))
+    return "".join(out)
+
+
+def _sentence(text: str, stream: TextIO) -> str:
+    own = _OWN.sub(lambda m: m.group().translate(_ASCII), text)
+    return "".join(
+        run if carried else run.encode("ascii", "backslashreplace").decode()
+        for carried, run in _runs(own, stream)
+    )
+
+
+def _shell_word(word: str, stream: TextIO) -> str:
+    """A quoted word with each run of characters the stream cannot carry printed by the shell from
+    its bytes, inside double quotes: ``"none$(printf '\\342\\200\\223')a.toml"``."""
+    opened, closed = ("", "") if word.startswith('"') else ("'\"", "\"'")
+    out = []
+    for carried, run in _runs(word, stream):
+        octal = "".join(f"\\{byte:03o}" for byte in run.encode("utf-8", "surrogateescape"))
+        out.append(run if carried else f"{opened}$(printf '{octal}'){closed}")
+    return "".join(out)
+
+
+def _runs(text: str, stream: TextIO) -> Iterator[tuple[bool, str]]:
+    """``text`` in runs of characters ``stream`` can carry and runs it cannot, each with which it
+    is. A stream with no encoding, a ``StringIO`` a caller passed, carries every character."""
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    raw = getattr(stream, "errors", None) == "surrogateescape"
+
+    def carried(character: str) -> bool:
+        try:
+            character.encode(encoding, "surrogateescape" if raw else "strict")
+        except (UnicodeEncodeError, LookupError):
+            return False
+        return True
+
+    return ((kept, "".join(run)) for kept, run in groupby(text, carried))
 
 
 # ---------- strict JSON ----------

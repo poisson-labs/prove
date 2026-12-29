@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import math
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -157,6 +158,56 @@ def test_an_alpha_or_a_power_outside_0_to_1_is_refused(setting: str, bad: float)
     for share in (0.0, 0.3, 1.0):
         with pytest.raises(ValueError, match=setting):
             stats.mde_two_proportion(share, 194, 194, **{setting: bad})
+
+
+# ---------- counts ----------
+
+#: A call of each function of counts that answers: its counts by name, what else it takes, and the
+#: function called with the counts alone.
+COUNTS: dict[str, tuple[dict[str, int], Callable[..., Any]]] = {
+    "wilson": ({"k": 2, "n": 120}, stats.wilson),
+    "one_sided_p": ({"n01": 2, "n10": 3}, stats.one_sided_p),
+    "mcnemar_test": ({"only_a": 2, "only_b": 3}, stats.mcnemar_test),
+    "fisher_test": ({"events_a": 2, "n_a": 120, "events_b": 1, "n_b": 130}, stats.fisher_test),
+    "mde_two_proportion": ({"n_a": 120, "n_b": 130}, lambda **n: stats.mde_two_proportion(0.3, **n)),
+    "interval_rd": ({"events_a": 2, "n_a": 120, "events_b": 1, "n_b": 130}, lambda **n: stats.interval_rd(**n, alpha=0.05)),
+    "interval_rd_paired": ({"b": 2, "c": 1, "n": 120}, lambda **n: stats.interval_rd_paired(**n, alpha=0.05)),
+}
+ONE_COUNT = [(name, count) for name, (counts, _) in COUNTS.items() for count in counts]
+
+
+def test_every_public_function_of_counts_is_in_the_table() -> None:
+    """A function that takes a whole number says so in its signature, so a new one is found here."""
+    takes = {
+        name: {p.name for p in inspect.signature(getattr(stats, name)).parameters.values() if p.annotation == "int"}
+        for name in stats.__all__
+        if inspect.isfunction(getattr(stats, name))
+    }
+    assert {name: counts for name, counts in takes.items() if counts} == {name: set(counts) for name, (counts, _) in COUNTS.items()}
+
+
+@pytest.mark.parametrize("bad", ["not a number", "a half over", "infinite"])
+@pytest.mark.parametrize(("name", "count"), ONE_COUNT, ids=[f"{name}, {count}" for name, count in ONE_COUNT])
+def test_a_count_that_is_not_a_whole_number_is_refused(name: str, count: str, bad: str) -> None:
+    """One count at a time, the others as they were. Half a conversation has no answer, and a call
+    that gave one read 2.7 as 2 or found nothing where there was nothing to read. The same number in
+    NumPy's type is the same number."""
+    counts, call = COUNTS[name]
+    wrong = {"not a number": NAN, "a half over": counts[count] + 0.5, "infinite": INF}[bad]
+    for value in (wrong, np.float64(wrong)):
+        with pytest.raises(ValueError, match=rf"^every count must be a whole number, got {re.escape(str(wrong))}$"):
+            call(**{**counts, count: value})
+
+
+@pytest.mark.parametrize("held", [float, np.float64, np.int64, np.int32, np.array], ids=lambda kind: kind.__name__)
+@pytest.mark.parametrize("name", COUNTS)
+def test_a_whole_number_answers_whatever_type_holds_it(name: str, held: Callable[[int], Any]) -> None:
+    """2.0 is a count. Tables of counts are often floats, and each count of one is a NumPy number."""
+    counts, call = COUNTS[name]
+    plain, given = call(**counts), call(**{count: held(value) for count, value in counts.items()})
+    if name == "wilson":
+        plain, given = (plain.lo, plain.hi), (given.lo, given.hi)
+    assert given == pytest.approx(plain, rel=1e-12)
 
 
 # ---------- what a refusal is ----------
