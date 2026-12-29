@@ -11,7 +11,9 @@ skipped, by name, on a machine without it.
 
 from __future__ import annotations
 
+import html
 import json
+import re
 import string
 from pathlib import Path
 
@@ -21,7 +23,7 @@ from poisson_prove import _look
 from shell_support import SHELLS, STARTED, arrived, as_read
 from test_next_chain import COMMAND, Result
 from test_next_commands_as_printed import errors, follow, only, prove
-from test_next_lines_keep_what_was_typed import AGENT, SPEC, manifests
+from test_next_lines_keep_what_was_typed import AGENT, MODAL_TABLE, SPEC, manifests
 
 #: Names a person can give a file, a folder, an outcome or an axis, and a shell reads as something else.
 HARD = ("#plan.toml", "=plan.toml", "-x.toml", "two words", "a'b", 'a"b', "a$b", "a!b", "a;b", "a*b", "~plan.toml", "prüfung–1")
@@ -132,6 +134,20 @@ def test_an_outcome_and_an_axis_arrive_in_the_lines_that_look_at_a_run(here: Pat
     assert follow(here, line).code == 0
 
 
+@hard
+def test_a_file_arrives_in_the_sentence_that_names_where(here: Path, name: str) -> None:
+    """The sentence gives three words to choose from; one of them is put for the three, as a person does."""
+    (here / name).write_text(SPEC + MODAL_TABLE + '\n[cloud]\nprovider = "aws"\n', encoding="utf-8")
+    refused = prove(here, "sweep", "--dry-run", "--max-mde", "1", "--", name)
+    (said,) = errors(refused)
+    printed = said.partition("keep one table with ")[2]
+    assert printed.endswith(" cloud, modal or local"), said
+    words = as_read(printed.removesuffix(" cloud, modal or local") + " local")
+    assert words == [COMMAND, "where", *opt("--spec", name), "local"], said
+    kept = prove(here, *words[1:], "--yes")
+    assert kept.code == 0 and "[cloud]" not in (here / name).read_text(encoding="utf-8"), kept
+
+
 def test_a_store_arrives_in_the_form_of_a_first_sweep_and_in_the_terminal_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from poisson_prove import core
     from poisson_prove._cli_app import ProveApp
@@ -149,6 +165,24 @@ def test_a_store_arrives_in_the_form_of_a_first_sweep_and_in_the_terminal_app(tm
         assert as_read(app.on_store(report)) == [COMMAND, "report", *opt("--x", name), *opt("--store", name)]
         dashed = f"{COMMAND} sweep --max-mde 1 -- -x.toml"
         assert as_read(app.on_store(dashed)) == [COMMAND, "sweep", "--max-mde", "1", *opt("--store", name), "--", "-x.toml"]
+
+
+def test_every_outcome_arrives_in_the_command_on_its_page(here: Path) -> None:
+    """The dashboard's episode pages of two runs whose rollouts end in each of the hard names."""
+    ends = f'\n\nNAMES = {HARD!r}\n\n\ndef hard(cfg, seed):\n    return _ended("ok" if seed % 2 else NAMES[seed // 2 % len(NAMES)])\n'
+    (here / "agent.py").write_text(AGENT + ends, encoding="utf-8")
+    run = 'a "run" $1'
+    for name, more in ((run, ()), ("two", ("--pair-with", run))):
+        assert prove(here, "sweep", *GO, "--replicates", "60", "--target", "agent:hard", "--name", name, *more).code == 0
+    assert prove(here, "diff", *(w for name in HARD for w in opt("--event", name)), "--save").code == 0
+    assert prove(here, "ui").code == 0
+    pages = (here / "prove-runs" / ".poisson" / "ui" / "runs").glob("*/episodes/*/*.html")
+    said = {html.unescape(found) for page in pages for found in re.findall(rf">[^<]*printed by ({COMMAND} inspect [^<]*)<", page.read_text(encoding="utf-8"))}
+    read = [as_read(line) for line in said]
+    assert sorted(read) == sorted([COMMAND, "inspect", name, *opt("--event", event)] for name in (run, "two") for event in HARD)
+    assert f'{COMMAND} inspect "two" --event "two words"' in said, said
+    for line in (f'{COMMAND} inspect "two" --event "two words"', next(c for c in said if "\\$1" in c)):
+        assert follow(here, line).code == 0, line
 
 
 # ---------- a run's number ----------
