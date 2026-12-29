@@ -45,6 +45,8 @@ All notable changes to Poisson Prove are written here. The format follows
 - A cloud sweep that could not confirm its nodes stopped no longer holds the account while the
   program it ran in is still open. Before, `poisson-prove where` and the next cloud sweep were
   refused, with `another sweep is running`, until that program ended.
+- A process's number is printed as digits alone, `process 91625`. From 1,000 up it was printed with
+  a separator, `process 91,625`, which `kill` and `ps` do not take.
 
 ## 0.7.5 — 2026-12-27
 
