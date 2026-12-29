@@ -40,6 +40,10 @@ calls are not priced (prove.toml declares no [cost]); this machine adds nothing`
 multiplies the declared figure by the rollouts ([The sweep spec](sweep-spec.md#cost)). The
 example's spec declares that a rollout costs nothing, so its plan, below, reads `$0`.
 
+One after another means that a sweep takes as long as all its rollouts together: 200 calls of 3
+seconds are about 10 minutes. The plan says so on its `order` line, and the counter gives the time
+left (`46/200 · about 7 min 42 s left`), worked out from the rollouts that have ended.
+
 `--episode-timeout S` limits one episode to `S` seconds: each episode then runs in a child process,
 and one past the limit is stopped and stored with no outcome, as an error of kind `episode_timeout`, with
 the trace it had so far. Without it an episode that hangs holds up the sweep. `nan` and `inf` are

@@ -51,7 +51,7 @@ from poisson_prove._cli_app_pages import (
     verdict_line,
     wrap_line,
 )
-from poisson_prove.cli import _cluster_words, _failure_line, _record_failure
+from poisson_prove.cli import _cluster_words, _failure_line, _record_failure, time_left
 
 __all__ = ["ProveApp"]
 
@@ -476,6 +476,7 @@ class ProveApp(App[int], Screens):
         page.bottom = [BLANK, progress, named]
         page.layout = None
         started = time.monotonic()
+        left = time_left(plan)
 
         def on_event(event: Any) -> None:
             d = event.to_json()
@@ -489,21 +490,25 @@ class ProveApp(App[int], Screens):
                         self.from_worker(self._set, progress, f"  {words}", [])
                 return
             if d["kind"] == "started" or d["kind"] == "resumed":
+                if left is not None:
+                    left.begin(d.get("detail", {}))
                 name = d.get("detail", {}).get("run_name") or plan.to_json().get("run_name", "")
                 self.from_worker(self._set, named, f'  run "{name}" (partial until it ends)', [])
             if d["kind"] != "progress":
                 return
             det = d["detail"]
             done, total = int(det["done"]), int(det["total"])
-            cells = 24
-            filled = cells * done // total if total else cells
             text = (
                 f"  {_look.fmt_count(done)} of {_look.fmt_count(total)} · "
                 f"{_look.fmt_count(det['errored'])} errored · "
-                f"{_look.fmt_duration(time.monotonic() - started)}  "
-                f"{'█' * filled}{'░' * (cells - filled)}"
+                f"{_look.fmt_duration(time.monotonic() - started)}"
+                f"{'' if left is None else left.words(done, total)}  "
             )
-            bar = len(text) - cells
+            bar = len(text)
+            # The bar has what room the words leave on the line, up to 24 cells.
+            cells = max(0, min(24, self.size.width - bar - 1))
+            filled = cells * done // total if total else cells
+            text += f"{'█' * filled}{'░' * (cells - filled)}"
             self.from_worker(self._set, progress, text, [(bar, len(text), "dim")])
 
         def work() -> None:

@@ -13,8 +13,9 @@ one. ``block_since`` reads such a text with those lines as they are now.
 A grouping that is refused under the default limit said "you accepted" it to a person who had typed
 none; ``group_limit_since`` reads a text of a comparison that was given no ``--max-group-mde``.
 
-Up to 0.7.6 the end of a sweep did not say how its episodes ended. ``ended_since`` reads a kept text
-with the one line it has gained, at the one place it stands.
+Up to 0.7.6 the plan of a sweep on this machine did not say that its rollouts run one at a time, and
+the end of a sweep did not say how its episodes ended. ``plan_since`` and ``ended_since`` read a kept
+text with the one line each has gained, at the one place it stands.
 """
 
 from __future__ import annotations
@@ -50,8 +51,19 @@ def one_of_each(text: str) -> str:
     return _ONE.sub(lambda found: f"1 {ONE[found[1]]}", text)
 
 
+#: The line a plan of more than one rollout on this machine has gained, and the line it stands above.
+ORDER = "  order  one rollout at a time: each starts when the one before it has ended"
+_LIMIT = "  smallest rise one condition alone would be flagged for  "
+_SIZED = re.compile(r"^plan  ([\d,]+) rollouts of .* on local, ", re.M)
 _ENDED = re.compile(r"^  outcomes  (\S.* [\d,]+(?: · \S.* [\d,]+)*)$", re.M)
 _WITH = re.compile(r"^  episodes with an outcome  ([\d,]+)$", re.M)
+
+
+def plan_since(before: str) -> str:
+    """``before``, one plan of more than one rollout on this machine, with the line that says they run one at a time."""
+    sized = _SIZED.findall(before)
+    assert len(sized) == 1 and sized != ["1"] and before.count(_LIMIT) == 1 and ORDER not in before, before
+    return before.replace(_LIMIT, f"{ORDER}\n{_LIMIT}")
 
 
 def ended_since(before: str, now: str, names: tuple[str, ...]) -> str:

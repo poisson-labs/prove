@@ -1703,6 +1703,8 @@ class Screens:
         doc = dict(plan.to_json())
         lines = [verdict_line("plan", str(plan.sentence)), BLANK]
         lines += [Line(f"  {line}") for line in plan.lines]
+        if getattr(plan, "order_line", None):
+            lines.append(Line(f"  {plan.order_line}"))
         if plan.design_line:
             lines.append(Line(str(plan.design_line)))
         if getattr(plan, "paired_line", None):

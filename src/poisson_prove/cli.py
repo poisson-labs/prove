@@ -44,6 +44,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import traceback
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -2329,13 +2330,49 @@ def _cluster_words(detail: Mapping[str, Any]) -> str | None:
     return None
 
 
+class TimeLeft:
+    """How long a sweep on this machine still takes: its rollouts run one at a time, so those that
+    ended since it started say how long the rest will. A resumed sweep counts none it did not run
+    itself, and one that stops after ``limit`` rollouts has only those to run."""
+
+    def __init__(self, limit: int | None = None) -> None:
+        self.began = time.monotonic()
+        self.held = 0
+        self.limit = limit
+
+    def begin(self, detail: Mapping[str, Any]) -> None:
+        """At ``started`` or ``resumed``: the rollouts the run held before this one."""
+        self.began, self.held = time.monotonic(), int(detail.get("already_stored", 0))
+
+    def words(self, done: int, total: int) -> str:
+        """`` · about 2 min 42 s left``; empty before the first rollout has ended, once the last
+        has, and for less than a second."""
+        ended = done - self.held
+        last = total if self.limit is None else min(total, self.held + self.limit)
+        if ended < 1 or done >= last:
+            return ""
+        left = (time.monotonic() - self.began) / ended * (last - done)
+        if left < 1:
+            return ""
+        shown = f"{round(left)} s" if round(left) < 60 else _look.fmt_duration(round(left))
+        return f" · about {shown} left"
+
+
+def time_left(planned: core.Plan) -> TimeLeft | None:
+    """What times a plan's sweep: one on this machine alone, where rollouts run one at a time."""
+    if planned.inner.backend != "local":
+        return None
+    return TimeLeft(planned.options.get("max_rollouts"))
+
+
 class _Progress:
     """The sweep's progress events as ``done/total`` on stderr: one live line when stderr is a
     terminal (pretty removes it when the work ends), else one line per tenth, counts with
-    separators."""
+    separators. ``left``, given for a sweep on this machine, stands beside the count."""
 
-    def __init__(self, io: _IO) -> None:
+    def __init__(self, io: _IO, left: TimeLeft | None = None) -> None:
         self.io = io
+        self.left = left
         self.live = io.err_term is not None
         self.decile = 0
         self.dirty = False
@@ -2346,6 +2383,8 @@ class _Progress:
         if doc["kind"] == "cluster":
             self.cluster(doc["detail"])
             return
+        if doc["kind"] in ("started", "resumed") and self.left is not None:
+            self.left.begin(doc["detail"])
         if doc["kind"] != "progress":
             return
         # Between two printed lines a reader may leave; the next rollout's own print should not
@@ -2353,6 +2392,8 @@ class _Progress:
         self.io.probe()
         done, total = int(doc["detail"]["done"]), int(doc["detail"]["total"])
         text = f"{_look.fmt_count(done)}/{_look.fmt_count(total)}"
+        if self.left is not None:
+            text += self.left.words(done, total)
         if self.live:
             self.io.flush()
             self.io.progress(text)
@@ -2400,6 +2441,8 @@ def _print_plan(io: _IO, p: core.Plan) -> None:
             io.detail(label, value)
     for line in p.lines:
         io.line(f"  {line}")
+    if p.order_line is not None:
+        io.line(f"  {p.order_line}")
     if p.design_line is not None:
         io.line(p.design_line)
     if p.paired_line is not None:
@@ -2700,7 +2743,7 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         answer = io.inp.readline().strip().lower()
         if answer not in ("y", "yes"):
             raise _Refusal("declined at the question; nothing was run")
-    progress = _Progress(io)
+    progress = _Progress(io, time_left(planned))
     try:
         result = core.start(planned, on_event=progress)
     finally:

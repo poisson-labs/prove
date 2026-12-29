@@ -98,8 +98,9 @@ MOCK = "poisson_prove.examples.mock_agent"
 RUN_ID = re.compile(r"\b\d{8}T\d{6}Z-[0-9a-f]{4}\b")
 #: Rule 3: a lowercase verdict word or phrase, two spaces, then the sentence.
 FIRST_LINE = re.compile(r"^[a-z][a-z ]*  \S")
-#: A progress line on stderr: ``<n>/<total>``, counts with separators.
-PROGRESS = re.compile(r"^\d{1,3}(?:,\d{3})*/\d{1,3}(?:,\d{3})*$")
+#: A progress line on stderr: ``<n>/<total>``, counts with separators, and on this machine the time
+#: left beside it.
+PROGRESS = re.compile(r"^\d{1,3}(?:,\d{3})*/\d{1,3}(?:,\d{3})*(?: · about \d+ (?:s|min(?: \d+ s)?|h(?: \d+ min)?) left)?$")
 ERRORS_LOG = "~/.cache/poisson-prove/errors.log"
 TRACEBACK = "Traceback (most recent call last)"
 

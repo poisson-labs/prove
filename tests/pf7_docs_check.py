@@ -109,7 +109,7 @@ EXAMPLE = "examples/your-first-real-agent"
 MARK = re.compile(r"<!--\s*docs-check:\s*(?P<body>.*?)\s*-->")
 RUNNABLE = {"console", "bash", "sh", "shell", "python", "toml", "json", "yaml", "yml"}
 SHELL = {"bash", "sh", "shell"}
-PROGRESS = re.compile(r"^\s*\d[\d,]*/\d[\d,]*\s*$")
+PROGRESS = re.compile(r"^\s*\d[\d,]*/\d[\d,]*(?: · about \d[\d a-z]* left)?\s*$")
 RUN_ID = re.compile(r"\b\d{8}T\d{6}Z-[0-9a-f]{4}\b")
 DATED = re.compile(r"\b\d{4}-\d{2}-\d{2}(?: [a-z]{1,3}\b)?")
 #: pip's options that take a value as their next word.

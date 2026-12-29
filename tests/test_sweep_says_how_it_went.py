@@ -28,6 +28,7 @@ from typing import Any
 import pytest
 
 from lc_support import Result, prove, strict
+from poisson_prove import _look
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 from poisson_prove.trace import Declaration
 
@@ -158,6 +159,11 @@ def _counts(err: str) -> dict[str, str]:
     return dict(found)
 
 
+def _left(seconds: int) -> str:
+    """As the counter says it: whole seconds, since it is a reckoning, and minutes from a minute on."""
+    return f"{seconds} s" if seconds < 60 else _look.fmt_duration(seconds)
+
+
 def test_the_counter_says_how_long_is_left_from_the_rollouts_that_ended(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -168,20 +174,18 @@ def test_the_counter_says_how_long_is_left_from_the_rollouts_that_ended(
     import os
     import time
 
-    from poisson_prove import _look
-
     name = _folder(tmp_path, monkeypatch)
     monkeypatch.setenv("WENT_CLOCK", "1000.0")
     monkeypatch.setattr(time, "monotonic", lambda: float(os.environ["WENT_CLOCK"]))
     whole = _counts(_sweep(name, "slow", "--name", "whole").err)
     assert whole.pop("20/20") == "" and len(whole) >= 8, whole
     for count, left in whole.items():
-        assert left == _look.fmt_duration(30 * (20 - int(count.split("/")[0]))), (count, left)
+        assert left == _left(30 * (20 - int(count.split("/")[0]))), (count, left)
     _sweep(name, "slow", "--name", "half", "--max-rollouts", "8")
     resumed = _counts(prove("prove-runs", "sweep", "--yes", "--max-mde", "1", "--resume", "half").err)
     assert resumed.pop("20/20") == "" and len(resumed) >= 4, resumed
     for count, left in resumed.items():
-        assert left == _look.fmt_duration(30 * (20 - int(count.split("/")[0]))), (count, left)
+        assert left == _left(30 * (20 - int(count.split("/")[0]))), (count, left)
 
 
 # ---------- a run with no rollout to import ----------

@@ -3776,6 +3776,7 @@ def _planned(
         payload=payload,
         next=(),
         lines=lines,
+        order_line=ONE_AT_A_TIME if backend == "local" and len(p.pairs) > 1 else None,
         design_line=design_line,
         paired_line=paired_line,
         ladder=ladder,
@@ -4310,6 +4311,10 @@ def _earlier_pair(st: Store, idx: Index, run_id: str) -> str | None:
     except StoreError:
         return None
     return max(earlier)[1] if earlier else None
+
+
+#: The plan's line for a sweep on this machine, whose rollouts ``run_local`` calls in turn.
+ONE_AT_A_TIME = "order  one rollout at a time: each starts when the one before it has ended"
 
 
 def _after_sweep(

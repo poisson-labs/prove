@@ -515,6 +515,9 @@ class Plan(Result):
     KIND: ClassVar[str] = "plan"
     inner: Any = None
     lines: tuple[str, ...] = ()
+    #: For a sweep of more than one rollout on this machine: that they run one at a time. Printed
+    #: under ``lines``, whose document keeps the lines it had.
+    order_line: str | None = None
     design_line: str | None = None
     #: For a sweep paired with nothing: the same limit as a sweep paired with this one will read it.
     paired_line: str | None = None
