@@ -277,7 +277,7 @@ to connect are refused there (exit 1, reason `target`).
 The plan also reads the code of your target's module and of the local modules it imports, without
 running it. A local package one of them imports and the bundle lacks is refused. A variable the code
 reads by name and `pass_env` does not list is named on the plan's `Environment:` line. The plan does
-not see a variable that an installed package reads, one your code reads through another name for
+not show a variable that an installed package reads, one your code reads through another name for
 `os.environ` or by a name built as it runs, or a module imported by a string.
 
 The bundle carries package folders. An agent kept in a single `.py` file, or in a few beside each

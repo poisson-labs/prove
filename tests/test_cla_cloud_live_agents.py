@@ -1780,7 +1780,7 @@ SAYS = {
          "or `UV_`."),
         ("The plan also reads the code of your target's module and of the local modules it imports, without running it. A local "
          "package one of them imports and the bundle lacks is refused. A variable the code reads by name and `pass_env` does not"
-         " list is named on the plan's `Environment:` line. The plan does not see a variable that an installed package reads, "
+         " list is named on the plan's `Environment:` line. The plan does not show a variable that an installed package reads, "
          "one your code reads through another name for `os.environ` or by a name built as it runs, or a module imported by a "
          "string."),
         ("Once the sweep is confirmed, and before a node is started or the ledger written, Prove rehearses it: it runs the first"
