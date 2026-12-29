@@ -60,11 +60,15 @@ def read(import_path: str) -> Needs:
             continue
         variables |= _variables(tree)
         package = name if source.name == "__init__.py" else parent
+        # The refusal of a single file says to move it "and any file they import", so a file that
+        # only another single file leads to is read here and not named.
+        moves_with_it = name != first and not package
         for module in _imported(tree, package):
             top = module.partition(".")[0]
             if _is_local(top):
-                packages.add(top)
                 waiting.append(module)
+                if not (moves_with_it and _is_single_file(top)):
+                    packages.add(top)
     return Needs(frozenset(packages), frozenset(variables))
 
 
@@ -86,6 +90,11 @@ def _source(name: str) -> Path | None:
             if source.is_file():
                 return source
     return None
+
+
+def _is_single_file(top: str) -> bool:
+    source = _source(top)
+    return source is not None and source.name != "__init__.py"
 
 
 def _outside(folder: str) -> bool:

@@ -4735,14 +4735,15 @@ def start(
 
     def rehearse() -> None:
         assert plan.cloud is not None and plan.cloud_account is not None
-        rehearse_cloud(
-            p,
-            plan.target,
-            plan.cloud,
-            account=plan.cloud_account,
-            rehearsal=plan.rehearsal,
-            on_cluster=told,
-        )
+        with _passed.around(_passed.set_here(plan.cloud.pass_env)):
+            rehearse_cloud(
+                p,
+                plan.target,
+                plan.cloud,
+                account=plan.cloud_account,
+                rehearsal=plan.rehearsal,
+                on_cluster=told,
+            )
 
     if p.backend == "cloud" and p.resumed:
         # A resumed run is already in the store, so a refusal below would be told as a run that
@@ -4795,18 +4796,19 @@ def start(
                 if not p.resumed:
                     # The sweep is confirmed and nothing is started.
                     rehearse()
-                summary = run_cloud(
-                    p,
-                    plan.target,
-                    st,
-                    options=plan.cloud,
-                    account=plan.cloud_account,
-                    on_progress=_starting(begin, on_progress),
-                    on_cluster=on_cluster,
-                    name_of=name_of,
-                    cancel=cancel,
-                    rehearsal=plan.rehearsal,
-                )
+                with _passed.around(_passed.set_here(plan.cloud.pass_env)):
+                    summary = run_cloud(
+                        p,
+                        plan.target,
+                        st,
+                        options=plan.cloud,
+                        account=plan.cloud_account,
+                        on_progress=_starting(begin, on_progress),
+                        on_cluster=on_cluster,
+                        name_of=name_of,
+                        cancel=cancel,
+                        rehearsal=plan.rehearsal,
+                    )
         else:
             with _folder_first(folder):
                 summary = _local_run(p, plan, st, o, on_progress, begin)
