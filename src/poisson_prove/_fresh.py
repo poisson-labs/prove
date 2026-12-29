@@ -160,8 +160,9 @@ def _holds_python(directory: str) -> bool:
 
 def _from_elsewhere(root: Path) -> set[str]:
     """The imported modules that the folder ``root`` has itself and that were loaded from another
-    place. The folder is first on the import path, so what Python would find now is asked of the
-    path: a module found outside the folder is not the folder's, and is left out."""
+    place. The folder is first on the import path, and what Python would find now is asked as an
+    import asks it: a module found outside the folder, by a finder that comes before the path or on
+    the path itself, is not the folder's, and is left out."""
     folder = str(root)
     try:
         here = {entry.split(".", 1)[0] for entry in os.listdir(folder)}
@@ -178,8 +179,7 @@ def _from_elsewhere(root: Path) -> set[str]:
         loaded, loaded_is_folders = _places(getattr(sys.modules.get(name), "__spec__", None))
         if not loaded:
             continue
-        spec = importlib.machinery.PathFinder.find_spec(name, path)
-        now, now_is_folders = _places(spec)
+        now, now_is_folders = _places(_found_now(name, path))
         if now_is_folders and loaded_is_folders:
             # One package spread over several places: each module in it is asked for by itself.
             inside = name + "."

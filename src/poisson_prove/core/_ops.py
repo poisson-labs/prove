@@ -4897,9 +4897,14 @@ def _modal_run(
 ) -> RunSummary:
     target, options = plan.modal
     begin()
-    return _modal.run_modal(
-        p, target, st, options=options, on_progress=_starting(begin, on_progress)
-    )
+    try:
+        return _modal.run_modal(
+            p, target, st, options=options, on_progress=_starting(begin, on_progress)
+        )
+    finally:
+        # Modal's client imports the package of a module it sends, from the spec's folder: noted,
+        # so that the next folder's sweep in this process does not find it.
+        _fresh.remember(plan.options.get("spec_folder") or os.getcwd())
 
 
 def _local_run(

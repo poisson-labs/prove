@@ -672,13 +672,16 @@ def injecting(spec: ChaosSpec, seed: int) -> Iterator[list[FaultRecord]]:
 
     A refusal decided inside the block is re-raised here rather than left to whatever the
     target's SDK made of it, so a run that could not apply the fault it declared fails as
-    one rather than as an episode error.
+    one rather than as an episode error. Only what ends the process is left to end it.
     """
     global _BLOCK
     block = _Block(spec=spec, seed=seed, records=[])
     previous, _BLOCK = _BLOCK, block
     try:
         yield block.records
+    except Exception:
+        if block.refusal is None:
+            raise
     finally:
         _BLOCK = previous
     if block.refusal is not None:
