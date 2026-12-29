@@ -10,10 +10,13 @@ Each sweep runs in a process of its own, as which libraries a process has loaded
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from test_next_chain import child_env
 from test_next_commands_as_printed import errors, prove
 
 AGENT = """\
@@ -89,3 +92,27 @@ def test_the_control_arm_and_an_agent_with_its_client_loaded_run(folder: Path) -
     (folder / "agent.py").write_text(AGENT.format(imports="import httpx  # noqa: F401"), encoding="utf-8")
     done = prove(folder, "sweep", "--yes", "--max-mde", "1")
     assert done.code == 0 and calls(folder) == 4, done
+
+
+LEAVES_IT = """\
+import sys
+
+import httpx
+
+from poisson_prove.cli import main
+
+own = (httpx.Client.send, httpx.AsyncClient.send)
+code = main(["sweep", "--yes", "--max-mde", "1"])
+print("restored", code, (httpx.Client.send, httpx.AsyncClient.send) == own)
+"""
+
+
+def test_a_faulted_sweep_leaves_the_client_library_as_it_found_it(folder: Path) -> None:
+    """Asking whether the fault has a client puts the fault in; a program that sweeps gets its library back."""
+    pytest.importorskip("httpx", reason="the client library the program imports")
+    done = subprocess.run(
+        [sys.executable, "-c", LEAVES_IT], cwd=folder, env=child_env(folder), stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, timeout=300,
+    )
+    assert done.returncode == 0 and "restored 0 True" in done.stdout, done
+    assert calls(folder) == 2

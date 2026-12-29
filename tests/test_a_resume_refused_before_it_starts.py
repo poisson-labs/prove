@@ -8,7 +8,8 @@ size it had been asked for.
 
 It is the same refusal now: exit 1, one ``error:`` line, nothing on stdout, and the run's folder byte
 for byte as it was, so the resume that follows continues the run. What started work still ends exit
-3 with the run's log saying so: nodes that came up before the start failed, and a spend stop.
+3 with the run's log saying so: nodes that came up before the start failed or were ready before
+the sweep did, and a spend stop.
 
 Nothing here reaches Modal or a cloud. The cloud is the fakes of ``rb_cloud_support.py``, and Modal's
 client is the stand-in of ``test_each_folder_runs_its_own_agent.py``.
@@ -27,8 +28,8 @@ from typing import Any
 import pytest
 
 from poisson_prove import core, executor_modal
-from poisson_prove.store import Store
-from rb_cloud_support import ACCOUNT, CloudWorld, Pool, cloud_table, world
+from poisson_prove.store import Store, StoreError
+from rb_cloud_support import ACCOUNT, CloudWorld, Pool, cloud_module, cloud_table, world
 from test_each_folder_runs_its_own_agent import AGENT, ANSWERS, ON_MODAL, Folder, make, modal
 
 __all__ = ["make", "modal"]
@@ -142,6 +143,23 @@ def test_a_cloud_resume_at_its_spend_stop_still_ends_exit_3(w: CloudWorld) -> No
     document = json.loads(done.out)
     assert (done.code, document["verdict"], document["stopped_by"]) == (3, "stopped", "stop_cost"), done
     assert "resumed" in kinds(run) and kinds(run)[-1] == "interrupted", kinds(run)
+
+
+def test_a_cloud_resume_that_fails_once_its_nodes_are_ready_still_ends_exit_3(w: CloudWorld) -> None:
+    """Its nodes were up, so it is no refusal, whatever kind of error ended it; and the size it was asked
+    for is written down before the first of its rollouts is sent."""
+    run = partial(w)
+    asked: list[int] = []
+
+    def full(*_: Any, **__: Any) -> Any:
+        manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+        asked.append(manifest["environment"].get("replicates_asked", 0))
+        raise StoreError("the disk is full")
+
+    w.mp.setattr(cloud_module(), "run_with_mapper", full)
+    done = w.sweep("--resume", "--replicates", "3", "--json")
+    assert done.code == 3 and "the disk is full" in done.errors[0], done
+    assert asked == [3] and kinds(run)[-3:] == ["resumed", "progress", "interrupted"], (asked, kinds(run))
 
 
 # ---------- Modal ----------
