@@ -41,16 +41,25 @@ _EXIT_GRACE_S = 5.0
 _DRAIN_GRACE_S = 5.0
 _POLL_S = 0.02
 
-#: The call's own process. Standard library only until the target is imported. It leaves two
-#: files in the scratch folder the request names: ``imported``, once the target is in hand (the
-#: call's limit counts from there), and ``answer.json``, how the call ended, moved into place whole.
+#: The call's own process. It loads what a sweep judges an Episode by before the target, as a sweep
+#: has: the spec's folder comes last on the path for that, so a file in it named like a module of
+#: the standard library is not taken for one. It leaves three files in the scratch folder the
+#: request names: ``ready``, once Prove's own part is loaded (the import's limit counts from there),
+#: ``imported``, once the target is in hand (the call's limit counts from there), and
+#: ``answer.json``, how the call ended, moved into place whole.
 _CALL = r"""
 import json, os, sys
 
 sys.dont_write_bytecode = True
 with open(sys.argv[1], encoding="utf-8") as _request:
     _scratch, _folder, _module, _attr, _path, _config, _seed, _capture = json.load(_request)
-sys.path[:] = [_folder, *(p for p in _path if p != _folder)]
+_others = [p for p in _path if p != _folder]
+sys.path[:] = [*(p for p in _others if p), _folder]
+from poisson_prove.episode import Episode
+from poisson_prove.executor import _classify, _not_unicode, _plain, _unstorable
+
+sys.path[:] = [_folder, *_others]
+open(os.path.join(_scratch, "ready"), "w").close()
 
 
 def _frames(exc, origin):
@@ -96,14 +105,11 @@ def _main():
         return {"ended": "raised", "during": "import", **_frames(exc, origin)}
     from time import perf_counter
 
-    from poisson_prove.episode import Episode
-
     recorded = None
     if _capture is not None:
         # The spec's [capture], installed here and opened around the one call as a sweep opens
         # it around each of its calls; the trace is merged by the rule a sweep stores it by.
         from poisson_prove.capture import CaptureSpec, capture, install
-        from poisson_prove.executor import _classify
 
         install(CaptureSpec(**_capture))
     open(os.path.join(_scratch, "imported"), "w").close()
@@ -122,10 +128,14 @@ def _main():
     if not isinstance(result, Episode):
         return {"ended": "not an episode", "type": type(result).__name__, "seconds": seconds}
     episode = recorded if isinstance(recorded, dict) else result.to_dict()
-    try:
-        json.dumps(episode)
-    except (TypeError, ValueError) as exc:
-        return {"ended": "unstorable", "message": str(exc), "seconds": seconds}
+    why = _unstorable(episode["meta"])
+    if why is not None:
+        why = "the rollout returned an Episode whose meta cannot be stored: " + why
+    else:
+        why = _not_unicode(episode["outcome"])
+    if why is not None:
+        return {"ended": "unstorable", "message": why, "seconds": seconds}
+    episode = {**episode, "meta": _plain(episode["meta"])}
     return {"ended": "episode", "episode": episode, "seconds": seconds}
 
 
@@ -145,8 +155,8 @@ class Call:
     ``ended`` is ``episode`` (with ``episode``, the Episode as a dict), ``raised`` (with ``kind``,
     ``message``, ``raised`` and ``called``, each a ``(file, line)`` or None, ``traceback`` and
     ``during``, ``import`` or ``call``), ``not an episode`` (with ``kind``, the type returned),
-    ``unstorable`` (with ``message``), ``timeout`` (with ``during``) or ``exited`` (with
-    ``exit_code``: the process ended before it answered)."""
+    ``unstorable`` (with ``message``, the whole sentence), ``timeout`` (with ``during``) or
+    ``exited`` (with ``exit_code``: the process ended before it answered)."""
 
     ended: str
     #: The call's own seconds for an Episode; else the seconds until the call was over.
@@ -295,12 +305,15 @@ def call_once(
             ]
             for pump in pumps:
                 pump.start()
-            phase = "import"
-            deadline = time.monotonic() + limit
+            phase = "start"
+            deadline = time.monotonic() + max(limit, DEFAULT_LIMIT_S)
             while True:
                 answer = _answer(scratch)
                 if answer is not None:
                     break
+                if phase == "start" and (scratch / "ready").exists():
+                    phase = "import"
+                    deadline = time.monotonic() + limit
                 if phase == "import" and (scratch / "imported").exists():
                     phase = "call"
                     deadline = time.monotonic() + limit
@@ -327,7 +340,8 @@ def call_once(
     seconds = time.monotonic() - began
     printed = pumps[0].lines if pumps else 0
     if timed_out is not None:
-        return Call("timeout", seconds, printed, during=timed_out, limit=limit)
+        during = "call" if timed_out == "call" else "import"
+        return Call("timeout", seconds, printed, during=during, limit=limit)
     if answer is None:
         return Call("exited", seconds, printed, exit_code=exit_code, limit=limit)
     ended = str(answer["ended"])

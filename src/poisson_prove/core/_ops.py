@@ -4016,10 +4016,7 @@ def try_once(
             ended="not_an_episode",
         )
     if call.ended == "unstorable":
-        return failed(
-            f"the rollout returned an Episode whose meta cannot be stored: {call.message}",
-            ended="unstorable",
-        )
+        return failed(call.message, ended="unstorable")
     episode = dict(call.episode or {})
     outcome = str(episode["outcome"])
     declared = spec.declare
