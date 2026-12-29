@@ -380,7 +380,9 @@ def _fisher_search(
 @lru_cache(maxsize=1 << 16)
 def fisher_limits(events_a: int, n_a: int, n_b: int, level: float, power: float) -> Limits:
     """A condition's limits under Fisher's test, from A's ``events_a`` of ``n_a`` against an arm B
-    of ``n_b``, at the level the flag applies to the row."""
+    of ``n_b``, at the level the flag applies to the row. An arm of size 0 is refused."""
+    if n_a < 1 or n_b < 1:
+        raise ValueError(f"both arms must have a size above 0, got {n_a} and {n_b}")
     p_a = events_a / n_a
     p_min = fisher_p_min(n_a, n_b)
     found = []
@@ -770,6 +772,8 @@ def size_check(
     A fall has the power of the rise from the mirrored share, so the answer holds for falls."""
     if by not in ("naming", "row"):
         raise ValueError(f'by must be "naming" or "row", got {by!r}')
+    if pairs < 1:
+        raise ValueError(f"pairs must be at least 1, got {pairs}")
     level_row = level / (candidates * rows_per_candidate)
     level_gate = level / rows_per_candidate if by == "naming" and candidates > 1 else None
     change = np.array([accepted_change], dtype=np.float64)

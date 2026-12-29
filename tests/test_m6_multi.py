@@ -53,6 +53,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from scipy.stats import fisher_exact
 
+from poisson_prove import _facts
 from poisson_prove.diff import (
     DiffError,
     DiffResult,
@@ -1160,6 +1161,31 @@ def test_a14_markdown_prints_inference_line_iff_inferred() -> None:
 
 def test_a14_markdown_has_no_inference_line_on_fixture(multi_tripped: MultiDiffResult) -> None:
     assert not [line for line in multi_tripped.to_markdown().splitlines() if line.startswith(INFERENCE_MARKER)]
+
+
+@pytest.mark.parametrize(
+    ("rise", "fall", "printed"),
+    [
+        (0.1004, 0.1006, "rise 0.100, fall 0.101"),
+        (0.1006, 0.1004, "rise 0.101, fall 0.100"),
+        (0.1006, 0.1014, "0.101"),
+        (0.1004, 0.1004, "0.100"),
+        (0.1004, None, "rise 0.100, fall: none detectable"),
+    ],
+)
+def test_one_limit_is_printed_only_where_both_directions_print_it(rise: float, fall: float | None, printed: str) -> None:
+    """The table's caption says one number is both limits "where the two agree to three decimals". A
+    rise of 0.1004 and a fall of 0.1006 are 0.0002 apart and do not: they print as 0.100 and 0.101."""
+    record = {"mde_rise": rise, "mde_fall": fall, "mde_rise_note": None, "mde_fall_note": None if fall else "none detectable"}
+    assert _facts.limit_text(record) == printed
+
+
+def test_a14_markdown_prints_both_limits_where_they_round_apart() -> None:
+    """75 runs an arm, 38 with the event before: a rise of 0.2310 and a fall of 0.2316."""
+    result = _multi(_raw({"x": _cell(75, violated=38)}), _raw({"x": _cell(75, violated=38)}), ["violated"])
+    (row,) = result.by_event["violated"].cells.to_dict("records")
+    assert (row["mde_rise"], row["mde_fall"]) == (pytest.approx(0.2310, abs=1e-9), pytest.approx(0.2316, abs=1e-9))
+    assert "rise 0.231, fall 0.232" in result.to_markdown()
 
 
 def _assert_json_round_trip(result: MultiDiffResult) -> None:

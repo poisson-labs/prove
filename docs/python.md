@@ -112,6 +112,20 @@ times.
 - `one_sided_p`: the paired test read one way at a time: a p for a rise and a p for a fall.
 - `logrank_test`: the two-sample log-rank test of the cause-specific hazard.
 
+What these functions refuse, they refuse with `ValueError`, so one `except ValueError` catches every
+refusal. Refused are:
+
+- by `bh`, `holm` and `holm_directional`, a p-value that is not a number from 0 to 1;
+- by `kaplan_meier`, `aalen_johansen` and `logrank_test`, a time that is not finite, and times and
+  endings that are not one-dimensional and of one length;
+- by `mde_two_proportion`, an `alpha` or a `power` that is not between 0 and 1;
+- by `fisher_test`, a sample of size 0;
+- by the functions of counts, a count below 0 or over its sample, and a level or a share outside its
+  range.
+
+The adjusted p-values of `bh`, `holm` and `holm_directional` do not depend on `q`: it says the level
+they are read at, and each takes 0.05 when none is given.
+
 <!-- docs-check: run -->
 ```python
 import numpy as np
@@ -172,6 +186,11 @@ that cannot be written). A `q` so small that a row's level comes out as zero (`q
 rows underflows) cannot be told from the plan alone, since a family's size is the runs'
 conditions times the events: `read_plan` reads it, and `gate` and `attribute` refuse it
 (`plan_invalid`, `q`) once they have read the runs.
+
+`decide` and `stage_inputs` are given numbers and not a plan, and refuse those that cannot be with
+`ValueError`: a level or a power that is not between 0 and 1, an accepted change that is not above 0
+and at most 1, attempts that are not a whole number of one or more, a candidate of no rows, and
+counts no two arms could have given, such as more pairs that lost the event than had it before.
 
 <!-- docs-check: run -->
 ```python

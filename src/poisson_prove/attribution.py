@@ -503,14 +503,73 @@ def stage_inputs(plan_budget: Mapping[str, Any], stage_index: int) -> tuple[floa
     """The level and the power one stage of a plan is tested at, from its budget. A flat plan
     has one stage, index 0: the budget's level over the attempts planned (the level itself
     unless a sequence of attempts was declared before the first), at the budget's power. Any
-    other stage raises ``ValueError``: no other is built."""
+    other stage raises ``ValueError``: no other is built. So do a level or a power that is not
+    between 0 and 1, and attempts that are not a whole number of one or more."""
     if stage_index != 0 or plan_budget["stages"] != 1:
         raise ValueError(
             f"only stage 0 of a plan of one stage is built, got stage {stage_index!r} of "
             f"{plan_budget['stages']!r}"
         )
-    level = float(plan_budget["q"]) / int(plan_budget["attempts_planned"])
-    return level, float(plan_budget["power"])
+    q, power = float(plan_budget["q"]), float(plan_budget["power"])
+    _require_settings(q=q, power=power)
+    planned = plan_budget["attempts_planned"]
+    if not _whole(float(planned)) or float(planned) < 1:
+        raise ValueError(f"attempts_planned must be a whole number of one or more, got {planned!r}")
+    return q / int(planned), power
+
+
+# ---------- numbers that cannot be ----------
+
+
+def _whole(value: float) -> bool:
+    """Whether a number is whole. One that is infinite, or not a number, is not."""
+    return float(value).is_integer()
+
+
+def _require_settings(*, q: float, power: float, accepted_change: float = 1.0) -> None:
+    """Refuse a level or a power that is not between 0 and 1, and an accepted change that is not
+    above 0 and at most 1: the ranges a plan is read with."""
+    for name, value in (("q", q), ("power", power)):
+        if not 0.0 < value < 1.0:
+            raise ValueError(f"{name} must be above 0 and below 1, got {value!r}")
+    if not 0.0 < accepted_change <= 1.0:
+        raise ValueError(f"accepted_change must be above 0 and at most 1, got {accepted_change!r}")
+
+
+def _impossible(row: Counts) -> str | None:
+    """What two arms could not have given in a row's counts, or None."""
+    naming_pairs = row.pairs if row.naming_pairs is None else row.naming_pairs
+    naming_events = (
+        row.events_before if row.naming_events_before is None else row.naming_events_before
+    )
+    counts = (row.pairs, row.n01, row.n10, row.events_before, naming_pairs, naming_events)
+    if not all(_whole(count) and count >= 0 for count in counts):
+        return "a count is not a whole number of 0 or more"
+    if row.events_before > row.pairs:
+        return f"{row.events_before} events before in {row.pairs} pairs"
+    if row.n10 > row.events_before:
+        return f"n10 is {row.n10}, over the {row.events_before} events before"
+    if row.n01 > row.pairs - row.events_before:
+        return (
+            f"n01 is {row.n01}, over the {row.pairs - row.events_before} of {row.pairs} pairs "
+            "without the event before"
+        )
+    if naming_pairs > row.pairs or naming_events > min(naming_pairs, row.events_before):
+        return (
+            f"{naming_events} events in {naming_pairs} naming pairs are not among "
+            f"{row.events_before} in {row.pairs}"
+        )
+    return None
+
+
+def _require_counts(rows: Sequence[Counts]) -> None:
+    """Refuse a row whose counts no two arms could have given, naming its condition and event."""
+    for row in rows:
+        wrong = _impossible(row)
+        if wrong is not None:
+            raise ValueError(
+                f"the counts of {row.event!r} in the condition {row.config_hash} cannot be: {wrong}"
+            )
 
 
 # ---------- the decision ----------
@@ -536,12 +595,32 @@ class _Reads:
 
 def _shown(naming: _limits.Limit, row: _limits.Limit) -> _limits.Limit:
     """The naming limit as a row shows it, never below the row's own limit: a change the row's
-    test cannot catch cannot be named."""
-    if naming.value is None:
-        return naming
+    test cannot catch cannot be named. Where the row's own test has no limit the row says why,
+    whatever the replicates in all three arms have room for."""
     if row.value is None:
         return _limits.Limit(None, row.note)
+    if naming.value is None:
+        return naming
     return _limits.Limit(max(naming.value, row.value), None)
+
+
+def _asked(limits: _limits.Limits, accepted_change: float) -> tuple[bool, bool]:
+    """Whether a row with these limits is asked if it could catch the accepted change as a rise,
+    and as a fall: it is not where there is no room for it."""
+    size = min(accepted_change, max(limits.room_rise, limits.room_fall))
+    return bool(limits.room_rise >= size - 1e-12), bool(limits.room_fall >= size - 1e-12)
+
+
+def _missed(limits: _limits.Limits, accepted_change: float) -> tuple[bool, bool]:
+    """Each way a row with these limits is asked and cannot catch the accepted change."""
+    size = min(accepted_change, max(limits.room_rise, limits.room_fall))
+    rise, fall = (
+        asked and (limit.value is None or limit.value > size + 1e-12)
+        for asked, limit in zip(
+            _asked(limits, accepted_change), (limits.rise, limits.fall), strict=True
+        )
+    )
+    return rise, fall
 
 
 @lru_cache(maxsize=1 << 16)
@@ -555,7 +634,9 @@ def _reads(
 ) -> _Reads:
     """The limit fields of one row and its answer. A gate's row (``naming`` None) reads its own
     limit; a candidate's row reads its naming limit, computed on ``naming``'s pairs, all-before's
-    count over them and the gate's level."""
+    count over them and the gate's level. Those pairs can lack the room the row's own have, so a
+    candidate's row is also asked each way its own limits say it could not tell, and then it could
+    not."""
     own = _limits.paired_limits(events_before, pairs, level_row, power)
     fields: list[tuple[str, Any]] = [
         ("mde_rise", own.rise.value),
@@ -579,11 +660,16 @@ def _reads(
             ("naming_pairs", naming_pairs),
             ("naming_events_before", naming_events),
         ]
-    asked = min(accepted_change, max(read.room_rise, read.room_fall))
+    asked_rise, asked_fall = _asked(read, accepted_change)
     could_tell, largest = read.could_tell(accepted_change)
+    if naming is not None:
+        missed_rise, missed_fall = _missed(own, accepted_change)
+        asked_rise, asked_fall = asked_rise or missed_rise, asked_fall or missed_fall
+        if missed_rise or missed_fall:
+            could_tell, largest = False, None
     fields += [
-        ("asked_rise", bool(read.room_rise >= asked - 1e-12)),
-        ("asked_fall", bool(read.room_fall >= asked - 1e-12)),
+        ("asked_rise", asked_rise),
+        ("asked_fall", asked_fall),
         ("could_tell", bool(could_tell)),
     ]
     return _Reads(tuple(fields + shown), bool(could_tell), largest)
@@ -866,15 +952,26 @@ def decide(
     the accepted change, and ``too small to tell`` otherwise.
 
     With ``intervals=False`` no interval is computed and every ``ci_*`` field is None; nothing
-    else differs."""
+    else differs.
+
+    Numbers that cannot be are refused with ``ValueError``: a ``q`` or a ``power`` that is not
+    between 0 and 1, an ``accepted_change`` that is not above 0 and at most 1, counts no two arms
+    could have given, in any row, and a candidate of no rows."""
+    _require_settings(q=q, power=power, accepted_change=accepted_change)
     if not gate_rows:
         raise ValueError("the gate has no row")
+    _require_counts(gate_rows)
     for candidate in candidates:
+        if not _whole(candidate.n_rows) or candidate.n_rows < 1:
+            raise ValueError(
+                f"candidate {candidate.key!r} must have at least one row, got {candidate.n_rows!r}"
+            )
         if candidate.rows is not None and len(candidate.rows) != candidate.n_rows:
             raise ValueError(
                 f"candidate {candidate.key!r} has {len(candidate.rows)} rows and says "
                 f"{candidate.n_rows}"
             )
+        _require_counts(candidate.rows or ())
     several = len(candidates) > 0
     size_gate = len(gate_rows)
     size = sum(candidate.n_rows for candidate in candidates) if several else size_gate

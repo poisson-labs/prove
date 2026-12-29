@@ -416,6 +416,28 @@ def test_the_naming_limit_is_computed_on_the_replicates_matched_in_all_three_arm
             assert (row["naming_pairs"], row["naming_events_before"]) == (row["pairs"], row["events_before"])
 
 
+def test_a_candidates_row_shows_its_own_missing_limit_where_the_last_arm_lost_the_event(tmp_path: Path) -> None:
+    """Six of 24 replicates end in the event in all-before, and those six are errors in all-after.
+    The replicates in all three arms hold no event, so the naming pairs have no room for a fall. The
+    row's own 24 pairs have room for one of 0.25 and its test catches none: the row says that, was
+    asked the fall, and could not tell."""
+    one, two = two_conditions()
+    store = Store(tmp_path / "runs")
+    before = [(condition(one), ended(6)), (condition(two), ended(0))]
+    after = [(condition(one), [None] * 6 + [OTHER] * 18), (condition(two), ended(20))]
+    own = [(condition(one), ended(6)), (condition(two), ended(20))]
+    written = {"all-before": before, "all-after": after, "only-pricing": own, "only-decoy": before}
+    arms = {name: whole(write_arm(store, i, name, cells)) for i, (name, cells) in enumerate(written.items(), start=1)}
+    result = saved(store, attribute(store, plan=support.plan(scenario_names=[one, two]), arms=arms))
+    assert result["gate"]["moved"] is True
+    for entry in result["candidates"]:
+        shown = next(r for r in entry["rows"] if r["scenario"] == one)
+        assert (shown["pairs"], shown["events_before"], shown["naming_pairs"], shown["naming_events_before"]) == (24, 6, 18, 0)
+        assert (shown["mde_fall"], shown["mde_fall_note"]) == (None, _limits.NONE_DETECTABLE)
+        assert (shown["naming_fall"], shown["naming_fall_note"]) == (None, _limits.NONE_DETECTABLE)
+        assert (shown["asked_fall"], shown["could_tell"]) == (True, False)
+
+
 def test_a_candidate_has_rows_only_for_the_conditions_it_reaches(tmp_path: Path) -> None:
     """Three tested candidates reaching 8, 3 and 1 of the 8 conditions, one event: the family is
     twelve rows, and each candidate's rows are the conditions of its scenarios, in the gate's order."""

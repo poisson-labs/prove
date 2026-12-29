@@ -208,7 +208,7 @@ SUMMARY_FIELDS = (
 )
 
 
-class DiffError(Exception):
+class DiffError(ValueError):
     """A diff cannot be computed as requested."""
 
 
@@ -267,12 +267,23 @@ class UnknownEvent(DiffError):
 # ---------- multiple comparisons ----------
 
 
+def _p_values(p: NDArray[Any]) -> NDArray[np.float64]:
+    """``p`` as an array of floats, refused when one of them is not a number from 0 to 1. The
+    range is exact: no test a comparison runs gives a p-value outside it."""
+    arr = np.asarray(p, dtype=np.float64)
+    bad = arr[~((arr >= 0.0) & (arr <= 1.0))]
+    if bad.size:
+        raise DiffError(f"every p-value must be a number from 0 to 1, got {float(bad[0])}")
+    return arr
+
+
 def holm(p: NDArray[Any], q: float = 0.05) -> NDArray[np.float64]:
     """Holm's step-down adjusted p-values, the same shape as ``p``: in ascending order of ``p``
     (ties in their own order), each is the largest so far of ``min(1, (M - j + 1) * p_(j))``. A
     row holds at the family-wise level ``q`` when its value is below ``q``; ``q`` is taken, as
-    ``bh`` takes it, and not used."""
-    arr = np.asarray(p, dtype=np.float64)
+    ``bh`` takes it, and not used. A p-value that is not a number from 0 to 1 is refused with
+    ``ValueError``."""
+    arr = _p_values(p)
     flat = arr.reshape(-1)
     m = flat.size
     order = np.argsort(flat, kind="stable")
@@ -283,8 +294,12 @@ def holm(p: NDArray[Any], q: float = 0.05) -> NDArray[np.float64]:
 
 
 def bh(p: NDArray[Any], q: float = 0.05) -> NDArray[np.float64]:
-    """Benjamini-Hochberg adjusted q-values, same shape as p."""
-    arr = np.asarray(p, dtype=np.float64)
+    """Benjamini and Hochberg's adjusted p-values, the same shape as ``p``: in ascending order of
+    ``p``, each is the smallest from there on of ``min(1, M * p_(j) / j)``. A row is flagged at the
+    false discovery rate ``q`` when its value is below ``q``; ``q`` is taken, so that the call says
+    the level it is read at, and not used. A p-value that is not a number from 0 to 1 is refused
+    with ``ValueError``."""
+    arr = _p_values(p)
     m = arr.size
     if m == 0:
         return np.empty(0, dtype=np.float64)
@@ -331,11 +346,15 @@ def mde_two_proportion(
     bisection. A share of exactly 0 uses a ``0.5 / n_a`` guard; at a share of 1 no rise is
     possible and the result is NaN; if even the largest possible rise would not be caught, that
     largest rise is returned. Not the limit a comparison prints, which is computed for the test
-    it ran."""
+    it ran. A share outside 0 to 1, a sample of nobody, and an ``alpha`` or a ``power`` that is not
+    between 0 and 1 are refused with ``ValueError``."""
     if n_a <= 0 or n_b <= 0:
         raise DiffError(f"mde needs positive sample sizes, got n_a={n_a}, n_b={n_b}")
     if not 0.0 <= p_a <= 1.0:
         raise DiffError(f"p_a must be in [0, 1], got {p_a}")
+    for name, level in (("alpha", alpha), ("power", power)):
+        if not 0.0 < level < 1.0:
+            raise DiffError(f"{name} must be in (0, 1), got {level}")
     if p_a >= 1.0:
         return math.nan
     guarded = 0.5 / n_a if p_a <= 0.0 else p_a

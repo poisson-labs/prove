@@ -126,8 +126,14 @@ Where another candidate moves the same row the other way, `all-after` moves by l
 seldom moves, and the candidate is named far less often than the power says, even well above its
 limit.
 
-The naming limit is never below the row's own limit. The "nothing counts" word of a candidate is
-read from its naming limits, and the gate's from its rows' own limits.
+The naming limit is never below the row's own limit, and where the row's own test has no limit one
+way the naming limit has none that way either, for the row's own reason. The "nothing counts" word
+of a candidate is read from its naming limits, and the gate's from its rows' own limits.
+
+The naming limit is computed on the replicates that ended in all three arms. When the ones that had
+the event in `all-before` are missing from `all-after`, those that are left have no room for a fall,
+though the row's own pairs do. A row whose own limits say it could not tell the accepted change could
+not tell it, whatever its naming limits say.
 
 ## The flags and the interval
 
