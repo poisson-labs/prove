@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from poisson_prove import (
+    _answers,
     _cost,
     _facts,
     _fresh,
@@ -992,6 +993,11 @@ def _missing_flags_refusal(
     if verb in ("report", "serve"):
         carried.append(f"axes: {', '.join(axes) or 'none stored'}")
     carried.append(f"events: {', '.join(events) or 'none stored'}")
+    # ``inspect`` takes an error's name too. A timed-out episode's is among the events already.
+    errors = _error_kinds(*frames) if verb == "inspect" else []
+    named = [kind for kind, _ in errors if kind != EPISODE_TIMEOUT]
+    if named:
+        carried.append(f"errors: {', '.join(named)}")
     message = f"{verb} requires {flags}, {given}{reason}. {who} {'; '.join(carried)}."
     filled: list[str] = []
     # An axis is across, down or pinned, once: one the command as typed places is not offered again.
@@ -1008,7 +1014,9 @@ def _missing_flags_refusal(
             filled.extend(_look.option("--fix", f"{name}={value}"))
     if event_missing and events:
         filled.extend(_look.option("--event", _suggested_event(store, runs_, frames, events)))
-    fillable = (not x_missing or across) and (not event_missing or events)
+    elif event_missing and named:
+        filled.extend(_look.option("--event", named[0]))
+    fillable = (not x_missing or across) and (not event_missing or events or named)
     words = _look.with_options(_named_argv(argv, idx), *filled)
     return refusal(message, [join([COMMAND, *words])] if fillable else [])
 
@@ -1514,7 +1522,11 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
             if bad and condition not in failing:
                 failing.append(condition)
     tail = f"; failed in {', '.join(failing)}" if failing else ""
-    lost = [*_facts.lost_clauses(multi), *_facts.no_pairs_clauses(multi)]
+    lost = [
+        *_facts.lost_clauses(multi),
+        *_facts.no_pairs_clauses(multi),
+        *_facts.no_answers_clauses(multi),
+    ]
     if lost:
         tail += f"; failed for {'; for '.join(lost)}"
     if flagged:
@@ -1540,8 +1552,9 @@ def check(
 ) -> CheckResult:
     """A gate over two runs: ``passed`` unless a condition counted as a change ``fail_on``
     names (``worse``, ``any``, ``higher``, ``lower``) in one of ``events``, or a condition is lost
-    (``MultiDiffResult.lost_conditions``) or has no matched pair under the paired test
-    (``MultiDiffResult.conditions_without_pairs``), which fails whatever ``fail_on`` is."""
+    (``MultiDiffResult.lost_conditions``), has no matched pair under the paired test
+    (``MultiDiffResult.conditions_without_pairs``) or has no answer in one of the runs
+    (``MultiDiffResult.no_answers``), which fails whatever ``fail_on`` is."""
     store = _opened(store)
     idx = _index(store)
     run_a, run_b = _pair_of(store, idx, "check", a, b, typed, _notes)
@@ -1696,7 +1709,7 @@ def run(
     shares = _single_run_shares(df, cells, found, at)
     design = _recorded_design(manifest)
     name = idx.name_of(run_id)
-    payload = {
+    payload: dict[str, Any] = {
         "run_id": run_id,
         "run_name": name,
         "status": manifest.status,
@@ -1707,9 +1720,12 @@ def run(
         "by_event": {e: {"cells": list(shares[e])} for e in found},
         "design_mde": design,
     }
+    unanswered = _answers.without(df, manifest)
+    if unanswered:
+        payload["no_answers"] = unanswered
     return RunDetail(
         verdict="ok",
-        sentence=f'"{name}": {manifest.status}, {_look.counted(st.count(run_id), "row")}',
+        sentence=_answers.run_sentence(name, manifest.status, st.count(run_id), unanswered),
         payload=payload,
         run_id=run_id,
         run_name=name,
@@ -1725,6 +1741,7 @@ def run(
         observations=_observation_counts(st, run_id),
         declarations=_declaration_check(st, run_id),
         fixed=fixed,
+        no_answers=_answers.clause(unanswered) or None,
     )
 
 
@@ -1743,6 +1760,11 @@ def _error_kind(error: Any) -> str | None:
         return None
     head = last[-1].strip().partition(":")[0].strip()
     return head.rsplit(".", 1)[-1] if head else None
+
+
+def _kept_meta(meta: Any) -> dict[str, Any]:
+    """What a rollout kept in ``meta`` beside its trace, which is shown span by span."""
+    return {k: v for k, v in meta.items() if k != "trace"} if isinstance(meta, Mapping) else {}
 
 
 def _stored_trace(meta: Any) -> Trace | None:
@@ -1899,7 +1921,9 @@ def inspect(
     )
     shown = []
     for row in full.itertuples(index=False):
-        shown.append({**_episode_json(row), "trace": _stored_trace(row.meta)})
+        shown.append(
+            {**_episode_json(row), "trace": _stored_trace(row.meta), "meta": _kept_meta(row.meta)}
+        )
     payload = {
         "run_id": run_id,
         "run_name": name,
@@ -1916,6 +1940,9 @@ def inspect(
     if isinstance(import_path, str) and ":" in import_path:
         reproduce = cast("Mapping[str, Any]", payload["reproduce"])
         try_line, try_first = _inspect_try_line(store, run_id, module, fn, reproduce, typed)
+        replay = None
+    else:
+        replay = _no_replay(st, run_id, first["meta"])
     return InspectResult(
         verdict="ok",
         sentence=sentence,
@@ -1927,7 +1954,34 @@ def inspect(
         errors=tuple(errors.items()),
         try_line=try_line,
         try_first=try_first,
+        replay=replay,
     )
+
+
+#: What stands where a run's replay would, when it records no rollout to import: one another tool
+#: wrote from records of its own, or one swept from Python with a function that has no path.
+NO_REPLAY = "none: this run records no rollout to import"
+
+
+def _no_replay(st: Store, run_id: str, meta: Any) -> tuple[tuple[str, str], ...]:
+    """The lines in place of a replay. An episode a tool made from a transcript of its own says
+    where that is in ``meta``, and the run says in ``produced_by`` the folder it was read from."""
+    lines = [("replay", NO_REPLAY)]
+    transcript = meta.get("transcript") if isinstance(meta, Mapping) else None
+    if isinstance(transcript, str) and transcript:
+        made = st.manifest_extras(run_id).get("produced_by") or {}
+        sources = made.get("from")
+        folders = [
+            source["folder"]
+            for source in (sources if isinstance(sources, list) else [])
+            if isinstance(source, Mapping) and isinstance(source.get("folder"), str)
+        ]
+        where = ""
+        if len(folders) == 1:
+            tool = made.get("tool") or "another tool"
+            where = f" in {folders[0]}, the folder {tool} made this run from"
+        lines.append(("opened at", f"{transcript}{where}"))
+    return tuple(lines)
 
 
 def _inspect_try_line(
@@ -3759,6 +3813,7 @@ def _planned(
         payload=payload,
         next=(),
         lines=lines,
+        order_line=ONE_AT_A_TIME if backend == "local" and len(p.pairs) > 1 else None,
         design_line=design_line,
         paired_line=paired_line,
         ladder=ladder,
@@ -4295,6 +4350,10 @@ def _earlier_pair(st: Store, idx: Index, run_id: str) -> str | None:
     return max(earlier)[1] if earlier else None
 
 
+#: The plan's line for a sweep on this machine, whose rollouts ``run_local`` calls in turn.
+ONE_AT_A_TIME = "order  one rollout at a time: each starts when the one before it has ended"
+
+
 def _after_sweep(
     o: Mapping[str, Any],
     idx: Index,
@@ -4329,6 +4388,36 @@ def _after_sweep(
     spec, options = _carried(o, typed_target)
     paired = ["--pair-with", idx.word_for(run_id), *options]
     return [_sweep_command(spec, paired)], THEN_CHANGE
+
+
+def _errors_kept(st: Store, run_id: str) -> tuple[str | None, str | None]:
+    """The errors a run's episodes kept, counted by name, the commonest first, and the commonest's
+    name to ``inspect``; both None when there is none. One error alone has its condition and
+    replicate too, which is all there is to look for."""
+    try:
+        frame = st.read(run_id, meta=False)
+    except StoreError:
+        return None, None
+    kinds = _error_kinds(frame)
+    if not kinds:
+        return None, None
+    said = " · ".join(f"{kind} {_look.fmt_count(k)}" for kind, k in kinds)
+    if sum(k for _, k in kinds) == 1:
+        (row,) = frame[frame["error"].map(_error_kind).notna()].to_dict(orient="records")
+        said += (
+            f" ({_look.condition_words(row['config'])}, "
+            f"replicate {_look.fmt_count(row['replicate_index'])})"
+        )
+    return said, kinds[0][0]
+
+
+def _error_kinds(*frames: pd.DataFrame) -> list[tuple[str, int]]:
+    """The names of the errors the rows hold, each with how many have it, the commonest first and
+    those as common by name."""
+    kinds = Counter(
+        kind for frame in frames for kind in map(_error_kind, frame["error"].tolist()) if kind
+    )
+    return sorted(kinds.items(), key=lambda entry: (-entry[1], entry[0]))
 
 
 def _commonest_error(store: Store, run_id: str) -> str | None:
@@ -4732,6 +4821,8 @@ def start(
     if before is not None:
         _record_resume(st, p, before)
     result = _sweep_result(plan, store, st, p, summary)
+    if result.verdict == "done":
+        _notes.extend(_unanswered(st, p.run_id))
     if cluster:
         result = _with_cluster(result, cluster)
     for note in _notes:
@@ -4936,6 +5027,16 @@ def _local_run(
     )
 
 
+def _unanswered(st: Store, run_id: str) -> list[str]:
+    """The note of a sweep that ended with a condition in which no episode was an answer: what
+    ``check`` would fail on, said before a second run is swept to compare with it."""
+    try:
+        rows = _answers.without(st.read(run_id, meta=False), st.manifest(run_id))
+    except StoreError:
+        return []
+    return [_answers.clause(rows)] if rows else []
+
+
 def _sweep_result(
     plan: Plan, store: OpenedStore, st: Store, p: Any, summary: RunSummary
 ) -> RunResult:
@@ -5018,9 +5119,24 @@ def _sweep_result(
             f'{_look.counted(kept, "rollout")} in run "{name}" ({status}) in '
             f"{_look.fmt_duration(summary.wall_time)}{paired_clause}{unrecorded}"
         )
+    # How the kept conversations ended, and, for a complete run that qualifies, the figure, as
+    # ``runs --json --baseline`` gives them for this run.
+    try:
+        facts = _run_facts(st, st.manifest(run_id), baseline=True)
+    except StoreError:
+        facts = {}
+    # A sweep in which every episode errored has said its commonest error, and names it in ``next``.
+    errors, look_at = _errors_kept(st, run_id) if with_outcome else (None, None)
+    if look_at is not None:
+        look = [COMMAND, "inspect", idx.word_for(run_id), *_look.option("--event", look_at)]
+        nexts.append(join([*look, "--limit", "3", *_typed_store(o)]))
+    if verdict == "done" and "outcomes" in facts:
+        ended = facts["outcomes"]["by_name"]
+        details.append(("outcomes", " · ".join(f"{name} {n(k)}" for name, k in ended.items())))
     details += [
         ("episodes with an outcome", n(with_outcome)),
         ("episodes with no outcome", n(no_outcome)),
+        *([] if errors is None else [("errors", errors)]),
         ("episodes timed out", n(timed_out)),
         ("wall time", _look.fmt_duration(summary.wall_time)),
     ]
@@ -5039,12 +5155,6 @@ def _sweep_result(
         "wall_time_s": summary.wall_time,
         "stopped_by": summary.stopped_by,
     }
-    # How the kept conversations ended, and, for a complete run that qualifies, the figure, as
-    # ``runs --json --baseline`` gives them for this run.
-    try:
-        facts = _run_facts(st, st.manifest(run_id), baseline=True)
-    except StoreError:
-        facts = {}
     payload.update({key: facts[key] for key in ("outcomes", "baseline") if key in facts})
     return RunResult(
         verdict=verdict,

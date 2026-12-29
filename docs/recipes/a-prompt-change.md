@@ -113,7 +113,7 @@ PROMPT_V2 = "Answer the ticket step by step, and check the order before you repl
 
 def answer(ticket, prompt, seed):
     client = openai.OpenAI()
-    reply = client.chat.completions.create(model="gpt-4.1-mini", seed=seed, messages=[
+    reply = client.chat.completions.create(model="gpt-6-luna", seed=seed, messages=[
         {"role": "system", "content": prompt}, {"role": "user", "content": TICKETS[ticket]}])
     return Episode(outcome=judge(reply), t=1, horizon=1, meta={"case_id": ticket})
 ```

@@ -44,6 +44,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import traceback
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -2329,13 +2330,51 @@ def _cluster_words(detail: Mapping[str, Any]) -> str | None:
     return None
 
 
+class TimeLeft:
+    """How long a sweep on this machine still takes: its rollouts run one at a time, so those that
+    ended since it started say how long the rest will. It is made just before the sweep starts,
+    since the sweep's own ``started`` is sent only once its first rollout has ended. A resumed sweep
+    counts none it did not run itself, and one that stops after ``limit`` rollouts has only those to
+    run."""
+
+    def __init__(self, limit: int | None = None) -> None:
+        self.began = time.monotonic()
+        self.held = 0
+        self.limit = limit
+
+    def begin(self, detail: Mapping[str, Any]) -> None:
+        """At ``started`` or ``resumed``: the rollouts the run held before this sweep."""
+        self.held = int(detail.get("already_stored", 0))
+
+    def words(self, done: int, total: int) -> str:
+        """`` · about 2 min 42 s left``; empty before the first rollout has ended, once the last
+        has, and for less than a second."""
+        ended = done - self.held
+        last = total if self.limit is None else min(total, self.held + self.limit)
+        if ended < 1 or done >= last:
+            return ""
+        left = (time.monotonic() - self.began) / ended * (last - done)
+        if left < 1:
+            return ""
+        shown = f"{round(left)} s" if round(left) < 60 else _look.fmt_duration(round(left))
+        return f" · about {shown} left"
+
+
+def time_left(planned: core.Plan) -> TimeLeft | None:
+    """What times a plan's sweep: one on this machine alone, where rollouts run one at a time."""
+    if planned.inner.backend != "local":
+        return None
+    return TimeLeft(planned.options.get("max_rollouts"))
+
+
 class _Progress:
     """The sweep's progress events as ``done/total`` on stderr: one live line when stderr is a
     terminal (pretty removes it when the work ends), else one line per tenth, counts with
-    separators."""
+    separators. ``left``, given for a sweep on this machine, stands beside the count."""
 
-    def __init__(self, io: _IO) -> None:
+    def __init__(self, io: _IO, left: TimeLeft | None = None) -> None:
         self.io = io
+        self.left = left
         self.live = io.err_term is not None
         self.decile = 0
         self.dirty = False
@@ -2346,6 +2385,8 @@ class _Progress:
         if doc["kind"] == "cluster":
             self.cluster(doc["detail"])
             return
+        if doc["kind"] in ("started", "resumed") and self.left is not None:
+            self.left.begin(doc["detail"])
         if doc["kind"] != "progress":
             return
         # Between two printed lines a reader may leave; the next rollout's own print should not
@@ -2353,6 +2394,8 @@ class _Progress:
         self.io.probe()
         done, total = int(doc["detail"]["done"]), int(doc["detail"]["total"])
         text = f"{_look.fmt_count(done)}/{_look.fmt_count(total)}"
+        if self.left is not None:
+            text += self.left.words(done, total)
         if self.live:
             self.io.flush()
             self.io.progress(text)
@@ -2400,6 +2443,8 @@ def _print_plan(io: _IO, p: core.Plan) -> None:
             io.detail(label, value)
     for line in p.lines:
         io.line(f"  {line}")
+    if p.order_line is not None:
+        io.line(f"  {p.order_line}")
     if p.design_line is not None:
         io.line(p.design_line)
     if p.paired_line is not None:
@@ -2700,7 +2745,7 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         answer = io.inp.readline().strip().lower()
         if answer not in ("y", "yes"):
             raise _Refusal("declined at the question; nothing was run")
-    progress = _Progress(io)
+    progress = _Progress(io, time_left(planned))
     try:
         result = core.start(planned, on_event=progress)
     finally:
@@ -3320,6 +3365,8 @@ def _report_pair(
     if saved is not None:
         io.detail("saved", f"{saved.kind} {_look.fmt_hash(saved.id)}")
     io.line()
+    for clause in _facts.no_answers_clauses(multi):
+        io.line(clause)
     _write_summary(io, result)
     io.line()
     io.next(_report_next(state))
@@ -3370,6 +3417,7 @@ def _report_run(ns: argparse.Namespace, io: _IO, store: Any, word: str, state: _
         declarations=detail.declarations,
         shares=detail.shares,
         design_mde=detail.design,
+        no_answers=detail.no_answers,
     )
     with _look.rule10():
         report = build_survival_report(detail.cells, spec, **kwargs)
@@ -3394,8 +3442,10 @@ def _report_run(ns: argparse.Namespace, io: _IO, store: Any, word: str, state: _
             "horizon",
             "by_event",
             "design_mde",
+            "no_answers",
         ):
-            payload[key] = doc[key]
+            if key in doc:
+                payload[key] = doc[key]
         _write_json(
             io, "report", "ok", _wrote_sentence(out_dir, written), payload, [_report_next(state)]
         )
@@ -3408,6 +3458,8 @@ def _report_run(ns: argparse.Namespace, io: _IO, store: Any, word: str, state: _
         f'"{detail.run_name}": survival report over {", ".join(events)} at horizon '
         f"{_look.fmt_num(report.provenance['horizon'])}"
     )
+    if detail.no_answers is not None:
+        io.line(detail.no_answers)
     io.line()
     io.next(_report_next(state))
     return 0
@@ -3568,6 +3620,20 @@ def _cmd_serve(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
 # ---------- inspect / runs ----------
 
 
+#: How much of an episode's ``meta`` ``inspect`` prints: it is one line, and the store has it all.
+_META_SHOWN = 500
+
+
+def _meta_text(meta: Mapping[str, Any]) -> str:
+    """What an episode kept in ``meta``, as one line of JSON, cut where it is long. A character a
+    terminal would act on or not show is written as its escape: a model wrote some of this."""
+    text = json.dumps(meta, sort_keys=True, ensure_ascii=False, default=str)
+    text = "".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in text)
+    if len(text) <= _META_SHOWN:
+        return text
+    return f"{text[:_META_SHOWN]}… ({_look.counted(len(text), 'character')})"
+
+
 def _inspect_episode(io: _IO, row: Mapping[str, Any], result: Any, *, one_line: bool) -> None:
     """One episode ``inspect`` lists: its fields one to a line, or on one line under the
     traceback its group shares; then its trace, when the run stored one."""
@@ -3588,6 +3654,8 @@ def _inspect_episode(io: _IO, row: Mapping[str, Any], result: Any, *, one_line: 
             io.line(f"error: {row['error']}")
         else:
             io.line(f"t: {_look.fmt_num(row['t'])}")
+        if row["meta"]:
+            io.line(f"meta: {_meta_text(row['meta'])}")
     trace = row["trace"]
     if trace is None:
         return
@@ -3681,6 +3749,10 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
         kinds = _look.counted(len(hidden), "other error")
         io.line(f"{_look.counted(total, 'episode')} with {kinds}, not shown")
         io.line()
+    if result.replay is not None:
+        for label, value in result.replay:
+            io.detail(label, value)
+        return 0
     reproduce = result.reproduce
     io.code(_SNIPPET_MARKER)
     io.code(f"from {reproduce['module']} import {reproduce['function']}")

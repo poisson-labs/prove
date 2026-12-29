@@ -28,7 +28,7 @@ real agent's prompt matters in ways this one cannot show.
 ## A real agent
 
 [`examples/your-first-real-agent/`](https://github.com/poisson-labs/prove/tree/main/examples/your-first-real-agent)
-is a small agent that calls a real model (OpenAI's `gpt-4.1-mini`). It needs an OpenAI API key in
+is a small agent that calls a real model (OpenAI's `gpt-6-luna`). It needs an OpenAI API key in
 `OPENAI_API_KEY`, `pip install "poisson-prove[agent]"`, and a network; each sweep makes 1,200
 short requests, billed to your OpenAI account. Without the key every case errors and the sweep
 stops; without a network every case ends `api_error`.

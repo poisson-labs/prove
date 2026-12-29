@@ -42,6 +42,7 @@ from conftest import shared
 from poisson_prove import _look, cli, executor
 from rb_cloud_support import CloudWorld, Pool, cloud_table, world
 from test_frs_m6_cost import MODAL_IMAGE, SPEC, cost_table, modal_plan
+from wording_support import plan_since
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "tests" / "fixtures" / "price-ladder" / "plans.json"
@@ -545,7 +546,11 @@ def near(value: Any) -> Any:
 
 @pytest.mark.parametrize("name", PLANS)
 def test_without_the_option_a_plan_and_a_refusal_print_what_they_printed_before_it(name: str, folders: Path) -> None:
+    """What each printed at 0.7.5, but for the line a plan that can run has since (``plan_since``); a
+    refused one has none."""
     before = json.loads(MAIN.read_text(encoding="utf-8"))[name]
+    if before["code"] == 0:
+        before["out"] = plan_since(before["out"])
     now = printed(folders, name)
     assert now == near(before)
     assert "ladder" not in json.dumps(now)

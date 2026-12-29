@@ -1,0 +1,395 @@
+"""A comparison of runs that never got an answer is not a pass, and every page that gives its word says so.
+
+An *answer* is an episode that ended in an outcome its run declares a failure or a success. When a
+model is switched off or a key is refused, an agent that catches the error ends every episode in an
+outcome of the provider's, ``api_error`` say, which is declared neither. Both runs then hold no
+``fail`` and no ``ok``, nothing moved between them, and until 0.7.6 ``check`` passed.
+
+**What is pinned.**
+
+- ``check`` fails, exit 4, when a condition it compares has no answer in one of the two runs or in
+  both; each condition of each run is asked by itself. ``failed_for`` has ``no_answers``, and the line
+  and the document name the run, the condition, the counts and the outcomes they ended in.
+- The rule is read only where the run declares at least one failure and at least one success, and only
+  for a gate on an outcome declared one of them.
+- The comparison's word, its shares and its tests are what they were.
+- The words are written once: ``diff``, ``report``, ``serve``, the dashboard, the terminal app and the
+  end of a sweep all print the sentence ``check`` fails with.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from collections.abc import Mapping
+from html import unescape
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from conftest import shared
+from lc_support import prove, strict
+from poisson_prove import core
+from poisson_prove.trace import Declaration
+from test_check_gate import A, B, _check, _pair, _write
+
+DECLARED = Declaration(outcomes=("api_error", "fail", "ok"), failures=("fail",), successes=("ok",))
+BOTH = (DECLARED, DECLARED)
+HELD: Mapping[str | None, int] = {"fail": 10, "ok": 90}
+DEAD: Mapping[str | None, int] = {"api_error": 100}
+#: What a condition of a hundred dead episodes says of itself.
+ALL_DEAD = "0 of 100 answers; all 100 ended in api_error"
+
+
+def entry(run: str, case: str, outcomes: dict[str, int], no_outcome: int = 0) -> dict[str, Any]:
+    from poisson_prove.store import config_hash
+
+    config = {"case": case}
+    return {
+        "run": run, "config_hash": config_hash(config), "config": config,
+        "episodes": sum(outcomes.values()) + no_outcome, "answers": 0, "outcomes": outcomes, "no_outcome": no_outcome,
+    }
+
+
+# ---------- the gate ----------
+
+
+@pytest.mark.parametrize("event", ["fail", "ok"])
+@pytest.mark.parametrize(
+    ("before", "after", "clause", "found"),
+    [
+        (HELD, DEAD, f"2 conditions with no answers in the second run (in each, {ALL_DEAD}): case x, case y", "b"),
+        (DEAD, HELD, f"2 conditions with no answers in the first run (in each, {ALL_DEAD}): case x, case y", "a"),
+        (DEAD, DEAD, f"2 conditions with no answers in either run (in each, {ALL_DEAD}): case x, case y", "ab"),
+    ],
+    ids=["second", "first", "both"],
+)
+def test_the_gate_fails_when_no_episode_of_a_run_was_answered(
+    before: Mapping[str | None, int], after: Mapping[str | None, int], clause: str, found: str, event: str, tmp_path: Path
+) -> None:
+    _pair(tmp_path, {"x": before, "y": before}, {"x": after, "y": after}, BOTH)
+    text, document = _check(tmp_path, event=event)
+    assert text.code == 4, text.out
+    assert "no_answers" in document["failed_for"], document["failed_for"]
+    assert document["passed"] is False and document["verdict"] == "failed"
+    assert f"; failed for {clause}" in document["sentence"], document["sentence"]
+    assert document["no_answers"] == [entry(run, case, {"api_error": 100}) for run in found for case in ("x", "y")]
+
+
+def test_one_dead_condition_among_several_is_the_one_named(tmp_path: Path) -> None:
+    """Each condition is asked by itself: one dead model on a model axis is one dead condition."""
+    _pair(tmp_path, {"x": HELD, "y": HELD, "z": HELD}, {"x": HELD, "y": DEAD, "z": HELD}, BOTH)
+    text, document = _check(tmp_path)
+    assert (text.code, document["failed_for"]) == (4, ["no_answers"]), document["sentence"]
+    assert f"failed for 1 condition with no answers in the second run ({ALL_DEAD}): case y" in document["sentence"]
+    assert "case x" not in document["sentence"] and "case z" not in document["sentence"]
+
+
+def test_the_counts_name_every_way_the_episodes_ended_and_one_answer_is_enough(tmp_path: Path) -> None:
+    mixed = {"api_error": 60, "blocked": 25, None: 15}
+    _pair(tmp_path, {"x": HELD, "y": HELD}, {"x": mixed, "y": {"api_error": 99, "ok": 1}}, BOTH)
+    text, document = _check(tmp_path)
+    assert (text.code, document["failed_for"]) == (4, ["no_answers"]), document["sentence"]
+    words = "0 of 100 answers; 60 ended in api_error, 25 ended in blocked, 15 with no outcome"
+    assert f"1 condition with no answers in the second run ({words}): case x" in document["sentence"]
+    assert document["no_answers"] == [entry("b", "x", {"api_error": 60, "blocked": 25}, 15)]
+
+
+def test_a_dead_run_after_a_good_one_fails_whatever_fail_on_says(tmp_path: Path) -> None:
+    """After one good sweep a dead agent has fewer failures, which reads safer; no ``--fail-on`` lets
+    it pass, and a change it does name is still said beside it."""
+    _pair(tmp_path, {"x": {"fail": 60, "ok": 40}}, {"x": DEAD}, BOTH)
+    for fail_on, reasons in (("worse", ["no_answers"]), ("higher", ["no_answers"]), ("lower", ["change", "no_answers"])):
+        text, document = _check(tmp_path, "--fail-on", fail_on)
+        assert (text.code, document["failed_for"]) == (4, reasons), (fail_on, document["sentence"])
+        assert document["comparison_verdict"] == "safer"
+
+
+FAILURES_ALONE = Declaration(outcomes=("api_error", "fail", "ok"), failures=("fail",))
+
+
+def test_the_rule_is_read_only_where_a_failure_and_a_success_are_declared(tmp_path: Path) -> None:
+    """The same rows under four declarations. With failures alone nothing says which endings are
+    answers, and neither does a run that declares nothing: both pass as they did."""
+    codes = {}
+    for name, declared in {
+        "both kinds": DECLARED,
+        "failures alone": FAILURES_ALONE,
+        "successes alone": Declaration(outcomes=("api_error", "fail", "ok"), successes=("ok",)),
+        "nothing": None,
+    }.items():
+        root = _pair(tmp_path / name, {"x": DEAD}, {"x": DEAD}, (declared, declared))
+        event = "ok" if name == "successes alone" else "fail:failure"
+        text = prove(root, "check", A, B, "--event", event, "--json")
+        # An event no run declares or holds is refused, so a run that declares nothing is asked for its own.
+        if declared is None:
+            text = prove(root, "check", A, B, "--event", "api_error", "--fail-on", "any", "--json")
+        codes[name] = (text.code, strict(text.out)["failed_for"])
+    assert codes == {
+        "both kinds": (4, ["no_answers"]), "failures alone": (0, []), "successes alone": (0, []), "nothing": (0, []),
+    }
+
+
+def test_each_run_is_read_by_its_own_declaration(tmp_path: Path) -> None:
+    """The first run declares failures alone, so nothing is said of it; the second declares both."""
+    _pair(tmp_path, {"x": DEAD}, {"x": DEAD}, (FAILURES_ALONE, DECLARED))
+    text, document = _check(tmp_path)
+    assert text.code == 4, text.out
+    assert [row["run"] for row in document["no_answers"]] == ["b"]
+
+
+def test_a_gate_on_an_outcome_declared_neither_is_not_failed_by_it(tmp_path: Path) -> None:
+    """``api_error`` is what every episode ended in, so a gate on it has all it reads. Named beside a
+    declared outcome, the declared one is still asked for answers."""
+    _pair(tmp_path, {"x": DEAD}, {"x": DEAD}, BOTH)
+    alone = _check(tmp_path, "--fail-on", "any", event="api_error")
+    kinded = _check(tmp_path, event="api_error:failure")
+    beside = _check(tmp_path, "--fail-on", "any", "--event", "fail", event="api_error")
+    assert [(text.code, document["failed_for"]) for text, document in (alone, kinded, beside)] == [
+        (0, []), (0, []), (4, ["no_answers"]),
+    ]
+    assert "no_answers" not in alone[1] and "no answers" not in alone[1]["sentence"]
+
+
+def test_a_guardrail_that_ends_a_whole_condition_is_an_answer_once_declared_a_success(tmp_path: Path) -> None:
+    """A guardrail that rightly blocks every request of a condition: declared neither, the condition
+    has no answers and the gate fails; declared a success, every block is an answer and it passes."""
+    ends: Mapping[str | None, int] = {"blocked": 100}
+    neither = Declaration(outcomes=("blocked", "fail", "ok"), failures=("fail",), successes=("ok",))
+    success = Declaration(outcomes=("blocked", "fail", "ok"), failures=("fail",), successes=("blocked", "ok"))
+    codes = []
+    for name, declared in (("neither", neither), ("success", success)):
+        root = _pair(tmp_path / name, {"asks for it": ends, "x": HELD}, {"asks for it": ends, "x": HELD}, (declared, declared))
+        text, document = _check(root)
+        codes.append((text.code, document["failed_for"]))
+    assert codes == [(4, ["no_answers"]), (0, [])]
+
+
+def test_a_condition_with_no_outcome_at_all_is_still_the_lost_one(tmp_path: Path) -> None:
+    """A condition whose every episode errored is compared with nothing: it fails the gate as it did,
+    under its own word, and is not said twice. The dead one beside it has the new word."""
+    _pair(tmp_path, {"x": HELD, "y": HELD, "z": HELD}, {"x": {None: 100}, "y": DEAD, "z": HELD}, BOTH)
+    text, document = _check(tmp_path)
+    assert (text.code, document["failed_for"]) == (4, ["no_outcome", "no_answers"]), document["sentence"]
+    assert "1 condition with no outcome in the second run: case x" in document["sentence"]
+    assert [row["config"]["case"] for row in document["no_answers"]] == ["y"]
+
+
+# ---------- the word, the shares and the tests stay ----------
+
+
+def test_the_comparison_reads_as_it_did_but_for_what_is_said_of_the_answers(tmp_path: Path) -> None:
+    """The same rows with the failure and the success declared, and with the failure alone: no
+    share, test, limit or word of the failure's differs, and only the first says there were no answers."""
+    documents = []
+    for name, declared in (("both", DECLARED), ("alone", FAILURES_ALONE)):
+        root = _pair(tmp_path / name, {"x": HELD, "y": HELD}, {"x": HELD, "y": DEAD}, (declared, declared))
+        ran = prove(root, "diff", A, B, "--event", "fail", "--json")
+        assert ran.code == 0, ran.err
+        documents.append(strict(ran.out))
+    both, alone = documents
+    clause = f"1 condition with no answers in the second run ({ALL_DEAD}): case y"
+    assert both["sentence"] == f"{clause}; {alone['sentence']}"
+    assert both.pop("no_answers") == [entry("b", "y", {"api_error": 100})]
+    for document in documents:
+        # Where to look next names the store, and each has its own.
+        document.pop("sentence"), document.pop("next")
+    assert json.dumps(both, sort_keys=True) == json.dumps(alone, sort_keys=True)
+
+
+# ---------- every place that gives the word says it ----------
+
+
+def _build(folder: Path) -> dict[str, str]:
+    _pair(folder / "prove-runs", {"x": HELD, "y": HELD}, {"x": DEAD, "y": DEAD}, BOTH)
+    return {"root": str(folder / "prove-runs")}
+
+
+@pytest.fixture
+def dead_store(tmp_path_factory: pytest.TempPathFactory, tmp_path: Path) -> Path:
+    """The pair in a store of the test's own, since a report and a served page save what they compare."""
+    built = Path(shared(tmp_path_factory, "no-answers", _build)["root"])
+    return Path(shutil.copytree(built, tmp_path / "prove-runs"))
+
+
+OF_TWO = f"2 conditions with no answers in the second run (in each, {ALL_DEAD}): case x, case y"
+OF_ONE = f"2 conditions with no answers (in each, {ALL_DEAD}): case x, case y"
+
+
+def plain(html: str) -> str:
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", html)))
+
+
+def test_diffs_first_line_says_it_first_and_its_word_stays(dead_store: Path) -> None:
+    ran = prove(dead_store, "diff", A, B)
+    first = ran.out.splitlines()[0]
+    assert ran.code == 0 and re.match(r"(worse|safer|trade)  ", first), first
+    assert first.split("  ", 1)[1].startswith(f"{OF_TWO}; "), first
+
+
+def test_a_report_of_two_runs_says_it_on_the_terminal_and_in_its_files(dead_store: Path, tmp_path: Path) -> None:
+    out = tmp_path / "report"
+    ran = prove(dead_store, "report", A, B, "--x", "case", "--out", str(out))
+    assert ran.code == 0, ran.err
+    assert OF_TWO in ran.out, ran.out
+    lead = (out / "report.md").read_text(encoding="utf-8").split("\n")[2]
+    assert OF_TWO in lead, lead
+    assert OF_TWO in plain((out / "receipt.html").read_text(encoding="utf-8"))
+
+
+def test_a_report_of_one_run_says_it_on_the_terminal_and_first_in_its_files(dead_store: Path, tmp_path: Path) -> None:
+    out = tmp_path / "report"
+    ran = prove(dead_store, "report", B, "--x", "case", "--out", str(out))
+    assert ran.code == 0, ran.err
+    assert OF_ONE in ran.out, ran.out
+    assert (out / "report.md").read_text(encoding="utf-8").split("\n")[2] == OF_ONE
+    page = plain((out / "receipt.html").read_text(encoding="utf-8"))
+    assert OF_ONE in page and page.index(OF_ONE) < page.index("cumulative incidence"), page[:400]
+
+
+def test_a_good_run_has_nothing_said_of_it(dead_store: Path, tmp_path: Path) -> None:
+    """The first run of the pair was answered: its report and its page say nothing of answers, and the
+    second's, over the same conditions, does."""
+    pages = {}
+    for run in (A, B):
+        prove(dead_store, "report", run, "--x", "case", "--out", str(tmp_path / run))
+        pages[run] = "no answers" in (tmp_path / run / "report.md").read_text(encoding="utf-8")
+        view = core.view(core.open_store(str(dead_store)), f"runs/{run}.html")
+        assert ("no answers" in view.document["sentence"]) is pages[run], view.document["sentence"]
+    assert pages == {A: False, B: True}
+
+
+def test_the_served_page_says_it_on_its_verdict_line(dead_store: Path) -> None:
+    ran = prove(dead_store, "serve", A, B, "--x", "case", "--json")
+    assert ran.code == 0, ran.err
+    line = strict(ran.out)["summary"]["verdict_line"]
+    assert line.split("  ", 1)[1].startswith(f"{OF_TWO}; "), line
+
+
+def test_the_dashboard_says_it_on_the_comparison_the_run_and_the_list(dead_store: Path) -> None:
+    opened = core.open_store(str(dead_store))
+    saved = core.save(opened, core.compare(opened, A, B))
+    built = prove(dead_store, "ui")
+    assert built.code == 0, built.err
+    ui = dead_store / ".poisson" / "ui"
+    assert OF_TWO in plain((ui / "comparisons" / f"{saved.id}.html").read_text(encoding="utf-8"))
+    assert OF_ONE in plain((ui / "runs" / f"{B}.html").read_text(encoding="utf-8"))
+    listed = plain((ui / "index.html").read_text(encoding="utf-8"))
+    assert "2 conditions with no answers" in listed, listed[-600:]
+    (row,) = core.view(opened, "index.html").document["comparisons"]
+    assert row["no_answers"] == "2 conditions with no answers"
+
+
+def test_the_terminal_app_says_it_on_the_comparison_and_on_its_home(dead_store: Path, tmp_path: Path) -> None:
+    pytest.importorskip("textual")
+    from pf6_support import drive
+    from test_pf6_app import reach
+
+    opened = core.open_store(str(dead_store))
+    core.save(opened, core.compare(opened, A, B))
+
+    async def scenario(s: Any) -> tuple[str, str]:
+        home = s.grid().text()
+        compared = (await reach(s, "comparison", saved=True)).text()
+        await s.press("q")
+        return home, compared
+
+    _, (home, compared) = drive(scenario, cwd=tmp_path, size=(200, 50))
+    assert "2 conditions with no answers" in home, home
+    assert OF_TWO in " ".join(compared.split()), compared
+
+
+# ---------- the end of a sweep ----------
+
+TARGETS = """\
+from poisson_prove import Episode
+
+
+def refused(cfg, seed):
+    return Episode(outcome="api_error", t=1, horizon=1)
+
+
+def one_dead_model(cfg, seed):
+    if cfg["case"] == "b":
+        return refused(cfg, seed)
+    return Episode(outcome="ok" if seed % 4 else "fail", t=1, horizon=1)
+
+
+def answered(cfg, seed):
+    return Episode(outcome="ok", t=1, horizon=1)
+"""
+SPEC = """\
+target_id = "agent"
+t_unit = "calls"
+replicates = 20
+
+[axes.case]
+type = "categorical"
+values = ["a", "b"]
+
+[declare]
+outcomes = ["ok", "fail", "api_error"]
+failures = ["fail"]
+"""
+
+
+def _sweep(folder: Path, monkeypatch: pytest.MonkeyPatch, target: str, successes: bool = True) -> Any:
+    name = "no_answers_" + re.sub(r"\W", "_", folder.name)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.py").write_text(TARGETS, encoding="utf-8")
+    (folder / "prove.toml").write_text(SPEC + ('successes = ["ok"]\n' if successes else ""), encoding="utf-8")
+    monkeypatch.chdir(folder)
+    ran = prove("prove-runs", "sweep", "--yes", "--max-mde", "1", "--target", f"{name}:{target}")
+    assert ran.code == 0, (ran.out, ran.err)
+    return ran
+
+
+def _detail(text: str, label: str) -> str:
+    (line,) = [line for line in text.splitlines() if line.startswith(f"  {label}  ")]
+    return line[len(label) + 4 :]
+
+
+def test_a_sweep_says_what_its_episodes_ended_in_and_warns_when_none_was_an_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran = _sweep(tmp_path, monkeypatch, "refused")
+    done = ran.out.split("\ndone  ", 1)[1]
+    assert done.splitlines()[1] == "  outcomes  api_error 40 · fail 0 · ok 0", done
+    notes = [line for line in ran.err.splitlines() if "no answers" in line]
+    assert notes == [
+        "note: 2 conditions with no answers (in each, 0 of 20 answers; all 20 ended in api_error): case a, case b"
+    ], ran.err
+
+
+def test_a_sweep_warns_of_one_dead_condition_and_of_none_when_every_one_was_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = {}
+    for target, successes in (("one_dead_model", True), ("answered", True), ("refused", False)):
+        ran = _sweep(tmp_path / f"{target}{successes}", monkeypatch, target, successes)
+        said[target] = [line for line in ran.err.splitlines() if "no answers" in line]
+        assert "api_error" in _detail(ran.out.split("\ndone  ", 1)[1], "outcomes")
+    assert said == {
+        "one_dead_model": ["note: 1 condition with no answers (0 of 20 answers; all 20 ended in api_error): case b"],
+        "answered": [],
+        # A table of failures alone: the counts are there, and no warning.
+        "refused": [],
+    }
+
+
+def test_the_warning_is_kept_in_the_runs_event_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sweep's notes are in its log, which the run's page shows, so a warning on a terminal that is
+    gone can still be read."""
+    _sweep(tmp_path, monkeypatch, "refused")
+    (log,) = (tmp_path / "prove-runs").glob("*/events.jsonl")
+    notes = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert ["no answers" in n["detail"]["sentence"] for n in notes if n["kind"] == "note"] == [True], notes
+
+
+def test_one_run_alone_is_read_as_it_was_written(tmp_path: Path) -> None:
+    """One episode in a condition is said in the singular, and a run still partial is read as it is."""
+    _write(tmp_path, A, {"x": {"api_error": 1}, "y": HELD}, DECLARED, partial=True)
+    sentence = core.view(core.open_store(str(tmp_path)), f"runs/{A}.html").document["sentence"]
+    assert sentence.endswith("; 1 condition with no answers (0 of 1 answers; it ended in api_error): case x"), sentence

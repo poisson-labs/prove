@@ -209,6 +209,8 @@ class RunDetail(Result):
     observations: tuple[int, int] = (0, 0)
     declarations: Any = None
     fixed: Mapping[str, Any] = field(default_factory=dict)
+    #: The conditions in which no episode was an answer, in words; None when there is none.
+    no_answers: str | None = None
 
     @property
     def inference(self) -> str | None:
@@ -255,6 +257,10 @@ class InspectResult(Result):
     #: What to do before ``try_line`` when it cannot run from this folder as it stands: the spec
     #: file or the target's module that is not found here. None when nothing is missing.
     try_first: str | None = None
+    #: In place of the Python lines, for a run that records no rollout to import: that it has none,
+    #: and where the first listed episode can be opened when the run holds that. None for a run
+    #: that does record one.
+    replay: tuple[tuple[str, str], ...] | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -420,7 +426,8 @@ class CheckResult(Comparison):
         """Why it failed, empty when it passed: ``change``, a condition counted as a change
         ``fail_on`` names; ``no_outcome``, a condition has no outcome in one of the runs or in
         both, or one run lacks it; ``no_pairs``, the paired test found no replicate of a condition
-        with an outcome in both runs."""
+        with an outcome in both runs; ``no_answers``, no episode of a condition ended in a
+        declared failure or success in one of the runs or in both."""
         return tuple(self.payload["failed_for"])
 
 
@@ -512,6 +519,9 @@ class Plan(Result):
     KIND: ClassVar[str] = "plan"
     inner: Any = None
     lines: tuple[str, ...] = ()
+    #: For a sweep of more than one rollout on this machine: that they run one at a time. Printed
+    #: under ``lines``, whose document keeps the lines it had.
+    order_line: str | None = None
     design_line: str | None = None
     #: For a sweep paired with nothing: the same limit as a sweep paired with this one will read it.
     paired_line: str | None = None

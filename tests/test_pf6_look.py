@@ -383,6 +383,18 @@ def corpus(tmp_path_factory: pytest.TempPathFactory, template: Path) -> dict[str
     return shared_world(tmp_path_factory, "pretty-corpus", lambda base: _build_corpus(base, template))[1]
 
 
+#: The end of a sweep: how many episodes ended in each outcome, then how many had one.
+_ENDED = re.compile(r"^  outcomes  (\S+ [\d,]+(?: · \S+ [\d,]+)*)\n  episodes with an outcome  ([\d,]+)$", re.M)
+
+
+def _ended(found: re.Match[str]) -> str:
+    """The two lines with a mark for each outcome's count, once the counts add up to the total."""
+    counts = [part.rsplit(" ", 1) for part in found[1].split(" · ")]
+    assert sum(int(n.replace(",", "")) for _, n in counts) == int(found[2].replace(",", "")), found[0]
+    names = " · ".join(f"{name} <count>" for name, _ in counts)
+    return f"  outcomes  {names}\n  episodes with an outcome  {found[2]}"
+
+
 def _same_bytes(text: str) -> str:
     """Text with what differs between two runs of the same sweep by design replaced (reading L2):
     run ids, UTC times and durations, in text and in JSON. The day in the name of a sweep's own run
@@ -390,8 +402,10 @@ def _same_bytes(text: str) -> str:
     the sweep ran on; a bare date that reaches here is compared as printed.
 
     Moved by LR-18 (2026-11-28): from 0.6.0 a sweep's document carries ``run_salt``, and a sweep
-    given no salt draws a new one each time, as it draws a new run id; it is replaced with them."""
-    text = RUN_ID.sub("<run-id>", text)
+    given no salt draws a new one each time, as it draws a new run id; it is replaced with them. For the
+    same reason two sweeps end in other counts of each outcome: the line at a sweep's end that gives them
+    is held to its names and to the total printed under it (``_ended``)."""
+    text = _ENDED.sub(_ended, RUN_ID.sub("<run-id>", text))
     text = re.sub(r'("run_salt": )"[^"]*"', r'\1"<salt>"', text)
     text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", "<time>", text)
     text = re.sub(r'("(?:wall_time|elapsed|seconds)\w*": )[-0-9.eE+]+', r'\1"<duration>"', text)

@@ -12,6 +12,10 @@ one. ``block_since`` reads such a text with those lines as they are now.
 
 A grouping that is refused under the default limit said "you accepted" it to a person who had typed
 none; ``group_limit_since`` reads a text of a comparison that was given no ``--max-group-mde``.
+
+Up to 0.7.6 the plan of a sweep on this machine did not say that its rollouts run one at a time, and
+the end of a sweep did not say how its episodes ended. ``plan_since`` and ``ended_since`` read a kept
+text with the one line each has gained, at the one place it stands.
 """
 
 from __future__ import annotations
@@ -45,6 +49,39 @@ _ESTIMATORS = re.compile(r"^\(aalen_johansen \+ (\w+).*, BH q<([\d.]+) over ([\d
 def one_of_each(text: str) -> str:
     """``text`` with the singular after each count of one, and no other change."""
     return _ONE.sub(lambda found: f"1 {ONE[found[1]]}", text)
+
+
+#: The line a plan of more than one rollout on this machine has gained, and the line it stands above.
+ORDER = "  order  one rollout at a time: each starts when the one before it has ended"
+_LIMIT = "  smallest rise one condition alone would be flagged for  "
+_SIZED = re.compile(r"^plan  ([\d,]+) rollouts of .* on local, ", re.M)
+_ENDED = re.compile(r"^  outcomes  (\S.* [\d,]+(?: · \S.* [\d,]+)*)$", re.M)
+_WITH = re.compile(r"^  episodes with an outcome  ([\d,]+)$", re.M)
+
+
+def plan_since(before: str) -> str:
+    """``before``, one plan of more than one rollout on this machine, with the line that says they run one at a time:
+    above the design's limit, or last of a plan that accepts any change, which gives no limit and ends with its cost."""
+    sized = _SIZED.findall(before)
+    assert len(sized) == 1 and sized != ["1"] and before.count(_LIMIT) <= 1 and ORDER not in before, before
+    if _LIMIT in before:
+        return before.replace(_LIMIT, f"{ORDER}\n{_LIMIT}")
+    assert before.splitlines()[-1].startswith("  Cost: "), before
+    return f"{before}{'' if before.endswith(chr(10)) else chr(10)}{ORDER}"
+
+
+def ended_since(before: str, now: str, names: tuple[str, ...]) -> str:
+    """``before``, a sweep that ended ``done``, with the line under it that counts how its episodes ended.
+    The counts are read from ``now``: each of the outcomes declared, by name, has one, and they add up to
+    the episodes with an outcome that ``before`` printed."""
+    (said,) = _ENDED.findall(now)
+    counts = dict(part.rsplit(" ", 1) for part in said.split(" · "))
+    assert tuple(counts) == names, (said, names)
+    (kept,) = _WITH.findall(before)
+    assert sum(int(n.replace(",", "")) for n in counts.values()) == int(kept.replace(",", "")), (said, kept)
+    lines = before.splitlines(keepends=True)
+    (at,) = [i for i, line in enumerate(lines) if line.startswith("done  ")]
+    return "".join([*lines[: at + 1], f"  outcomes  {said}\n", *lines[at + 1 :]])
 
 
 def group_limit_since(before: str) -> str:

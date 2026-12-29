@@ -264,7 +264,10 @@ def test_pf12_7_the_pages_hold_the_designs_anchors_embeds_and_footer(world: str,
             ended = int(((frame["outcome"] == outcome) & (frame["config_hash"] == name.removesuffix(".html"))).sum())
             text = page.body_text()
             assert "poisson-prove inspect" in text, page.address
-            assert ("rollout(" in text and "seed=" in text) is (ended > 0), (page.address, ended)
+            if ":" in str((Store(store).manifest(run).environment or {}).get("import_path") or ""):
+                assert ("rollout(" in text and "seed=" in text) is (ended > 0), (page.address, ended)
+            else:  # the run records no rollout, so there is none to call
+                assert "rollout(" not in text and "none: this run records no rollout to import" in text, page.address
 
 
 def _pages_by_kind(request: pytest.FixtureRequest, kind: str) -> list[tuple[Path, Page]]:
