@@ -4,7 +4,7 @@ A small agent that calls a real model: three short questions, each its own case,
 temperatures and graded by exact match. It shows the whole loop on something that costs a few
 cents: sweep it, change its prompt, sweep again on the same seeds, and compare.
 
-- `agent.py` is the agent and its rollout, in about twenty lines of code. The OpenAI client is made
+- `agent.py` is the agent and its rollout, in twenty lines of code. The OpenAI client is made
   inside the rollout, so importing the file needs no key. Each episode keeps the model's answer. A
   failed API call is an outcome of its own, `api_error`, never counted as a wrong answer, and its
   episode keeps the error's name. It still competes with the other endings: if one run hit more API

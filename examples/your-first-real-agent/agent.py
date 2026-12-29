@@ -14,8 +14,8 @@ def rollout(cfg, seed, system="Answer briefly."):
     meta = {"case_id": cfg["case"]}
     try:
         reply = openai.OpenAI().chat.completions.create(
-            model=MODEL, temperature=cfg["temperature"], seed=seed,
-            reasoning_effort="none",  # this model takes a temperature only when it does not reason
+            # This model takes a temperature only when it does not reason.
+            model=MODEL, temperature=cfg["temperature"], seed=seed, reasoning_effort="none",
             messages=[{"role": "system", "content": system}, {"role": "user", "content": question}])
     except openai.APIError as error:  # the provider failed, not the agent: an outcome of its own
         meta["error"] = type(error).__name__
