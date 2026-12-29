@@ -35,6 +35,7 @@ from poisson_prove import capture as capture_module
 from poisson_prove._limits import Design, design
 from poisson_prove._names import imported
 from poisson_prove.capture import CaptureSpec, CaptureStatus, Recorder, capture, install
+from poisson_prove.chaos import _NONE as _NO_FAULT
 from poisson_prove.chaos import (
     ChaosError,
     ChaosSpec,
@@ -71,6 +72,8 @@ Rollout = Callable[[Mapping[str, Any], int], Episode]
 _LOG = logging.getLogger(__name__)
 
 _TIMEOUT_ERROR = "timeout"
+#: What a timed rollout's process reports when the fault the sweep declared could not be applied.
+_FAULT_REFUSED = "fault refused"
 _POLL_STEP_S = 0.05
 _JOIN_GRACE_S = 5.0
 #: How long the parent waits, after SIGTERM, for the child's handler to drain its snapshot.
@@ -915,7 +918,8 @@ def _call_in_process(
     already current when a call is intercepted and the fault can be stamped on it. A
     ``ChaosError`` is the one exception that is not turned into an errored episode: a run that
     could not apply the fault it declared is not a measurement of anything, so it propagates
-    and the run fails as a run.
+    and the run fails as a run, whether the seam raised it on the way out or the rollout let it
+    through. In a run that declares no fault it is the rollout's own error, like any other.
     """
     if chaos_call is not None:
         # Memoized, so this is inert in a forked child, which inherited the parent's patched
@@ -923,6 +927,7 @@ def _call_in_process(
         # its own interpreter: without it the block would open over an unpatched client and
         # the faulted arm would run as a second control arm.
         chaos_install(chaos_call.spec)
+    faulted = chaos_call is not None and chaos_call.spec.fault != _NO_FAULT
     chaos_scope: contextlib.AbstractContextManager[list[FaultRecord]] = (
         contextlib.nullcontext([]) if chaos_call is None else injecting(chaos_call.spec, seed)
     )
@@ -930,14 +935,18 @@ def _call_in_process(
         with chaos_scope:
             try:
                 return _judged(_classify(rollout(config, seed)))
-            except Exception:
+            except Exception as exc:
+                if faulted and isinstance(exc, ChaosError):
+                    raise
                 return ("error", traceback.format_exc())
     install(capture_call.spec)  # once per process; inert and memoized after the first call
     try:
         with capture(capture_call.run_id, capture_call.episode_id) as recorder, chaos_scope:
             try:
                 return _judged(_classify(rollout(config, seed), recorder))
-            except Exception:
+            except Exception as exc:
+                if faulted and isinstance(exc, ChaosError):
+                    raise
                 # Caught inside the block: the rollout's own spans have already ended (their
                 # ``with`` blocks ran before the exception reached here), the recorder is in
                 # scope and its bucket is still open. The traceback first -- nothing that runs
@@ -1080,6 +1089,10 @@ def _child_main(
         _arm_drain(drain)
     try:
         outcome = _call_in_process(rollout, config, seed, capture_call, chaos_call)
+    except ChaosError as exc:
+        # Not this episode's error: the parent raises it, and the sweep ends as it does when the
+        # rollout runs in the sweep's own process.
+        outcome = (_FAULT_REFUSED, str(exc))
     except BaseException:  # noqa: BLE001 - the child must always report
         outcome = ("error", traceback.format_exc())
     # The parent ends this process the moment it has the outcome, so what the rollout wrote and
@@ -1195,7 +1208,8 @@ def _call_with_timeout(
     interrupted, everything it started goes with it. A worker's batch does not ask: there the
     process stays in the worker's group, which whatever ends the worker ends whole. A process
     that ends without reporting (killed, ``os._exit``, a crash in native code) is one errored
-    outcome that gives its exit code; the sweep goes on.
+    outcome that gives its exit code; the sweep goes on. A fault that could not be applied there
+    is raised here as its ``ChaosError``, once the process has ended.
     """
     own_session = own_session and _forks(ctx)
     parent_conn, child_conn = ctx.Pipe(duplex=False)
@@ -1258,6 +1272,8 @@ def _call_with_timeout(
         if proc.pid is not None:
             proc.close()
     assert outcome is not None
+    if outcome[0] == _FAULT_REFUSED:
+        raise ChaosError(outcome[1])
     return outcome
 
 
