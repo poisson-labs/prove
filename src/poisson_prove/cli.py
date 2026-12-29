@@ -366,17 +366,18 @@ class _IO:
         rows: Sequence[Sequence[str]],
         numeric: frozenset[int] = frozenset(),
         key: int | None = None,
+        indent: int = 0,
     ) -> None:
         """A table laid out by its columns, its first row the header."""
         term = self._drawn()
         rows = [[self._a(c) for c in row] for row in rows]
         if term is not None:
-            self.out.write(term.table(rows, numeric, key=key))
+            self.out.write(term.table(rows, numeric, key=key, indent=indent))
             return
         widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
         for row in rows:
             cells = (c.ljust(w) for c, w in zip(row, widths, strict=True))
-            self.out.write("  ".join(cells).rstrip() + "\n")
+            self.out.write((" " * indent + "  ".join(cells)).rstrip() + "\n")
 
     def probe(self) -> None:
         """Ask of both streams whether their reader has gone (see ``_Pipe.probe``)."""
@@ -776,6 +777,13 @@ def _build_parser(io: _IO) -> _Parser:
     )
     sweep.add_argument(
         "--dry-run", action="store_true", help="print the plan and stop; nothing is run or written"
+    )
+    sweep.add_argument(
+        "--ladder",
+        action="store_true",
+        help="print the plan with what it takes to catch the change you accept, one and a half "
+        "times it and half of it: the replicates, the price and the command of each; nothing is "
+        "run or written",
     )
     sweep.add_argument(
         "--try",
@@ -1682,7 +1690,8 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
         verb=ns.verb,
         debug=bool(getattr(ns, "debug", False)),
         argv=list(argv),
-        dry_run=ns.verb == "sweep" and bool(getattr(ns, "dry_run", False)),
+        # A ladder is a dry run that prints more.
+        dry_run=ns.verb == "sweep" and bool(ns.dry_run or ns.ladder),
     )
     try:
         with _notes(io):
@@ -1811,7 +1820,7 @@ def _failure_line(sentence: str, failure: core.Failure | None) -> str:
 
 
 #: The plan's keys of a sweep's document.
-_PLAN_KEYS = ("plan", "cost", "run_salt", "target_file", "design_mde", "design_paired")
+_PLAN_KEYS = ("plan", "cost", "run_salt", "target_file", "design_mde", "design_paired", "ladder")
 
 
 def _plan_keys(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -2356,6 +2365,13 @@ class _Progress:
 
 def _print_plan(io: _IO, p: core.Plan) -> None:
     io.verdict("plan", p.sentence)
+    if p.ladder is not None:
+        io.verdict("ladder", p.ladder.sentence)
+        io.table(p.ladder.table, numeric=frozenset({1}), indent=2)
+        for size, command in p.ladder.picks:
+            io.code(f"  pick {size}  {command}", f"pick {size}")
+        for label, value in p.ladder.details:
+            io.detail(label, value)
     for line in p.lines:
         io.line(f"  {line}")
     if p.design_line is not None:
@@ -2387,13 +2403,25 @@ def _sweep_overrides(ns: argparse.Namespace, state: _State) -> dict[str, Any]:
         "max_cost",
         "est_seconds",
         "app_name",
+        "ladder",
     )
     out = {key: getattr(ns, key, None) for key in keys}
-    out["typed"] = list(state.argv)
+    out["typed"] = _as_a_dry_run(state.argv) if ns.ladder else list(state.argv)
     out["spec_typed"] = ns.spec
-    out["dry_run"] = bool(ns.dry_run)
+    out["dry_run"] = state.dry_run
     out["try"] = bool(getattr(ns, "try_once", False))
     return out
+
+
+def _as_a_dry_run(argv: Sequence[str]) -> list[str]:
+    """The words of a ``--ladder`` as the dry run it is, ``--dry-run`` in them once. A refusal's
+    ``next:`` lines are made of these: the ladder above them has answered, and what the person
+    tries next is a size of their own."""
+    from poisson_prove.core._ops import drop_flags
+
+    asked = ("--ladder", "--dry-run")
+    first = min(argv.index(flag) for flag in asked if flag in argv)
+    return [*argv[:first], "--dry-run", *drop_flags(argv[first:], *asked)]
 
 
 #: A seed as ``--seed`` takes it: ASCII decimal digits, no sign, no leading zero.
@@ -2516,7 +2544,8 @@ def _plain_trial(ns: argparse.Namespace, state: _State) -> str:
     words = drop_option(state.argv, "--pair-with")
     if ns.resume not in (None, _LATEST_PARTIAL):
         words = drop_option(words, "--resume")
-    return _look.command(_COMMAND, *(w for w in words if w not in ("--dry-run", "--resume")))
+    refused = ("--dry-run", "--ladder", "--resume")
+    return _look.command(_COMMAND, *(w for w in words if w not in refused))
 
 
 def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
@@ -2530,6 +2559,7 @@ def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
         flag
         for flag, on in (
             ("--dry-run", ns.dry_run),
+            ("--ladder", ns.ladder),
             ("--resume", ns.resume is not None),
             ("--pair-with", ns.pair_with is not None),
         )
@@ -2611,6 +2641,8 @@ def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
 def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
     if ns.try_once:
         return _cmd_try(ns, io, store, state)
+    if ns.ladder:
+        _whole_designs_only(ns, state)
     given = [flag for flag in ("config", "seed") if getattr(ns, flag, None) is not None]
     if given:
         raise _Usage(
@@ -2621,14 +2653,14 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
     try:
         planned = core.plan(None, store=store, overrides=_sweep_overrides(ns, state))
     except core.Refusal as exc:
-        if not ns.dry_run:
+        if not state.dry_run:
             _stop_left_behind_ledger(io, store, Path(ns.spec or _DEFAULT_SPEC), exc)
         raise
     state.plan_keys = _plan_keys(planned.payload)
     _notes_of(io, planned)
     if not ns.json:
         _print_plan(io, planned)
-    if ns.dry_run:
+    if state.dry_run:
         if ns.json:
             _print_result(io, "sweep", planned)
         return 0
@@ -2660,6 +2692,29 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
     if result.error is not None:
         io.error(result.error)
     return 3 if result.stopped else 0
+
+
+def _whole_designs_only(ns: argparse.Namespace, state: _State) -> None:
+    """Refuse ``--ladder`` beside an option that runs part of a design: a row's replicates and its
+    price are a whole one's."""
+    from poisson_prove.core._ops import drop_flags, drop_option
+
+    given = [
+        flag
+        for flag, value in (("--resume", ns.resume), ("--max-rollouts", ns.max_rollouts))
+        if value is not None
+    ]
+    if not given:
+        return
+    words = drop_option(state.argv, "--max-rollouts")
+    if ns.resume == _LATEST_PARTIAL:
+        words = drop_flags(words, "--resume")
+    elif ns.resume is not None:
+        words = drop_option(words, "--resume")
+    raise _Usage(
+        f"each row of --ladder is a whole design; it takes no {' or '.join(given)}",
+        [_look.command(_COMMAND, *words)],
+    )
 
 
 def _stop_left_behind_ledger(io: _IO, store: Any, spec: Path, refused: core.Refusal) -> None:

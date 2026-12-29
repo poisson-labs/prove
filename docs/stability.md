@@ -246,6 +246,12 @@ refused at its start ([#142](https://github.com/poisson-labs/prove/issues/142); 
 | `design_mde.family`, `.conditions`, `.events` | whole number | always |
 | `design_mde.flaggable` | true or false | always |
 | `design_paired` | object: the keys of `design_mde`, for the paired reading | only in a sweep that is neither paired nor a resume, and then when `verdict` is `plan` or `done`, in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table; from 0.5.0 |
+| `ladder` | object: what the size of change accepted, one and a half times it and half of it would each take to catch | only under `--ladder`, and then when `verdict` is `plan`, and in a sweep refused as `underpowered` or because its estimate is over its cap; never where a cap on Modal has no estimate to hold |
+| `ladder.accepted` | number: the size of change accepted, to its last digit | always |
+| `ladder.accepted_source` | one of `typed`, `default` | always |
+| `ladder.power` | number: how often, at least, a change of a row's size would be flagged | always |
+| `ladder.paired_with_replicates` | whole number or null: the replicates the earlier run recorded; null without `--pair-with`, and for a run that recorded none | always |
+| `ladder.rows` | list: one item per size, the largest first | always |
 | `status` | one of `partial`, `complete` | when `verdict` is `done`, and in a sweep stopped or failed after its run was written |
 | `rows`, `with_outcome`, `no_outcome`, `timed_out` | whole number | when `verdict` is `done`, and in a sweep stopped or failed after its run was written |
 | `wall_time_s` | number | when `verdict` is `done`, and in a sweep stopped or failed after its run was written |
@@ -312,6 +318,18 @@ whose question was answered no; a `sweep --try` whose call was made, its `ok` an
 (`--config` or `--seed`) is one call, and the power gate does not read its design, but its plan
 still carries one: when it fails on an unexpected error (exit 3) its document has all six, with
 `design_mde` and `design_paired` the reading of the spec's own design.
+
+Each item of `ladder.rows` is one size of change and what it takes to catch it: `accepted`, the
+size (a number); `replicates`, the fewest of each condition that catch it, and `rollouts`, what one
+sweep of them runs (whole numbers); `sweeps`, how many sweeps the comparison takes, 1 or 2, and
+`rollouts_all_sweeps`, the rollouts of them all; `cost`, the price of one sweep, an object with the
+keys of the plan's `cost` but `cap_usd`; `all_sweeps_usd`, the price of them all, null where
+`cost.total_usd` is; `over_cap` and `all_sweeps_over_cap`, whether one sweep and all of them are
+over the cap, null with no cap; `mde`, an object with the limit each reading gives at these
+replicates, `fisher` (null in a row of one sweep, which is read with the paired test alone) and
+`mcnemar`; `note`, a string or null; and `command`, the sweep to run, null where the cap would
+refuse it. The row for half the size accepted has no count when it takes more than 1,000
+replicates: `note` then says so, and every key but `accepted` and `note` is null.
 
 An option out of range is refused in one of two ways. `--replicates` below 1, and on this machine a
 `--max-cost` below 0 or not finite, are a wrong command line: exit 2, with stdout empty. `--max-mde`,

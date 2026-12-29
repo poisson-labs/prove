@@ -10,6 +10,7 @@ from functools import cached_property
 from typing import Any, ClassVar
 
 from poisson_prove import _look
+from poisson_prove._ladder import Ladder
 
 _ENVELOPE = ("schema", "verdict", "sentence", "next")
 
@@ -526,6 +527,8 @@ class Plan(Result):
     #: The cloud account the readiness checks found signed in (never shown whole).
     cloud_account: str | None = None
     options: Mapping[str, Any] = field(default_factory=dict)
+    #: Under ``sweep --ladder``, the block printed under the plan's first line.
+    ladder: Ladder | None = None
     #: The ``[capture].instrument`` names no installed package provides (local runs only).
     missing_instrumentors: tuple[str, ...] = ()
 
