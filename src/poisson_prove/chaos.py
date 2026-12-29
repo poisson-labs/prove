@@ -82,7 +82,11 @@ _CORRUPT_HIGH = 0x26FF
 
 
 class ChaosError(RuntimeError):
-    """The run cannot be executed under the injection it declared. Always fatal."""
+    """The run cannot be executed under the injection it declared. Fatal, but for one ``position()``
+    raised at a step the fault is not meant for, which is the rollout's own error."""
+
+    #: The step ``position()`` raised it at; None for every other.
+    _step: str | None = None
 
 
 @dataclass(frozen=True)
@@ -210,12 +214,13 @@ def position(name: str, attempt: int = 1) -> Iterator[None]:
 
     An ``attempt`` that is not one leaves the calls of this step with no position to inject at, so
     at a step the fault is meant for it is a refusal, and ends the sweep even when the rollout
-    catches what is raised here.
+    catches what is raised here. At any other step it is the rollout's own error.
     """
     if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 1:
         error = ChaosError(
             f"position() attempt is 1-based and must be an int >= 1, got {attempt!r}"
         )
+        error._step = str(name)
         if _BLOCK is not None and _eligible(_BLOCK.spec, str(name)):
             _refuse(_BLOCK, error)
         raise error
@@ -409,6 +414,15 @@ def _request_body(request: Any) -> dict[str, Any]:
 def _eligible(spec: ChaosSpec, step_name: str) -> bool:
     """Whether the declared fault can be injected at this step."""
     return spec.fault != _NONE and spec.rate > 0 and (not spec.steps or step_name in spec.steps)
+
+
+def _ends_the_sweep(spec: ChaosSpec, error: ChaosError) -> bool:
+    """Whether an error a rollout let out is the declared fault's, and ends the sweep, or the
+    rollout's own. It is the rollout's own where no fault can be injected at all, and at a step the
+    fault is not meant for. One that names no step is the fault's wherever one can be injected."""
+    if error._step is not None:
+        return _eligible(spec, error._step)
+    return spec.fault != _NONE and spec.rate > 0
 
 
 def _decide(request: Any) -> _Decision | None:

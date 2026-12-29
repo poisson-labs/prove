@@ -830,7 +830,7 @@ The endings that exit 1, each with its `error:` line:
 | ran past its limit | `the rollout ran past 300 s and was ended`, with the limit that applied |
 | returned something that is not an Episode | the type it returned |
 | returned an outcome `[declare]` does not list | the outcome, and the outcomes the table lists |
-| returned an Episode a sweep could not store: a `meta` that is not JSON, or an outcome that is not valid Unicode | what could not be stored, in the words a sweep stores with its errored episode |
+| returned an Episode a sweep could not store: a `meta` that is not JSON, or an outcome or a `case_id` that is not valid Unicode | what could not be stored, in the words a sweep stores with its errored episode |
 | ended its own process before it returned | the exit code |
 
 With `--json`, a good call prints one `poisson-prove.sweep/1` document, verdict `ok`, with a `try`
@@ -879,8 +879,8 @@ cloud account, the remote backends' own options are not read; on this machine th
 as for a local sweep, exit 1 (the table below).
 `--max-rollouts`, `--batch-size` and `--episode-timeout` are not checked there as a sweep checks
 them: `--batch-size 0` and `--max-rollouts 0`, which a sweep refuses, are taken, and an
-`--episode-timeout` of 0 or less is the call's limit as given, so the call ends as a `timeout`
-where a sweep is refused (exit 1). `--max-cost` holds a sweep's
+`--episode-timeout` of 0 or less is the call's limit as given, so a call that is not over at once
+ends as a `timeout` where a sweep is refused (exit 1). `--max-cost` holds a sweep's
 estimate, so the one call is made whatever the cap is, with or without `[cost]` in the spec, and
 a `note:` line says so. No trial applies the spec's `[chaos]` fault. A plain trial calls the
 rollout with no `[capture]` recording; a named case records it as the sweep does. A spec with a
@@ -923,7 +923,7 @@ The `call` object says how the call ended, on which case and seed:
 | Key | What it is |
 |---|---|
 | `call.condition`, `call.seed`, `call.in_spec` | the case and the seed the call was made with, as a good call's `try` object gives them; with `--config` alone, the seed the call used |
-| `call.ended` | `raised` (in the rollout, or while the call's own process imported the target), `timeout` (it ran past its limit and was ended), `exited` (its process ended itself before returning), `not_an_episode` (it returned something else), `unstorable` (an Episode a sweep could not store: its `meta` is not JSON, or its outcome is not valid Unicode), `undeclared_outcome` (an outcome `[declare]` does not list). The list may gain a word |
+| `call.ended` | `raised` (in the rollout, or while the call's own process imported the target), `timeout` (it ran past its limit and was ended), `exited` (its process ended itself before returning), `not_an_episode` (it returned something else), `unstorable` (an Episode a sweep could not store: its `meta` is not JSON, or its outcome or its `case_id` is not valid Unicode), `undeclared_outcome` (an outcome `[declare]` does not list). The list may gain a word |
 | `call.during` | for `raised` and `timeout`, `import` or `call`: whether the call's own process was importing the target or running the rollout; null for the others |
 | `call.outcome` | for `undeclared_outcome`, the outcome the rollout returned; null for the others |
 | `call.seconds` | how long the call's process ran |
@@ -1024,7 +1024,7 @@ given and `--seed` with the seed the call used, so the line, run with `--yes`, c
 | `--max-rollouts` | read by the `at a sweep's size` line; on a design the check refuses, also by the refusal's priced lines | read by the `at a sweep's size` line |
 | `--name`, `--note` | checked as a sweep checks them, and not used | the same |
 | `--batch-size` | taken, and not used | the same |
-| `--episode-timeout` | the call's time limit; not checked as a sweep checks it, so 0 or less ends the call as a `timeout` | the same |
+| `--episode-timeout` | the call's time limit; not checked as a sweep checks it, so with 0 or less a call that is not over at once ends as a `timeout` | the same |
 | `--target`, `--yes`, `--json`, `--store`, `--plain`, `--debug` | as for a sweep | the same |
 | `--backend` and the remote options | on a spec set to Modal or a cloud account, the call is on this machine with a `note:`, and the remote options are not read; on this machine, a remote option is refused as it is for a local sweep (exit 1) | the same |
 | `--config`, `--seed` without `--try` | wrong command line (exit 2) | |

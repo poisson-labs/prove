@@ -38,12 +38,12 @@ from poisson_prove import capture as capture_module
 from poisson_prove._limits import Design, design
 from poisson_prove._names import imported
 from poisson_prove.capture import CaptureSpec, CaptureStatus, Recorder, capture, install
-from poisson_prove.chaos import _NONE as _NO_FAULT
 from poisson_prove.chaos import (
     ChaosError,
     ChaosSpec,
     ChaosStatus,
     FaultRecord,
+    _ends_the_sweep,
     _installed_hooks,
     _tell_refusals,
     injecting,
@@ -898,11 +898,10 @@ def _judged(outcome: _Outcome) -> _Outcome:
     Judged where the rollout ran, because a value the store refuses may not cross to the process
     that stores either: a function in ``meta`` ended a timed rollout's process, and a value of the
     agent's own class cannot be read where the agent is not installed. For the same reasons a
-    ``meta`` the store takes leaves as the plain JSON it is stored as: a dict that counts from a
-    function, or a string of the agent's own class, is one the store takes and a process may not
-    be able to send. The trace is left to
-    ``_storable``, which knows whether the run keeps it; an errored row keeps it here as one that
-    raised does."""
+    ``meta`` the store takes leaves as the plain JSON it is stored as, and an outcome as plain
+    text: a dict that counts from a function, or a string of the agent's own class, is one the
+    store takes and a process may not be able to send. The trace is left to ``_storable``, which
+    knows whether the run keeps it; an errored row keeps it here as one that raised does."""
     kind, payload = outcome
     if kind != "ok":
         return outcome
@@ -911,7 +910,12 @@ def _judged(outcome: _Outcome) -> _Outcome:
     why = _unstorable(meta)
     if why is None:
         plain = _plain(meta)
-        return kind, {**payload, "meta": plain if trace is None else {**plain, "trace": trace}}
+        # ``str.__str__``, since the agent's own class may print itself in other words.
+        return kind, {
+            **payload,
+            "outcome": str.__str__(payload["outcome"]),
+            "meta": plain if trace is None else {**plain, "trace": trace},
+        }
     text = _unstorable_error(why)
     return ("error", text if trace is None else {"error": text, "meta": {"trace": trace}})
 
@@ -931,6 +935,15 @@ def _classify(result: Any, recorder: Recorder | None = None) -> _Outcome:
         except Exception as exc:  # noqa: BLE001 - a capture never errors an ok episode
             _LOG.warning("capture: dropping the capture for this episode: %r", exc)
     return ("ok", episode_dict)
+
+
+def _refused(exc: Exception, chaos_call: _ChaosCall | None) -> bool:
+    """Whether what a rollout raised is the declared fault's refusal and not its own error."""
+    return (
+        chaos_call is not None
+        and isinstance(exc, ChaosError)
+        and _ends_the_sweep(chaos_call.spec, exc)
+    )
 
 
 def _call_in_process(
@@ -953,7 +966,8 @@ def _call_in_process(
     ``ChaosError`` is the one exception that is not turned into an errored episode: a run that
     could not apply the fault it declared is not a measurement of anything, so it propagates
     and the run fails as a run, whether the seam raised it on the way out or the rollout let it
-    through. In a run that declares no fault it is the rollout's own error, like any other.
+    through. Where the fault is not meant (see ``_ends_the_sweep``) it is the rollout's own error,
+    like any other.
     """
     if chaos_call is not None:
         # Memoized, so this is inert in a forked child, which inherited the parent's patched
@@ -961,7 +975,7 @@ def _call_in_process(
         # its own interpreter: without it the block would open over an unpatched client and
         # the faulted arm would run as a second control arm.
         chaos_install(chaos_call.spec)
-    faulted = chaos_call is not None and chaos_call.spec.fault != _NO_FAULT
+
     chaos_scope: contextlib.AbstractContextManager[list[FaultRecord]] = (
         contextlib.nullcontext([]) if chaos_call is None else injecting(chaos_call.spec, seed)
     )
@@ -970,7 +984,7 @@ def _call_in_process(
             try:
                 return _judged(_classify(rollout(config, seed)))
             except Exception as exc:
-                if faulted and isinstance(exc, ChaosError):
+                if _refused(exc, chaos_call):
                     raise
                 return ("error", traceback.format_exc())
     install(capture_call.spec)  # once per process; inert and memoized after the first call
@@ -979,7 +993,7 @@ def _call_in_process(
             try:
                 return _judged(_classify(rollout(config, seed), recorder))
             except Exception as exc:
-                if faulted and isinstance(exc, ChaosError):
+                if _refused(exc, chaos_call):
                     raise
                 # Caught inside the block: the rollout's own spans have already ended (their
                 # ``with`` blocks ran before the exception reached here), the recorder is in
@@ -1164,16 +1178,17 @@ def _child_main(
             report(outcome)
         except Exception:
             # An outcome is packed whole before any of it is sent, so nothing was. A value in the
-            # trace cannot leave this process: one that cannot be stored either is the reason the
-            # row gives, and one that can is sent as it is stored.
-            if outcome[0] != "ok":
-                raise
+            # trace cannot leave this process: a trace that can be stored is sent as it is stored.
+            # One that cannot is the reason the row gives, unless the row is an error already: that
+            # one keeps its own reason and goes without the trace.
             kind, payload = outcome
+            if not isinstance(payload, dict):
+                raise
             why = _unstorable(payload["meta"])
             if why is None:
                 report((kind, {**payload, "meta": _plain(payload["meta"])}))
             else:
-                report(("error", _unstorable_error(why)))
+                report(("error", _unstorable_error(why) if kind == "ok" else payload["error"]))
     finally:
         conn.close()
 

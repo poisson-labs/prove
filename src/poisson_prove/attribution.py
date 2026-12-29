@@ -554,6 +554,8 @@ def _impossible(row: Counts) -> str | None:
             f"n01 is {row.n01}, over the {row.pairs - row.events_before} of {row.pairs} pairs "
             "without the event before"
         )
+    # Naming pairs without the event can outnumber the row's: the naming limit is cut at the
+    # smallest of the three arms' horizons, and an event later than that is none there.
     if naming_pairs > row.pairs or naming_events > min(naming_pairs, row.events_before):
         return (
             f"{naming_events} events in {naming_pairs} naming pairs are not among "

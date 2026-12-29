@@ -387,9 +387,13 @@ _GLYPHS = "·→×–…±"
 #: Where one of them is Prove's own and not a character of a name: a separator, an arrow, a times
 #: sign or a dash with nothing beside it, and an ellipsis or a plus-minus wherever it stands.
 _OWN = re.compile(r"(?<!\S)[·→×–—](?!\S)|[…±]")
-#: A line from the command it carries to its end, and a quoted word of that command.
-_COMMAND_ON = re.compile(r"\bpoisson-(?:prove|trace) .*")
-_QUOTED_WORD = re.compile(r'"(?:\\.|[^"\\])*"' r"|(?<=[\s=\"'])'[^']*'")
+#: A quoted word of a command. One that holds a line break is read as a word only where its quote
+#: opens it: after a blank, a ``=`` or the ``!`` of the word it carries on.
+_QUOTED_WORD = re.compile(
+    r'"(?:\\.|[^"\\\n])*"' r'|(?<=[\s=!])"(?:\\.|[^"\\])*"' r"|(?<=[\s=\"'])'[^']*'"
+)
+#: A line from the command it carries to its end, which a quoted word with a line break puts off.
+_COMMAND_ON = re.compile(rf"\bpoisson-(?:prove|trace) (?:{_QUOTED_WORD.pattern}|.)*")
 
 
 def can_encode(encoding: str | None) -> bool:
@@ -430,13 +434,32 @@ def _sentence(text: str, stream: TextIO) -> str:
 
 def _shell_word(word: str, stream: TextIO) -> str:
     """A quoted word with each run of characters the stream cannot carry printed by the shell from
-    its bytes, inside double quotes: ``"none$(printf '\\342\\200\\223')a.toml"``."""
+    its bytes, inside double quotes: ``"none$(printf '\\342\\200\\223')a.toml"``. Half of a
+    character pair has no bytes, and is written as its escape."""
     opened, closed = ("", "") if word.startswith('"') else ("'\"", "\"'")
     out = []
     for carried, run in _runs(word, stream):
-        octal = "".join(f"\\{byte:03o}" for byte in run.encode("utf-8", "surrogateescape"))
-        out.append(run if carried else f"{opened}$(printf '{octal}'){closed}")
+        if carried:
+            out.append(run)
+            continue
+        for has_bytes, part in groupby(run, _has_bytes):
+            text = "".join(part)
+            if has_bytes:
+                octal = "".join(f"\\{byte:03o}" for byte in text.encode("utf-8", "surrogateescape"))
+                out.append(f"{opened}$(printf '{octal}'){closed}")
+            else:
+                out.append(text.encode("ascii", "backslashreplace").decode())
     return "".join(out)
+
+
+def _has_bytes(character: str) -> bool:
+    """Whether a file's name can hold ``character``: any but half of a character pair. A byte that
+    is no character, which Python holds as a surrogate of its own range, is the byte."""
+    try:
+        character.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _runs(text: str, stream: TextIO) -> Iterator[tuple[bool, str]]:

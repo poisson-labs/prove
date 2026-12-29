@@ -105,6 +105,22 @@ values by position does not fit, or whose first parameter is named `seed`. 0.7.4
 error for every rollout and exited 3. Any other names for the two parameters are taken, by the dry
 run too, which refused all but `cfg` and `seed`.
 
+From 0.7.6 a sweep whose fault cannot be applied exits 3 under `--episode-timeout` too, and where
+`position()` is given an attempt below 1 at a step the fault is meant for, whether the agent caught
+the error or not: `stopped_by` is `error` and `status` is `partial`, where 0.7.5 stored errored or
+good rows and could exit 0. A rollout whose `meta` cannot be stored is an errored row whose `error`
+starts `MetaNotSerializable: `, and one whose outcome is not valid Unicode has one that starts
+`UnicodeEncodeError: `, where 0.7.5 exited 3 and lost the batch the row was in. `call.ended` is
+`unstorable` also for an outcome or a `case_id` that is not valid Unicode, where 0.7.5 answered `ok`
+with `--json` and exited 3 without. And `sweep --try` answers `ok` for NumPy values in `meta` and
+`unstorable` for a key that is not text, the other way round from 0.7.5.
+
+From 0.7.6 `poisson_prove.attribution` answers `too small to tell` for a candidate, and false for a
+row's `could_tell`, where the row's own test could not have caught the change accepted; 0.7.5 could
+answer `no significant change` and true. `decide` and `stage_inputs`, and the functions of
+`poisson_prove.stats`, refuse with `ValueError` numbers that cannot be, where 0.7.5 returned an
+answer. No key is renamed, removed or changed in type.
+
 ## The named keys
 
 How to read the tables. A type is JSON's. "Number or null" means null where Prove has no value,
@@ -246,7 +262,7 @@ refused at its start ([#142](https://github.com/poisson-labs/prove/issues/142); 
 | `design_mde.family`, `.conditions`, `.events` | whole number | always |
 | `design_mde.flaggable` | true or false | always |
 | `design_paired` | object: the keys of `design_mde`, for the paired reading | only in a sweep that is neither paired nor a resume, and then when `verdict` is `plan` or `done`, in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table; from 0.5.0 |
-| `ladder` | object: what the size of change accepted, one and a half times it and half of it would each take to catch | only under `--ladder`, and then when `verdict` is `plan`, and in a sweep refused as `underpowered` or because its estimate is over its cap; never where a cap on Modal has no estimate to hold |
+| `ladder` | object: what the size of change accepted, one and a half times it and half of it would each take to catch | only under `--ladder`, and then when `verdict` is `plan`, and in a sweep refused as `underpowered` or because its estimate is over its cap; never where a cap on Modal has no estimate to hold; from 0.7.6 |
 | `ladder.accepted` | number: the size of change accepted, to its last digit | always |
 | `ladder.accepted_source` | one of `typed`, `default` | always |
 | `ladder.power` | number: how often, at least, a change of a row's size would be flagged | always |
@@ -332,11 +348,12 @@ refuse it. The row for half the size accepted has no count when it takes more th
 replicates: `note` then says so, and every key but `accepted` and `note` is null.
 
 An option out of range is refused in one of two ways. `--replicates` below 1, and on this machine a
-`--max-cost` below 0 or not finite, are a wrong command line: exit 2, with stdout empty. `--max-mde`,
-`--batch-size`, `--max-rollouts` and `--episode-timeout` out of range, and the options of Modal and
-of a cloud account, `--max-cost` there included, are a refusal: exit 1, `reason` `option` in a dry
-run's document. `sweep --try` does not check `--batch-size`, `--max-rollouts` or
-`--episode-timeout`.
+`--max-cost` below 0 or not finite, are a wrong command line: exit 2, with stdout empty.
+`--max-mde`, `--batch-size`, `--max-rollouts` and `--episode-timeout` out of range, and the options
+of Modal and of a cloud account, `--max-cost` there included, are a refusal: exit 1, `reason`
+`option` in a dry run's document. An `--episode-timeout` that is not finite is refused so from
+0.7.6, as is a value of the wrong type in `[modal.image]` or in `[cloud] packages`, whose `reason`
+is `spec`. `sweep --try` does not check `--batch-size`, `--max-rollouts` or `--episode-timeout`.
 
 ### `poisson-prove.runs/1`
 
@@ -655,6 +672,7 @@ These options keep their names and meanings within `/1`.
 | `sweep` | `--config` and `--seed` (with `--try`), from 0.6.0 |
 | `check` | `--fail-on` |
 | `sweep` | `--backend` and `--resume`, listed from 0.7.2 |
+| `sweep` | `--ladder`, from 0.7.6 |
 | `serve` | `RUN` (the two runs), `--json`, `--store`, `--event` (repeatable), `--x`, `--method`, listed from 0.7.2 |
 
 `--backend` takes `local`, `modal` or `cloud`. No other value is promised.
@@ -700,7 +718,8 @@ types only ever gain optional additions. [Python API](python.md#reading-a-run) g
   `REFUSALS`, `STATEMENTS` and `SENTENCES`. The two closed lists only gain entries, and a saved
   attribution's keys keep as [the artifact format](artifact-format.md) says a `/1` document does.
 - `poisson_prove.stats.one_sided_p` and `poisson_prove.stats.holm_directional`, from 0.7.0: the
-  paired test read one way at a time, and Holm's step-down over both directions of every row.
+  paired test read one way at a time, and Holm's step-down over both directions of every row, whose
+  `q` is 0.05 when none is given (from 0.7.6).
 
 The values inside `CONFIDENCE_THRESHOLDS` and the value of `DEFAULT_Q` change only with a
 `Changed` entry in the CHANGELOG.
@@ -751,18 +770,20 @@ A bare name is given by place, a name with `=` by keyword.
 
 | Call | Takes | Gives |
 |---|---|---|
-| `poisson_prove.stats.wilson(k, n, level=)` | whole numbers | a `WilsonInterval` with `lo`, `hi`, `level` and `method` |
-| `poisson_prove.stats.fisher_test(events_a, n_a, events_b, n_b)` | whole numbers | a pair whose second item is the two-sided p-value |
-| `poisson_prove.stats.interval_rd(events_a, n_a, events_b, n_b, alpha=)` | whole numbers | a pair `(lo, hi)` on the share of b minus the share of a |
-| `poisson_prove.stats.mde_two_proportion(p_a, n_a, n_b, alpha=, power=)` | a share and two sizes | a float: `NaN` at a share of 1; exactly `1.0 - p_a` when even the largest rise would not be caught |
-| `poisson_prove.stats.holm(p, q)` | p-values, a tuple of plain Python numbers among them | adjusted p-values, one per input, in the input's order |
-| `poisson_prove.stats.kaplan_meier(t, observed)` | times and whether each ended in the event, tuples of plain Python numbers and bools among them | a `KMCurve` |
+| `poisson_prove.stats.wilson(k, n, level=)` | whole numbers; `2.0` is one | a `WilsonInterval` with `lo`, `hi`, `level` and `method` |
+| `poisson_prove.stats.fisher_test(events_a, n_a, events_b, n_b)` | whole numbers, the two sizes above 0; `2.0` is one | a pair whose second item is the two-sided p-value |
+| `poisson_prove.stats.interval_rd(events_a, n_a, events_b, n_b, alpha=)` | whole numbers; `2.0` is one | a pair `(lo, hi)` on the share of b minus the share of a |
+| `poisson_prove.stats.mde_two_proportion(p_a, n_a, n_b, alpha=, power=)` | a share, two whole sizes above 0, and an alpha and a power between 0 and 1 | a float: `NaN` at a share of 1; exactly `1.0 - p_a` when even the largest rise would not be caught |
+| `poisson_prove.stats.holm(p, q)` | p-values from 0 to 1, a tuple of plain Python numbers among them | adjusted p-values, one per input, in the input's order |
+| `poisson_prove.stats.kaplan_meier(t, observed)` | finite times and whether each ended in the event, one ending for each time, tuples of plain Python numbers and bools among them | a `KMCurve` |
 | `poisson_prove.stats.KMCurve.at(t)` | one number | a float |
 | `poisson_prove.store.Store.create_run(manifest, produced_by=)` | a `RunManifest` and what made the run | the run opened, `partial` |
 | `poisson_prove.chaos.position(name, attempt=)` | a step's name and its 1-based attempt | a block every call inside is keyed on |
 | `poisson_prove.Episode(outcome, t, horizon, confidence=, meta=)` | an outcome's name, the time it ended at, the horizon, and optionally a confidence and a mapping | an `Episode`; raises `EpisodeValidationError` for one that cannot be |
 | `poisson_prove.trace.Declaration(steps=, outcomes=, gates=, failures=, successes=)` | lists or tuples of names, at least one of them not empty | a `Declaration`, a run manifest's `declared`; raises `TraceValidationError` for one that cannot be |
 | `poisson_prove.trace.from_otel(payload)` | an OpenTelemetry trace parsed from JSON: an OTLP/JSON mapping, or a list of span mappings. JSON text (`str` or `bytes`) is refused with `TypeError` | a `Trace` |
+
+What a function of `poisson_prove.stats` refuses, it refuses with `ValueError`.
 
 ### Stored spans
 

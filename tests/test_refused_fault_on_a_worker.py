@@ -10,6 +10,9 @@ cannot in a later one, so nothing before the workers meets it.
 Under ``episode_timeout``, where a worker runs each rollout in a process of its own, it ends the
 sweep the same way.
 
+At a step the fault is not meant for, ``position()``'s refusal is the rollout's own error there too:
+one errored row each, and the sweep goes on.
+
 Nothing here reaches Modal, a cloud or a model: a container is a fresh interpreter that runs the
 function Prove ships, the cloud is the fakes of ``rb_cloud_support.py``, and the target's model
 calls are answered in process. Each writes one file, so a call made again is counted.
@@ -85,6 +88,25 @@ def rollout(cfg, seed):
         with chaos.position("solve", 0 if cfg["cell"] == "b" else 1):
             pass
     except Exception:
+        pass
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+"""
+
+#: The rollout counts the attempts of another step from 0 in cell ``b``, and lets the refusal out.
+ELSEWHERE = """
+import os, uuid
+
+import httpx
+
+from poisson_prove import chaos
+from poisson_prove.episode import Episode
+
+CALLS = {calls!r}
+
+
+def rollout(cfg, seed):
+    open(os.path.join(CALLS, cfg["cell"] + "-" + uuid.uuid4().hex), "w").close()
+    with chaos.position("plan", 0 if cfg["cell"] == "b" else 1):
         pass
     return Episode(outcome="survived", t=1.0, horizon=10.0)
 """
@@ -222,10 +244,37 @@ def test_modal_under_a_timeout_stops_at_the_refusal_too(tmp_path: Path) -> None:
     assert str(stopped.value) == isolated(_here, str(tmp_path), name, "b", method="spawn")
 
 
-@pytest.mark.parametrize(
+IN_THE_CONTAINER = pytest.mark.parametrize(
     "timeout", [None, pytest.param(30.0, marks=pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork"))],
     ids=["in-the-container", "episode-timeout"],
 )
+
+
+def errors_by_cell(store: Store, run_id: str) -> dict[str, list[str]]:
+    """The errors of each cell's rows, each row's own; a good row has none."""
+    found: dict[str, list[str]] = {}
+    for row in store.read(run_id).itertuples():
+        errors = found.setdefault(row.config["cell"], [])
+        if isinstance(row.error, str):
+            errors.append(row.error)
+    return found
+
+
+@IN_THE_CONTAINER
+def test_on_modal_a_refusal_at_a_step_the_fault_is_not_meant_for_is_the_rollouts_own_error(
+    tmp_path: Path, timeout: float | None
+) -> None:
+    name, calls = agent(tmp_path, ELSEWHERE)
+    run, store, p, remote = on_modal(tmp_path, name, "ab", timeout=timeout)
+    run()
+    assert remote.inputs == 2 and called(calls, "a") == called(calls, "b") == BATCH
+    assert store.manifest(p.run_id).status == "complete" and infra_rows(store, p.run_id) == 0
+    errors = errors_by_cell(store, p.run_id)
+    assert errors["a"] == [] and len(errors["b"]) == BATCH, errors
+    assert all("attempt is 1-based" in error for error in errors["b"]), errors
+
+
+@IN_THE_CONTAINER
 def test_modal_stops_at_a_refusal_the_agent_caught(tmp_path: Path, timeout: float | None) -> None:
     name, calls = agent(tmp_path, CATCHES)
     run, store, p, remote = on_modal(tmp_path, name, "ab", timeout=timeout)
@@ -271,4 +320,21 @@ def test_a_cloud_sweep_ends_at_a_later_conditions_refusal(w: CloudWorld, timeout
     assert run["status"] != "complete"
     log = (w.home / ".cache" / "poisson-prove" / "errors.log").read_text(encoding="utf-8")
     assert "ChaosError: " in log and "worker failed" not in log, log
+    assert w.not_terminated() == [], "the cluster was left running"
+
+
+@pytest.mark.parametrize("timeout", [None, 30.0], ids=["in-the-worker", "episode-timeout"])
+def test_on_a_cloud_account_a_refusal_at_a_step_the_fault_is_not_meant_for_is_the_rollouts_own_error(
+    w: CloudWorld, timeout: float | None
+) -> None:
+    name, calls = agent(w.root, ELSEWHERE)
+    done = cloud_sweep(w, name, episode_timeout=timeout)
+    assert done.code == 0, done
+    [run] = w.runs()
+    store = Store(w.store)
+    assert run["status"] == "complete" and infra_rows(store, run["run_id"]) == 0
+    errors = errors_by_cell(store, run["run_id"])
+    assert errors["a"] == [] and len(errors["b"]) == BATCH, errors
+    assert all("attempt is 1-based" in error for error in errors["b"]), errors
+    assert called(calls, "b") == BATCH, "a batch was run again"
     assert w.not_terminated() == [], "the cluster was left running"
