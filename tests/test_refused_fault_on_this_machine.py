@@ -7,8 +7,9 @@ was given, which was caught as whatever a rollout raises is. A run like that rea
 measurement of a fault that was never injected.
 
 Now each ends the sweep with the reason, also where the rollout caught what was raised in it. What had finished is stored and the run is left partial.
-Where no fault was asked for, with no ``[chaos]`` table or in the control arm's ``fault = "none"``,
-``position()``'s refusal is still the rollout's own error, one errored row.
+Where the fault is not meant, with no ``[chaos]`` table, in the control arm's ``fault = "none"``, at a
+``rate`` of 0 or at a step the table does not list, ``position()``'s refusal is still the rollout's own
+error, one errored row.
 
 Workers are held to the same in ``test_refused_fault_on_a_worker.py``.
 """
@@ -190,9 +191,22 @@ def test_the_sweep_stops_with_capture_on_too(tmp_path: Path, timeout: float | No
         assert ended["cells"] == ["a"] * EACH and ended["errors"] == [], ended
 
 
+NOWHERE = ChaosSpec(fault="llm_empty_single", rate=0.0, steps=("solve",))
+NOT_MEANT = pytest.mark.parametrize(
+    "fault",
+    [
+        None,
+        ChaosSpec(fault="none"),
+        ChaosSpec(fault="llm_empty_single", rate=1.0, steps=("answer",)),
+        NOWHERE,
+    ],
+    ids=["no-table", "control-arm", "another-step", "rate-0"],
+)
+
+
 @TIMEOUTS
-@pytest.mark.parametrize("fault", [None, ChaosSpec(fault="none")], ids=["no-table", "control-arm"])
-def test_where_no_fault_was_asked_for_it_is_the_rollouts_own_error(
+@NOT_MEANT
+def test_where_no_fault_was_meant_it_is_the_rollouts_own_error(
     tmp_path: Path, fault: ChaosSpec | None, timeout: float | None
 ) -> None:
     ended = isolated(_swept, str(tmp_path), "attempt-zero", timeout, fault)
@@ -201,16 +215,36 @@ def test_where_no_fault_was_asked_for_it_is_the_rollouts_own_error(
 
 
 @TIMEOUTS
+def test_where_no_fault_was_meant_it_is_the_rollouts_own_error_with_capture_on_too(
+    tmp_path: Path, timeout: float | None
+) -> None:
+    pytest.importorskip("opentelemetry.sdk", reason="capture lives behind the [agent] extra")
+    ended = isolated(_swept, str(tmp_path), "attempt-zero", timeout, NOWHERE, True)
+    assert ended["raised"] is None and ended["status"] == "complete", ended
+    assert len(ended["errors"]) == EACH and all(NOT_AN_ATTEMPT in error for error in ended["errors"]), ended
+
+
+@TIMEOUTS
 @pytest.mark.parametrize(
-    "fault",
-    [
-        None,
-        ChaosSpec(fault="none"),
-        ChaosSpec(fault="llm_empty_single", rate=1.0, steps=("answer",)),
-        ChaosSpec(fault="llm_empty_single", rate=0.0, steps=("solve",)),
-    ],
-    ids=["no-table", "control-arm", "another-step", "rate-0"],
+    ("fault", "stops"),
+    [(NOWHERE, False), (ChaosSpec(fault="llm_empty_single", rate=1.0, steps=("answer",)), True)],
+    ids=["rate-0", "another-step"],
 )
+def test_a_refusal_the_rollout_raises_itself_stops_the_sweep_wherever_a_fault_can_be_injected(
+    tmp_path: Path, fault: ChaosSpec, stops: bool, timeout: float | None
+) -> None:
+    """It names no step, so only a rate of 0 makes it the rollout's own error."""
+    ended = isolated(_swept, str(tmp_path), "raised-by-the-rollout", timeout, fault)
+    said = ROLLOUTS["raised-by-the-rollout"][1]
+    if stops:
+        assert ended["raised"] == said and ended["status"] == "partial" and ended["errors"] == [], ended
+    else:
+        assert ended["raised"] is None and ended["status"] == "complete", ended
+        assert len(ended["errors"]) == EACH and all(said in error for error in ended["errors"]), ended
+
+
+@TIMEOUTS
+@NOT_MEANT
 def test_a_caught_refusal_where_no_fault_was_meant_costs_nothing(
     tmp_path: Path, fault: ChaosSpec | None, timeout: float | None
 ) -> None:
