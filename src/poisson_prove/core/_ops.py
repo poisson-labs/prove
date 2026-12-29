@@ -3068,7 +3068,7 @@ def _row_command(
         dropped.append("--pair-with")
         if before is not None:
             dropped += ["--target", "--name", "--note"]
-            target = [] if before == own else ["--target", before]
+            target = [] if before == own else _look.option("--target", before)
     for option in dropped:
         words = drop_option(words, option)
     row = [*target, "--replicates", str(count), "--max-mde", repr(size)]
