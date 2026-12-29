@@ -25,10 +25,12 @@ What the tests fix that a reader might wonder at:
 
 from __future__ import annotations
 
+import calendar
 import collections
 import contextlib
 import gzip
 import hashlib
+import importlib
 import io
 import itertools
 import json
@@ -38,6 +40,7 @@ import shutil
 import signal
 import subprocess
 import tarfile
+import tempfile
 import textwrap
 import time
 import tomllib
@@ -54,6 +57,7 @@ from poisson_prove import _look, cli
 from poisson_prove.store import Store
 from rb_cloud_support import (
     ACCOUNT,
+    PRICE,
     SITE_PACKAGES,
     CloudWorld,
     Done,
@@ -288,7 +292,12 @@ def test_a_worker_holds_the_named_variable_and_none_of_the_others_set_here(w: Cl
 
 
 def test_the_value_is_in_nothing_prove_prints_starts_or_writes(w: CloudWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = w.root / "temporary"
+    folder.mkdir()
+    monkeypatch.setenv("TMPDIR", str(folder))
+    monkeypatch.setattr(tempfile, "tempdir", None)
     a = agent(w, 'key = os.environ["LA_KEY"]\n'
+                 'if knob() == "never ends" and VIEW != "worker":\n    time.sleep(600)\n'
                  'if knob() == "raises" or (knob() == "raises there" and VIEW != "here"):\n'
                  '    raise RuntimeError("no")\n' + OK)
     started: list[str] = []
@@ -315,6 +324,11 @@ def test_the_value_is_in_nothing_prove_prints_starts_or_writes(w: CloudWorld, mo
     go(mode="raises", code=3)
     go("--max-rollouts", "2", code=3)
     go("--resume")
+    go("--debug", mode="raises there", code=1)
+    with monkeypatch.context() as short:
+        short.setattr(ec, "_REHEARSAL_LIMIT_S", 5)
+        go(mode="never ends", code=1)
+    assert "took over 5 s" in said[-1].err, said[-1]
     assert KEY not in "".join(done.out + done.err for done in said)
     assert started and KEY not in "".join(started)
     assert KEY not in json.dumps([entry["argv"] for entry in w.software_starts() + w.aws_calls()])
@@ -470,6 +484,110 @@ def test_a_value_is_masked_from_eight_characters(w: CloudWorld, value: str, mask
     done = sweep(w, agent(w, body, top=top), pass_env=["LA_KEY"])
     assert done.code == 1 and f"{before}{'<LA_KEY>' if masked else value}" in done.err, done
     assert (value in done.err) != masked, done
+
+
+#: Half of the value, then as much as is kept of a long stderr but for the other half.
+CUT = f"sys.stderr.write('x' * 5000 + os.environ['LA_KEY'] + 'y' * {4000 - len(KEY) // 2})\nsys.stderr.flush()\nos._exit(7)\n"
+AS_A_WORKER = 'if VIEW != "here" or "poisson-prove-" in __file__:\n'
+BAD = '"bad " + os.environ["LA_KEY"]'
+#: Where else the value shows: the mode, the agent's top and body, and the text it is part of.
+SHOWN_TOO = {
+    "the second line of the plan's import error": ("run", AS_A_WORKER + f'    raise RuntimeError("first\\n" + {BAD})\n', OK, "bad <LA_KEY>"),
+    "the plan's import, where its stderr is cut": ("run", AS_A_WORKER + textwrap.indent(CUT, "    "), OK, "<LA_KEY>yyy"),
+    "the host the plan's import asks for": ("run", AS_A_WORKER + '    import socket\n    socket.create_connection((os.environ["LA_KEY"], 443))\n', OK, "<LA_KEY>"),
+    "a process that ended, where its stderr is cut": ("run", "", CUT, "<LA_KEY>yyy"),
+    "an exit as a worker": ("run", "", f"sys.exit({BAD})\n", "does not run in the worker's view: SystemExit: bad <LA_KEY>"),
+    "an exit here": ("compare", "", f'if VIEW == "here":\n    sys.exit({BAD})\n' + OK, "does not run in this machine's view: SystemExit: bad <LA_KEY>"),
+    "the worker's line, when the call here ends its code": (
+        "run", "", f'if VIEW == "here":\n    sys.exit(1)\nraise RuntimeError({BAD})\n', "worker: RuntimeError: bad <LA_KEY>"),
+    "the worker's line, when the process here ends": (
+        "run", "", f'if VIEW == "here":\n    os._exit(7)\nraise RuntimeError({BAD})\n', "worker: RuntimeError: bad <LA_KEY>"),
+    "the worker's line, when the call here never ends": ("run", "", f"raise RuntimeError({BAD})\n", "worker: RuntimeError: bad <LA_KEY>"),
+    "two errors, compared": ("compare", "", f'raise RuntimeError(VIEW + " " + {BAD})\n', "RuntimeError: here bad <LA_KEY>"),
+    "the second line of an error, compared": ("compare", "", f'raise RuntimeError("first\\n" + VIEW + " " + {BAD})\n', "here bad <LA_KEY>"),
+    "a difference in meta": (
+        "compare", "", f'return Episode(outcome="survived", t=1.0, horizon=10.0, meta={{"view": VIEW, os.environ["LA_KEY"]: [{BAD}]}})\n', "bad <LA_KEY>"),
+    "a meta that cannot be stored": (
+        "run", "", 'return Episode(outcome="survived", t=1.0, horizon=10.0, meta={os.environ["LA_KEY"]: object() if VIEW == "rehearsal" else 1})\n',
+        "worker: MetaNotSerializable: "),
+    "equal outcomes": ("compare", "", 'return Episode(outcome="said " + os.environ["LA_KEY"], t=1.0, horizon=10.0)\n', "outcome said <LA_KEY>"),
+}
+
+
+@pytest.mark.parametrize("where", SHOWN_TOO)
+def test_a_passed_value_is_masked_whole_wherever_a_text_is_cut_joined_or_compared(w: CloudWorld, where: str) -> None:
+    mode, top, body, shown = SHOWN_TOO[where]
+    if where.endswith("never ends"):
+        past_the_limit(w, "here")
+    done = sweep(w, agent(w, body, top=top), pass_env=["LA_KEY"], rehearsal=mode)
+    said = "\n".join(rehearsed(done) or error_block(done))
+    assert shown in said, done
+    if where in ("a difference in meta", "two errors, compared"):
+        assert refusal(done).startswith(words(DIFFERS)), done
+    # A sweep that goes on counts its outcomes by name, as the agent returned them.
+    everywhere = said if done.code == 0 else done.out + done.err + errors_log(w)
+    assert KEY not in everywhere and KEY[len(KEY) // 2:] not in everywhere, done
+
+
+@pytest.mark.parametrize("mode", ["run", "compare"])
+@pytest.mark.parametrize("value", ["pla'nted\"5e1c7a90d2", "pla\\nted\\5e1c7a90d2", "planted-line-one\n5e1c7a90d2\n"], ids=["quotes", "backslashes", "lines"])
+def test_a_value_prove_would_spell_another_way_is_masked(w: CloudWorld, value: str, mode: str) -> None:
+    w.mp.setenv("LA_KEY", value)
+    body = f'raise (TypeError if VIEW == "here" else ValueError)({BAD})\n' if mode == "run" else SHOWN_TOO["a difference in meta"][2]
+    done = sweep(w, agent(w, body), pass_env=["LA_KEY"], rehearsal=mode)
+    assert done.code == 1 and "bad <LA_KEY>" in done.err and "5e1c7a90d2" not in done.out + done.err, done
+
+
+@pytest.mark.parametrize("names", [["LA_KEY", "LA_LONG"], ["LA_LONG", "LA_KEY"]], ids=["the short one first", "the long one first"])
+@pytest.mark.parametrize("where", ["the first import", "the plan's import", "the rehearsal"])
+def test_a_value_inside_another_leaves_nothing_of_either(w: CloudWorld, where: str, names: list[str]) -> None:
+    w.mp.setenv("LA_LONG", f"{KEY}-and-the-rest")
+    line = 'raise RuntimeError("bad " + os.environ["LA_LONG"] + " and " + os.environ["LA_KEY"])\n'
+    top = {"the first import": line, "the plan's import": AS_A_WORKER + "    " + line}.get(where, "")
+    done = sweep(w, agent(w, OK if top else line.replace("raise RuntimeError", 'raise (TypeError if VIEW == "here" else ValueError)'), top=top), pass_env=names)
+    assert done.code == 1 and "bad <LA_LONG> and <LA_KEY>" in done.err, done
+    assert KEY not in done.err + errors_log(w) and "-and-the-rest" not in done.err + errors_log(w), done
+
+
+#: What the target's module does as it is first imported on this machine, what stderr says of it,
+#: and what the errors log holds.
+FIRST: dict[str, tuple[str, str | None, str | None]] = {
+    "an error": (f"raise RuntimeError({BAD})\n", "bad <LA_KEY>", "bad <LA_KEY>"),
+    "an error of two lines": (f'raise RuntimeError("first\\n" + {BAD})\n', "bad <LA_KEY>", "bad <LA_KEY>"),
+    "an error with a cause": (f'try:\n    raise KeyError({BAD})\nexcept KeyError as exc:\n    raise RuntimeError("no") from exc\n', None, "bad <LA_KEY>"),
+    "its last words": (f"print({BAD}, file=sys.stderr, flush=True)\nos._exit(7)\n", None, "bad <LA_KEY>"),
+    "a host": ('import socket\nsocket.create_connection((os.environ["LA_KEY"], 443))\n', "tried to connect to <LA_KEY>", None),
+    "a function's name": ('globals()[os.environ["LA_KEY"]] = lambda cfg, seed: None\n', "<LA_KEY>", None),
+}
+#: A sweep imports the target in its own process, which would end there or connect, and does not
+#: list what a module holds.
+BY_THE_PLAN_ALONE = ("its last words", "a host", "a function's name")
+
+
+@pytest.mark.parametrize(("does", "flags"), [
+    pytest.param(does, flags, id=f"{does}-{' '.join(flags) or 'the sweep'}")
+    for does in FIRST for flags in (("--dry-run", "--json"), ("--dry-run",), ("--debug",), ())
+    if "--dry-run" in flags or does not in BY_THE_PLAN_ALONE
+])
+def test_a_passed_value_is_masked_in_what_the_first_import_says(w: CloudWorld, does: str, flags: tuple[str, ...]) -> None:
+    top, said, logged = FIRST[does]
+    a = agent(w, top=top)
+    write(w, a, pass_env=["LA_KEY"])
+    done = w.sweep(*flags, target=f"{a.name}:nothing" if does == "a function's name" else a.target)
+    assert done.code == 1 and a.count == 0, done
+    assert said is None or said in done.err, done
+    assert logged is None or logged in errors_log(w), (done, errors_log(w))
+    assert KEY not in done.out + done.err + errors_log(w), done
+    nothing_started(w)
+
+
+@pytest.mark.parametrize("flags", [(), ("--debug",)], ids=["", "debug"])
+def test_a_passed_value_is_masked_when_the_first_import_ends_the_command(w: CloudWorld, flags: tuple[str, ...]) -> None:
+    done = sweep(w, agent(w, top=f"sys.exit({BAD})\n"), *flags, pass_env=["LA_KEY"])
+    assert done.code != 0 and "bad <LA_KEY>" in errors_log(w), (done, errors_log(w))
+    assert KEY not in done.out + done.err + errors_log(w), done
+    if flags:
+        assert "bad <LA_KEY>" in done.err, done
 
 
 def test_only_a_sweep_on_the_cloud_reads_the_list(w: CloudWorld, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1008,6 +1126,107 @@ def test_a_run_that_holds_no_workers_outcome_is_rehearsed_when_it_is_resumed(w: 
     assert a.views() == {"rehearsal": 1, "worker": left, **({"here": 1} if mode == "compare" else {})}, a.views()
 
 
+def on_modal(w: CloudWorld) -> None:
+    """Modal's part of a sweep, done in this process: the batches go through the function its
+    workers run, and Prove stores what comes back as it does Modal's."""
+    findable(w, "modal", "99.0")
+    modal = importlib.import_module("poisson_prove.executor_modal")
+
+    class Here:
+        def __init__(self, import_path: str) -> None:
+            self.import_path = import_path
+
+        def __call__(self, batches: Any) -> Iterator[tuple[int, Any]]:
+            for k, jobs in enumerate(batches):
+                yield k, modal.worker_batch([tuple(job) for job in jobs], self.import_path, None)
+
+    def run_modal(p: Any, target: Any, store: Any, *, options: Any, on_progress: Any = None) -> Any:
+        return modal.run_with_mapper(p, Here(target.import_path), store, options=options, image=target.image, on_progress=on_progress)
+
+    w.mp.setattr(modal, "run_modal", run_modal)
+
+
+#: The parts a run was made in, two rollouts each: where, and whether they gave an outcome; and
+#: whether a cloud worker is known to have answered.
+MADE_BY: dict[str, tuple[list[tuple[str, str]], bool]] = {
+    "this machine": ([("local", "outcomes")], False),
+    "Modal": ([("modal", "outcomes")], False),
+    "the cloud, errors": ([("cloud", "errors")], False),
+    "the cloud, errors, then this machine": ([("cloud", "errors"), ("local", "outcomes")], False),
+    "the cloud, errors, then Modal": ([("cloud", "errors"), ("modal", "outcomes")], False),
+    "Modal, then the cloud, errors": ([("modal", "outcomes"), ("cloud", "errors")], False),
+    # Which of its rows a cloud worker made, the run does not say.
+    "the cloud, then Modal": ([("cloud", "outcomes"), ("modal", "outcomes")], False),
+    "the cloud": ([("cloud", "outcomes")], True),
+    "this machine, then the cloud": ([("local", "outcomes"), ("cloud", "outcomes")], True),
+    "the cloud, then this machine": ([("cloud", "outcomes"), ("local", "outcomes")], True),
+}
+BY_TURNS = {"replicates": 3}  # six rollouts
+
+
+def made_by(w: CloudWorld, parts: Sequence[tuple[str, str]], **table: Any) -> Agent:
+    """A run of six stored in these parts, and its agent's calls so far forgotten."""
+    on_modal(w)
+    a = agent(w, 'if knob() == "errors":\n    raise RuntimeError("no")\n' + OK)
+    for at, (backend, gives) in enumerate(parts, 1):
+        a.knob.write_text(gives, encoding="utf-8")
+        write(w, a, spec=BY_TURNS, **table)
+        done = w.sweep(*(["--resume"] if at > 1 else []), "--max-rollouts", "2", target=a.target, backend=backend)
+        assert [int(run["rows"]) for run in w.runs()] == [2 * at], (backend, done)
+    held = rows(w)["outcome"].notna().sum()
+    assert held == 2 * sum(gives == "outcomes" for _, gives in parts), rows(w)
+    a.knob.write_text("", encoding="utf-8")
+    a.forget()
+    return a
+
+
+@pytest.mark.parametrize(("case", "mode"), [
+    *itertools.product(("this machine", "Modal", "the cloud"), MODES),
+    *((case, "run") for case in MADE_BY if case not in ("this machine", "Modal", "the cloud")),
+])
+def test_only_a_run_a_cloud_worker_answered_is_resumed_with_no_rehearsal(w: CloudWorld, case: str, mode: str) -> None:
+    parts, answered = MADE_BY[case]
+    table: dict[str, Any] = {"rehearsal": mode, "max_cost": 20.0, "extra": cost(0.25) + MODAL}
+    a = made_by(w, parts, **table)
+    left, calls = 6 - 2 * len(parts), 0 if answered or mode == "off" else 2
+    write(w, a, spec=BY_TURNS, **table)
+    plan = w.sweep("--resume", "--dry-run", target=a.target)
+    assert plan_line(plan, "Worker view:") == (NOT_REHEARSED if answered and mode != "off" else VIEW_LINES[mode]), plan
+    doc = document(w.sweep("--resume", "--dry-run", "--json", target=a.target))
+    assert doc["plan"]["cloud"]["rehearsal_calls"] == calls, doc["plan"]["cloud"]
+    assert doc["cost"]["agent_usd"] == pytest.approx((left + calls) * 0.25), doc["cost"]
+    assert a.count == 0
+    done = w.sweep("--resume", target=a.target)
+    went_on(done)
+    before = {} if not calls else {"rehearsal": 1} if mode == "run" else {"rehearsal": 1, "here": 1}
+    assert a.views() == {**before, "worker": left} and len(rehearsed(done)) == (1 if calls else 0), (a.views(), done)
+
+
+@pytest.mark.parametrize(("says", "calls"), [("no rehearsal key", 0), ("no log", 2), ("a line with no backend", 2)])
+def test_a_run_an_earlier_release_stored_is_read_by_the_same_rule(w: CloudWorld, says: str, calls: int) -> None:
+    """A cloud run as it was stored before it named its variables and its rehearsal; and runs that
+    cannot say where a part of them was made, which are rehearsed."""
+    a = made_by(w, [("cloud", "outcomes")] * (2 if says == "a line with no backend" else 1))
+    (run,) = w.runs()
+    folder = w.store / str(run["run_id"])
+    if says == "no rehearsal key":
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        for key in ("pass_env", "rehearsal"):
+            manifest["environment"]["cloud"].pop(key, None)
+        (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    elif says == "no log":
+        (folder / "events.jsonl").unlink()
+    else:
+        events = [json.loads(line) for line in (folder / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert [e["detail"].pop("produced_by", None) is not None for e in events if e["kind"] == "resumed"] == [True], events
+        (folder / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+    write(w, a, spec=BY_TURNS)
+    doc = document(w.sweep("--resume", "--dry-run", "--json", target=a.target))
+    assert doc["plan"]["cloud"]["rehearsal_calls"] == calls, doc["plan"]["cloud"]
+    went_on(w.sweep("--resume", target=a.target))
+    assert a.views().get("rehearsal", 0) == (1 if calls else 0), a.views()
+
+
 @pytest.mark.parametrize("more", [(), ("--max-rollouts", "1")], ids=["", "with --max-rollouts"])
 @pytest.mark.parametrize("mode", [None, *MODES])
 def test_a_resume_with_nothing_left_calls_nothing(w: CloudWorld, mode: str | None, more: tuple[str, ...]) -> None:
@@ -1158,6 +1377,112 @@ def test_the_cap_holds_the_rehearsals_calls_before_they_are_made(w: CloudWorld) 
     assert sweep(w, a, "--dry-run", rehearsal="off", stop_cost=0.5, max_cost=1.2, extra=cost(0.25)).code == 0
 
 
+#: What is resumed, the rollouts left, and whether the rehearsal's calls are counted. Each cap has
+#: room for the rollouts left and for one more, and not for two.
+CAPPED = {
+    "a new sweep": (None, 4, True),
+    "a run of errors": ("errors", 2, True),
+    "a run a worker answered": ("outcomes", 2, False),
+}
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("what", CAPPED)
+def test_the_cap_holds_the_calls_the_plan_counts_under_every_value_new_and_resumed(w: CloudWorld, what: str, mode: str) -> None:
+    held, left, counted = CAPPED[what]
+    a = agent(w, 'if knob() == "errors":\n    raise RuntimeError("no")\n' + OK)
+    if held:
+        a.knob.write_text(held, encoding="utf-8")
+        partial(w, a, extra=cost(0.25))
+        a.knob.write_text("", encoding="utf-8")
+    table: dict[str, Any] = {"rehearsal": mode, "stop_cost": 0.1, "max_cost": 0.25 * left + 0.35, "extra": cost(0.25)}
+    ledger, timeline = w.ledger(), w.timeline()
+    more = ["--resume"] if held else []
+    dry, done = sweep(w, a, *more, "--dry-run", **table), sweep(w, a, *more, **table)
+    if counted and mode != "off":
+        said = f"{left} rollouts and {'up to ' if mode == 'run' else ''}2 rehearsal calls"
+        for refused in (dry, done):
+            assert refused.code == 1 and said in refused.err, refused
+        assert a.count == 0 and w.ledger() == ledger and w.timeline() == timeline
+    else:
+        assert dry.code == 0, dry
+        went_on(done)
+        assert a.views() == {"worker": left}, a.views()
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_row_of_the_ladder_is_over_the_cap_when_its_own_plan_is(w: CloudWorld, mode: str) -> None:
+    a = agent(w)
+    table: dict[str, Any] = {"rehearsal": mode, "stop_cost": 0.1, "extra": cost(0.25), "spec": {"replicates": 16}}
+    argv = ("sweep", w.spec.name, "--target", a.target, "--backend", "cloud", "--max-mde", "0.6", "--ladder", "--json")
+
+    def ladder(cap: float) -> list[dict[str, Any]]:
+        write(w, a, max_cost=cap, **table)
+        return [row for row in document(w.run(*argv))["ladder"]["rows"] if row["replicates"] is not None]
+
+    largest = max(ladder(5000.0), key=lambda row: int(row["rollouts"]))
+    assert largest["rollouts"] > 34, "the sweep itself is as large"
+    beside = largest["cost"]["total_usd"] - largest["cost"]["agent_usd"]
+    (row,) = [row for row in ladder(0.25 * largest["rollouts"] + beside + 0.3) if row["rollouts"] == largest["rollouts"]]
+    assert row["over_cap"] is (mode != "off"), row
+
+
+class Asked(Terminal):
+    """A terminal whose reader does something before it answers yes."""
+
+    def __init__(self, meanwhile: Callable[[], None]) -> None:
+        super().__init__("y\n")
+        self.meanwhile = meanwhile
+
+    def readline(self, *size: Any) -> str:
+        self.meanwhile()
+        return super().readline(*size)
+
+
+@pytest.mark.parametrize("mode", ["run", "compare"])
+@pytest.mark.parametrize("resumed", [False, True], ids=["new", "resumed"])
+@pytest.mark.parametrize("meanwhile", ["a charge", "another sweep"])
+def test_what_changed_between_the_plan_and_the_yes_is_asked_before_the_first_call(w: CloudWorld, meanwhile: str, resumed: bool, mode: str) -> None:
+    """The cap still has room for the rollouts once the ledger holds the charge, and not for the
+    rehearsal's calls beside them."""
+    a = agent(w, 'if knob() == "errors":\n    raise RuntimeError("no")\n' + OK)
+    left = 4
+    if resumed:
+        a.knob.write_text("errors", encoding="utf-8")
+        partial(w, a, extra=cost(0.25))
+        a.knob.write_text("", encoding="utf-8")
+        left = 2
+    write(w, a, rehearsal=mode, stop_cost=0.1, max_cost=(left + 2) * 0.25 + 0.4, extra=cost(0.25))
+    timeline, runs = w.timeline(), {str(run["run_id"]): snapshot(w.store / str(run["run_id"])) for run in w.runs()}
+    other = subprocess.Popen(["sleep", "600"], start_new_session=True)
+
+    def change() -> None:
+        assert a.count == 0
+        if meanwhile == "another sweep":
+            planted_record(w, other.pid, started_at=time.time(), booted_at=time.time(), last_alive=time.time())
+            return
+        with (w.root / "ledger.jsonl").open("a", encoding="utf-8") as ledger:
+            for line in ({"event": "open", "run_id": "another", "stop_cost": 0.5}, {"event": "close", "run_id": "another", "charge": 0.45, "ended": "complete"}):
+                ledger.write(json.dumps(line) + "\n")
+
+    out, err = io.StringIO(), io.StringIO()
+    argv = w.argv("sweep", w.spec.name, "--target", a.target, "--backend", "cloud", "--max-mde", "1", *(["--resume"] if resumed else []))
+    try:
+        code = cli.main(argv, stdout=out, stderr=err, stdin=Asked(change))
+        done = Done(code, out.getvalue(), err.getvalue())
+        assert code == 1 and "Proceed?" in done.err, done
+        if meanwhile == "a charge":
+            assert "2 rehearsal calls" in done.err.split("Proceed?")[1], done
+        else:
+            assert HELD.format(other.pid) in done.err.replace(",", ""), done
+        assert a.count == 0, a.views()
+        assert w.timeline() == timeline
+        assert {str(run["run_id"]): snapshot(w.store / str(run["run_id"])) for run in w.runs()} == runs
+    finally:
+        other.kill()
+        other.wait(timeout=30)
+
+
 BASIS = "costliest conversation measured, 2026-11-21"
 #: The rate, the mode, a cap in rollouts, and what the line says of the agent's part.
 PRICED = {
@@ -1210,6 +1535,92 @@ def test_a_finished_sweep_counts_its_rollouts_and_the_plan_counts_the_calls_too(
 def test_a_stopped_sweep_counts_its_rollouts_only(w: CloudWorld) -> None:
     done = sweep(w, agent(w, 'raise RuntimeError("boom")\n'), "--json", extra=cost(0.25))
     assert done.code == 3 and json.loads(done.out)["cost"]["agent_usd"] == pytest.approx(4 * 0.25), done
+
+
+def own_process(w: CloudWorld, a: Agent, *args: str) -> subprocess.Popen[bytes]:
+    """The sweep of the spec as written, in a process of its own that finds the agent."""
+    path = w.config()
+    body = json.loads(path.read_text(encoding="utf-8"))
+    body["syspath"].insert(0, str(w.root / "pkgs"))
+    path.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(w, "config", lambda: path)
+        return w.spawn(*args, target=a.target)
+
+
+#: Each way a sweep ends that has a place of its own in the code: the exit code, the rollouts the
+#: command was to run, and the verdict.
+ENDS = {
+    "finished": (0, 4, "done"),
+    "finished, resumed": (0, 2, "done"),
+    "cut by --max-rollouts": (3, 2, None),
+    "stopped at its first batch": (3, 4, None),
+    "stopped by its spend": (3, 8, "stopped"),
+    "interrupted": (130, 4, "stopped"),
+    "failed after a batch was stored": (3, 4, "failed"),
+    "failed with no rollout stored": (3, 4, "failed"),
+    "failed as nobody expected": (3, 4, "failed"),
+    "failed before its run was written": (3, 4, "failed"),
+    "failed as nobody expected, before its run was written": (3, 4, "failed"),
+}
+
+
+@pytest.mark.parametrize("ends", ENDS)
+def test_a_sweeps_document_is_priced_by_its_rollouts_however_it_ends(w: CloudWorld, ends: str) -> None:
+    code, count, verdict = ENDS[ends]
+    a = agent(w, 'if VIEW == "worker" and knob() == "raises":\n    raise RuntimeError("no")\n'
+                 'if VIEW == "worker" and knob() == "slow":\n    time.sleep(4)\n'
+                 'if VIEW == "worker" and knob() == "holds":\n    time.sleep(600)\n' + OK)
+    table: dict[str, Any] = {"extra": cost(0.01)}
+    more: list[str] = []
+    if ends == "finished, resumed":
+        partial(w, a, **table)
+        more = ["--resume"]
+    elif ends == "cut by --max-rollouts":
+        more = ["--max-rollouts", "2"]
+    elif ends == "stopped at its first batch":
+        a.knob.write_text("raises", encoding="utf-8")
+    elif ends == "stopped by its spend":
+        a.knob.write_text("slow", encoding="utf-8")
+        # Twelve seconds of a node beyond its two minutes' allowance: the job is not yet done.
+        table.update(stop_cost=132 * PRICE / 3600, max_cost=1.0, est_seconds_per_episode=0.01, spec={"replicates": 4})
+    elif ends == "failed after a batch was stored":
+        w.script_job(default={"refuse": "NoCompatibleNodes", "refuse_after": 1})
+    elif ends == "failed with no rollout stored":
+        w.script_job(default={"refuse": "NoCompatibleNodes"})
+    elif ends == "failed as nobody expected":
+        def broken(self: Any, batches: Any) -> Any:
+            raise RuntimeError("nobody expected this")
+
+        w.mp.setattr(ec._CloudMapper, "__call__", broken)
+    elif ends == "failed before its run was written":
+        w.script_cluster(start_fails_after={"nodes": 1, "message": "503: {'title': 'INSUFFICIENT_INSTANCE_CAPACITY'}"})
+        table["nodes"] = 2
+    elif ends == "failed as nobody expected, before its run was written":
+        def never_made(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("nobody expected this")
+
+        w.mp.setattr(ec, "_CloudMapper", never_made)
+    write(w, a, **table)
+    if ends == "interrupted":
+        a.knob.write_text("holds", encoding="utf-8")
+        proc = own_process(w, a, "--json")
+        try:
+            wait_for(lambda: a.views().get("worker", 0) > 0 or proc.poll() is not None, 120, "a worker to hold")
+            os.killpg(proc.pid, signal.SIGINT)
+            out, err = proc.communicate(timeout=120)
+            done = Done(proc.returncode, out.decode("utf-8"), err.decode("utf-8"))
+        finally:
+            end(proc)
+    else:
+        done = w.sweep("--json", *more, target=a.target)
+    assert done.code == code, done
+    doc = json.loads(done.out)
+    assert verdict is None or doc["verdict"] == verdict, doc
+    assert (w.runs() == []) is ends.endswith("before its run was written"), (w.runs(), doc)
+    assert set(doc["cost"]) == SIX and doc["cost"]["agent_usd"] == pytest.approx(count * 0.01), doc["cost"]
+    assert doc["cost"]["total_usd"] == pytest.approx(doc["cost"]["agent_usd"] + doc["cost"]["compute_usd"]), doc["cost"]
+    assert a.views()["rehearsal"] == 1 if ends != "finished, resumed" else "rehearsal" not in a.views(), a.views()
 
 
 def test_a_run_holds_its_rollouts_and_is_priced_by_them(w: CloudWorld) -> None:
@@ -1359,8 +1770,8 @@ SAYS = {
         ('A key your agent needs is named in the sweep spec: `pass_env = ["OPENAI_API_KEY"]` under `[cloud]`. Prove reads the '
          "value from this machine's environment and sends it to each worker with your code. It records the name in the run, and "
          "writes the value nowhere itself. On a worker, your agent, its packages and any program they start can read it. An "
-         "agent that prints its key, returns it or puts it in an error's text puts it in the store, or in the cluster software's"
-         " log on this machine. In what Prove prints of the plan's import and the rehearsal, a passed value of eight characters "
+         "agent that returns its key or puts it in an error's text puts it in the run. One that prints it puts it in the "
+         "launcher's log beside the ledger and in the cluster software's own history on this machine. In what Prove prints of the plan's import and the rehearsal, a passed value of eight characters "
          "or more is replaced by its name; a variable you did not pass is not. Naming `AWS_SECRET_ACCESS_KEY` gives your agent, "
          "on every node, whatever that credential may do in your account."),
         ("Some names cannot be passed, because they change how the worker itself runs: `PATH`, `HOME`, `TMPDIR`, `TEMP`, `TMP`, "
@@ -1390,8 +1801,8 @@ SAYS = {
         ("The rehearsal's calls are real calls of your rollout, and are not stored. The plan prices them at the most they can "
          "be, two, when `[cost]` declares a price, and `max_cost` holds them; without `[cost]` the `Cost:` line names them. A "
          "finished run's cost, in `runs` and in the sweep's own document, counts its rollouts and not these calls. A `sweep "
-         "--resume` makes none once the run holds a rollout with an outcome that a worker made; before that it is rehearsed "
-         "again, before anything of the resume is written."),
+         "--resume` makes none once the run holds a rollout with an outcome that a cloud worker made; before that, and for a "
+         "run with a part made on Modal, it is rehearsed again, before anything of the resume is written."),
         ("A listed package is sent whole, but for caches and `.env` files. The plan's `Bundle:` line names the `.env` files it "
          "left out and every other file that is not Python, so look there for one that holds a key."),
         "Prove stores no cloud secret and asks for none",
@@ -1400,7 +1811,9 @@ SAYS = {
     ],
     "docs/sweep-spec.md": [
         ("| `pass_env` | list of variable names | none | environment variables sent from this machine to each worker, such as a "
-         "provider's key; the names are recorded and the values are not. A name that is not set here is refused |"),
+         "provider's key. Prove records the names and writes the values nowhere itself; what your agent returns or puts in an "
+         "error is kept in the run, and what it prints in the launcher's log beside the ledger and in the cluster software's "
+         "own history on this machine. A name that is not set here is refused |"),
         ('| `rehearsal` | `"run"`, `"compare"` or `"off"` | `"run"` | what Prove does with the first rollout once the sweep is '
          "confirmed and before a node starts |"),
         ("On a cloud account the plan also counts the rehearsal's calls, at most two, and says so: `~$2.80 of your agent's own "
@@ -1412,8 +1825,8 @@ SAYS = {
          'the first call gave an error or passed its episode timeout. With `rehearsal = "compare"` both calls are always made '
          'and their results compared, and with `"off"` neither is.'),
         'Under the default two errors differ when their classes do; under `"compare"`, when their last lines do.',
-        ("A resumed sweep whose run holds no outcome a worker made is rehearsed and refused the same way, before anything of the"
-         " resume is written; any other resumed sweep is not rehearsed."),
+        ("A resumed sweep whose run holds no outcome a cloud worker made, or has a part made on Modal, is rehearsed and refused "
+         "the same way, before anything of the resume is written; any other resumed sweep is not rehearsed."),
         "`job 0 differs`: the two results differ, an Episode in one view and an error in the other among them",
         "In each case the rollout may have been called once or twice",
     ],
@@ -1452,8 +1865,8 @@ SAYS = {
          "episode timeout. Before, it always ran both and refused any difference between the two results, a live model's reply "
          'among them. `rehearsal = "compare"` keeps that check. The new default does not catch an agent that needs a key, a file'
          " or a module and carries on without it."),
-        ("- A cloud sweep that is resumed is no longer rehearsed once its run holds a rollout with an outcome that a worker "
-         "made. Before, every resume called the first rollout left twice more."),
+        ("- A cloud sweep that is resumed is no longer rehearsed once its run holds a rollout with an outcome that a cloud "
+         "worker made, unless a part of the run was made on Modal. Before, every resume called the first rollout left twice more."),
         ("- The rehearsal's calls are counted by `[cost]` and held by `max_cost`, at the most they can be. A sweep whose cap had"
          " no room for two more rollouts is now refused. Without `[cost]`, the plan's `Cost:` line names the calls."),
         ("- A cloud plan refuses a local package that one of your agent's helper modules imports and the bundle lacks. Before, "
@@ -1463,6 +1876,9 @@ SAYS = {
         ("- A cloud sweep and `poisson-prove where` no longer take an unrelated program for an earlier sweep because it has that"
          " sweep's process number. Before, both refused, with `another sweep is running`, until that program ended, and what the"
          " earlier sweep left was not stopped."),
+        ("- A cloud sweep that could not confirm its nodes stopped no longer holds the account while the program it ran in is still "
+         "open. Before, `poisson-prove where` and the next cloud sweep were refused, with `another sweep is running`, until that "
+         "program ended."),
     ],
 }
 GONE = {
@@ -1689,3 +2105,226 @@ def test_the_record_gains_nothing_and_an_older_one_is_read_by_the_same_rule(w: C
     finally:
         other.kill()
         other.wait(timeout=30)
+
+
+#: The process the knob names lives on once its sweep is over, as a notebook's or a dashboard's does.
+LIVES_ON = """\
+import atexit
+
+
+def live_on():
+    if knob() == str(os.getpid()):
+        open(KNOB + ".over", "w").close()
+        time.sleep(600)
+
+
+atexit.register(live_on)
+"""
+
+
+def lives_on(w: CloudWorld, **table: Any) -> tuple[subprocess.Popen[bytes], Path]:
+    """A sweep whose process lives on, and the file that says the sweep is over."""
+    a = agent(w, top=LIVES_ON)
+    write(w, a, **table)
+    proc = own_process(w, a)
+    a.knob.write_text(str(proc.pid), encoding="utf-8")
+    return proc, Path(f"{a.knob}.over")
+
+
+#: Each way a sweep ends with its record not stopped: what the cluster does, and the signals sent
+#: once the stop has begun.
+NOT_CONFIRMED: dict[str, tuple[dict[str, Any], int]] = {
+    "a node still listed": ({"stop_leaves": 1}, 0),
+    "the stop answered with an error": ({"stop_fails": {"code": "PROVIDER_ERROR", "message": "terminate refused"}, "stop_leaves": 1}, 0),
+    "a coordinator that will not stop": ({"head_stop_fails": True}, 0),
+    "left during the stop": ({"stop_s": 60}, 2),
+    "a node the cloud still shows": ({"start_hangs": True, "launch_in_flight": {"nodes": 1}}, 0),
+}
+
+
+@pytest.mark.parametrize("command", ["where", "sweep"])
+@pytest.mark.parametrize("how", NOT_CONFIRMED)
+def test_a_sweep_whose_stop_was_not_confirmed_is_finished_while_its_process_lives_on(w: CloudWorld, how: str, command: str) -> None:
+    script, presses = NOT_CONFIRMED[how]
+    w.set_constant("_STOP_POLL_S", 3.0)
+    w.script_cluster(**script)
+    in_flight = "launch_in_flight" in script
+    if in_flight:
+        w.set_constant("_CLOUD_WAIT_S", 1.0)
+        w.aws_state(ec2_denied=["terminate-instances"])
+    proc, over = lives_on(w, nodes=2 if in_flight else 1)
+    try:
+        if in_flight:  # stopped as it starts, with a node on its way that the software never listed
+            wait_for(lambda: sum(n["status"] == "BOOTING" for n in w.cluster()["nodes"]) == 2 or proc.poll() is not None, 120, "the nodes to boot")
+            os.killpg(proc.pid, signal.SIGINT)
+        for press in range(presses):
+            wait_for(lambda: "cluster stop" in w.timeline() or proc.poll() is not None, 120, "the stop to begin")
+            os.killpg(proc.pid, signal.SIGINT)
+            time.sleep(1.0 if press == 0 else 0.0)
+        wait_for(lambda: over.exists() or proc.poll() is not None, 120, "the sweep to end")
+        assert proc.poll() is None, proc.communicate(timeout=10)
+        left = w.record()
+        assert left is not None and left["state"] == "stopping", left
+        w.script_cluster()
+        w.aws_state(ec2_denied=[])
+        done = ask(w, command)
+        assert done.code == 0, done
+        record = w.record()
+        assert record is not None and record["state"] == "stopped", record
+        assert w.listed_nodes() == [] and w.alive_heads() == [] and w.not_terminated() == [], (w.listed_nodes(), w.alive_heads(), w.instances())
+        assert proc.poll() is None, "the process the sweep ran in was ended"
+        assert set(left) == RECORD - {"stopped_at"} and left["pid"] is None, left
+    finally:
+        end(proc)
+
+
+def test_a_sweep_keeps_the_account_until_its_stop_is_over(w: CloudWorld) -> None:
+    """The nodes stay listed, so the stop is asked after until its time is up; both commands are
+    refused all the while, and the first after it is not."""
+    w.set_constant("_STOP_POLL_S", 12.0)
+    w.script_cluster(stop_leaves=1)
+    proc, over = lives_on(w)
+    try:
+        wait_for(lambda: (w.record() or {}).get("state") == "stopping" and "cluster stop" in w.timeline(), 120, "the stop to begin")
+        refused_and_untouched(w, proc.pid)
+        assert not over.exists(), "the stop was over before both commands had asked"
+        wait_for(over.exists, 60, "the sweep to end")
+        w.script_cluster()
+        assert ask(w, "where").code == 0
+    finally:
+        end(proc)
+
+
+def refused_as_it_goes_on(w: CloudWorld, pid: int) -> None:
+    """Both commands are refused and stop nothing of a sweep that starts more meanwhile."""
+    spec = w.spec.read_text(encoding="utf-8")
+    for command in ("where", "sweep"):
+        done = ask(w, command)
+        assert done.code == 1 and [line.replace(",", "") for line in done.errors] == [HELD.format(pid)], (command, done)
+        w.spec.write_text(spec, encoding="utf-8")
+    assert not {"cluster stop", "coordinator stop"} & set(w.timeline()), w.timeline()
+    assert [e["event"] for e in w.ledger()] == ["open"] and w.ledger("ledger2.jsonl") == [], w.ledger()
+
+
+@pytest.mark.parametrize("back", [3600, 60], ids=["an hour", "a minute"])
+def test_a_clock_set_back_before_the_record_is_written_does_not_give_the_account_away(w: CloudWorld, back: int) -> None:
+    """The clock goes back between the start of the sweep's process and its first record: the
+    record, by that clock, is of a sweep older than its own process. Asked while the nodes start,
+    as the job begins, and after the record was renewed."""
+    a = agent(w, 'if VIEW == "worker":\n    time.sleep(600)\n' + OK,
+              top=f'if VIEW == "here":\n    real = time.time\n    time.time = lambda: real() - {back}\n')
+    write(w, a)
+    w.script_cluster(boot_s=5)
+    w.set_constant("_ALIVE_S", 9.0)
+    proc = own_process(w, a)
+
+    def state() -> dict[str, Any]:
+        return w.record() or {}
+
+    def ready(what: Callable[[], bool], said: str) -> None:
+        wait_for(lambda: what() or proc.poll() is not None, 120, said)
+        assert proc.poll() is None, proc.communicate(timeout=10)
+
+    try:
+        ready(lambda: "cluster start" in w.timeline(), "the nodes to start")
+        first = state()
+        assert first["state"] == "starting" and first["started_at"] < time.time() - back + 60, first
+        refused_as_it_goes_on(w, proc.pid)
+        ready(lambda: state().get("state") == "running" and a.views().get("worker", 0) > 0, "the job to begin")
+        running = record_path(w).stat().st_mtime_ns
+        refused_as_it_goes_on(w, proc.pid)
+        ready(lambda: record_path(w).stat().st_mtime_ns != running, "the record to be renewed")
+        refused_as_it_goes_on(w, proc.pid)
+    finally:
+        end(proc)
+
+
+def started_at(pid: int) -> int:
+    """When a process started, as ``ps`` says it: in whole seconds."""
+    said = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=True,
+                          env={"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "UTC"}).stdout
+    return calendar.timegm(time.strptime(said.strip(), "%a %b %d %H:%M:%S %Y"))
+
+
+@contextlib.contextmanager
+def another_program(w: CloudWorld) -> Iterator[tuple[subprocess.Popen[bytes], int]]:
+    """A program that is no sweep, and when it started. The spec is of a cloud sweep."""
+    w.write_spec(table=cloud_table())
+    other = subprocess.Popen(["sleep", "600"], start_new_session=True)
+    try:
+        yield other, started_at(other.pid)
+        assert other.poll() is None, "the program that has the number was ended"
+    finally:
+        other.kill()
+        other.wait(timeout=30)
+
+
+def not_refused(w: CloudWorld) -> None:
+    done = ask(w, "where")
+    assert done.code == 0 and done.errors == [], done
+
+
+@pytest.mark.parametrize("last", ["started_at", "booted_at", "last_alive"])
+def test_a_start_is_later_than_the_record_from_three_seconds_on(w: CloudWorld, last: str) -> None:
+    """A start is read in whole seconds, and the record's clock a moment apart from it."""
+    with another_program(w) as (other, start):
+        times = dict.fromkeys(("started_at", "booted_at", "last_alive"), start - 86400.0)
+        for after in (1, 2):
+            planted_record(w, other.pid, **{**times, last: float(start - after)})
+            refused_and_untouched(w, other.pid)
+        planted_record(w, other.pid, **{**times, last: float(start - 3)})
+        not_refused(w)
+
+
+@pytest.mark.parametrize("moved", ["started_at", "booted_at", "last_alive"])
+@pytest.mark.parametrize("by", [-3600, 3600], ids=["back", "forward"])
+def test_a_live_sweep_is_refused_whichever_of_its_times_a_clock_moved(w: CloudWorld, moved: str, by: int) -> None:
+    """One time of the record was written by a clock an hour out, the others by a right one; or
+    that one alone was written by the right one."""
+    with another_program(w) as (sweep_, start):
+        times = dict.fromkeys(("started_at", "booted_at", "last_alive"), float(start + 1))
+        planted_record(w, sweep_.pid, **{**times, moved: times[moved] + by})
+        refused_and_untouched(w, sweep_.pid)
+        if by < 0:
+            planted_record(w, sweep_.pid, **{**{name: at + by for name, at in times.items()}, moved: times[moved]})
+            refused_and_untouched(w, sweep_.pid)
+
+
+#: ``ps`` on a machine set to French, as macOS and Linux print it, whichever languages are
+#: installed where the tests run: only an environment that asks for C gets the English names.
+FRENCH_PS = """\
+#!/bin/sh
+case "${LC_ALL:-${LC_TIME:-${LANG:-C}}}" in
+C | POSIX | C.*) exec env LC_ALL=C @PS@ "$@" ;;
+esac
+LC_ALL=C @PS@ "$@" | sed -E \\
+  -e 's/(Mon|Tue|Wed|Thu|Fri|Sat|Sun) +(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +([0-9]+)/\\1. \\3 \\2./' \\
+  -e 's/Mon\\./lun./;s/Tue\\./mar./;s/Wed\\./mer./;s/Thu\\./jeu./;s/Fri\\./ven./;s/Sat\\./sam./;s/Sun\\./dim./' \\
+  -e 's/Jan\\./janv./;s/Feb\\./fevr./;s/Mar\\./mars/;s/Apr\\./avr./;s/May\\./mai/;s/Jun\\./juin/' \\
+  -e 's/Jul\\./juil./;s/Aug\\./aout/;s/Sep\\./sept./;s/Oct\\./oct./;s/Nov\\./nov./;s/Dec\\./dec./'
+"""
+
+
+@pytest.mark.parametrize("place", [WEST, EAST])
+@pytest.mark.parametrize("language", ["LC_ALL", "LC_TIME", "LANG"])
+def test_a_start_is_read_whatever_language_and_time_zone_are_set_here(
+    w: CloudWorld, zone: Callable[[str], None], language: str, place: str
+) -> None:
+    real = shutil.which("ps")
+    assert real is not None
+    (w.bin / "ps").write_text(FRENCH_PS.replace("@PS@", real), encoding="utf-8")
+    (w.bin / "ps").chmod(0o755)
+    for name in ("LC_ALL", "LC_TIME", "LANG"):
+        w.mp.delenv(name, raising=False)
+    w.mp.setenv(language, "fr_FR.UTF-8")
+    zone(place)
+    said = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True, check=True).stdout
+    assert re.match(r"[a-z]{3}\. \d+ [a-z]{3}", said.strip()), said
+    with another_program(w) as (other, start):
+        for hours in (0, 6, 12):
+            at = float(start - hours * 3600)
+            planted_record(w, other.pid, started_at=at - 60, booted_at=at - 60, last_alive=at)
+            if hours == 0:
+                refused_and_untouched(w, other.pid)
+            else:
+                not_refused(w)
