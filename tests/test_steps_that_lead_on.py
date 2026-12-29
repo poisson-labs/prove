@@ -25,7 +25,6 @@ import os
 import pty
 import re
 import select
-import shlex
 import shutil
 import subprocess
 import sys
@@ -42,6 +41,7 @@ from pf6_support import Session, drive
 from poisson_prove import _look, core
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 from poisson_prove.trace import Declaration
+from shell_support import as_read
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(sys.executable).parent
@@ -74,7 +74,7 @@ def prove(folder: Path, *argv: str, **extra: str) -> Result:
 
 
 def follow(folder: Path, command: str, *more: str) -> Result:
-    words = shlex.split(command)
+    words = as_read(command)
     assert words[0] == "poisson-prove", command
     return prove(folder, *words[1:], *more)
 

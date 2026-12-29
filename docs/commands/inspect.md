@@ -104,9 +104,9 @@ run swept with `--target` is called on that target, `--config` with the episode'
 with its seed, and `--store` when you typed one. It has no `--yes` and no `--json`: it is for you
 at a terminal, and asks before the call. Its config is compact JSON with every character outside
 ASCII written as a `\u` escape, and each word is quoted for a POSIX shell (double quotes, with
-`"`, `\`, `$` and the backquote escaped, and `!` written outside them), as every `next:` line
-Prove prints is; on Windows, run it from a POSIX shell such as Git Bash or WSL. The line is never
-broken on a terminal.
+`"`, `\`, `$` and the backquote escaped, and `!` written outside them) where it needs it, as in
+every command Prove prints: a word that opens with `#` or `=` is one that does. On Windows, run it
+from a POSIX shell such as Git Bash or WSL. The line is never broken on a terminal.
 
 Run it from the folder you ran `inspect` in. A run records its spec's file name and the file's
 SHA-256, not its folder, so `inspect` looks for that file in this folder and then beside the store,

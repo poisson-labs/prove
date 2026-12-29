@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -30,6 +29,7 @@ from pathlib import Path
 import pytest
 from pf6_support import run_pty, strip_escapes
 from pf12_support import SRC, shared_world
+from shell_support import as_read
 
 SWEEP = """\
 target = "registry:rollout"
@@ -136,7 +136,7 @@ def test_a_terminal_shows_three_episodes_the_count_of_the_rest_and_how_to_print_
     assert said is not None, lines[more]
     reproduce = next(i for i, line in enumerate(lines) if "# reproduce one episode" in line)
     assert more < reproduce and lines[-1].startswith("  next: "), shown[-600:]
-    typed = shlex.split(said.group(1))
+    typed = as_read(said.group(1))
     assert typed[0] == "poisson-prove"
     assert _episodes(_on_a_terminal(desk, *typed[1:])) == every
 
@@ -171,7 +171,7 @@ def test_a_pipe_prints_every_episode(desk: Path) -> None:
 def test_the_printed_command_names_the_spec_from_this_folder_and_runs_as_printed(desk: Path) -> None:
     home, modules = desk.parent / "home", desk / "desk" / "modules"
     piped = _prove(desk, home, *ARGV, paths=(modules,))
-    command = shlex.split(_next(piped.stdout))
+    command = as_read(_next(piped.stdout))
     assert command[command.index("--try") + 1] == "desk/sweep.toml", command
     assert _first(piped.stdout) == []
     ran = _prove(desk, home, *command[1:], "--yes", paths=(modules,))
@@ -181,7 +181,7 @@ def test_the_printed_command_names_the_spec_from_this_folder_and_runs_as_printed
 
 def test_in_the_folder_of_the_sweep_the_spec_is_named_by_its_file_name_as_before(desk: Path) -> None:
     piped = _prove(desk / "desk", desk.parent / "home", "--store", "runs", *ARGV[2:], paths=(desk / "desk" / "modules",))
-    command = shlex.split(_next(piped.stdout))
+    command = as_read(_next(piped.stdout))
     assert command[command.index("--try") + 1] == "sweep.toml" and _first(piped.stdout) == []
 
 
@@ -189,7 +189,7 @@ def test_a_spec_of_the_same_name_here_does_not_stand_in_for_the_one_that_was_swe
     """The recorded digest says which file it was: another ``sweep.toml`` here is not it."""
     (desk / "sweep.toml").write_text(SWEEP.replace('"a", "b"', '"x"'), encoding="utf-8")
     piped = _prove(desk, desk.parent / "home", *ARGV, paths=(desk / "desk" / "modules",))
-    command = shlex.split(_next(piped.stdout))
+    command = as_read(_next(piped.stdout))
     assert command[command.index("--try") + 1] == "desk/sweep.toml"
 
 
@@ -197,7 +197,7 @@ def test_a_spec_edited_since_the_sweep_is_still_the_one_beside_the_store(desk: P
     with (desk / "desk" / "sweep.toml").open("a", encoding="utf-8") as file:
         file.write("# a line added since\n")
     piped = _prove(desk, desk.parent / "home", *ARGV, paths=(desk / "desk" / "modules",))
-    command = shlex.split(_next(piped.stdout))
+    command = as_read(_next(piped.stdout))
     assert command[command.index("--try") + 1] == "desk/sweep.toml" and _first(piped.stdout) == []
 
 
@@ -216,7 +216,7 @@ def test_a_module_python_does_not_find_is_named_before_the_command(desk: Path) -
     piped = _prove(desk, home, *ARGV)
     (said,) = _first(piped.stdout)
     assert "put the folder that holds registry on PYTHONPATH" in said
-    command = shlex.split(_next(piped.stdout))
+    command = as_read(_next(piped.stdout))
     stopped = _prove(desk, home, *command[1:], "--yes")
     assert stopped.returncode != 0
     ran = _prove(desk, home, *command[1:], "--yes", paths=(desk / "desk" / "modules",))

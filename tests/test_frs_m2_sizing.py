@@ -42,6 +42,7 @@ from pf6_support import run_pty, says, strip_escapes
 from poisson_prove.sampler import SweepSpec
 from poisson_prove.store import Store
 from rb_cloud_support import CloudWorld, Pool, cloud_table, world
+from shell_support import as_read
 from test_pf4_stats import ref_fisher_power, ref_paired_power
 from test_s23_power import MOCK_ROLLOUT, POWER, Q, Result, ref_offer, ref_offer_both, run_cli
 
@@ -584,7 +585,7 @@ def test_z8_the_quickstarts_194_pass_both_readings_and_its_paired_sweep_is_plann
     # nightly run): the paired reading's limit is 0.1998 at its worst base rate, 0.395.
     assert_states(paired, limit=0.1998, base=0.395)
     (pairing,) = [line.strip()[len("next: "):] for line in first.out.splitlines() if line.strip().startswith("next: ")]
-    second = run_cli([*shlex.split(pairing)[1:], "--dry-run"])
+    second = run_cli([*as_read(pairing)[1:], "--dry-run"])
     assert second.code == 0 and not refused_for_size(second), second.text
     (line,) = design_lines(second.out)
     assert "paired test" in line and not line.startswith(PAIRED_LINE), line
