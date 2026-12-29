@@ -200,6 +200,25 @@ def test_where_no_fault_was_asked_for_it_is_the_rollouts_own_error(
     assert len(ended["errors"]) == EACH and all(NOT_AN_ATTEMPT in error for error in ended["errors"]), ended
 
 
+@TIMEOUTS
+@pytest.mark.parametrize(
+    "fault",
+    [
+        None,
+        ChaosSpec(fault="none"),
+        ChaosSpec(fault="llm_empty_single", rate=1.0, steps=("answer",)),
+        ChaosSpec(fault="llm_empty_single", rate=0.0, steps=("solve",)),
+    ],
+    ids=["no-table", "control-arm", "another-step", "rate-0"],
+)
+def test_a_caught_refusal_where_no_fault_was_meant_costs_nothing(
+    tmp_path: Path, fault: ChaosSpec | None, timeout: float | None
+) -> None:
+    ended = isolated(_swept, str(tmp_path), "attempt-zero-caught", timeout, fault)
+    assert ended["raised"] is None and ended["status"] == "complete", ended
+    assert ended["errors"] == [] and ended["calls"] == {"a": EACH, "b": EACH}, ended
+
+
 def _by_command(root: str, *more: str) -> tuple[int, str, str, list[dict[str, Any]], str]:
     """``poisson-prove sweep`` on the first rollout, in a process of its own: its exit code, what
     it printed, the runs it left and the errors log."""

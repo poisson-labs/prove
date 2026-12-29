@@ -207,9 +207,18 @@ def position(name: str, attempt: int = 1) -> Iterator[None]:
     Under a faulted arm it also hooks a client library the process loaded after the seam was
     armed: a target that imports its model client inside the rollout has it loaded by the time
     it declares a position, so the call inside is reached like any other.
+
+    An ``attempt`` that is not one leaves the calls of this step with no position to inject at, so
+    at a step the fault is meant for it is a refusal, and ends the sweep even when the rollout
+    catches what is raised here.
     """
     if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 1:
-        raise ChaosError(f"position() attempt is 1-based and must be an int >= 1, got {attempt!r}")
+        error = ChaosError(
+            f"position() attempt is 1-based and must be an int >= 1, got {attempt!r}"
+        )
+        if _BLOCK is not None and _eligible(_BLOCK.spec, str(name)):
+            _refuse(_BLOCK, error)
+        raise error
     if _ORIGINALS:
         _hook_loaded()
     token = _POSITION.set((str(name), attempt))
@@ -397,6 +406,11 @@ def _request_body(request: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def _eligible(spec: ChaosSpec, step_name: str) -> bool:
+    """Whether the declared fault can be injected at this step."""
+    return spec.fault != _NONE and spec.rate > 0 and (not spec.steps or step_name in spec.steps)
+
+
 def _decide(request: Any) -> _Decision | None:
     """What to do with one call, before the transport is reached. ``None`` is pass-through."""
     block = _BLOCK
@@ -408,11 +422,7 @@ def _decide(request: Any) -> _Decision | None:
     step_name, attempt = current
     rendered = f"{step_name}:{attempt}"
     spec = block.spec
-    inject = (
-        spec.fault != _NONE
-        and (not spec.steps or step_name in spec.steps)
-        and _variate(block.seed, step_name, attempt) < spec.rate
-    )
+    inject = _eligible(spec, step_name) and _variate(block.seed, step_name, attempt) < spec.rate
     if inject and _request_body(request).get("stream") is True:
         raise _refuse(
             block,
