@@ -126,7 +126,9 @@ def mcnemar_test(only_a: int, only_b: int) -> tuple[float, float]:
         raise ValueError(f"the counts must not be negative, got {only_a} and {only_b}")
     if only_a + only_b == 0:
         return 0.0, 1.0
-    p = float(_scipy_stats.binomtest(min(only_a, only_b), only_a + only_b, 0.5).pvalue)
+    # Some versions of SciPy refuse a whole number held in a float here.
+    fewer, differing = int(min(only_a, only_b)), int(only_a + only_b)
+    p = float(_scipy_stats.binomtest(fewer, differing, 0.5).pvalue)
     return float(only_a - only_b), p
 
 
