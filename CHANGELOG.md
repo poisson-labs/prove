@@ -4,6 +4,48 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.8.0 — Unreleased
+
+### Added
+
+- An agent that calls a live model can run on a cloud account. `[cloud] pass_env` lists the
+  environment variables, such as a provider's key, that Prove sends to each worker. Prove records
+  the names in the run and never writes the values. A listed name that is not set on this machine is
+  refused by the plan and the dry run.
+- `[cloud] rehearsal` says what Prove does with the first rollout before a node starts: `"run"` (the
+  default), `"compare"` or `"off"`.
+- A cloud plan has an `Environment:` line: the variables Prove sends to a worker, and the ones your
+  agent's own code reads that Prove will not send.
+- A cloud plan's `Bundle:` line names each file of a listed package that is sent and is not Python.
+
+### Changed
+
+- Before a node starts, a cloud sweep now runs the first rollout once, as a worker would run it, and
+  goes on when that gives an Episode. It runs it a second time, as this machine would, only when the
+  first gave an error or passed its episode timeout. Before, it always ran both and refused any
+  difference between the two results, a live model's reply among them. `rehearsal = "compare"` keeps
+  that check. The new default does not catch an agent that needs a key, a file or a module and
+  carries on without it.
+- A cloud sweep that is resumed is no longer rehearsed once its run holds a rollout with an outcome
+  that a cloud worker made, unless a part of the run was made on Modal. Before, every resume called
+  the first rollout left twice more.
+- The rehearsal's calls are counted by `[cost]` and held by `max_cost`, at the most they can be. A
+  sweep whose cap had no room for two more rollouts is now refused. Without `[cost]`, the plan's
+  `Cost:` line names the calls.
+- A cloud plan refuses a local package that one of your agent's helper modules imports and the
+  bundle lacks. Before, only the target's own module was read.
+- `.env` files in a listed package are left out of what is sent to the nodes, and the plan names
+  them. Before, they were sent. An agent that read its key from one names it in `pass_env`.
+
+### Fixed
+
+- A cloud sweep and `poisson-prove where` no longer take an unrelated program for an earlier sweep
+  because it has that sweep's process number. Before, both refused, with `another sweep is running`,
+  until that program ended, and what the earlier sweep left was not stopped.
+- A cloud sweep that could not confirm its nodes stopped no longer holds the account while the
+  program it ran in is still open. Before, `poisson-prove where` and the next cloud sweep were
+  refused, with `another sweep is running`, until that program ended.
+
 ## 0.7.5 — 2026-12-27
 
 ### What can turn a build red

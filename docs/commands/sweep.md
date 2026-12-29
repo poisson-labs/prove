@@ -196,7 +196,8 @@ examples:
   first parameter named `seed` is refused: it would be given the config. On
   Modal the rollout's module is imported only in the container; the package it sits in is
   imported here the same way, by the sweep as by its dry run. On a cloud account the plan also
-  imports the rollout from the bundle it would send, as a worker would (see
+  imports the rollout from the bundle it would send, as a worker would with the variables
+  `pass_env` names (see
   [Backends](../backends.md#what-is-checked-before-anything-starts)), and does not call it
   either: a dry run, a sweep that is refused and a sweep declined at its question call nothing.
   On this machine a spec with `[capture]` is not refused when the `agent` extra is not installed: the
@@ -499,12 +500,13 @@ $ poisson-prove sweep --dry-run --json
 }
 ```
 
-The `cost` object says what the plan priced, in dollars: `compute_usd`, the backend's estimate
-(0 on this machine, null on Modal when there is no estimate); `agent_usd_per_rollout`, `agent_usd`
-and `agent_basis`, the figure `[cost]` declares, that figure times the rollouts this command will
-run, and the declaration's `basis` (each null when nothing is declared); `total_usd`, the two
-parts together, a number only when both are; and `cap_usd`, the cap that holds them, or null.
-`plan.cost` stays the cost line's own words, as text.
+The `cost` object says what the plan priced, in dollars: `compute_usd`, the backend's estimate (0 on
+this machine, null on Modal when there is no estimate); `agent_usd_per_rollout`, `agent_usd` and
+`agent_basis`, the figure `[cost]` declares, that figure times the rollouts this command will run
+and, in the plan of a sweep on a cloud account, the rehearsal's calls at the most they can be (a
+sweep that ran counts its rollouts only), and the declaration's `basis` (each null when nothing is
+declared); `total_usd`, the two parts together, a number only when both are; and `cap_usd`, the cap
+that holds them, or null. `plan.cost` stays the cost line's own words, as text.
 
 ## What the plan prices
 
@@ -1084,16 +1086,16 @@ where it runs:
   then stored as errored rows. On Modal a target that is a top-level module (`agent:rollout`) is
   imported only in the container, so a call at its import ends its batch the same way.
 - Under `--dry-run` and `--try` an import that calls it is refused, exit 1: the target's on this
-  machine and on a cloud account. On Modal the package the target sits in is imported here to
-  find the target (for `pkg.agent:rollout`, `pkg/__init__.py`), in a process of its own for a
-  sweep as for its dry run, so a call there refuses both, exit 1. A top-level Modal target is not
-  imported here, so its dry run passes. On a cloud account a confirmed sweep whose first rollout
-  calls it is refused too, exit 1: the plan runs nothing, but once the sweep is confirmed, and
-  before a node starts, Prove runs that rollout twice on this machine, as this machine sees it
-  and as a worker would, and a `sys.exit` there is a first rollout that does not run (the
-  `error:` line starts `job 0 does not run in`); with an episode timeout (`--episode-timeout`, or `episode_timeout` in `[cloud]`) that
-  rollout runs in a process of its own in both views, the call is an errored episode in each,
-  and the sweep is not refused. With `--try`, a call that calls it was made and failed, exit 1.
+  machine and on a cloud account. On Modal the package the target sits in is imported here to find
+  the target (for `pkg.agent:rollout`, `pkg/__init__.py`), in a process of its own for a sweep as
+  for its dry run, so a call there refuses both, exit 1. A top-level Modal target is not imported
+  here, so its dry run passes. On a cloud account a confirmed sweep whose first rollout calls it is
+  refused too, exit 1: the plan runs nothing, but once the sweep is confirmed, and before a node
+  starts, Prove runs that rollout on this machine as a worker would, and a `sys.exit` there is a
+  first rollout that does not run (the `error:` line starts `job 0 does not run in`); with an
+  episode timeout (`--episode-timeout`, or `episode_timeout` in `[cloud]`) that rollout runs in a
+  process of its own in both views, the call is an errored episode in each, and the sweep is not
+  refused. With `--try`, a call that calls it was made and failed, exit 1.
 
 Without `--json` nothing moves in a sweep: the target's text stays on stdout, around Prove's own
 lines. (`--try` is the exception: there the rollout's text goes to stderr either way.)
@@ -1125,29 +1127,30 @@ it is printed there and is not in the `--json` document.
 - `0`: the sweep ran to the end and the run is complete; with `--dry-run`, the plan was printed.
   With `--try`, the one call returned an Episode the sweep could store, or the answer at the
   question was no and nothing was called.
-- `1`: refused before anything ran, and nothing was written: the store's path is a file, is
-  under one or cannot be written, the spec or the rollout is wrong, the
-  target's import raised an error (on Modal, the import of the package the target sits in: the
-  target's own module is imported only in the container), an option is out of range (but for the two under `2`),
-  the run `--pair-with` names was imported from another tool, the design is underpowered, the
-  backend's extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost`
-  was given and the spec declares no `[cost]`), or the question cannot be asked (piped, without
-  `--yes`). Declining the question also writes nothing. On a cloud account one refusal comes after
-  two calls of the rollout: once the sweep is confirmed, and before a node starts, the first rollout
-  is run twice on this machine, and the sweep is refused when the two results differ, an error the
-  rollout raises counting as a result (`job 0 differs`), when the call cannot be made in one of the
-  two views or ends the code that makes it, as `sys.exit` does without an episode timeout (`job 0
-  does not run in`), and when the process running it ends without a reply or the call runs past 600
-  seconds (`the rehearsal of job 0`). Nothing is written, and on `--resume` nothing is added to the
-  run. With `--try`, also a call that was made and did not end in an Episode the sweep could
-  store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
-  not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints
-  its document on stdout, verdict `refused`, and a trial's call that was made and failed prints
-  one with verdict `failed`, which is how a program tells the two meanings of 1 apart; the exit
-  code is 1 as before. With `--json`, every `--dry-run` that is refused prints a document, verdict
-  `refused`, whose `reason` says what the refusal is about: `store`, `spec`, `option`, `run`,
-  `target`, `setup`, `cost`, or `underpowered` for the power gate. The same refusal of a sweep
-  that is not a dry run prints nothing on stdout, the power gate's excepted.
+- `1`: refused before anything ran, and nothing was written: the store's path is a file, is under
+  one or cannot be written, the spec or the rollout is wrong, the target's import raised an error
+  (on Modal, the import of the package the target sits in: the target's own module is imported only
+  in the container), an option is out of range (but for the two under `2`), the run `--pair-with`
+  names was imported from another tool, the design is underpowered, the backend's extra is missing,
+  the estimate is above `--max-cost` (or, on this machine, `--max-cost` was given and the spec
+  declares no `[cost]`), or the question cannot be asked (piped, without `--yes`). Declining the
+  question also writes nothing. On a cloud account one refusal comes after one or two calls of the
+  rollout: once the sweep is confirmed, and before a node starts, the first rollout is run on this
+  machine as a worker would run it, and again as this machine would when that gave an error or
+  passed its episode timeout. The sweep is refused when the second gives an Episode or another kind
+  of error (`job 0 differs`), when a call cannot be made or ends the code that makes it, as
+  `sys.exit` does without an episode timeout (`job 0 does not run in`), and when the process running
+  it ends without a reply or the call runs past 600 seconds (`the rehearsal of job 0`). Nothing is
+  written, and on `--resume` nothing is added to the run. `rehearsal` under `[cloud]` changes which
+  calls are made. With `--try`, also a call that was made and did not end in an Episode the sweep
+  could store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
+  not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints its
+  document on stdout, verdict `refused`, and a trial's call that was made and failed prints one with
+  verdict `failed`, which is how a program tells the two meanings of 1 apart; the exit code is 1 as
+  before. With `--json`, every `--dry-run` that is refused prints a document, verdict `refused`,
+  whose `reason` says what the refusal is about: `store`, `spec`, `option`, `run`, `target`,
+  `setup`, `cost`, or `underpowered` for the power gate. The same refusal of a sweep that is not a
+  dry run prints nothing on stdout, the power gate's excepted.
 - `2`: the command line is wrong, such as `--pair-with` and `--resume` together, `--replicates`
   below 1, or on this machine a `--max-cost` below 0 or not finite. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal

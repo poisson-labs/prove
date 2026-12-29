@@ -138,7 +138,7 @@ class _Row:
         return [
             _look.fmt_rate(self.size),
             _look.fmt_count(self.replicates),
-            f"{self.agent.count}, {self._price(1)}",
+            f"{_look.counted(self.agent.rollouts, 'rollout')}, {self._price(1)}",
             f"{_look.counted(self.sweeps, 'sweep')}, {together}",
             self.mark,
         ]
@@ -172,11 +172,13 @@ def build(
     command: Callable[[float, int, int], str],
     cap: Cap | None = None,
     earlier: Earlier | None = None,
+    rehearsal: _cost.Rehearsal = _cost.NOT_REHEARSED,
 ) -> Ladder:
     """The ladder of the plan ``p``. ``needed`` is the count a refusal of ``p`` already found, which
     is the accepted change's; ``compute`` the backend's estimate for a number of rollouts, None
     where it has none; ``command`` the sweep of a row, by its size, its replicates and its sweeps;
-    ``earlier`` the run ``p`` is paired with."""
+    ``earlier`` the run ``p`` is paired with; ``rehearsal`` the calls each row's sweep would make
+    before a node starts, which its price counts as its own plan's does."""
     accepted = _accepted_mde(p)
     sizes, left_out = _sizes(accepted)
     counted: dict[float, Plan] = {}
@@ -197,7 +199,9 @@ def build(
             why = f"as many replicates as {_look.fmt_rate(accepted)} takes"
             left_out.append((_look.fmt_rate(size), why))
             continue
-        rows.append(_row(size, plan, compute=compute, command=command, cap=cap))
+        rows.append(
+            _row(size, plan, compute=compute, command=command, cap=cap, rehearsal=rehearsal)
+        )
     typed = p.max_mde_accepted is not None
     yours = f"yours is {_look.fmt_rate(accepted)} ({'--max-mde' if typed else 'the default'})"
     return Ladder(
@@ -327,9 +331,11 @@ def _row(
     compute: Callable[[int], float | None],
     command: Callable[[float, int, int], str],
     cap: Cap | None,
+    rehearsal: _cost.Rehearsal,
 ) -> _Row:
     rollouts, sweeps = plan.spec.total_rollouts(), _sweeps(plan)
-    agent, compute_usd = _cost.agent_of(plan.spec, rollouts), compute(rollouts)
+    agent = _cost.agent_of(plan.spec, rollouts, rehearsal=rehearsal)
+    compute_usd = compute(rollouts)
     over = None
     if cap is not None:
         over = (cap.over(agent, compute_usd, 1), cap.over(agent, compute_usd, sweeps))

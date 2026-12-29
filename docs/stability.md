@@ -548,32 +548,34 @@ prints `refused` with its `reason`. Every other exit 1 of `sweep` outside a dry 
 `diff`, `check` or `runs`, and every exit 2 leave stdout empty under `--json`; the reason is on
 stderr.
 
-Two endings of exit 1 can follow a call of the rollout. One is that `failed` ending: the
-one call of `sweep --try` was made, and a target that charges per call has charged for it. The
-other is a confirmed sweep on a cloud account that is refused at its rehearsal: once the sweep is
-confirmed (`--yes`, or yes at its question), and before a node starts, the first rollout is
-called twice on this machine, as this machine sees it and as a worker would. The sweep is
-refused with exit 1 and nothing on stdout in three cases, told apart by how the `error:` line on
-stderr starts. The rehearsal compares the first rollout's result in the two views, and an error
-the rollout raises counts as a result: the same error in both views passes. `job 0 differs`:
-the two results differ, an Episode in one view and an error in the other among them. `job 0
-does not run in`: in one of the views the call could not be made or ended the code that makes
-it instead of giving a result, as a `sys.exit` in the first rollout does without an episode
-timeout. `the rehearsal of job 0`: the process that ran the call in one of the views ended
-without a reply (the line goes on `failed to run`), or the call ran past 600 seconds (the line
-goes on `took over 600 s`). In each case the rollout may have been called once or twice. A resumed sweep is rehearsed and refused the same way, before anything of the resume
-is written. Planning a cloud sweep calls nothing: its dry run, any refusal before the
-confirmation and a no at the question leave the rollout uncalled. `failed`
-is also printed when the call's own process could not import the target (the import raised, ran out
-of time or ended the process), before the rollout was called. The target is imported once before
-that, to check it, and one whose import fails there is refused, with stdout empty. So a script must
-not retry `sweep --try` on exit 1 blindly. Under `--json` it can tell the cases apart first:
-`failed` with `call.during` `call` means the rollout was called, and with `call.during` `import`
-that it was not; `failed` with `call.ended` `exited` (its `during` null) does not say which.
-`refused`, or nothing on stdout, means the rollout was not called, but for those refusals of a
-confirmed cloud sweep, whose `error:` line on stderr starts `job 0 differs`, `the rehearsal of
-job 0` or `job 0 does not run in`. `failed` with exit 3 is a sweep that failed after work
-started: it has `stopped_by` `error` and no `call`.
+Two endings of exit 1 can follow a call of the rollout. One is that `failed` ending: the one call of
+`sweep --try` was made, and a target that charges per call has charged for it. The other is a
+confirmed sweep on a cloud account that is refused at its rehearsal: once the sweep is confirmed
+(`--yes`, or yes at its question), and before a node starts, the first rollout is called on this
+machine as a worker would call it, and a second time as this machine would when the first call gave
+an error or passed its episode timeout. With `rehearsal = "compare"` both calls are always made and
+their results compared, and with `"off"` neither is. The sweep is refused with exit 1 and nothing on
+stdout in three cases, told apart by how the `error:` line on stderr starts. `job 0 differs`: the
+two results differ, an Episode in one view and an error in the other among them. Under the default
+two errors differ when their classes do; under `"compare"`, when their last lines do.
+`job 0 does not run in`: in one of the views the call could not be made or ended the code that makes
+it instead of giving a result, as a `sys.exit` in the first rollout does without an episode timeout.
+`the rehearsal of job 0`: the process that ran the call in one of the views ended without a reply
+(the line goes on `failed to run`), or the call ran past 600 seconds (the line goes on
+`took over 600 s`). In each case the rollout may have been called once or twice. A resumed sweep
+whose run holds no outcome a cloud worker made, or has a part made on Modal, is rehearsed and
+refused the same way, before anything of the resume is written; any other resumed sweep is not
+rehearsed. Planning a cloud sweep calls nothing: its dry run, any refusal before the confirmation
+and a no at the question leave the rollout uncalled. `failed` is also printed when the call's own
+process could not import the target (the import raised, ran out of time or ended the process),
+before the rollout was called. The target is imported once before that, to check it, and one whose
+import fails there is refused, with stdout empty. So a script must not retry `sweep --try` on exit 1
+blindly. Under `--json` it can tell the cases apart first: `failed` with `call.during` `call` means
+the rollout was called, and with `call.during` `import` that it was not; `failed` with `call.ended`
+`exited` (its `during` null) does not say which. `refused`, or nothing on stdout, means the rollout
+was not called, but for those refusals of a confirmed cloud sweep, whose `error:` line on stderr
+starts `job 0 differs`, `the rehearsal of job 0` or `job 0 does not run in`. `failed` with exit 3 is
+a sweep that failed after work started: it has `stopped_by` `error` and no `call`.
 
 Not calling the rollout is not the same as spending nothing. A sweep on this machine or on a
 cloud account, without `--dry-run` or `--try` (which import the target with the network

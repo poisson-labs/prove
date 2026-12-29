@@ -25,7 +25,6 @@ backstop kills the launcher's process group if it ever stops reporting.
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import dataclasses
 import gzip
@@ -58,9 +57,11 @@ from pathlib import Path
 from typing import Any
 
 from poisson_prove import (
+    _agent_code,
     _cloud_instances,
     _cost,
     _look,
+    _passed,
     _prices_cloud,
     _reason,
     _session,
@@ -68,7 +69,7 @@ from poisson_prove import (
     _stop,
     _where_checks,
 )
-from poisson_prove._cloud_record import Record
+from poisson_prove._cloud_record import Record, alive, alive_now, held_by
 from poisson_prove._resolve import split_import_path
 from poisson_prove.executor import (
     ExecutorError,
@@ -224,9 +225,12 @@ class CloudOptions:
     episode_timeout: float | None = None
     infra_retries: int = 2
     max_rollouts: int | None = None
+    pass_env: tuple[str, ...] = ()
+    rehearsal: str = "run"
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "ledger", Path(self.ledger))
+        object.__setattr__(self, "pass_env", _listed_names(self.pass_env))
         packages = _texts("packages", "a list of package names", self.packages)
         object.__setattr__(self, "packages", packages)
         checks: list[tuple[bool, str]] = [
@@ -290,6 +294,10 @@ class CloudOptions:
             (_int(self.func_ram) and self.func_ram >= 1, "func_ram must be an integer >= 1"),
             (_int(self.batch_size) and self.batch_size >= 1, "batch_size must be >= 1"),
             (_int(self.infra_retries) and self.infra_retries >= 0, "infra_retries must be >= 0"),
+            (
+                isinstance(self.rehearsal, str) and self.rehearsal in ("run", "compare", "off"),
+                'rehearsal must be "run", "compare" or "off"',
+            ),
         ]
         for ok, message in checks:
             if not ok:
@@ -332,6 +340,74 @@ class CloudOptions:
         made = cls(**values)
         _SHOWN_LEDGER[made.ledger] = shown
         return made
+
+
+_PROXIES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+#: The variables Prove does not send: they change how the worker itself runs (where it finds
+#: programs, unpacks the bundle and looks for certificates, which proxy it goes through) rather
+#: than what the agent is told.
+_RESERVED = frozenset(
+    (
+        *("PATH", "HOME", "VIRTUAL_ENV", "TMPDIR", "TEMP", "TMP"),
+        *("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"),
+        *_PROXIES,
+        *(name.lower() for name in _PROXIES),
+    )
+)
+#: The same, by how they start: Python's own, the loader's and the cluster software's.
+_RESERVED_STARTS = ("PYTHON", "LD_", "DYLD_", "BURLA_", "DISABLE_BURLA_", "UV_")
+#: The reserved variables a worker has one of its own of, from its image or the cluster software.
+_WORKERS_OWN = frozenset(
+    (
+        *("PATH", "HOME", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"),
+        *("BURLA_IN_WORKER", "BURLA_PRIVATE", "DISABLE_BURLA_TELEMETRY"),
+        *("UV_CACHE_DIR", "UV_LINK_MODE"),
+    )
+)
+
+
+def _listed_names(listed: object) -> tuple[str, ...]:
+    """``pass_env`` as names. An entry that is not a variable set here may be a pasted key, and
+    many keys are made of a name's own characters, so a refusal tells it by its place alone."""
+    if not isinstance(listed, (list, tuple)):
+        raise ValueError('pass_env must be a list of variable names, such as ["OPENAI_API_KEY"]')
+    names: list[str] = []
+    for place, entry in enumerate(listed, 1):
+        if not isinstance(entry, str) or not _agent_code.VARIABLE.fullmatch(entry):
+            raise ValueError(
+                f"pass_env, entry {place}, is not a variable's name: letters, digits and _, not "
+                "starting with a digit"
+            )
+        if entry in names:
+            raise ValueError(f"pass_env, entry {place}, repeats entry {names.index(entry) + 1}")
+        if entry in _RESERVED or entry.startswith(_RESERVED_STARTS):
+            why = "it changes how the worker itself runs"
+            if entry in os.environ:
+                raise ValueError(f"pass_env names {entry}, which Prove does not send: {why}")
+            raise ValueError(f"pass_env, entry {place}, is a name Prove does not send: {why}")
+        names.append(entry)
+    return tuple(names)
+
+
+def _passed_here(options: CloudOptions) -> _passed.Passed:
+    """The variables the sweep passes, read from this process's environment whenever they are
+    needed and kept nowhere. One that is not set here, or is set to nothing, is refused."""
+    passed = _passed.set_here(options.pass_env)
+    for place, name in enumerate(options.pass_env, 1):
+        if name not in passed.values:
+            refused = (
+                f"[cloud] pass_env, entry {place}, is not the name of a variable set on this "
+                "machine; set it, or take the entry out of the list"
+            )
+        elif not passed.values[name]:
+            refused = (
+                f"[cloud] pass_env names {name}, which is set to nothing on this machine; set it, "
+                "or take the name out of the list"
+            )
+        else:
+            continue
+        raise _reason.tagged(CloudRefusal(refused), "setup")
+    return passed
 
 
 #: The ledger as the spec names it, for the plan's lines (the path stays absolute in the options).
@@ -554,6 +630,10 @@ class _Bundle:
     data: bytes
     sha256: str
     packages: Mapping[str, Mapping[str, Any]]
+    #: The listed packages' ``.env`` files, which are not in it, and their files that are and are
+    #: not Python: either may hold a key, so the plan names both. Sorted, as the bundle names them.
+    left_out: tuple[str, ...] = ()
+    other_files: tuple[str, ...] = ()
 
     @property
     def size(self) -> int:
@@ -622,7 +702,8 @@ def _version(name: str) -> str | None:
 
 def _build_bundle(packages: Sequence[str]) -> _Bundle:
     """``poisson_prove`` and each named package, as a deterministic gzip'd tar: sorted entries,
-    mtimes and owners zeroed, modes 0644 and 0755, gzip mtime zero, no caches.
+    mtimes and owners zeroed, modes 0644 and 0755, gzip mtime zero, no caches. A named package's
+    ``.env`` files are left out: they hold keys, and a key is passed by its variable's name.
 
     Each named package is recorded with its version, commit and whether it has uncommitted
     changes; ``poisson_prove`` with its version only, since a commit of the tool says nothing
@@ -631,6 +712,8 @@ def _build_bundle(packages: Sequence[str]) -> _Bundle:
     raw = io.BytesIO()
     info: dict[str, dict[str, Any]] = {}
     members: list[tuple[str, Path]] = []
+    left_out: list[str] = []
+    other_files: list[str] = []
     for name in names:
         folder = _package_folder(name)
         if name == "poisson_prove":
@@ -651,6 +734,12 @@ def _build_bundle(packages: Sequence[str]) -> _Bundle:
                 if file.endswith((".pyc", ".pyo")):
                     continue
                 arcname = os.path.normpath(str(Path(name) / rel_root / file))
+                if name != "poisson_prove":
+                    if file == ".env" or file.startswith(".env."):
+                        left_out.append(arcname)
+                        continue
+                    if not file.endswith(".py"):
+                        other_files.append(arcname)
                 members.append((arcname, Path(root) / file))
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for arcname, source in sorted(members):
@@ -672,60 +761,16 @@ def _build_bundle(packages: Sequence[str]) -> _Bundle:
     with gzip.GzipFile(fileobj=compressed, mode="wb", mtime=0, filename="") as gz:
         gz.write(raw.getvalue())
     data = compressed.getvalue()
-    return _Bundle(data=data, sha256=hashlib.sha256(data).hexdigest(), packages=info)
+    return _Bundle(
+        data=data,
+        sha256=hashlib.sha256(data).hexdigest(),
+        packages=info,
+        left_out=tuple(sorted(left_out)),
+        other_files=tuple(sorted(other_files)),
+    )
 
 
 # ---------- the pre-flight's checks ----------
-
-
-def _stdlib_and_dist_prefixes() -> tuple[str, ...]:
-    paths = sysconfig.get_paths()
-    prefixes = {
-        paths.get("stdlib"),
-        paths.get("platstdlib"),
-        paths.get("purelib"),
-        paths.get("platlib"),
-    }
-    return tuple(sorted(os.path.realpath(p) + os.sep for p in prefixes if p))
-
-
-def _local_imports(import_path: str) -> set[str]:
-    """The target's top-level package, and every package its module imports whose code lies
-    outside the standard library and the venv's site-packages."""
-    module_name, _ = split_import_path(import_path)
-    found = {module_name.split(".")[0]}
-    spec = importlib.util.find_spec(module_name)
-    if spec is None or not spec.origin or not os.path.isfile(spec.origin):
-        return found
-    known = _stdlib_and_dist_prefixes()
-    tree = ast.parse(Path(spec.origin).read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        names: list[str] = []
-        if isinstance(node, ast.Import):
-            names = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            names = [node.module]
-        for name in names:
-            top = name.split(".")[0]
-            if top in sys.builtin_module_names:
-                continue
-            try:
-                found_spec = importlib.util.find_spec(top)
-            except (ImportError, ValueError):
-                continue
-            if found_spec is None:
-                continue
-            origin = found_spec.origin
-            if origin in (None, "built-in", "frozen"):
-                locations = list(found_spec.submodule_search_locations or [])
-                if not locations:
-                    continue
-                directory = locations[0]
-            else:
-                directory = os.path.dirname(origin)
-            if not (os.path.realpath(directory) + os.sep).startswith(known):
-                found.add(top)
-    return found
 
 
 def _uncovered(names: Sequence[str]) -> str:
@@ -771,8 +816,14 @@ def _local_installs() -> list[str]:
 #: The reply is a pickle on the child's stdout, so the child keeps a copy of that pipe for the
 #: reply alone and points file descriptor 1 at its stderr before anything of the target's runs:
 #: what a rollout writes to stdout, at any level, cannot land in the reply.
+#:
+#: A batch gives back an error as a traceback's text, in which a message of several lines can look
+#: like a class. So the rollout is called through ``watched``, which reads the class from the
+#: exception as it leaves. An episode timeout runs the rollout in a process forked from this one,
+#: so what was read crosses back in memory the two share: never in a file, since a message can
+#: hold a key. One that does not fit there is left out, not cut.
 _REHEARSAL = r"""
-import os, pickle, sys, tarfile, io
+import io, mmap, os, pickle, struct, sys, tarfile
 reply = os.fdopen(os.dup(1), "wb")
 os.dup2(2, 1)
 request = pickle.load(sys.stdin.buffer)
@@ -785,9 +836,58 @@ else:
     sys.path[:] = [root, *request["stdlib"], *request["site"]]
 module = __import__("poisson_prove.executor_modal", fromlist=["worker_batch"])
 job, import_path, timeout, capture, chaos = request["args"]
+told = mmap.mmap(-1, 1 << 20)
+resolve = module._resolve_rollout
+
+
+def class_of(exc):
+    kind = type(exc)
+    name = kind.__qualname__
+    if kind.__module__ != "builtins":
+        name = f"{kind.__module__}.{name}"
+    if isinstance(exc, BaseExceptionGroup):
+        name += " of " + ", ".join(sorted(set(classes_in(exc))))
+    return name
+
+
+def classes_in(group):
+    for one in group.exceptions:
+        if isinstance(one, BaseExceptionGroup):
+            yield from classes_in(one)
+        else:
+            yield class_of(one)
+
+
+def tell(exc):
+    try:
+        message = str(exc)
+    except Exception:
+        message = ""
+    for said in (message, ""):
+        data = pickle.dumps((class_of(exc), said))
+        if len(data) + 8 <= len(told):
+            told[: len(data) + 8] = struct.pack(">Q", len(data)) + data
+            return
+
+
+def watched_from(path):
+    rollout = resolve(path)
+
+    def watched(cfg, seed):
+        try:
+            return rollout(cfg, seed)
+        except Exception as exc:
+            tell(exc)
+            raise
+
+    return watched
+
+
+module._resolve_rollout = watched_from
 try:
     result = module.worker_batch([job], import_path, timeout, capture=capture, chaos=chaos)[0]
-    out = ("ok", result)
+    (size,) = struct.unpack(">Q", told[:8])
+    out = ("ok", result, pickle.loads(told[8 : 8 + size]) if size else None)
 except BaseException as exc:
     name = exc.name if isinstance(exc, ModuleNotFoundError) else None
     out = ("raised", f"{type(exc).__name__}: {exc}", name)
@@ -886,6 +986,19 @@ reply.flush()
 _WORKER_IMPORT_LIMIT_S = 600
 
 
+def _last_words(stderr: bytes, passed: _passed.Passed) -> str:
+    """The end of what a process that gave no reply wrote on its stderr."""
+    return passed.mask(stderr.decode("utf-8", "replace"))[-4000:]
+
+
+def _raised(raised: Sequence[str | None], passed: _passed.Passed) -> str:
+    """What the target's code raised in a process of the plan's: the error, and the module it
+    lacked where it was that."""
+    error, missing = raised
+    said = passed.mask(str(error))
+    return f"{said}; the bundle does not carry {passed.mask(missing)!r}" if missing else said
+
+
 def _worker_paths() -> dict[str, list[str]]:
     """What a worker's interpreter has on its path beside the bundle: the standard library and
     the venv's ``site-packages`` (no ``.pth``). The standard library is the base interpreter's:
@@ -903,11 +1016,13 @@ def _worker_paths() -> dict[str, list[str]]:
     }
 
 
-def _worker_view_import(import_path: str, bundle: _Bundle) -> None:
+def _worker_view_import(
+    import_path: str, bundle: _Bundle, passed: _passed.Passed = _passed.NOTHING
+) -> None:
     """Import the target in the worker's view and check a rollout's call fits it, without
     calling it. The view is the rehearsal's: an interpreter started ``-I -S`` with the unpacked
-    bundle, the standard library and the venv's ``site-packages`` on its path, an empty
-    environment and a fresh working directory. A connection off this machine is refused."""
+    bundle, the standard library and the venv's ``site-packages`` on its path, the variables
+    ``passed`` alone and a fresh working directory. A connection off this machine is refused."""
     module_name, attr = split_import_path(import_path)
     with tempfile.TemporaryDirectory(prefix="poisson-prove-worker-view-") as scratch:
         request = {
@@ -922,7 +1037,7 @@ def _worker_view_import(import_path: str, bundle: _Bundle) -> None:
                 [sys.executable, "-I", "-S", "-c", _WORKER_IMPORT],
                 input=pickle.dumps(request),
                 capture_output=True,
-                env={},
+                env=dict(passed.values),
                 cwd=scratch,
                 timeout=_WORKER_IMPORT_LIMIT_S,
             )
@@ -933,20 +1048,18 @@ def _worker_view_import(import_path: str, bundle: _Bundle) -> None:
     if done.returncode != 0 or not done.stdout:
         raise CloudBackendError(
             "the import of the target in the worker's view failed to run:\n"
-            + done.stderr.decode("utf-8", "replace")[-4000:]
+            + _last_words(done.stderr, passed)
         )
     (kind, *rest), attempts = pickle.loads(done.stdout)
     if attempts:
         raise CloudBackendError(
-            f"importing the target in the worker's view tried to connect to {attempts[0]}; the "
-            f"plan does not allow it. Move the client's creation into the rollout, so importing "
-            f"{module_name} connects to nothing"
+            f"importing the target in the worker's view tried to connect to "
+            f"{passed.mask(attempts[0])}; the plan does not allow it. Move the client's creation "
+            f"into the rollout, so importing {module_name} connects to nothing"
         )
     if kind == "raised":
-        missing = rest[1]
-        detail = f"; the bundle does not carry {missing!r}" if missing else ""
         raise CloudBackendError(
-            f"the target does not import in the worker's view: {rest[0]}{detail}"
+            f"the target does not import in the worker's view: {_raised(rest, passed)}"
         )
     if kind == "no-callable":
         raise CloudBackendError(f'"{module_name}" has no callable "{attr}" in the worker\'s view')
@@ -1004,76 +1117,127 @@ def _comparable(result: Result) -> Any:
     return kept
 
 
+#: How many files that are not Python the ``Bundle:`` line names; ``--json`` holds them all.
+_FILES_SHOWN = 10
 #: How long one view's call of job 0 may take before the rehearsal is refused.
 _REHEARSAL_LIMIT_S = 600
+_THERE, _HERE = "the worker's view", "this machine's view"
 
 
-def _rehearse(p: Plan, import_path: str, bundle: _Bundle, options: CloudOptions) -> tuple[Any, Any]:
-    """Job 0 twice: in this machine's view, and in the worker's. Each runs in an interpreter
-    started for it, so nothing is armed in this process. This machine's view is a plain
-    interpreter with this process's ``sys.path``, environment and working directory. The
-    worker's is started ``-I -S`` with the unpacked bundle, the standard library and the venv's
-    ``site-packages`` (no ``.pth``) on its path, an empty environment and a fresh working
-    directory. Returns both, as compared."""
-    if not p.pairs:
-        return None, None
-    job = _jobs(p)[0]
-    capture = _capture_payload(p.spec.capture, p.run_id)
-    chaos = _chaos_payload(p.spec.chaos)
-    args = (job, import_path, options.episode_timeout, capture, chaos)
+@dataclass(frozen=True)
+class _Gave:
+    """What one call of job 0 gave: an ``episode``, an ``error`` or a ``timeout`` (its episode's).
+
+    ``known`` is what an error is told from another by: the class of the exception that left the
+    rollout, read from the exception and not from its text, or Prove's own words where nothing was
+    raised. ``compared`` is what ``rehearsal = "compare"`` compares. ``words`` and ``shown`` are
+    the two as they are printed, the passed values masked."""
+
+    kind: str
+    known: str
+    words: str
+    compared: Any
+    shown: str
+
+
+def _gave(
+    result: Result,
+    raised: tuple[str, str] | None,
+    timeout: float | None,
+    passed: _passed.Passed,
+) -> _Gave:
+    """``result`` as the rehearsal reads it. ``raised`` is the class and the message of what left
+    the rollout, None where nothing did."""
+    compared = _comparable(result)
+    if not isinstance(result, str) and "error" not in result:
+        outcome = _look.one_line(passed.mask(str(result["outcome"])))
+        shown = passed.mask(repr(passed.mask_strings(compared)))
+        return _Gave("episode", outcome, f"an Episode, outcome {outcome}", compared, shown)
+    # Masked whole, then taken by its last line: a value may hold a line end.
+    text = passed.mask(result if isinstance(result, str) else str(result["error"]))
+    shown = repr(_comparable(text))
+    if text == "timeout":
+        words = f"no result within the episode timeout ({timeout:g} s)"
+        return _Gave("timeout", text, words, compared, shown)
+    if raised is not None:
+        known, message = raised
+        first = _first_line(passed.mask(message))
+        words = passed.mask(known) + (f": {first}" if first else "")
+        return _Gave("error", known, words, compared, shown)
+    # Nothing left the rollout, so the text is Prove's own.
+    known = words = _first_line(text)
+    if found := re.fullmatch(r"rollout returned (.+), expected Episode", known):
+        known = words = f"returned {found[1]}, not an Episode"
+    elif found := re.search(r"exited with code (-?\d+) before", known):
+        known = words = f"its process ended with exit code {found[1]}"
+    elif known.startswith("MetaNotSerializable: "):
+        known = "MetaNotSerializable"
+    return _Gave("error", known, words, compared, shown)
+
+
+def _first_line(text: str) -> str:
+    return next(iter(text.splitlines()), "").strip()
+
+
+def _rehearse(
+    p: Plan,
+    import_path: str,
+    bundle: _Bundle,
+    options: CloudOptions,
+    passed: _passed.Passed,
+    view: str,
+    after: _Gave | None = None,
+) -> _Gave:
+    """Job 0 called once in ``view``, in an interpreter started for it, so nothing is armed in
+    this process. This machine's view is a plain interpreter with this process's ``sys.path``,
+    environment and working directory. The worker's is started ``-I -S`` with the unpacked
+    bundle, the standard library and the venv's ``site-packages`` (no ``.pth``) on its path, the
+    passed variables alone and a fresh working directory.
+
+    A call that gives no result is refused. ``after`` is what the worker's view gave before this
+    one, which such a refusal then says: it is why this call was made."""
+    args = (
+        _jobs(p)[0],
+        import_path,
+        options.episode_timeout,
+        _capture_payload(p.spec.capture, p.run_id),
+        _chaos_payload(p.spec.chaos),
+    )
+    before = "" if after is None else f"\n  worker: {after.words}"
+    request: dict[str, Any]
     with tempfile.TemporaryDirectory(prefix="poisson-prove-rehearsal-") as scratch:
-        here = _rehearsal_run(
-            {"root": None, "paths": list(sys.path), "args": args},
-            argv=[sys.executable, "-c", _REHEARSAL],
-            env=dict(os.environ),
-            cwd=os.getcwd(),
-            view="this machine's view",
-        )
-        there = _rehearsal_run(
-            {
-                "root": os.path.join(scratch, "bundle"),
-                "bundle": bundle.data,
-                **_worker_paths(),
-                "args": args,
-            },
-            argv=[sys.executable, "-I", "-S", "-c", _REHEARSAL],
-            env={},
-            cwd=scratch,
-            view="the worker's view",
-        )
-    return _comparable(here), _comparable(there)
-
-
-def _rehearsal_run(
-    request: Mapping[str, Any], *, argv: list[str], env: Mapping[str, str], cwd: str, view: str
-) -> Result:
-    # In a session of its own, as every other process the plan starts: a stop of the sweep
-    # ends the rehearsal together with whatever the rollout started.
-    try:
-        done = _session.run(
-            argv,
-            input=pickle.dumps(dict(request)),
-            capture_output=True,
-            env=env,
-            cwd=cwd,
-            timeout=_REHEARSAL_LIMIT_S,
-        )
-    except subprocess.TimeoutExpired:
-        raise CloudBackendError(
-            f"the rehearsal of job 0 in {view} took over {_REHEARSAL_LIMIT_S} s"
-        ) from None
+        if view == _HERE:
+            request = {"root": None, "paths": list(sys.path), "args": args}
+            flags, env, cwd = [], dict(os.environ), os.getcwd()
+        else:
+            root = os.path.join(scratch, "bundle")
+            request = {"root": root, "bundle": bundle.data, **_worker_paths(), "args": args}
+            flags, env, cwd = ["-I", "-S"], dict(passed.values), scratch
+        # In a session of its own, as every other process the plan starts: a stop of the sweep
+        # ends the rehearsal together with whatever the rollout started.
+        try:
+            done = _session.run(
+                [sys.executable, *flags, "-c", _REHEARSAL],
+                input=pickle.dumps(request),
+                capture_output=True,
+                env=env,
+                cwd=cwd,
+                timeout=_REHEARSAL_LIMIT_S,
+            )
+        except subprocess.TimeoutExpired:
+            raise CloudBackendError(
+                f"the rehearsal of job 0 in {view} took over {_REHEARSAL_LIMIT_S} s{before}"
+            ) from None
     if done.returncode != 0 or not done.stdout:
         raise CloudBackendError(
-            f"the rehearsal of job 0 in {view} failed to run:\n"
-            + done.stderr.decode("utf-8", "replace")[-4000:]
+            f"the rehearsal of job 0 in {view} failed to run:{before}\n"
+            + _last_words(done.stderr, passed)
         )
     kind, *rest = pickle.loads(done.stdout)
     if kind != "ok":
-        missing = rest[1] if len(rest) > 1 else None
-        detail = f"; the bundle does not carry {missing!r}" if missing else ""
-        raise CloudBackendError(f"job 0 does not run in {view}: {rest[0]}{detail}")
-    result: Result = rest[0]
-    return result
+        raise CloudBackendError(f"job 0 does not run in {view}: {_raised(rest, passed)}{before}")
+    result, raised = rest
+    return _gave(result, raised, options.episode_timeout, passed)
 
 
 def _head_line(options: CloudOptions, bundle: _Bundle) -> str:
@@ -1089,15 +1253,104 @@ def _head_line(options: CloudOptions, bundle: _Bundle) -> str:
             tag += ", uncommitted changes"
         parts.append(f"{name} {version} ({tag})")
     size_mb = bundle.size / 1e6
-    return f"Bundle: {', '.join(parts)} · {size_mb:.1f} MB · sha256 {bundle.sha256[:12]}…"
+    line = f"Bundle: {', '.join(parts)} · {size_mb:.1f} MB · sha256 {bundle.sha256[:12]}…"
+    if bundle.other_files:
+        line += f" · also sent, not .py: {', '.join(bundle.other_files[:_FILES_SHOWN])}"
+        more = len(bundle.other_files) - _FILES_SHOWN
+        if more > 0:
+            line += f" and {_look.fmt_count(more)} more"
+    if bundle.left_out:
+        line += (
+            f" · left out: {', '.join(bundle.left_out)} (name its variables in [cloud] pass_env)"
+        )
+    return line
+
+
+def _worker_view_line(options: CloudOptions, rehearsal: _cost.Rehearsal) -> str:
+    if options.rehearsal == "off":
+        then = (
+            'no rehearsal ([cloud] rehearsal is "off"): what the import does not show, the first '
+            "batch meets on the nodes"
+        )
+    elif not rehearsal.calls:
+        then = "no rehearsal: a worker has already run a rollout of this run to an outcome"
+    elif options.rehearsal == "compare":
+        then = (
+            "job 0 runs here in both views once the sweep is confirmed, before a node starts, and "
+            "the two results must be equal"
+        )
+    else:
+        then = (
+            "once the sweep is confirmed, before a node starts, job 0 runs here as a worker would "
+            "run it, and a second time as this machine would only if it gives no Episode"
+        )
+    return f"Worker view: the target imports from the bundle · {then}"
+
+
+def _environment_line(options: CloudOptions, not_passed: Sequence[str]) -> str:
+    """The variables a worker gets, and those the agent's code reads and it does not."""
+    if options.pass_env:
+        line = (
+            f"Environment: {', '.join(options.pass_env)} · sent to each worker; Prove records the "
+            "names, not the values"
+        )
+        reads = "also reads"
+    else:
+        line = (
+            "Environment: none · a worker gets none of this machine's variables; name the ones "
+            "your agent needs in [cloud] pass_env"
+        )
+        reads = "reads"
+    if not_passed:
+        names = ", ".join(not_passed)
+        line += f" · your agent's code {reads} {names}, which Prove will not send"
+    return line
+
+
+@dataclass(frozen=True)
+class Preflight:
+    """What the checks before a cloud sweep found: the block the plan prints, and what only
+    ``--json`` holds whole."""
+
+    block: str
+    env_not_passed: tuple[str, ...]
+    bundle_other_files: tuple[str, ...]
+
+
+def rehearsal_of(options: CloudOptions, left: int, *, answered: bool = False) -> _cost.Rehearsal:
+    """The calls the sweep's rehearsal can make, with ``left`` rollouts to run: the one place they
+    are counted, for the plan, its price, its ladder and the cap. ``answered`` says a cloud worker
+    has already run a rollout of the run to an outcome, which shows what a rehearsal asks."""
+    if options.rehearsal == "off" or answered or not left:
+        return _cost.NOT_REHEARSED
+    return _cost.Rehearsal(2, fewer=options.rehearsal == "run")
+
+
+def agent_part(p: Plan, options: CloudOptions, rehearsal: _cost.Rehearsal) -> _cost.Agent:
+    """The agent's part of the sweep's price: its rollouts, and the rehearsal's calls."""
+    return _cost.agent_of(p.spec, len(p.pairs), options.max_rollouts, rehearsal)
 
 
 def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked: str) -> str:
+    """The block a new sweep's plan prints, once every check before it has passed
+    (``preflight_checks``)."""
+    rehearsal = rehearsal_of(options, len(p.pairs))
+    return preflight_checks(p, import_path, options, masked=masked, rehearsal=rehearsal).block
+
+
+def preflight_checks(
+    p: Plan,
+    import_path: str,
+    options: CloudOptions,
+    *,
+    masked: str,
+    rehearsal: _cost.Rehearsal,
+) -> Preflight:
     """Build the bundle, check it covers the target, import the target in the worker's view,
     read the ledger and estimate. The rollout is not called: job 0 is rehearsed once the sweep
-    is confirmed (``rehearse_cloud``). Returns the block the caller prints. The cap
-    refusal is raised last and carries the block as its ``plan`` attribute, so the command line
-    can keep the plan on screen when it refuses."""
+    is confirmed (``rehearse_cloud``), in ``rehearsal``'s calls. The cap refusal is raised last
+    and carries the block as its ``plan`` attribute, so the command line can keep the plan on
+    screen when it refuses."""
     spec = p.spec
     # Each refusal says what it is about: the sweep file's machine or region (``spec``), what
     # this machine can bundle (``setup``), the rollout itself (``target``), the money (``cost``).
@@ -1105,9 +1358,10 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
         resolved = resolve(options)
     name = _prices_cloud.NAMES.get(options.provider, options.provider)
     with _reason.about("setup"):
+        passed = _passed_here(options)
         bundle = _build_bundle(options.packages)
-        carried = set(bundle.packages)
-        uncovered = sorted(_local_imports(import_path) - carried)
+        needs = _agent_code.read(import_path)
+        uncovered = sorted(needs.packages - set(bundle.packages))
         if uncovered:
             raise CloudBackendError(_uncovered(uncovered))
         installs = _local_installs()
@@ -1118,10 +1372,11 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
                 "or install them from an index"
             )
     with _reason.about("target"):
-        _worker_view_import(import_path, bundle)
+        _worker_view_import(import_path, bundle, passed)
+    not_passed = tuple(sorted(needs.variables - set(options.pass_env) - _WORKERS_OWN))
     ledger = _Ledger(options.ledger)
     estimate = estimate_cloud_cost(p, options)
-    agent = _cost.agent_of(spec, len(p.pairs), options.max_rollouts)
+    agent = agent_part(p, options, rehearsal)
     with _reason.about("cost"):
         total = ledger.total()
     n = options.nodes
@@ -1152,8 +1407,8 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
         f"{_bound_minutes(options.idle_minutes):g} min · this machine is kept from idle sleep "
         "while they run",
         _head_line(options, bundle),
-        "Worker view: the target imports from the bundle · job 0 runs here in both views once "
-        "the sweep is confirmed, before a node starts",
+        _worker_view_line(options, rehearsal),
+        _environment_line(options, not_passed),
         "Traffic: your code, its inputs and its results go between this machine and the nodes "
         "through Burla's relay (the cluster software Prove uses); the store stays on this machine",
         f"Cost: ~{_look.fmt_dollars(estimate)} this run ({source}) · "
@@ -1173,26 +1428,80 @@ def preflight_cloud(p: Plan, import_path: str, options: CloudOptions, *, masked:
     except CloudCostGuard as exc:
         exc.plan = text  # type: ignore[attr-defined]
         raise _reason.tagged(exc, "cost") from None
-    return text
+    return Preflight(text, not_passed, bundle.other_files)
 
 
-def rehearse_cloud(p: Plan, import_path: str, options: CloudOptions) -> None:
-    """Job 0 twice on this machine, in this machine's view and in the worker's, and the two
-    compared. For a confirmed sweep, before ``run_cloud``: nothing is started, recorded or
-    stored yet, so a rollout that differs between the views is refused with no node paid for.
-    The two calls are real calls of the rollout; neither is stored."""
+def rehearse_cloud(
+    p: Plan,
+    import_path: str,
+    options: CloudOptions,
+    *,
+    account: str,
+    rehearsal: _cost.Rehearsal,
+    on_cluster: Callable[[dict[str, Any]], None] | None = None,
+) -> None:
+    """Job 0 on this machine before anything is started, recorded or stored, for a confirmed
+    sweep: a rollout a worker could not run is refused with no node paid for. The calls are real
+    calls of the rollout, and none is stored. ``on_cluster`` is told what a rehearsal that passes
+    found (``rehearsed``).
+
+    Under ``"run"`` job 0 runs as a worker would run it, and an Episode passes, whatever it says:
+    a live model's reply never comes twice, so there is nothing to compare it with. Only an error
+    or an episode timeout is run again, as this machine would: the agent that fails the same way
+    here goes on, since a condition may well fail, and one that does not is refused. Under
+    ``"compare"`` both views always run and any difference is refused.
+
+    The plan was asked for some time ago, so the account and the cap are asked for again first: a
+    sweep that would now be refused makes no paid call."""
+    if not rehearsal.calls:
+        return
     with _reason.about("setup"):
+        _refuse_a_second(Record(options.provider, account).read(), options.provider)
+        ledger, estimate = _Ledger(options.ledger), estimate_cloud_cost(p, options)
+        _check_cap(ledger, estimate, options, agent=agent_part(p, options, rehearsal))
+        passed = _passed_here(options)
         bundle = _build_bundle(options.packages)
+    differs = "job 0 differs between this machine and the worker's view:"
     with _reason.about("target"):
-        here, there = _rehearse(p, import_path, bundle, options)
-        if here != there:
-            raise CloudBackendError(
-                f"job 0 differs between this machine and the worker's view:\n  here:   {here!r}\n"
-                f"  worker: {there!r}"
-            )
+        if options.rehearsal == "compare":
+            here = _rehearse(p, import_path, bundle, options, passed, _HERE)
+            there = _rehearse(p, import_path, bundle, options, passed, _THERE)
+            if here.compared != there.compared:
+                raise CloudBackendError(
+                    f"{differs}\n  here:   {here.shown}\n  worker: {there.shown}"
+                )
+            same = f"gave equal results in both views: outcome {there.known}"
+        else:
+            there = _rehearse(p, import_path, bundle, options, passed, _THERE)
+            if there.kind == "episode":
+                said = f"job 0 ran as a worker would run it: outcome {there.known}"
+                _tell_rehearsed(on_cluster, f"{said} · 1 call, not stored")
+                return
+            here = _rehearse(p, import_path, bundle, options, passed, _HERE, there)
+            if (here.kind, here.known) != (there.kind, there.known):
+                raise CloudBackendError(
+                    f"{differs}\n  here:   {here.words}\n  worker: {there.words}\n  a worker gets "
+                    "none of this machine's variables but those named in [cloud] pass_env"
+                )
+    if there.kind == "error":
+        same = f"gave the same error in both views: {passed.mask(there.known)}"
+    elif there.kind == "timeout":
+        same = "ran past its episode timeout in both views"
+    _tell_rehearsed(on_cluster, f"job 0 {same} · 2 calls, not stored")
 
 
-def plan_object(options: CloudOptions, *, masked: str, estimate: float) -> dict[str, Any]:
+def _tell_rehearsed(on_cluster: Callable[[dict[str, Any]], None] | None, sentence: str) -> None:
+    _tell(on_cluster, {"phase": "rehearsed", "sentence": sentence})
+
+
+def plan_object(
+    options: CloudOptions,
+    found: Preflight,
+    *,
+    masked: str,
+    estimate: float,
+    rehearsal: _cost.Rehearsal,
+) -> dict[str, Any]:
     """The plan's ``cloud`` object under ``--json``."""
     resolved = resolve(options)
     return {
@@ -1211,6 +1520,11 @@ def plan_object(options: CloudOptions, *, masked: str, estimate: float) -> dict[
         "idle_minutes": options.idle_minutes,
         "stop_cost": options.stop_cost,
         "max_cost": options.max_cost,
+        "pass_env": list(options.pass_env),
+        "env_not_passed": list(found.env_not_passed),
+        "rehearsal": options.rehearsal,
+        "rehearsal_calls": rehearsal.calls,
+        "bundle_other_files": list(found.bundle_other_files),
     }
 
 
@@ -1338,6 +1652,7 @@ class _CloudMapper:
             "items": items,
             "bundle": self.bundle.data,
             "bundle_sha256": self.bundle.sha256,
+            "environment": dict(_passed_here(self.options).values),
             "deadline": self.deadline,
             "pin": _PIN,
             "call": {
@@ -1687,16 +2002,14 @@ def _listed(status: Mapping[str, Any]) -> int:
     return int(sum(int(v) for v in counts.values())) if isinstance(counts, Mapping) else 0
 
 
-def _alive(pid: Any) -> bool:
-    if not isinstance(pid, int) or pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+def _refuse_a_second(found: Mapping[str, Any] | None, provider: str) -> None:
+    """One sweep per account at a time: refuse while the sweep of the account's record runs."""
+    pid = held_by(found)
+    if pid is not None:
+        name = _prices_cloud.NAMES.get(provider, provider)
+        raise CloudRefusal(
+            f"another sweep is running on this {name} account from this machine (process {pid})"
+        )
 
 
 def _words(
@@ -1791,6 +2104,8 @@ def _placement(
             "ledger_total": total,
             "stop_cost": options.stop_cost,
             "max_cost": options.max_cost,
+            "pass_env": list(options.pass_env),
+            "rehearsal": options.rehearsal,
             "func_cpu": options.func_cpu,
             "func_ram": options.func_ram,
             "boot_minutes": options.boot_minutes,
@@ -1914,7 +2229,7 @@ class _Heartbeat:
     def _beat(self) -> None:
         while not self.done.wait(_ALIVE_S):
             with contextlib.suppress(OSError):
-                self.record.update(last_alive=time.time())
+                self.record.update(last_alive=alive_now())
 
     def __enter__(self) -> _Heartbeat:
         self.thread.start()
@@ -1998,7 +2313,7 @@ def _stop_coordinator(
     else:
         _keep_head_log(record, answer.get("log"))
         gone = bool(answer.get("stopped", True))
-    if gone or not _alive(pid):
+    if gone or not alive(pid):
         return True
     _tell(
         on_cluster,
@@ -2287,12 +2602,7 @@ def finish_what_was_left(
     found = record.read()
     if not found:
         return
-    owner = found.get("pid")
-    name = _prices_cloud.NAMES.get(provider, provider)
-    if found.get("state") != "stopped" and _alive(owner) and owner != os.getpid():
-        raise CloudRefusal(
-            f"another sweep is running on this {name} account from this machine (process {owner})"
-        )
+    _refuse_a_second(found, provider)
     software = _Software(provider, account, region, record.log_path)
     _what_was_left(found, software, record, name_of, on_cluster)
 
@@ -2371,6 +2681,7 @@ def run_cloud(
     on_cluster: Callable[[dict[str, Any]], None] | None = None,
     name_of: Callable[[str], str] | None = None,
     cancel: threading.Event | None = None,
+    rehearsal: _cost.Rehearsal = _cost.NOT_REHEARSED,
 ) -> RunSummary:
     """Start the cluster, run the plan on it through the launcher into ``store``, and stop
     everything Prove started, however the sweep ends.
@@ -2380,7 +2691,8 @@ def run_cloud(
     ``summary`` the result shows. ``name_of`` gives a run's name for a note about an earlier
     sweep. ``cancel``, once set, is a Ctrl-C from a face that gets no signal (the terminal
     app): whatever is under way (the coordinator's start, the boot, the job) is interrupted at
-    once, the cluster is stopped, and the ledger's line closes ``cancelled``."""
+    once, the cluster is stopped, and the ledger's line closes ``cancelled``. ``rehearsal`` is the
+    calls the plan priced beside the rollouts: the cap goes on holding them."""
     _where_checks.refuse_on_windows()
     resolved = resolve(options)
     name = _prices_cloud.NAMES.get(options.provider, options.provider)
@@ -2394,13 +2706,7 @@ def run_cloud(
     # One sweep per account at a time; then what an earlier sweep left; then what Prove did not
     # start. All of it before anything of this sweep is recorded or started.
     found = record.read()
-    if found and found.get("state") != "stopped":
-        owner = found.get("pid")
-        if _alive(owner) and owner != os.getpid():
-            raise CloudRefusal(
-                f"another sweep is running on this {name} account from this machine "
-                f"(process {owner})"
-            )
+    _refuse_a_second(found, options.provider)
     if found:
         _what_was_left(found, software, record, name_of, on_cluster)
     try:
@@ -2411,9 +2717,7 @@ def run_cloud(
         raise CloudStartError(line, nexts) from None
     if head.get("alive"):
         raise _foreign(name, head.get("pid"))
-    total = _check_cap(
-        ledger, estimate, options, agent=_cost.agent_of(p.spec, len(p.pairs), options.max_rollouts)
-    )
+    total = _check_cap(ledger, estimate, options, agent=agent_part(p, options, rehearsal))
     bundle = _build_bundle(options.packages)
     if p.produced_by is not None:
         p = dataclasses.replace(
@@ -2455,7 +2759,7 @@ def run_cloud(
                     run_id=p.run_id,
                     ledger=str(options.ledger),
                     started_at=start,
-                    last_alive=start,
+                    last_alive=alive_now(),
                     nodes=options.nodes,
                     region=options.region,
                     coordinator=None,
@@ -2555,7 +2859,7 @@ def run_cloud(
                     mapper = _stopped_before(early)
                 else:
                     assert life.booted_at is not None
-                    record.update(state="running", last_alive=time.time())
+                    record.update(state="running", last_alive=alive_now())
                     _tell(
                         on_cluster,
                         {
@@ -2592,7 +2896,7 @@ def run_cloud(
                         estimate,
                         options,
                         exclude=plan.run_id,
-                        agent=_cost.agent_of(plan.spec, len(plan.pairs), options.max_rollouts),
+                        agent=agent_part(plan, options, rehearsal),
                     )
 
                 with _Heartbeat(record):
@@ -2641,6 +2945,8 @@ def run_cloud(
                     f"stop themselves within {_bound_minutes(options.idle_minutes):g} min",
                 },
             )
+        finally:
+            record.let_go()
     ran = life.launched if life.launched is not None else life.started
     if life.booted_at is not None and stopped_at is not None and ran:
         _tell(

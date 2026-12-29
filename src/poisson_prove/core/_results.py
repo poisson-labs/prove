@@ -10,6 +10,7 @@ from functools import cached_property
 from typing import Any, ClassVar
 
 from poisson_prove import _look
+from poisson_prove._cost import NOT_REHEARSED, Rehearsal
 from poisson_prove._ladder import Ladder
 
 _ENVELOPE = ("schema", "verdict", "sentence", "next")
@@ -534,6 +535,9 @@ class Plan(Result):
     cloud: Any = None
     #: The cloud account the readiness checks found signed in (never shown whole).
     cloud_account: str | None = None
+    #: The calls of the first rollout the sweep can make here before a node starts, as the plan
+    #: priced them.
+    rehearsal: Rehearsal = NOT_REHEARSED
     options: Mapping[str, Any] = field(default_factory=dict)
     #: Under ``sweep --ladder``, the block printed under the plan's first line.
     ladder: Ladder | None = None

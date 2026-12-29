@@ -163,6 +163,8 @@ object under the manifest's `environment` (the key is `environment.cloud`; no ke
 - the price and the money: `usd_per_node_hour`, `price_asof`, `estimate`, `ledger`,
   `ledger_total`, `stop_cost` and `max_cost`;
 - `func_cpu`, `func_ram` and `boot_minutes`;
+- `pass_env`, the names of the variables sent to the workers, never their values, and `rehearsal`,
+  what was done with the first rollout before a node started: `"run"`, `"compare"` or `"off"`;
 - `account`, masked to its first and last four digits, as the plan shows it;
 - `engine`, the cluster software the run was made on, by `name` and `version`:
   `{"name": "burla", "version": "1.8.4"}`.
