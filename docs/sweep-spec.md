@@ -221,7 +221,7 @@ type than its key takes is refused when the sweep is planned: `pip = "openai"` i
 | `pip` | list of requirements | none | packages to install, your agent's dependencies among them |
 | `apt` | list of packages | none | system packages |
 | `dockerfile` | path | none | build from this Dockerfile instead |
-| `local_packages` | list of package names | none | importable local packages shipped into the image (Prove itself always is); `dockerfile` excludes `pip` and `apt` |
+| `local_packages` | list of package names | none | local packages shipped into the image (Prove itself always is), looked for in the spec's folder first; `dockerfile` excludes `pip` and `apt` |
 | `gpu` | a GPU type, or none | no GPU | the GPU to attach, such as `"A10G"` |
 
 ## `[cloud]`
