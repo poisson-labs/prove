@@ -6,9 +6,10 @@
   meets a line that is not JSON; the line is on stderr.
 - **At a question ``init`` asks after it wrote the sweep file.** The line said that nothing was
   written. It names the file, and a Ctrl-C before the file is written still says nothing was.
+- **While ``where`` checks the place it has just written into the sweep file.** The same.
 
 The first kind runs in an interpreter of its own, which sends itself the signal at the moment a
-module is asked for. The second runs in this process, on streams that say they are a terminal.
+module is asked for. The others run in this process.
 """
 
 from __future__ import annotations
@@ -197,3 +198,27 @@ def test_the_json_document_says_it_too_with_the_keys_it_had(
     assert written is (stop == "after")
     assert ("prove.toml" in document["sentence"]) is written, document
     assert ("nothing was written" in document["sentence"]) is not written, document
+
+
+# ---------- after where changed the sweep file ----------
+
+
+@pytest.mark.parametrize(
+    ("choice", "stopped_at", "changed"),
+    [("modal", "ready", True), ("modal", "write", False), ("local", "ready", False)],
+    ids=["checking-the-place-written", "before-it-is-written", "nothing-to-change"],
+)
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_ctrl_c_in_where_says_whether_the_sweep_file_was_changed(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, choice: str, stopped_at: str, changed: bool, as_json: bool
+) -> None:
+    assert init("--example", "--runs-on", "local")[0] == 0
+    before = (folder / "prove.toml").read_text(encoding="utf-8")
+    monkeypatch.setattr(_where, stopped_at, interrupts)
+    out, err = io.StringIO(), io.StringIO()
+    words = ["where", choice, "--yes", *(["--json"] if as_json else [])]
+    assert ended(words, out, err, io.StringIO()) == 130
+    assert ((folder / "prove.toml").read_text(encoding="utf-8") != before) is changed
+    said = json.loads(out.getvalue())["sentence"] if as_json else out.getvalue().splitlines()[-1]
+    assert ("prove.toml was written" in said) is changed, said
+    assert ("nothing was written" in said) is not changed, said
