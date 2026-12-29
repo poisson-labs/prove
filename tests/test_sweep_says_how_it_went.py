@@ -32,11 +32,9 @@ from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 from poisson_prove.trace import Declaration
 
 TARGETS = """\
-import time
+import os
 
 from poisson_prove import Episode
-
-CLOCK = {"now": 1000.0}
 
 
 def one_failed(cfg, seed):
@@ -56,7 +54,7 @@ def many_failed(cfg, seed):
 
 
 def slow(cfg, seed):
-    CLOCK["now"] += 30.0
+    os.environ["WENT_CLOCK"] = str(float(os.environ["WENT_CLOCK"]) + 30.0)
     return Episode(outcome="ok", t=1, horizon=1)
 
 
@@ -167,14 +165,14 @@ def test_the_counter_says_how_long_is_left_from_the_rollouts_that_ended(
     other ``20 - n`` take ``30 * (20 - n)`` seconds. The last line has nothing left to say. Then a
     sweep stopped after 8 and resumed: the 8 it did not run now took no time it could measure, so the
     resumed counter reads its own pace and not the whole count's."""
-    import importlib
+    import os
     import time
 
     from poisson_prove import _look
 
     name = _folder(tmp_path, monkeypatch)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    monkeypatch.setattr(time, "monotonic", lambda: importlib.import_module(name).CLOCK["now"])
+    monkeypatch.setenv("WENT_CLOCK", "1000.0")
+    monkeypatch.setattr(time, "monotonic", lambda: float(os.environ["WENT_CLOCK"]))
     whole = _counts(_sweep(name, "slow", "--name", "whole").err)
     assert whole.pop("20/20") == "" and len(whole) >= 8, whole
     for count, left in whole.items():
