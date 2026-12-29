@@ -23,6 +23,10 @@ between sweeps. A module from any other place keeps its state: a helper that two
 import from a third place, and one from an earlier sweep's folder that is on the import path
 still.
 
+A sweep starts some time after it is planned, and another folder's sweep may have been planned in
+between, so the first two are looked for once more as it starts. An edit is not: what runs is
+what was planned.
+
 A module counts as loaded from the spec's folder when its source file is under that folder and
 is not part of an installed environment (the running Python's own folders, ``site-packages`` or
 ``dist-packages``). An installed module, one of the standard library, ``__main__`` and Prove's own

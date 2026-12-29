@@ -292,6 +292,13 @@ def test_a_modal_plan_started_after_another_folders_plan_sends_its_own_agent(
     assert (one.outcomes(runs[0]), two.outcomes(runs[1])) == (["ok"], ["bad"])
 
 
+def test_an_edit_between_the_plan_and_its_start_does_not_change_what_runs(make: Callable[..., Folder]) -> None:
+    folder = make("one", {f"{AGENT}.py": ANSWERS.format(word="planned")})
+    plan = folder.planned()
+    folder.write(f"{AGENT}.py", ANSWERS.format(word="edited"))
+    assert folder.outcomes(str(core.start(plan).run_id)) == ["planned"]
+
+
 @pytest.fixture
 def w(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[CloudWorld]:
     pool = Pool(1)

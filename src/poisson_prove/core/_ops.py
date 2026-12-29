@@ -4478,6 +4478,11 @@ def start(
     summary: RunSummary
     stopped_by_cancel = False
     folder = o.get("spec_folder") or os.getcwd()
+    with _folder_first(folder):
+        # Another folder's sweep may have been planned or run since this one was planned. What it
+        # imported is what the rollout's own imports, Modal's client and the cloud's bundle would
+        # find.
+        _fresh.forget_others(folder)
     if p.backend == "cloud" and p.resumed:
         # A resumed run is already in the store, so a refusal below would be told as a run that
         # stopped. The rehearsal comes before anything of the resume is written: a job 0 that
