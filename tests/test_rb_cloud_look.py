@@ -57,7 +57,7 @@ from test_lr_m1_contract import SWEEP, page_rows, problems
 DURATION = r"(?:\d+\.\d s|\d+ min \d+ s|\d+ h \d+ min)"
 DOLLARS = r"\$(?:0|\d{1,3}(?:,\d{3})*\.\d\d|0\.0\d+)"
 LABELS = ["target", "outcomes", "Sweep:", "Backend:", "Account:", "Cluster:", "Bundle:", "Worker view:",
-          "Traffic:", "Cost:", "Chaos:"]
+          "Environment:", "Traffic:", "Cost:", "Chaos:"]
 TRAFFIC = ("Traffic: your code, its inputs and its results go between this machine and the nodes through "
            "Burla's relay (the cluster software Prove uses); the store stays on this machine")
 
@@ -120,14 +120,19 @@ def test_v1_the_plan_is_the_specs_block_line_for_line(w: CloudWorld) -> None:
         f"python:{this_minor()}, and stops them when the sweep ends · 8 slots each · 32 at once · if this "
         "machine stops first, the nodes stop themselves within 5 min · this machine is kept from idle sleep "
         "while they run"), by["Cluster:"]
-    assert re.fullmatch(r"Bundle: poisson_prove \S+, bu_targets .+ · \d+\.\d MB · sha256 [0-9a-f]{12}…",
+    assert re.fullmatch(r"Bundle: poisson_prove \S+, bu_targets .+ · \d+\.\d MB · sha256 [0-9a-f]{12}…"
+                        r" · also sent, not \.py: bu_targets/data/table\.json",
                         by["Bundle:"]), by["Bundle:"]
-    assert by["Worker view:"] == ("Worker view: the target imports from the bundle · job 0 runs here in both views "
-                                  "once the sweep is confirmed, before a node starts"), by["Worker view:"]
+    assert by["Worker view:"] == ("Worker view: the target imports from the bundle · once the sweep is confirmed, before a "
+                                  "node starts, job 0 runs here as a worker would run it, and a second time as this machine "
+                                  "would only if it gives no Episode"), by["Worker view:"]
+    assert by["Environment:"] == ("Environment: none · a worker gets none of this machine's variables; name the ones your "
+                                  "agent needs in [cloud] pass_env"), by["Environment:"]
     assert by["Traffic:"] == TRAFFIC, by["Traffic:"]
     assert by["Cost:"].startswith(f"Cost: {compute}"), by["Cost:"]
     more = by["Cost:"][len(f"Cost: {compute}"):]
     assert "compute only" in more and "not priced" in more and "[cost]" in more and "$" not in more, by["Cost:"]
+    assert ": 27 rollouts and up to 2 rehearsal calls" in more, by["Cost:"]
     assert first.endswith(more), first
     assert by["Chaos:"] == "Chaos: none"
 
@@ -156,9 +161,10 @@ def test_v1_a_digest_and_a_commit_id_of_digits_only_are_printed_as_ids(
     done = w.sweep("--dry-run")
     assert done.code == 0, done
     (line,) = [line.strip() for line in plan_lines(done.out) if line.strip().startswith("Bundle:")]
-    assert re.fullmatch(r"Bundle: poisson_prove \S+, bu_targets \S+ \(1234567\) · \d+\.\d MB · sha256 009234908476…",
+    assert re.fullmatch(r"Bundle: poisson_prove \S+, bu_targets \S+ \(1234567\) · \d+\.\d MB · sha256 009234908476…"
+                        r" · also sent, not \.py: bu_targets/data/table\.json",
                         line), line
-    assert "," not in line.split("bu_targets", 1)[1], line
+    assert "," not in line.split("bu_targets", 1)[1].split(" · also sent")[0], line
 
 
 def test_v1_the_bound_is_the_larger_of_the_idle_stop_and_the_orphan_rule(w: CloudWorld) -> None:
