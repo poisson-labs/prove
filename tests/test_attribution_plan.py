@@ -18,6 +18,7 @@ import copy
 import dataclasses
 import inspect
 import itertools
+import math
 from typing import Any
 
 import pytest
@@ -176,6 +177,21 @@ def test_a_flat_plan_holds_its_mode_its_stage_and_a_budget_of_five_keys() -> Non
     level, power = stage_inputs({"q": "0.05", "power": "0.8", "stages": 1, "range": None, "attempts_planned": 3}, 0)
     assert level == pytest.approx(0.05 / 3, rel=1e-12) and power == 0.8
     assert stage_inputs({"q": "0.01", "power": "0.9", "stages": 1, "range": None, "attempts_planned": 1}, 0) == (0.01, 0.9)
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"),
+    [("attempts_planned", bad) for bad in (0, -2, 1.5, math.nan, math.inf, "0")]
+    + [("q", bad) for bad in ("7", "nan", "-0.05", 0, 1)]
+    + [("power", bad) for bad in ("1.5", math.nan, 0, 1.0)],
+)
+def test_a_stages_inputs_are_refused_when_they_cannot_be(key: str, bad: Any) -> None:
+    """A budget handed straight to ``stage_inputs`` was read by nobody first: attempts that are not
+    a whole number of one or more, and a level or a power that is not between 0 and 1, are refused
+    by name."""
+    budget = {"q": "0.05", "power": "0.8", "stages": 1, "range": None, "attempts_planned": 1, key: bad}
+    with pytest.raises(ValueError, match=key):
+        stage_inputs(budget, 0)
 
 
 # ---------- a plan that is not well formed ----------

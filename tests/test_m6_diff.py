@@ -486,6 +486,20 @@ def test_i9_mde_matches_statsmodels_power_inversion() -> None:
 
 
 @pytest.mark.math
+@pytest.mark.parametrize("n", [4, 6, 10, 20])
+def test_i9_mde_at_a_share_of_0_is_read_from_half_an_event(n: int) -> None:
+    """At a share of exactly 0 the normal approximation has no spread to work with, so the baseline
+    is read as half an event in its sample, ``0.5 / n``. In small samples that guard decides the
+    answer: statsmodels gives the rise returned the power asked for from that baseline."""
+    proportion = pytest.importorskip("statsmodels.stats.proportion")
+    found = mde_two_proportion(0.0, n, n, alpha=Q, power=POWER)
+    reached = proportion.power_proportions_2indep(
+        found, 0.5 / n, n, ratio=1.0, alpha=Q, alternative="two-sided", return_results=False,
+    )
+    assert float(reached) == pytest.approx(POWER, abs=TOL_MDE)
+
+
+@pytest.mark.math
 @given(
     rate_a=st.floats(min_value=0.0, max_value=0.95),
     n=st.integers(min_value=2, max_value=2000),
