@@ -371,7 +371,7 @@ def open_store(path: Path | str | None = None, *, verb: str | None = None) -> Op
             raise refusal(str(exc)) from exc
     if verb is None and shut is None:
         return store
-    if not given and not env and shut is None:
+    if verb is not None and shut is None and not given and not env:
         old = retired_default_store(root)
         if old is not None:
             error, nexts = retired_default_store_refusal(root, old, COMMAND, verb)
