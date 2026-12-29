@@ -414,9 +414,11 @@ def _same_bytes(text: str) -> str:
 
 def _without_progress(text: str) -> str:
     """A stream without its progress, which a terminal gets as one rewritten line and a pipe as a
-    line per tenth."""
+    line per tenth. A slow sweep says beside the count how long it has left, one duration or, from an
+    hour on, two; ``text`` has been through ``_same_bytes``, which replaced them."""
     parts = re.split(r"[\r\n]", text)
-    return "\n".join(p for p in parts if not re.fullmatch(r"\s*[\d,]+/[\d,]+\s*", p))
+    counter = r"\s*[\d,]+/[\d,]+(?: · about <duration>(?: <duration>)? left)?\s*"
+    return "\n".join(p for p in parts if not re.fullmatch(counter, p))
 
 
 def _closing_word(text: str) -> str:
@@ -690,9 +692,10 @@ def test_pf6_6_tables_fit_the_terminal_and_no_command_to_copy_is_broken(
             for axis in ("task_id refund", "tool_fail_rate 0.55"):
                 assert axis in shown, (name, cols, axis)
         if rendering == "plain":
-            shown = strip_escapes(run.out).splitlines()
+            # Two sweeps draw other seeds and end in other counts of each outcome, held as ``_same_bytes`` holds them.
+            shown = _ENDED.sub(_ended, strip_escapes(run.out)).splitlines()
             i = 0
-            for want in piped["out"].splitlines():
+            for want in _ENDED.sub(_ended, piped["out"]).splitlines():
                 got = [shown[i]]
                 i += 1
                 while squash(" ".join(got)) != squash(want) and i < len(shown) and len(squash(" ".join(got))) < len(squash(want)):
