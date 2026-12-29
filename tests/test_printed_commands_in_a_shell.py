@@ -168,11 +168,12 @@ def test_a_store_arrives_in_the_form_of_a_first_sweep_and_in_the_terminal_app(tm
 
 
 def test_every_outcome_arrives_in_the_command_on_its_page(here: Path) -> None:
-    """The dashboard's episode pages of two runs whose rollouts end in each of the hard names."""
+    """The dashboard's episode pages of two runs whose rollouts end in each of the hard names. The salt
+    is typed, since one drawn at random leaves out one of the twelve names about once in 2,000."""
     ends = f'\n\nNAMES = {HARD!r}\n\n\ndef hard(cfg, seed):\n    return _ended("ok" if seed % 2 else NAMES[seed // 2 % len(NAMES)])\n'
     (here / "agent.py").write_text(AGENT + ends, encoding="utf-8")
     run = 'a "run" $1'
-    for name, more in ((run, ()), ("two", ("--pair-with", run))):
+    for name, more in ((run, ("--salt", "0123456789abcdef")), ("two", ("--pair-with", run))):
         assert prove(here, "sweep", *GO, "--replicates", "60", "--target", "agent:hard", "--name", name, *more).code == 0
     assert prove(here, "diff", *(w for name in HARD for w in opt("--event", name)), "--save").code == 0
     assert prove(here, "ui").code == 0
