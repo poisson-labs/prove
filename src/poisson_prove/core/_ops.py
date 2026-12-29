@@ -13,6 +13,7 @@ import math
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -354,7 +355,10 @@ def open_store(path: Path | str | None = None, *, verb: str | None = None) -> Op
     note = retired_store_variable_note(seen, ENV_STORE)
     if note is not None:
         store.notes.append(note)
-    if verb != "init" and root.is_dir():
+    # ``init`` needs no store. A sweep's own check, made while it is planned, refuses the folder
+    # with the command as it was typed.
+    shut = None if verb == "init" else _not_entered(root)
+    if verb != "init" and shut is None and root.is_dir():
         # A store written by a newer format than this Prove reads is refused by every verb
         # before anything is planned or written.
         try:
@@ -363,16 +367,16 @@ def open_store(path: Path | str | None = None, *, verb: str | None = None) -> Op
             raise refusal(str(exc), [_artifacts.UPGRADE]) from exc
         except _artifacts.BadDescriptor as exc:
             raise refusal(str(exc)) from exc
-    if verb is None:
+    if verb is None and shut is None:
         return store
-    if not given and not env:
+    if not given and not env and shut is None:
         old = retired_default_store(root)
         if old is not None:
             error, nexts = retired_default_store_refusal(root, old, COMMAND, verb)
             raise refusal(error, nexts)
     if verb in ("sweep", "init"):
         return store
-    elsewhere = f"{COMMAND} --store PATH {verb}"
+    elsewhere = join([COMMAND, "--store", "PATH", *([] if verb is None else [verb])])
     unusable = _cannot_be_a_store(store)
     if unusable is not None:
         raise refusal(f"{unusable}; {_store_source(given)}", [elsewhere])
@@ -3009,10 +3013,35 @@ def _empty_index(store: OpenedStore) -> Index:
     return Index(store.shown, [], {})
 
 
+def _not_entered(path: Path) -> Path | None:
+    """The outermost folder on the way to ``path``, or ``path`` itself, that this user may not
+    enter; None when there is none, or when the way ends before one. What is in such a folder
+    cannot be looked at, so asking about ``path`` itself raises."""
+    for folder in (*reversed(path.parents), path):
+        try:
+            if not stat.S_ISDIR(folder.stat().st_mode):
+                return None
+        except PermissionError:
+            # Every folder before this one was entered, so it is a link into one that is not.
+            real = Path(os.path.realpath(folder))
+            return folder if real == folder else _not_entered(real)
+        except (OSError, ValueError):
+            return None
+        if not os.access(folder, os.X_OK):
+            return folder
+    return None
+
+
 def _cannot_be_a_store(store: OpenedStore) -> str | None:
     """Why the store path can be no store, for a command that reads one and a sweep that writes one
-    alike: a file is there, or above it."""
+    alike: a folder this user may not enter is in the way, or a file is there, or above it."""
     root, shown = store.root, store.shown
+    shut = _not_entered(root)
+    if shut == root:
+        return f"the store {shown} cannot be opened: you may not enter that folder"
+    if shut is not None:
+        place = _whole_place(shut)
+        return f"the store {shown} cannot be reached: you may not enter the folder {place}"
     if root.is_dir():
         return None
     if root.exists() or root.is_symlink():
@@ -3035,13 +3064,14 @@ def _whole_place(folder: Path) -> str:
 
 
 def _can_hold_a_run(store: OpenedStore, typed: Sequence[str]) -> None:
-    """Refuse a store path no run could be written into: a file, a path under a file, a folder
-    this user may not create files in, or a path that is not there under a folder this user may
-    not create a folder in. A sweep makes its store when it is missing and writes its run there
-    before the first rollout, so each of these would stop it at its start; checked while the
-    sweep is planned, the dry run, the trial call and the sweep refuse alike. Nothing is written
-    to find out. Where a folder's mode does not say what this process may do (Windows, root),
-    the two permission checks pass and the sweep meets the folder itself."""
+    """Refuse a store path no run could be written into: a folder this user may not enter, or a
+    path under one, a file, a path under a file, a folder this user may not create files in, or a
+    path that is not there under a folder this user may not create a folder in. A sweep makes its
+    store when it is missing and writes its run there before the first rollout, so each of these
+    would stop it at its start; checked while the sweep is planned, the dry run, the trial call and
+    the sweep refuse alike. Nothing is written to find out. Where a folder's mode does not say what
+    this process may do (Windows, root), the two permission checks pass and the sweep meets the
+    folder itself."""
     root, shown = store.root, store.shown
     # The sweep as typed, with a store to name.
     nexts = [join([COMMAND, *set_option(typed, "--store", "PATH")])]
