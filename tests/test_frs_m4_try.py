@@ -140,6 +140,7 @@ import pytest
 import test_pf11_setup_agent as pf11
 from conftest import blas_thread_cap
 from pf6_support import Step, run_pty, strip_escapes
+from shell_support import as_read
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -1024,7 +1025,7 @@ def test_k10_the_printed_next_run_once_starts_a_sweep_paired_with_that_run(typed
     first = swept(repo, tmp_path / "before", *argv)
     name = run_name(first.out)
     (printed,) = first.result.nexts
-    words = shlex.split(printed)
+    words = as_read(printed)
     assert words[:2] == [COMMAND, "sweep"] and words[words.index("--pair-with") + 1] == name, printed
     for word in argv:
         assert word in words, (word, printed)
@@ -1048,7 +1049,7 @@ def test_k10_a_sweep_finished_by_resume_ends_the_same_way(tmp_path: Path) -> Non
     name = run_name(finished.out)
     assert finished.result.nexts == [f'{COMMAND} sweep --pair-with "{name}"'], finished.result.nexts
     assert len(pf11.detail(finished.out, "then")) == 1, finished.out
-    second = swept(repo, tmp_path / "after", *shlex.split(finished.result.nexts[0])[2:])
+    second = swept(repo, tmp_path / "after", *as_read(finished.result.nexts[0])[2:])
     assert f'paired with "{name}"' in second.out, second.out
 
 

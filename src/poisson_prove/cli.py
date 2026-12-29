@@ -40,7 +40,6 @@ import math
 import os
 import re
 import select
-import shlex
 import shutil
 import stat
 import sys
@@ -1877,7 +1876,7 @@ def _record_failure(typed: Sequence[str], exc: BaseException) -> str:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as fh:
             stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-            fh.write(f"{stamp}  {shlex.join(typed)}\n")
+            fh.write(f"{stamp}  {_look.command(*typed)}\n")
             fh.write("".join(traceback.format_exception(exc)))
             fh.write("\n")
         if not path.is_relative_to(home):
@@ -2434,7 +2433,7 @@ def _seed_of(text: str) -> int:
         return int(text)
     raise _Usage(
         f"--seed takes a whole number from 0 to {_SEED_TOP} (2^63 - 1), written in decimal "
-        f"digits with no sign and no leading zero; got {_look.word(text)}",
+        f"digits with no sign and no leading zero; got {_look.shown(text)}",
         [f"{_COMMAND} sweep --help"],
     )
 
@@ -2491,7 +2490,7 @@ def _config_of(text: str) -> dict[str, Any]:
         except (OSError, UnicodeDecodeError) as exc:
             why = exc.strerror if isinstance(exc, OSError) and exc.strerror else "not UTF-8 text"
             raise _Usage(
-                f"{shown}: the file {_look.word(path)} cannot be read ({why.lower()}); --config "
+                f"{shown}: the file {_look.shown(path)} cannot be read ({why.lower()}); --config "
                 "takes a JSON object, or @PATH to read one from a file",
                 [f"{_COMMAND} sweep --help"],
             ) from None
@@ -3047,7 +3046,7 @@ def _cmd_diff(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
         io.write("\n")
         # The document's ``next`` names no store: ``diff/1`` is read and kept away from the folder
         # the command was typed in. A person runs the printed line in that folder.
-        io.next(_look.command(*shlex.split(command), *typed_store))
+        io.next(_look.command(*_look.split(command), *typed_store))
     return 0
 
 

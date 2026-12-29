@@ -415,7 +415,7 @@ def test_with_no_candidates_given_the_gate_is_the_one_candidates_test() -> None:
         assert decision.candidates_family == {"n_tests": 8, "read": False, "n_flagged": 0, "n_flagged_only": 0, "interval_level": None}
         assert "no_offset_assumed" not in [s["code"] for s in decision.statements]
     moved = judged(rows(*GATE))
-    assert moved.explained == {"worse": {"explained": True, "by": []}, "safer": None} or moved.explained["worse"]["explained"] is True
+    assert moved.explained == {"worse": {"explained": True, "by": []}, "safer": None}
 
 
 @st.composite
@@ -838,6 +838,18 @@ def test_a_change_the_row_can_flag_and_the_gate_cannot_is_none_detectable() -> N
         assert (shown["naming_rise"], shown["naming_rise_note"]) == (None, _limits.NONE_DETECTABLE)
 
 
+def test_a_row_with_too_few_pairs_to_be_flagged_has_no_naming_limit_either_way() -> None:
+    """Four pairs give no p below 0.125 and seven none below 0.0156, both above a row level of
+    ``q / 4``: nothing such a row holds is flagged, so a rise and a fall both say ``cannot be
+    flagged``, whether or not the gate's level of ``q / 2`` could be reached."""
+    for events, pairs in ((2, 4), (3, 7)):
+        assert _limits.paired_p_min(pairs) > Q / 4
+        found = _limits.naming_limits(events, pairs, Q / 4, Q / 2, POWER)
+        assert (found.rise.value, found.rise.note) == (None, _limits.CANNOT_BE_FLAGGED), pairs
+        assert (found.fall.value, found.fall.note) == (None, _limits.CANNOT_BE_FLAGGED), pairs
+    assert _limits.paired_p_min(4) > Q / 2 > _limits.paired_p_min(7)
+
+
 # ---------- a candidate's row whose naming pairs lost what the change would act on ----------
 
 
@@ -891,6 +903,7 @@ def test_a_row_whose_own_test_catches_the_accepted_change_both_ways_reads_as_it_
 
 
 @worked(case=(24, 6, 18, 0), accepted_change=0.2)
+@worked(case=(24, 7, 0, 7), accepted_change=0.2)
 @worked(case=(115, 65, 50, 0), accepted_change=0.2)
 @given(
     case=st.integers(5, 60).flatmap(
@@ -906,19 +919,26 @@ def test_a_row_whose_own_test_catches_the_accepted_change_both_ways_reads_as_it_
 def test_a_candidates_row_never_hides_what_its_own_test_could_not_catch(case: tuple[int, int, int, int], accepted_change: float) -> None:
     """Whichever replicates the arm with every change lost. ``case`` is the pairs, all-before's events
     over them, and how many of the others and of the events are left in the naming pairs. A way the
-    row's own test has no limit is shown with that test's note, and a row whose own limits say it
-    could not tell the accepted change says so."""
+    row's own test has no limit is shown with that test's note, also where the naming pairs have a
+    limit: of 24 pairs with 7 events, the 7 alone give a fall of 0.9709. A way both have a limit is
+    shown at the larger of the two. A row whose own limits say it could not tell the accepted change
+    says so."""
     pairs, events, others_left, events_left = case
     one = dataclasses.replace(
         row(0, 0, pairs=pairs, before=events), naming_pairs=others_left + events_left, naming_events_before=events_left,
     )
     own = _limits.paired_limits(events, pairs, Q / 2, POWER)
+    alone = _limits.naming_limits(events_left, others_left + events_left, Q / 2, Q, POWER)
     gate_rows = [row(24, 0, pairs=24)]
     several = [Candidate(key=key, n_rows=1, rows=[one]) for key in ("a", "b")]
     (shown,) = judged(gate_rows, several, accepted_change=accepted_change).candidates[0]["rows"]
-    for way, limit in (("rise", own.rise), ("fall", own.fall)):
+    for way, limit, naming in (("rise", own.rise, alone.rise), ("fall", own.fall, alone.fall)):
         if limit.value is None:
             assert (shown[f"naming_{way}"], shown[f"naming_{way}_note"]) == (None, limit.note), way
+        elif naming.value is not None:
+            assert (shown[f"naming_{way}"], shown[f"naming_{way}_note"]) == (max(naming.value, limit.value), None), way
+        else:
+            assert (shown[f"naming_{way}"], shown[f"naming_{way}_note"]) == (None, naming.note), way
     if not own.could_tell(accepted_change)[0]:
         assert shown["could_tell"] is False
 
@@ -1179,7 +1199,8 @@ def test_the_limit_functions_take_a_stages_level_and_power() -> None:
 def test_the_decision_at_another_level_and_power_agrees_with_the_functions_given_them(q: float, power: float) -> None:
     """``decide`` holds no level, power or family of its own: at a level of 0.01 or 0.10 and a
     power of 0.90 every row's p-values, Holm value, flag value, limits and interval are what the
-    statistics functions give when called with those numbers and the family's size."""
+    statistics functions give when called with those numbers and the family's size. The naming limit
+    a row shows is never below the row's own, and is missing, with the row's note, where that is."""
     gate_rows = rows((12, 0), (2, 9), (1, 1), (0, 0), pairs=40, before=12)
     several = [candidate("a", (12, 0), (0, 0), (3, 1), (0, 0), pairs=40, before=12), candidate("b", (0, 0), (2, 9), (0, 0), (0, 0), pairs=40, before=12)]
     decision = decide(gate_rows, several, kinds=FAILURE, q=q, power=power, accepted_change=0.3)
@@ -1204,8 +1225,13 @@ def test_the_decision_at_another_level_and_power_agrees_with_the_functions_given
             if gate_level is not None:
                 naming = _limits.naming_limits(given_.events_before, given_.pairs, q / size, gate_level, power)
                 for way, named_, own in (("rise", naming.rise, limits.rise), ("fall", naming.fall, limits.fall)):
-                    wanted = None if named_.value is None else max(named_.value, own.value)
-                    assert one[f"naming_{way}"] == wanted and one[f"naming_{way}_note"] == named_.note
+                    if own.value is None:
+                        wanted = (None, own.note)
+                    elif named_.value is None:
+                        wanted = (None, named_.note)
+                    else:
+                        wanted = (max(named_.value, own.value), None)
+                    assert (one[f"naming_{way}"], one[f"naming_{way}_note"]) == wanted
     parameters = inspect.signature(decide).parameters
     assert list(parameters) == ["gate_rows", "candidates", "kinds", "q", "power", "accepted_change", "intervals"]
     assert [name for name, p in parameters.items() if p.default is not inspect.Parameter.empty] == ["intervals"]

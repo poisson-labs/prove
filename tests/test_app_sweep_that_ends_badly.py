@@ -22,6 +22,7 @@ import pytest
 from pf6_support import Grid, Session, cli, drive, says
 from poisson_prove import core
 from poisson_prove.store import Store
+from shell_support import as_read
 
 AGENT = "app_ends_badly_agent"
 #: The rollout that calls ``sys.exit``: every one before it is kept.
@@ -142,7 +143,7 @@ def test_the_app_says_what_was_kept_and_how_to_resume_as_the_command_does(
     monkeypatch.undo()
     (folder / "mended").write_text("", encoding="utf-8")
     sys.modules.pop(AGENT, None)
-    resumed = cli(*shlex.split(_next(end))[1:], "--yes", cwd=folder)
+    resumed = cli(*as_read(_next(end))[1:], "--yes", cwd=folder)
     assert resumed.code == 0, resumed
     (run,) = [r.to_json() for r in core.runs(core.open_store(folder / "prove-runs"))]
     assert run["status"] == "complete" and run["rows"] == 400, run

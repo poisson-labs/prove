@@ -426,11 +426,26 @@ def _word_diff(**cell_overrides: Any) -> tuple[DiffResult, list[str]]:
 
 
 def _svg_text(report: Report) -> str:
-    return "\n".join((e.text or "") for e in svg_root(report).iter() if _local(e.tag) == "text")
+    return "\n".join("".join(e.itertext()) for e in svg_root(report).iter() if _local(e.tag) == "text")
 
 
-def _visible(report: Report) -> str:
-    return report.to_markdown() + "\n" + _svg_text(report)
+def cell_labels(drawing: ET.Element) -> dict[str, str]:
+    """The number written in each cell of one heatmap, by the cell's hash: the one text whose place
+    is inside the cell's rect. The axes, the legend and the lines around the grid are outside every one."""
+    texts = [
+        (float(e.attrib.get("x", "nan")), float(e.attrib.get("y", "nan")), "".join(e.itertext()))
+        for e in drawing.iter() if _local(e.tag) == "text"
+    ]
+    labels: dict[str, str] = {}
+    for rect in drawing.iter():
+        if _local(rect.tag) != "rect" or "data-cell" not in rect.attrib:
+            continue
+        x, y, w, h = (float(rect.attrib[k]) for k in ("x", "y", "width", "height"))
+        inside = [text for tx, ty, text in texts if x <= tx <= x + w and y <= ty <= y + h]
+        assert len(inside) == 1, (rect.attrib["data-cell"], inside)
+        assert rect.attrib["data-cell"] not in labels
+        labels[rect.attrib["data-cell"]] = inside[0]
+    return labels
 
 
 @pytest.mark.parametrize(
@@ -439,10 +454,16 @@ def _visible(report: Report) -> str:
      ("p", 0.4), ("q", 0.6), ("mde", 0.45)],
 )
 def test_i2a_changing_a_numeric_cell_field_changes_the_visible_output(field: str, value: Any) -> None:
-    base, _ = _word_diff()
-    changed, _ = _word_diff(**{field: value})
+    """The Markdown prints every field. The heatmap writes one of them in its cell, the change in
+    points, and prints the limit under the grid."""
     spec = ReportSpec(title="t", x_axis="col", y_axis="row", top_n=10)
-    assert _visible(build_report(base, spec)) != _visible(build_report(changed, spec))
+    base, changed = (build_report(d, spec) for d, _ in (_word_diff(), _word_diff(**{field: value})))
+    assert base.to_markdown() != changed.to_markdown()
+    if field in ("delta", "mde"):
+        assert _svg_text(base) != _svg_text(changed)
+    before, after = cell_labels(svg_root(base)), cell_labels(svg_root(changed))
+    assert list(before.values()) == ["12.5"] * 4
+    assert after == ({**before, config_hash({"row": "north", "col": "alpha"}): "-40.0"} if field == "delta" else before)
 
 
 def test_i2b_all_zero_diff_prints_only_zeros_in_table_and_honesty() -> None:

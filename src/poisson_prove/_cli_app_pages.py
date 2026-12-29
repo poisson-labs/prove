@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -468,12 +467,14 @@ class Screens:
         """A command to type, acting on the store the app shows. ``init`` and ``where`` read and
         write no run."""
         try:
-            words = shlex.split(command)
+            words = _look.split(command)
         except ValueError:
             return command
         if self.store_arg is None or words[:1] != [COMMAND] or words[1:2] in (["init"], ["where"]):
             return command
-        return command if _look.typed_store(words) else _look.command(*words, *self.store_words())
+        if _look.typed_store(words):
+            return command
+        return _look.command(*_look.with_options(words, *self.store_words()))
 
     def nexts(self, commands: Iterable[str]) -> list[Detail]:
         """The ``next`` lines of ``commands``."""

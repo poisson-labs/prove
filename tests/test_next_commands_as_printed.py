@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 from conftest import skip_if_still_writable
+from shell_support import as_read
 from test_next_chain import COMMAND, PLACEHOLDER, ROOT, SRC, Result, child_env
 
 EXAMPLE_PATCHED = "poisson_prove.examples.mock_agent:rollout_patched"
@@ -160,8 +161,8 @@ def prove(folder: Path, *argv: str) -> Result:
 
 
 def follow(folder: Path, command: str, *more: str) -> Result:
-    """A printed ``next:`` command run as it is, word for word."""
-    words = shlex.split(command)
+    """A printed ``next:`` command run as it is, word for word, as a real shell reads it."""
+    words = as_read(command)
     assert words[0] == COMMAND, command
     return prove(folder, *words[1:], *more)
 

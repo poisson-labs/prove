@@ -156,7 +156,7 @@ as `aws login`:
 ```console
 $ poisson-prove init --example --runs-on cloud
 ok  wrote prove.toml: a sweep of the keyless mock agent, 9 conditions x 194 replicates
-  signed in  AWS 6030…4933
+  signed in  AWS 1234…9012
   wrote  [cloud] into prove.toml
   next: poisson-prove sweep --dry-run
 ```
@@ -187,7 +187,7 @@ machine type [m7i.2xlarge]
 nodes [4]
 stop at [$2.00]
 refuse above [$3.00]
-  signed in  AWS 6030…4933
+  signed in  AWS 1234…9012
   wrote  [cloud] into prove.toml
   next: poisson-prove sweep --dry-run
 ```

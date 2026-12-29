@@ -19,6 +19,7 @@ import ast
 import json
 import math
 import re
+import shlex
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -425,18 +426,18 @@ def dumps(value: Any) -> str:
 
 # ---------- commands to copy ----------
 
-#: The characters a shell reads as themselves in a word.
+#: The characters a shell reads as themselves inside a word.
 _PLAIN = re.compile(r"[A-Za-z0-9_./:@%+=,#-]+")
+#: Two of them are read as something else where they open one: ``#`` begins a comment, which drops
+#: the rest of the line, and zsh puts the path of the command ``name`` for ``=name``.
+_READ_AT_THE_START = ("#", "=")
 
 
-def word(text: str) -> str:
-    """``text`` as one word a POSIX shell reads back exactly: bare when every character is read
-    as itself, else in double quotes with the four characters a shell reads inside them (``"``,
-    ``\\``, ``$`` and the backquote) escaped, so no value on the screen is single-quoted or reads
-    as a Python repr. A ``!``, which an interactive shell may expand even inside double quotes,
-    is written outside them, escaped."""
-    if _PLAIN.fullmatch(text):
-        return text
+def quoted(text: str) -> str:
+    """``text`` in double quotes as one word sh, bash and zsh read back exactly, with the four
+    characters a shell reads inside them (``"``, ``\\``, ``$`` and the backquote) escaped, so no
+    value on the screen is single-quoted or reads as a Python repr. A ``!``, which an interactive
+    shell may expand even inside double quotes, is written outside them, escaped."""
     parts = []
     for i, piece in enumerate(text.split("!")):
         if i:
@@ -446,9 +447,28 @@ def word(text: str) -> str:
     return "".join(parts) or '""'
 
 
+def word(text: str) -> str:
+    """``text`` as one word of a command: bare when a shell reads every character as itself where
+    it stands, else :func:`quoted`."""
+    bare = _PLAIN.fullmatch(text) and not text.startswith(_READ_AT_THE_START)
+    return text if bare else quoted(text)
+
+
+def shown(text: str) -> str:
+    """``text`` as a sentence gives a typed value back: as :func:`word`, but bare where only its
+    first character would need the quotes, since no shell reads a sentence."""
+    return text if _PLAIN.fullmatch(text) else quoted(text)
+
+
 def command(*words: str) -> str:
     """A command line to copy, each word quoted by :func:`word` where it needs it."""
     return " ".join(word(w) for w in words)
+
+
+def split(line: str) -> list[str]:
+    """The words of a line :func:`command` wrote, as a shell reads them. Python's ``shlex`` leaves
+    the backslash of an escaped ``$`` or backquote inside double quotes, which a shell takes off."""
+    return shlex.split(re.sub(r"\\(.)", lambda m: m[1] if m[1] in "$`" else m[0], line))
 
 
 def options_end(argv: Sequence[str]) -> int:
@@ -470,17 +490,23 @@ def option(name: str, value: str) -> list[str]:
     return [f"{name}={value}"] if value.startswith("-") else [name, value]
 
 
-def typed_option(argv: Sequence[str], name: str) -> list[str]:
-    """The option ``name`` and its value (``option``) as the command was typed with it, however it
-    was written, else nothing. An option typed twice has its last value, as the command read it."""
-    typed: list[str] = []
+def typed_values(argv: Sequence[str], name: str) -> list[str]:
+    """Every value the option ``name`` was typed with, in one word or in two, in order."""
+    typed = []
     end = options_end(argv)
     for i, token in enumerate(argv[:end]):
         if token == name and i + 1 < end:
-            typed = option(name, argv[i + 1])
+            typed.append(argv[i + 1])
         elif token.startswith(name + "="):
-            typed = option(name, token.split("=", 1)[1])
+            typed.append(token.split("=", 1)[1])
     return typed
+
+
+def typed_option(argv: Sequence[str], name: str) -> list[str]:
+    """The option ``name`` and its value (``option``) as the command was typed with it, however it
+    was written, else nothing. An option typed twice has its last value, as the command read it."""
+    typed = typed_values(argv, name)
+    return option(name, typed[-1]) if typed else []
 
 
 def with_file(file: str | None, options: Sequence[str]) -> list[str]:

@@ -17,6 +17,7 @@ It was printed on 2026-11-28 from the wheel on PyPI,
 virtualenv on Python 3.11.15, macOS on arm64, with numpy 2.4.6, scipy 1.17.1, pandas 3.1.1 and
 pyarrow 26.0.1.
 
-Nothing here is edited by hand. To print it again, run `print_corpus.py` with the interpreter of
-a virtualenv that holds `poisson-prove==0.5.0`; the run ids and times will be new ones, so every
-document changes with them.
+Nothing here is edited by hand, but for the `error` column of the run
+`work/listing-runs/20261128T153344Z-33dc`: the two folders its traceback names are written `/work`.
+To print the corpus again, run `print_corpus.py` with the interpreter of a virtualenv that holds
+`poisson-prove==0.5.0`; the run ids and times will be new ones, so every document changes with them.

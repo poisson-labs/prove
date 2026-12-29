@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -27,7 +28,7 @@ import attribution_support as support
 from attribution_support import EVENT, OTHER, condition, ended, whole, write_arm
 from conftest import skip_if_still_writable
 from poisson_prove import _limits, attribution, compare, core, stats
-from poisson_prove.attribution import Attributed, GateAnswer, Refused, attribute, gate
+from poisson_prove.attribution import Attributed, GateAnswer, Refused, attribute, gate, read_plan
 from poisson_prove.core import _artifacts, _ops
 from poisson_prove.store import EpisodeRecord, Store, StoreError, config_hash
 
@@ -340,7 +341,9 @@ def test_each_comparison_is_cut_at_its_own_two_arms_horizon(tmp_path: Path) -> N
     """All-before ends six replicates of one condition in the event late, at 8 of its 10 steps. The
     arm with every change ran 5 steps, so the gate is cut at 5 and counts none of them; the
     candidate's own arm ran 10, so its row counts all six. One condition's earlier count differs
-    between the two."""
+    between the two. The naming limit is worked out at the gate's horizon, from no event, and comes
+    out below the limit of the row's own test, from six: the row shows its own limit in its place,
+    for it cannot name a change its own test cannot catch."""
     one, two = two_conditions()
     store = Store(tmp_path / "runs")
     before = write_arm(store, 1, "all-before", arm(6, 0), t={EVENT: 8.0, OTHER: 1.0})
@@ -356,6 +359,13 @@ def test_each_comparison_is_cut_at_its_own_two_arms_horizon(tmp_path: Path) -> N
     assert (own_row["events_before"], own_row["n01"], own_row["n10"], own_row["pairs"]) == (6, 18, 0, 24)
     assert (own_row["naming_pairs"], own_row["naming_events_before"]) == (24, 0)
     assert result["candidates"][1]["rows"][0]["events_before"] == 6
+    assert (result["gate"]["moved"], result["M_g"], result["M"]) == (True, 2, 4)
+    alone = _limits.naming_limits(0, 24, Q / 4, Q / 2, POWER).rise.value
+    row_limit = _limits.paired_limits(6, 24, Q / 4, POWER).rise.value
+    assert alone is not None and row_limit is not None and alone < row_limit
+    for entry in result["candidates"]:
+        shown = entry["rows"][0]
+        assert (shown["mde_rise"], shown["naming_rise"], shown["naming_rise_note"]) == (row_limit, row_limit, None)
 
 
 def test_an_errored_conversation_is_in_no_pair_and_a_condition_with_no_matched_pair_is_a_row(tmp_path: Path) -> None:
@@ -877,6 +887,46 @@ def test_a_comparisons_two_arms_must_carry_one_salt(tmp_path: Path) -> None:
     assert gate(store, plan=support.plan(), all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"]) == GateAnswer(moved=True, word="worse")
 
 
+#: The smallest positive float: over a family of two rows it is zero.
+SMALLEST = "5e-324"
+
+
+def test_a_q_whose_row_level_is_zero_in_the_gates_family_is_refused_once_the_runs_are_read(tmp_path: Path) -> None:
+    """A row is tested at ``q`` over its family's size, which is the runs' conditions times the
+    events: the plan alone cannot say it, so ``read_plan`` reads such a plan and ``gate`` and
+    ``attribute`` refuse it, ``plan_invalid`` with the key. The gate's family is two rows here."""
+    one, two = two_conditions()
+    store = Store(tmp_path / "runs")
+    arms = {"all-before": whole(write_arm(store, 1, "all-before", arm(0, 8))), "all-after": whole(write_arm(store, 2, "all-after", arm(10, 2)))}
+    plan = support.plan(["pricing"], scenario_names=[one, two], q=SMALLEST)
+    assert isinstance(read_plan(plan), dict)
+    refused_by_both(store, plan, arms, "plan_invalid", "q")
+
+
+def test_a_q_whose_row_level_is_zero_only_in_the_candidates_family_is_refused_by_the_attribution(tmp_path: Path) -> None:
+    """One condition: the gate's family is one row and is answered, the candidates' is two."""
+    (name,) = support.scenarios(1)
+    store = Store(tmp_path / "runs")
+    before = write_arm(store, 1, "all-before", [(condition(name), ended(0))])
+    after = write_arm(store, 2, "all-after", [(condition(name), ended(10))])
+    plan = support.plan(["pricing", "decoy"], scenario_names=[name], q=SMALLEST)
+    assert isinstance(read_plan(plan), dict)
+    arms = {"all-before": whole(before), "all-after": whole(after)}
+    refused_by_both(store, plan, arms, "plan_invalid", "q", gate_too=False)
+    assert isinstance(gate(store, plan=plan, all_before=before, all_after=after), GateAnswer)
+
+
+def test_the_next_q_up_is_read_and_answered(tmp_path: Path) -> None:
+    """The control: ``q`` at twice the smallest float, over two rows, is a level above zero."""
+    one, two = two_conditions()
+    store = Store(tmp_path / "runs")
+    before, after = write_arm(store, 1, "all-before", arm(0, 8)), write_arm(store, 2, "all-after", arm(10, 2))
+    plan = support.plan(["pricing"], scenario_names=[one, two], q="1e-323")
+    assert isinstance(read_plan(plan), dict)
+    assert isinstance(gate(store, plan=plan, all_before=before, all_after=after), GateAnswer)
+    assert isinstance(attribute(store, plan=plan, arms={"all-before": whole(before), "all-after": whole(after)}), Attributed)
+
+
 def test_a_run_that_declares_another_kind_or_other_outcomes_is_a_conflict(tmp_path: Path) -> None:
     """A run whose own declaration gives the event another kind than the plan is refused with
     ``event_kind_conflict`` and the event; two runs of a comparison that declare different sets of
@@ -947,6 +997,46 @@ def test_two_arms_that_are_not_the_same_conversations_by_seed_are_refused(tmp_pa
     apart = [(condition(name), {k: OTHER for k in range(24, 48)}) for name in names]
     store = Store(tmp_path / "apart")
     refused_by_both(store, support.plan(), four_arms(store, all_after={"cells": apart}), "not_paired", "all-after")
+
+
+def a_part_of_another_copy(store: Store, run: str, index: int, name: str, cells: support.Cells, folder: Path) -> None:
+    """Put a part that another copy of the run holds into the run's folder, as merging two copies of
+    a store does. The store's own writer refuses a replicate the run already has."""
+    other = Store(folder)
+    assert write_arm(other, index, name, cells) == run
+    episodes = root_of(store) / run / "episodes"
+    assert [path.name for path in episodes.iterdir()] == ["part-00000.parquet"]
+    shutil.copyfile(root_of(other) / run / "episodes" / "part-00000.parquet", episodes / "part-00001.parquet")
+
+
+@pytest.mark.parametrize("name", ["all-before", "all-after", "only-pricing", "only-decoy"])
+def test_an_arm_that_holds_a_replicate_twice_is_refused(tmp_path: Path, name: str) -> None:
+    """One arm holds the first replicate of a condition twice, with one seed and two outcomes, so
+    which of the two a pair would take is anyone's guess: ``not_paired``, with the comparison's later
+    arm. The gate reads the first two arms alone. A replicate held twice in a condition outside the
+    plan refuses nothing."""
+    one, two = two_conditions()
+    counts = {"all-before": 0, "all-after": 24, "only-pricing": 24, "only-decoy": 0}
+    plan = support.plan(scenario_names=[one, two])
+    for where in (one, "elsewhere"):
+        store = Store(tmp_path / where)
+        arms = {}
+        for i, (each, first) in enumerate(counts.items(), start=1):
+            run = write_arm(store, i, each, [*arm(first, 0), (condition("elsewhere"), ended(0))])
+            if each == name:
+                again = [(condition(where), [OTHER if where == one and first else EVENT])]
+                a_part_of_another_copy(store, run, i, each, again, tmp_path / f"{where}-copy")
+            arms[each] = whole(run)
+        if where == one and name in ("all-before", "all-after"):
+            refused_by_both(store, plan, arms, "not_paired", "all-after")
+            continue
+        answer = attribute(store, plan=plan, arms=arms)
+        if where == one:
+            assert answer == Refused(reason="not_paired", detail=name)
+        else:
+            assert isinstance(answer, Attributed), answer
+        gated = gate(store, plan=plan, all_before=arms["all-before"]["run"], all_after=arms["all-after"]["run"])
+        assert gated == GateAnswer(moved=True, word="worse")
 
 
 #: An arm read in from another tool's results: one salt and the seed 0 on every row, whatever was
