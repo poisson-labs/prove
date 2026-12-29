@@ -340,7 +340,9 @@ def test_each_comparison_is_cut_at_its_own_two_arms_horizon(tmp_path: Path) -> N
     """All-before ends six replicates of one condition in the event late, at 8 of its 10 steps. The
     arm with every change ran 5 steps, so the gate is cut at 5 and counts none of them; the
     candidate's own arm ran 10, so its row counts all six. One condition's earlier count differs
-    between the two."""
+    between the two. The naming limit is worked out at the gate's horizon, from no event, and comes
+    out below the limit of the row's own test, from six: the row shows its own limit in its place,
+    for it cannot name a change its own test cannot catch."""
     one, two = two_conditions()
     store = Store(tmp_path / "runs")
     before = write_arm(store, 1, "all-before", arm(6, 0), t={EVENT: 8.0, OTHER: 1.0})
@@ -356,6 +358,13 @@ def test_each_comparison_is_cut_at_its_own_two_arms_horizon(tmp_path: Path) -> N
     assert (own_row["events_before"], own_row["n01"], own_row["n10"], own_row["pairs"]) == (6, 18, 0, 24)
     assert (own_row["naming_pairs"], own_row["naming_events_before"]) == (24, 0)
     assert result["candidates"][1]["rows"][0]["events_before"] == 6
+    assert (result["gate"]["moved"], result["M_g"], result["M"]) == (True, 2, 4)
+    alone = _limits.naming_limits(0, 24, Q / 4, Q / 2, POWER).rise.value
+    row_limit = _limits.paired_limits(6, 24, Q / 4, POWER).rise.value
+    assert alone is not None and row_limit is not None and alone < row_limit
+    for entry in result["candidates"]:
+        shown = entry["rows"][0]
+        assert (shown["mde_rise"], shown["naming_rise"], shown["naming_rise_note"]) == (row_limit, row_limit, None)
 
 
 def test_an_errored_conversation_is_in_no_pair_and_a_condition_with_no_matched_pair_is_a_row(tmp_path: Path) -> None:
