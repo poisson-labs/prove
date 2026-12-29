@@ -3036,7 +3036,8 @@ def _not_entered(path: Path) -> Path | None:
 
 def _cannot_be_a_store(store: OpenedStore) -> str | None:
     """Why the store path can be no store, for a command that reads one and a sweep that writes one
-    alike: a folder this user may not enter is in the way, or a file is there, or above it."""
+    alike: a folder this user may not enter is in the way, this user may not list the store's own
+    files, or a file is there, or above it."""
     root, shown = store.root, store.shown
     shut = _not_entered(root)
     if shut == root:
@@ -3045,6 +3046,9 @@ def _cannot_be_a_store(store: OpenedStore) -> str | None:
         place = _whole_place(shut)
         return f"the store {shown} cannot be reached: you may not enter the folder {place}"
     if root.is_dir():
+        if not os.access(root, os.R_OK):
+            why = "you may not list the files in that folder"
+            return f"the store {shown} cannot be read: {why}"
         return None
     if root.exists() or root.is_symlink():
         what = "is a file, not a folder" if root.is_file() else "is not a folder"
@@ -3067,13 +3071,13 @@ def _whole_place(folder: Path) -> str:
 
 def _can_hold_a_run(store: OpenedStore, typed: Sequence[str]) -> None:
     """Refuse a store path no run could be written into: a folder this user may not enter, or a
-    path under one, a file, a path under a file, a folder this user may not create files in, or a
-    path that is not there under a folder this user may not create a folder in. A sweep makes its
-    store when it is missing and writes its run there before the first rollout, so each of these
-    would stop it at its start; checked while the sweep is planned, the dry run, the trial call and
-    the sweep refuse alike. Nothing is written to find out. Where a folder's mode does not say what
-    this process may do (Windows, root), the two permission checks pass and the sweep meets the
-    folder itself."""
+    path under one, a folder whose files this user may not list, a file, a path under a file, a
+    folder this user may not create files in, or a path that is not there under a folder this
+    user may not create a folder in. A sweep makes its store when it is missing and writes its
+    run there before the first rollout, so each of these would stop it at its start; checked
+    while the sweep is planned, the dry run, the trial call and the sweep refuse alike. Nothing
+    is written to find out. Where a folder's mode does not say what this process may do
+    (Windows, root), the permission checks pass and the sweep meets the folder itself."""
     root, shown = store.root, store.shown
     # The sweep as typed, with a store to name.
     nexts = [join([COMMAND, *set_option(typed, "--store", "PATH")])]
