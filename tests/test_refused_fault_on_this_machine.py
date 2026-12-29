@@ -10,6 +10,9 @@ Now each ends the sweep with the reason, also where the rollout caught what was 
 Where no fault was asked for, with no ``[chaos]`` table or in the control arm's ``fault = "none"``,
 ``position()``'s refusal is still the rollout's own error, one errored row.
 
+A block of ``chaos.injecting`` used by hand raises the refusal as well, whatever error the code inside
+it ended in: an SDK wraps what a call raised in an error of its own.
+
 Workers are held to the same in ``test_refused_fault_on_a_worker.py``.
 """
 
@@ -257,3 +260,42 @@ def test_the_command_ends_the_same_way_with_a_timeout_as_without(tmp_path: Path)
         assert code == 3 and "ChaosError" in err, (code, err)
         assert [(run["status"], run["rows"]) for run in runs] == [("partial", EACH)], runs
         assert "ChaosError: " in log and NOT_THERE in log, log
+
+
+# ---------- injecting() used by hand ----------
+
+
+class SdkError(Exception):
+    """What a client library makes of an error raised inside a call."""
+
+
+def test_a_block_that_ends_in_another_error_raises_the_refusal() -> None:
+    with pytest.raises(ChaosError) as refused:
+        with chaos.injecting(FAULT, 1):
+            try:
+                with chaos.position("solve", 0):
+                    pass
+            except ChaosError as exc:
+                raise SdkError("connection error") from exc
+    assert NOT_AN_ATTEMPT in str(refused.value)
+    # The block is over: a position outside one is refused as it is with no fault at all.
+    with chaos.injecting(FAULT, 2) as records:
+        pass
+    assert records == []
+
+
+@pytest.mark.parametrize("ending", [KeyboardInterrupt, SystemExit])
+def test_a_block_that_a_person_or_the_process_ends_is_not_kept_from_ending(ending: type[BaseException]) -> None:
+    with pytest.raises(ending):
+        with chaos.injecting(FAULT, 1):
+            try:
+                with chaos.position("solve", 0):
+                    pass
+            except ChaosError:
+                raise ending from None
+
+
+def test_a_block_with_no_refusal_raises_its_own_error() -> None:
+    with pytest.raises(SdkError):
+        with chaos.injecting(FAULT, 1):
+            raise SdkError("connection error")

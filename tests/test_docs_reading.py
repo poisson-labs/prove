@@ -1,5 +1,5 @@
-"""Two facts the docs owe a reader: what Burla does with Prove on its workers, and a ``__version__``
-example that does not go stale.
+"""Three facts the docs owe a reader: what Burla does with Prove on its workers, and a ``__version__``
+example that does not go stale, and a quickstart whose commands ask nothing it does not show.
 
 **Readings this file fixes.**
 
@@ -10,6 +10,8 @@ example that does not go stale.
   misleads. An editable checkout is shipped, not installed, so the page says that too.
 - **r2** ``docs/python.md`` names no version of Prove: the page is copied to the site at each release,
   and an example number goes stale at the next one.
+- **r3** ``init`` asks on a terminal where sweeps run, unless ``--runs-on`` answers it. The quickstart
+  shows no question, so each ``init`` it shows carries the answer.
 """
 
 from __future__ import annotations
@@ -71,3 +73,11 @@ def test_the_python_page_names_no_version_of_prove() -> None:
     assert "installed version" in bullet, bullet
     named = re.findall(r"(?<![\w.])\d+\.\d+\.\d+(?![\w.])", page)
     assert named == [], named
+
+
+def test_no_init_in_the_quickstart_asks_a_question_the_page_does_not_show() -> None:
+    page = (ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8")
+    shown = [line for line in page.splitlines() if line.startswith("$ poisson-prove init ")]
+    assert len(shown) >= 2, shown
+    for line in shown:
+        assert " --runs-on local" in line, line

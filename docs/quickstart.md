@@ -132,7 +132,7 @@ Everything is in `./prove-runs`: the runs, and under `.poisson/` the saved compa
 
 <!-- docs-check: run -->
 ```console
-$ poisson-prove init --target my_rollout:rollout --out mine.toml
+$ poisson-prove init --target my_rollout:rollout --out mine.toml --runs-on local
 ok  wrote mine.toml: a template; set its axes to what you vary
   next: poisson-prove sweep mine.toml
 ```

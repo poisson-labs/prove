@@ -13,6 +13,7 @@ import math
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,7 @@ from poisson_prove import (
     _where_checks,
     stats,
 )
+from poisson_prove import chaos as _chaos
 from poisson_prove import executor_modal as _modal
 from poisson_prove._compat import (
     RETIRED_STORE_VARIABLE,
@@ -165,6 +167,7 @@ MOCK_PATCHED = "poisson_prove.examples.mock_agent:rollout_patched"
 SWEEP_NEXT = "sweep SPEC.toml --target pkg.module:rollout"
 #: The page a refusal sends its reader to. ``pip`` installs no docs, so it is the site's.
 YOUR_AGENT_PAGE = f"{_look.DOCS}/your-own-agent/"
+FAULT_PAGE = f"{_look.DOCS}/fault-injection/"
 LATEST_PARTIAL = "\0latest-partial"
 EXTRA_HINTS = {
     "modal": 'pip install "poisson-prove[modal]"',
@@ -354,7 +357,10 @@ def open_store(path: Path | str | None = None, *, verb: str | None = None) -> Op
     note = retired_store_variable_note(seen, ENV_STORE)
     if note is not None:
         store.notes.append(note)
-    if verb != "init" and root.is_dir():
+    # ``init`` needs no store. A sweep's own check, made while it is planned, refuses the folder
+    # with the command as it was typed.
+    shut = None if verb == "init" else _not_entered(root)
+    if verb != "init" and shut is None and root.is_dir():
         # A store written by a newer format than this Prove reads is refused by every verb
         # before anything is planned or written.
         try:
@@ -363,16 +369,19 @@ def open_store(path: Path | str | None = None, *, verb: str | None = None) -> Op
             raise refusal(str(exc), [_artifacts.UPGRADE]) from exc
         except _artifacts.BadDescriptor as exc:
             raise refusal(str(exc)) from exc
-    if verb is None:
+    if verb is None and shut is None:
         return store
-    if not given and not env:
+    if verb is not None and shut is None and not given and not env:
         old = retired_default_store(root)
         if old is not None:
             error, nexts = retired_default_store_refusal(root, old, COMMAND, verb)
             raise refusal(error, nexts)
     if verb in ("sweep", "init"):
         return store
-    elsewhere = f"{COMMAND} --store PATH {verb}"
+    elsewhere = join([COMMAND, "--store", "PATH", *([] if verb is None else [verb])])
+    unusable = _cannot_be_a_store(store)
+    if unusable is not None:
+        raise refusal(f"{unusable}; {_store_source(given)}", [elsewhere])
     if not root.is_dir():
         raise refusal(
             f"no store at {root}. No directory exists at that path; {_store_source(given)}.",
@@ -3006,18 +3015,76 @@ def _empty_index(store: OpenedStore) -> Index:
     return Index(store.shown, [], {})
 
 
+def _not_entered(path: Path) -> Path | None:
+    """The outermost folder on the way to ``path``, or ``path`` itself, that this user may not
+    enter; None when there is none, or when the way ends before one. What is in such a folder
+    cannot be looked at, so asking about ``path`` itself raises."""
+    for folder in (*reversed(path.parents), path):
+        try:
+            if not stat.S_ISDIR(folder.stat().st_mode):
+                return None
+        except PermissionError:
+            # Every folder before this one was entered, so it is a link into one that is not.
+            real = Path(os.path.realpath(folder))
+            return folder if real == folder else _not_entered(real)
+        except (OSError, ValueError):
+            return None
+        if not os.access(folder, os.X_OK):
+            return folder
+    return None
+
+
+def _cannot_be_a_store(store: OpenedStore) -> str | None:
+    """Why the store path can be no store, for a command that reads one and a sweep that writes one
+    alike: a folder this user may not enter is in the way, this user may not list the store's own
+    files, or a file is there, or above it."""
+    root, shown = store.root, store.shown
+    shut = _not_entered(root)
+    if shut == root:
+        return f"the store {shown} cannot be opened: you may not enter that folder"
+    if shut is not None:
+        place = _whole_place(shut)
+        return f"the store {shown} cannot be reached: you may not enter the folder {place}"
+    if root.is_dir():
+        if not os.access(root, os.R_OK):
+            why = "you may not list the files in that folder"
+            return f"the store {shown} cannot be read: {why}"
+        return None
+    if root.exists() or root.is_symlink():
+        what = "is a file, not a folder" if root.is_file() else "is not a folder"
+        return f"the store path {shown} {what}"
+    above = _nearest_above(root)
+    if above is None or above.is_dir():
+        return None
+    what = "is a file, not a folder" if above.is_file() else "is not a folder"
+    return f"the store path {shown} is under {_whole_place(above)}, which {what}"
+
+
+def _nearest_above(root: Path) -> Path | None:
+    return next((p for p in root.parents if p.exists() or p.is_symlink()), None)
+
+
+def _whole_place(folder: Path) -> str:
+    """A folder as a line names it: as it was typed, and the working folder by its whole path."""
+    return str(folder.resolve()) if str(folder) == "." else str(folder)
+
+
 def _can_hold_a_run(store: OpenedStore, typed: Sequence[str]) -> None:
-    """Refuse a store path no run could be written into: a file, a path under a file, a folder
-    this user may not create files in, or a path that is not there under a folder this user may
-    not create a folder in. A sweep makes its store when it is missing and writes its run there
-    before the first rollout, so each of these would stop it at its start; checked while the
-    sweep is planned, the dry run, the trial call and the sweep refuse alike. Nothing is written
-    to find out. Where a folder's mode does not say what this process may do (Windows, root),
-    the two permission checks pass and the sweep meets the folder itself."""
+    """Refuse a store path no run could be written into: a folder this user may not enter, or a
+    path under one, a folder whose files this user may not list, a file, a path under a file, a
+    folder this user may not create files in, or a path that is not there under a folder this
+    user may not create a folder in. A sweep makes its store when it is missing and writes its
+    run there before the first rollout, so each of these would stop it at its start; checked
+    while the sweep is planned, the dry run, the trial call and the sweep refuse alike. Nothing
+    is written to find out. Where a folder's mode does not say what this process may do
+    (Windows, root), the permission checks pass and the sweep meets the folder itself."""
     root, shown = store.root, store.shown
     # The sweep as typed, with a store to name.
     nexts = [join([COMMAND, *set_option(typed, "--store", "PATH")])]
     can_create = os.W_OK | os.X_OK
+    unusable = _cannot_be_a_store(store)
+    if unusable is not None:
+        raise refusal(unusable, nexts)
     if root.is_dir():
         if not os.access(root, can_create):
             raise refusal(
@@ -3025,19 +3092,12 @@ def _can_hold_a_run(store: OpenedStore, typed: Sequence[str]) -> None:
                 nexts,
             )
         return
-    if root.exists() or root.is_symlink():
-        what = "is a file, not a folder" if root.is_file() else "is not a folder"
-        raise refusal(f"the store path {shown} {what}", nexts)
-    above = next((p for p in root.parents if p.exists() or p.is_symlink()), None)
-    if above is None:
-        return
-    place = str(above.resolve()) if str(above) == "." else str(above)
-    if not above.is_dir():
-        what = "is a file, not a folder" if above.is_file() else "is not a folder"
-        raise refusal(f"the store path {shown} is under {place}, which {what}", nexts)
-    if not os.access(above, can_create):
+    above = _nearest_above(root)
+    if above is not None and not os.access(above, can_create):
         raise refusal(
-            f"the store {shown} cannot be made: you may not create a folder in {place}", nexts
+            f"the store {shown} cannot be made: you may not create a folder in "
+            f"{_whole_place(above)}",
+            nexts,
         )
 
 
@@ -3286,7 +3346,7 @@ def _planned(
         if resume_ref == LATEST_PARTIAL:
             partial = idx.partial
             if not partial:
-                anew = [word for word in typed if word != "--resume"]
+                anew = drop_flags(typed, "--resume")
                 raise refusal(
                     f"no partial run to resume in {store.shown}",
                     [join([COMMAND, *anew]) if anew else _first_sweep(store.root)],
@@ -4427,6 +4487,8 @@ def start(
         if started_once["done"]:
             return
         started_once["done"] = True
+        if p.resumed and p.backend == "cloud":
+            _record_growth(st, p)
         try:
             _artifacts.ensure_descriptor(store.root)
         except (OSError, ValueError):
@@ -4462,6 +4524,18 @@ def start(
             return False
 
     cluster: dict[str, Any] = {}
+    nodes_ready = threading.Event()
+
+    def refused_at_its_start(exc: BaseException, stopped_by: str) -> bool:
+        """Whether a cloud account's resume was refused before anything of it ran: no node of its
+        own came up and nothing was added to the run. A new sweep is told apart by not being in
+        the store; a resumed one always is there."""
+        return (
+            p.resumed
+            and p.backend == "cloud"
+            and stopped_by == "error"
+            and not (started_once["done"] or nodes_ready.is_set() or getattr(exc, "spent", False))
+        )
 
     def with_cluster(payload: dict[str, Any]) -> dict[str, Any]:
         return {**payload, "cluster": _cluster_shown(cluster)} if cluster else payload
@@ -4487,10 +4561,17 @@ def start(
         assert plan.cloud is not None
         with _folder_first(folder):
             rehearse_cloud(p, plan.target, plan.cloud)
+    if p.backend == "modal" and p.resumed:
+        _modal_can_start(p, plan)
+    if p.backend == "local":
+        _fault_has_a_client(p)
     try:
         if p.resumed:
             before = _resume_before(st, p)
-            _record_growth(st, p)
+            if p.backend != "cloud":
+                # A cloud account can still refuse the sweep: its run is told once the nodes are
+                # there, or once it is known to have stopped (``begin``).
+                _record_growth(st, p)
         if p.backend == "modal":
             assert plan.modal is not None
             if p.resumed:
@@ -4508,6 +4589,10 @@ def start(
                     return run_id
 
             def on_cluster(detail: dict[str, Any]) -> None:
+                if detail.get("phase") == "ready":
+                    nodes_ready.set()
+                    if p.resumed:
+                        _record_growth(st, p)
                 if detail.get("phase") == "summary":
                     cluster.update(detail)
                 if detail.get("phase") == "note":
@@ -4583,6 +4668,8 @@ def start(
         _where_on_spec(exc, str(o.get("spec_typed") or DEFAULT_SPEC))
         # What ended the sweep: an error, or a limit the sweep file set that says so itself.
         stopped_by = str(getattr(exc, "stopped_by", "error"))
+        if refused_at_its_start(exc, stopped_by):
+            raise
         if not written() and getattr(exc, "spent", False):
             # Nodes were started and nothing was stored: work started, money spent.
             raise Stopped(
@@ -4775,14 +4862,53 @@ def _starting(
     return call
 
 
+def _fault_has_a_client(p: Any) -> None:
+    """Refuse a faulted sweep on this machine whose target has loaded no client library the fault
+    could reach, before anything of the sweep is written. The seam says so itself when it is armed;
+    here it is armed for the asking and left as it was found."""
+    declared = p.spec.chaos
+    if declared is None or _chaos.installed():
+        return
+    try:
+        _chaos.install(declared)
+    except _chaos.ChaosError as exc:
+        reason, _, _ = str(exc).partition(". Import ")
+        raise refusal(
+            reason,
+            [
+                "import the model client at the top of the module the target is in, not inside the "
+                f"rollout: {FAULT_PAGE}"
+            ],
+        ) from exc
+    _chaos._uninstall()  # noqa: SLF001
+
+
+def _modal_can_start(p: Any, plan: Plan) -> None:
+    """What ``run_modal`` checks before it starts anything, for a resumed run: asked before the
+    resume writes to the run, so that one refused here leaves the run and its log as they were."""
+    target, options = plan.modal
+    try:
+        importlib.import_module("modal")
+    except ImportError as exc:
+        raise _modal.ModalNotInstalled(
+            f"the Modal backend needs the `modal` package: {_modal._INSTALL_HINT}"  # noqa: SLF001
+        ) from exc
+    _modal._check_cost(p, options, target.image)  # noqa: SLF001
+
+
 def _modal_run(
     p: Any, plan: Plan, st: Store, on_progress: Callable[..., None], begin: Callable[[], None]
 ) -> RunSummary:
     target, options = plan.modal
     begin()
-    return _modal.run_modal(
-        p, target, st, options=options, on_progress=_starting(begin, on_progress)
-    )
+    try:
+        return _modal.run_modal(
+            p, target, st, options=options, on_progress=_starting(begin, on_progress)
+        )
+    finally:
+        # Modal's client imports the package of a module it sends, from the spec's folder: noted,
+        # so that the next folder's sweep in this process does not find it.
+        _fresh.remember(plan.options.get("spec_folder") or os.getcwd())
 
 
 def _local_run(

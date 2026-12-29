@@ -460,6 +460,20 @@ def test_a_sweep_file_named_like_an_option_is_read_as_a_file_in_the_lines_of_a_t
     assert follow(dashed, again.replace(" -- ", " --yes -- ")).code == 0, again
 
 
+def test_a_sweep_file_with_the_name_of_an_option_stays_in_the_line_that_leaves_the_option_out(here: Path) -> None:
+    """The commands that drop a typed ``--resume`` or ``--dry-run`` drop the option, not the file."""
+    (here / "prove.toml").rename(here / "--resume")
+    refused = prove(here, "sweep", "--resume", "--max-mde", "1", "--", "--resume")
+    assert refused.code == 1 and only(refused) == f"{COMMAND} sweep --max-mde 1 -- --resume", refused
+    assert follow(here, only(refused).replace(" -- ", " --yes -- ")).code == 0
+    for option in ("--dry-run", "--ladder"):
+        (here / "--resume").rename(here / option)
+        tried = prove(here, "sweep", "--try", "--max-mde", "1", option, "--", option)
+        assert tried.code == 2 and tried.nexts[0] == f"{COMMAND} sweep --try --max-mde 1 -- {option}", tried
+        assert follow(here, tried.nexts[0].replace(" -- ", " --yes -- ")).code == 0
+        (here / option).rename(here / "--resume")
+
+
 def test_a_sweep_file_named_like_an_option_is_read_as_a_file_in_inspects_line(dashed: Path) -> None:
     assert prove(dashed, "sweep", "--yes", "--max-mde", "1", "--name", "first", "--", "-x.toml").code == 0
     seen = prove(dashed, "inspect", "first", "--event", "bad", "--limit", "1")

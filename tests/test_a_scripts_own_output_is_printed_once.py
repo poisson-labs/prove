@@ -5,10 +5,14 @@ the script had written and Python still held was copied into each of them, and e
 it ended. It showed where the script had pointed ``sys.stdout`` somewhere else for the sweep, as
 ``contextlib.redirect_stdout`` does: Python hands on what ``sys.stdout`` holds before it forks, and
 not what the script's first output does.
+
+The script is started without ``PYTHONUNBUFFERED``, whatever the tests run under: with it Python holds
+no output back, so there is nothing to print twice and the test could not fail.
 """
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -42,11 +46,15 @@ print("ok rollouts:", summary.n_ok)
 
 
 @pytest.mark.skipif(not FORK_AVAILABLE, reason="needs fork")
-def test_a_timed_sweep_does_not_print_the_scripts_waiting_output_again(tmp_path: Path) -> None:
+def test_a_timed_sweep_does_not_print_the_scripts_waiting_output_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTHONUNBUFFERED", "1")
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONUNBUFFERED"}
     script = tmp_path / "script.py"
     script.write_text(SCRIPT, encoding="utf-8")
     done = subprocess.run(
-        [sys.executable, str(script), str(tmp_path / "store")], capture_output=True, text=True, timeout=120
+        [sys.executable, str(script), str(tmp_path / "store")], env=env, capture_output=True, text=True, timeout=120
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.splitlines() == ["written before the sweep", "ok rollouts: 3"]

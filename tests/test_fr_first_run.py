@@ -529,13 +529,17 @@ def test_fr1_a_missing_store_refuses_on_every_verb_that_reads_it(tmp_path: Path)
 
 @pytest.mark.parametrize("verb", ["runs", "diff"])
 def test_fr1_a_regular_file_is_not_a_store_so_is_dir_and_not_exists(tmp_path: Path, verb: str) -> None:
-    """A file at the root passes ``exists()`` and fails ``is_dir()``; only the second is the right test."""
+    """A file at the root passes ``exists()`` and fails ``is_dir()``; only the second is the right test.
+    The line says that it is a file, and offers no sweep into it, which a sweep would refuse."""
     root = tmp_path / "a-file"
     root.write_text("not a store\n")
     r = run_cli(read_argvs(str(root), tmp_path / "out")[verb])
     # A refusal exits 1.
     assert r.code == 1, r
-    assert r.out == "" and missing_problems(r.err, str(root), FROM_FLAG, verb) == [], r
+    assert r.out == "" and r.err.splitlines() == [
+        f"error: the store path {root} is a file, not a folder; {FROM_FLAG}",
+        f"  next: poisson-prove --store PATH {verb}",
+    ], r
 
 
 def make_empty_root(tmp_path: Path) -> Path:

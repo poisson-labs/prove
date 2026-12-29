@@ -49,9 +49,16 @@ class SurvivalError(ValueError):
 # ---------- curves ----------
 
 
-def _step_index(times: FloatArray, t: float) -> int:
-    """Index of the last time <= t for a right-continuous step function, or -1."""
-    return int(np.searchsorted(times, t, side="right")) - 1
+def _step_index(times: FloatArray, t: Any) -> int:
+    """Index of the last time <= t for a right-continuous step function, or -1. A ``t`` that is no
+    number is refused: NaN sorts after every time, and would be answered with the last value."""
+    try:
+        at = math.nan if isinstance(t, (str, bytes)) else float(t)
+    except (TypeError, ValueError):
+        at = math.nan
+    if math.isnan(at):
+        raise SurvivalError(f"the time must be a number, got {t!r}")
+    return int(np.searchsorted(times, at, side="right")) - 1
 
 
 @dataclass(frozen=True, eq=False)

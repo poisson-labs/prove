@@ -452,6 +452,9 @@ class _State:
     #: Whether the verb saved its comparison before it was interrupted (``serve``), so the
     #: stopped line does not say nothing was written.
     saved: bool = False
+    #: The sweep file ``init`` wrote before it asks where sweeps run, or ``where`` changed before it
+    #: checks the place: a Ctrl-C after that leaves it so, and the stopped line names it.
+    wrote: str | None = None
     #: ``sweep --dry-run``: under ``--json`` its every refusal prints a document.
     dry_run: bool = False
     #: The plan's keys of a sweep's document, once the sweep's plan is made: a sweep that then
@@ -1482,7 +1485,10 @@ def main(
     store = _app_store(args)
     if store is not None and _app_wanted(io):
         return _open_app(io, store or None)
-    _terminal_rendering(io, args)
+    try:
+        _terminal_rendering(io, args)
+    except KeyboardInterrupt:
+        return _interrupted_first(io, args)
     # A reader that went away is not a result: the streams drop what it would have read (see
     # ``_Pipe``), so the code is the one the command would have had with its output read.
     code = _run(args, io)
@@ -1536,6 +1542,8 @@ def _open_app(io: _IO, store: str | None) -> int:
         io.error("the terminal app cannot start: Textual cannot be imported")
         io.err_next(f"{_COMMAND} --help")
         return 1
+    except KeyboardInterrupt:
+        return _interrupted_first(io, [])
     app = ProveApp(store=store)
     # Textual draws on stderr; the app belongs on the terminal stdout is, so a piped stderr takes
     # stdout's terminal for as long as the app runs.
@@ -1617,9 +1625,22 @@ def _scan_globals(args: list[str]) -> None:
             skip = True
 
 
+def _interrupted_first(io: _IO, args: Sequence[str]) -> int:
+    """A Ctrl-C before the verb started: the line and the exit code of one that comes later. Under
+    ``--json`` stdout holds a document or nothing, so the line is on stderr."""
+    sentence = "interrupted; nothing was written"
+    if "--json" in (args[: args.index("--")] if "--" in args else args):
+        io.err_write(f"stopped  {sentence}\n")
+    else:
+        io.verdict("stopped", sentence)
+    io.flush()
+    io.err.flush()
+    return 130
+
+
 def _run(args: list[str], io: _IO) -> int:
-    parser = _build_parser(io)
     try:
+        parser = _build_parser(io)
         _scan_globals(args)
         ns = parser.parse_args(args)
     except _Exit as exc:
@@ -1627,6 +1648,8 @@ def _run(args: list[str], io: _IO) -> int:
     except _Usage as exc:
         _write_error(io, str(exc), exc.nexts)
         return 2
+    except KeyboardInterrupt:
+        return _interrupted_first(io, args)
     if ns.verb is None:
         _write_error(io, "no verb given", [f"{_COMMAND} --help"])
         return 2
@@ -1766,7 +1789,8 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
         io.flush()
         return 130
     except KeyboardInterrupt:
-        sentence = "interrupted" if state.saved else "interrupted; nothing was written"
+        kept = "nothing" if state.wrote is None else state.wrote
+        sentence = "interrupted" if state.saved else f"interrupted; {kept} was written"
         # A sweep says what stopped it, and which signal when one did; the other verbs print
         # the four keys they always have.
         payload = _signalled({"stopped_by": "interrupt"}) if state.verb == "sweep" else {}
@@ -2541,13 +2565,12 @@ def _named_case(ns: argparse.Namespace) -> dict[str, Any]:
 
 def _plain_trial(ns: argparse.Namespace, state: _State) -> str:
     """The trial as typed, without the options ``--try`` does not take."""
-    from poisson_prove.core._ops import drop_option
+    from poisson_prove.core._ops import drop_flags, drop_option
 
     words = drop_option(state.argv, "--pair-with")
     if ns.resume not in (None, _LATEST_PARTIAL):
         words = drop_option(words, "--resume")
-    refused = ("--dry-run", "--ladder", "--resume")
-    return _look.command(_COMMAND, *(w for w in words if w not in refused))
+    return _look.command(_COMMAND, *drop_flags(words, "--dry-run", "--ladder", "--resume"))
 
 
 def _cmd_try(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
@@ -2813,13 +2836,14 @@ def _cmd_init(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
         ns.out, example=ns.example, target=ns.target, force=ns.force, typed=state.argv
     )
     spec = Path(written.paths[0])
+    state.wrote = _look.one_line(str(spec))
     if ns.json:
         if ns.runs_on is None:
             _print_result(io, "init", written)
             return 0
         # ``--runs-on`` under ``--json``: the same document, with where the spec runs, whether
         # that is ready on this machine, and the next that follows from it.
-        placed = _place(io, spec, ns.runs_on, {}, ask=False, yes=True)
+        placed = _place(io, spec, ns.runs_on, {}, state, ask=False, yes=True)
         doc = dict(written.to_json())
         doc.update(runs_on=placed.choice, ready=not placed.readiness.failed)
         nexts = list(written.next) if placed.choice == "local" else placed.nexts
@@ -2833,7 +2857,7 @@ def _cmd_init(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int
             io.next(command)
         return 0
     try:
-        placed = _place(io, spec, choice, {}, ask=ask, yes=not ask)
+        placed = _place(io, spec, choice, {}, state, ask=ask, yes=not ask)
     except _Refusal as exc:
         # The spec is written and runs on this machine; ``where`` asks again.
         raise _Refusal(str(exc), [_where_command(spec, choice)]) from None
@@ -3861,7 +3885,14 @@ def _ask_where(io: _IO, spec: Path) -> str:
 
 
 def _place(
-    io: _IO, spec: Path, choice: str, given: Mapping[str, Any], *, ask: bool, yes: bool
+    io: _IO,
+    spec: Path,
+    choice: str,
+    given: Mapping[str, Any],
+    state: _State,
+    *,
+    ask: bool,
+    yes: bool,
 ) -> _Placed:
     """Write ``choice`` into ``spec`` as its where-to-run table and check it on this machine.
 
@@ -3911,6 +3942,8 @@ def _place(
         wrote = f"{spec} without {' and '.join(f'[{name}]' for name in held)}"
     else:
         wrote = None
+    if wrote is not None:
+        state.wrote = _look.one_line(str(spec))
     readiness = _where.ready(choice, answers)
     sentence = _where.sentence(choice, answers, list(readiness.checks))
     if readiness.failed:
@@ -4024,7 +4057,7 @@ def _cmd_where(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
             "max_cost": ns.max_cost,
         }
         ask = not ns.yes and not ns.json and _tty(io.inp)
-        placed = _place(io, spec, ns.choice, given, ask=ask, yes=ns.yes)
+        placed = _place(io, spec, ns.choice, given, state, ask=ask, yes=ns.yes)
         if ns.json:
             for note in placed.readiness.notes:
                 io.note(note)

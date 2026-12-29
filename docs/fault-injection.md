@@ -50,11 +50,11 @@ same places.
 
 A fault that cannot apply stops the sweep, never a quiet no-op. An unknown name is refused when
 the sweep is planned, `--dry-run` included (exit 1), and the refusal lists the names below. A
-faulted run whose process has loaded neither `httpx` nor `httpx2` when the sweep starts passes
-`--dry-run` but stops the sweep before any episode runs, as an unexpected failure (exit 3) whose
-details are in `~/.cache/poisson-prove/errors.log`, where the line names both libraries; nothing
-is stored. Import your model client where the target's module is imported, so one of the two is
-loaded by then. A library loaded later, inside the rollout, is hooked at the next `position()`.
+faulted run on this machine whose process has loaded neither `httpx` nor `httpx2` when the sweep
+starts passes `--dry-run` and is refused before any episode runs (exit 1), in a line that names both
+libraries; nothing is stored, and a run being resumed stays as it was. Import your model client
+where the target's module is imported, so one of the two is loaded by then. A library loaded later,
+inside the rollout, is hooked at the next `position()`.
 A target path missing from a response, a mutation that changes nothing, or a streamed response at
 an eligible position is never a quiet no-op either. It fails the whole sweep, as an unexpected
 failure (exit 3): on this machine that keeps the conversations that had finished, and on Modal and
