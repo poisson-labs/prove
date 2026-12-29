@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import json
 import logging
 import math
 import multiprocessing
@@ -30,7 +31,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection
 from types import FrameType
-from typing import Any
+from typing import Any, cast
 
 from poisson_prove import __version__, _cost, _look, _reason, _stop, stats
 from poisson_prove import capture as capture_module
@@ -867,6 +868,11 @@ def _unstorable(meta: Mapping[str, Any]) -> str | None:
     return _written_out(" ".join(why.split()))
 
 
+def _plain(meta: Mapping[str, Any]) -> dict[str, Any]:
+    """``meta``, which the store can write, as the store writes it: JSON's own types alone."""
+    return cast("dict[str, Any]", json.loads(_encode_json(meta, "meta")))
+
+
 def _unstorable_error(why: str) -> str:
     """The error of a row whose ``meta`` cannot be stored, in the words of ``sweep --try``. It
     starts with a kind, as the text of anything a rollout raised ends with one."""
@@ -891,7 +897,10 @@ def _judged(outcome: _Outcome) -> _Outcome:
 
     Judged where the rollout ran, because a value the store refuses may not cross to the process
     that stores either: a function in ``meta`` ended a timed rollout's process, and a value of the
-    agent's own class cannot be read where the agent is not installed. The trace is left to
+    agent's own class cannot be read where the agent is not installed. For the same reasons a
+    ``meta`` the store takes leaves as the plain JSON it is stored as: a dict that counts from a
+    function, or a string of the agent's own class, is one the store takes and a process may not
+    be able to send. The trace is left to
     ``_storable``, which knows whether the run keeps it; an errored row keeps it here as one that
     raised does."""
     kind, payload = outcome
@@ -901,7 +910,8 @@ def _judged(outcome: _Outcome) -> _Outcome:
     trace = meta.pop("trace", None)
     why = _unstorable(meta)
     if why is None:
-        return outcome
+        plain = _plain(meta)
+        return kind, {**payload, "meta": plain if trace is None else {**plain, "trace": trace}}
     text = _unstorable_error(why)
     return ("error", text if trace is None else {"error": text, "meta": {"trace": trace}})
 
@@ -1148,11 +1158,16 @@ def _child_main(
             report(outcome)
         except Exception:
             # An outcome is packed whole before any of it is sent, so nothing was. A value in the
-            # trace that cannot leave this process cannot be stored either, and that is the reason.
-            why = _unstorable(outcome[1]["meta"]) if outcome[0] == "ok" else None
-            if why is None:
+            # trace cannot leave this process: one that cannot be stored either is the reason the
+            # row gives, and one that can is sent as it is stored.
+            if outcome[0] != "ok":
                 raise
-            report(("error", _unstorable_error(why)))
+            kind, payload = outcome
+            why = _unstorable(payload["meta"])
+            if why is None:
+                report((kind, {**payload, "meta": _plain(payload["meta"])}))
+            else:
+                report(("error", _unstorable_error(why)))
     finally:
         conn.close()
 
