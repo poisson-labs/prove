@@ -238,6 +238,49 @@ def test_the_legend_s_ends_are_the_colours_of_the_conditions_that_changed_as_muc
     assert [_side(fill, theme) for fill, _ in (legend[1], legend[3])] == [_side(fills[n], theme) for n in (fell, rose)]
 
 
+#: Conditions the test calls better or worse on when each episode ended: the change of the share says
+#: another thing, or nothing. name -> (the event's share in each run, its change, the verdict).
+BY_WHEN = {
+    "worse_and_fell": (0.9, -0.1, "worse"),
+    "worse_and_still": (0.5, 0.0, "worse"),
+    "worse_and_all": (1.0, 0.0, "worse"),
+    "safer_and_rose": (0.5, 0.1, "safer"),
+    "safer_and_none": (0.0, 0.0, "safer"),
+    "far": (0.5, 0.4, "worse"),
+    "all": (1.0, 0.0, "unchanged"),
+    "still": (0.5, 0.0, "unchanged"),
+}
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("kind", ["failure", "success"])
+def test_a_condition_the_words_call_worse_is_never_the_colour_of_better(kind: str, shape: str, theme: str) -> None:
+    cells = [
+        make_cell({"task": name}, rate_a=rate, delta=change, verdict=verdict)
+        for name, (rate, change, verdict) in BY_WHEN.items()
+    ]
+    event = FAILURE if kind == "failure" else SUCCESS
+    spec = ReportSpec(title="before vs after", x_axis="task", theme=theme, forest="always" if shape == "forest" else "never")
+    with _look.rule10():
+        svg = build_multi_report(make_multi([make_event(event, cells, kind=kind)]), spec).to_svg()
+    fills = dict(zip(sorted(BY_WHEN), _fills(svg, event), strict=True))
+    sides = {name: _side(fill, theme) for name, fill in fills.items() if BY_WHEN[name][2] != "unchanged"}
+    assert sides == {name: "red" if BY_WHEN[name][2] == "worse" else "green" for name in sides}
+    # The strength is the size of the change; with no change it is the palest step of its side.
+    assert fills["worse_and_still"] == fills["worse_and_all"] == _palest(RED, theme)
+    assert fills["safer_and_none"] == _palest(GREEN, theme)
+    assert fills["far"] == RED and 0 < _from_neutral(fills["worse_and_fell"], theme) < _from_neutral(RED, theme)
+    # With no verdict to give a side, each keeps its grey.
+    assert (fills["all"], fills["still"]) == (SATURATED[theme], NEUTRAL[theme])
+
+
+def _palest(side: str, theme: str) -> str:
+    """A quarter of the way from neutral to the colour of ``side``."""
+    ends = [(int(NEUTRAL[theme][i:i + 2], 16), int(side[i:i + 2], 16)) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(low + (high - low) / 4):02X}" for low, high in ends)
+
+
 # ---------- what the commands write and serve ----------
 
 #: task -> (resolved of 200 before, resolved of 200 after).
@@ -296,6 +339,40 @@ def test_the_files_of_a_report_and_the_served_picture_paint_a_success_by_its_ver
         for name, (svg, theme) in pictures.items() for event in (SUCCESS, FAILURE)
     }
     assert sides == dict.fromkeys(sides, ["green", "red"])
+
+
+def _timed(store: Store, run_id: str, failed: tuple[int, int], ok: tuple[int, int]) -> None:
+    """``x`` with ``failed`` and ``ok`` episodes, each (how many, when), and ``y`` the same in every run."""
+    store.create_run(_manifest(run_id))
+    store.append(run_id, [
+        EpisodeRecord.from_episode(
+            Episode(outcome=outcome, t=t, horizon=10), run_id=run_id, config={"task": task}, seed=1000 * i + k,
+            replicate_index=k, wall_time=0.0,
+        )
+        for i, (task, parts) in enumerate({"x": (failed, ok), "y": ((50, 5), (50, 5))}.items())
+        for k, (outcome, t) in enumerate(
+            (outcome, t) for outcome, (n, t) in zip((FAILURE, SUCCESS), parts, strict=True) for _ in range(n)
+        )
+    ])
+    store.mark_complete(run_id)
+
+
+def test_a_failure_that_came_sooner_and_no_oftener_is_red_in_the_report_and_the_page(tmp_path: Path) -> None:
+    """90 failed at the last step, then 80 at the first: the log-rank test calls it worse, and the
+    share fell."""
+    store = Store(tmp_path / "runs")
+    _timed(store, "before", (90, 10), (10, 10))
+    _timed(store, "after", (80, 1), (20, 1))
+    pair = ("before", "after", "--x", "task", "--method", "logrank_bh", "--event", FAILURE)
+    _cli(tmp_path / "runs", "report", *pair, "--out", str(tmp_path / "out"))
+    served = json.loads(_cli(tmp_path / "runs", "serve", *pair, "--json"))
+    assert [c["verdict"] for c in served["panels"][0]["cells"]] == ["worse", "unchanged"], served["panels"]
+    for svg, theme in (
+        ((tmp_path / "out" / "heatmap.svg").read_text(encoding="utf-8"), "dark"),
+        (_figure((tmp_path / "out" / "receipt.html").read_text(encoding="utf-8")), "light"),
+        (served["heatmap_svg"], "dark"),
+    ):
+        assert [_side(fill, theme) for fill in _fills(svg, FAILURE)] == ["red", "neutral"]
 
 
 # ---------- a report of one run ----------

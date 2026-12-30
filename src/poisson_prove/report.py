@@ -70,6 +70,8 @@ _MUTED: dict[Theme, str] = {"dark": "#8A8A90", "light": "#6B6B70"}
 _GLYPH: dict[Theme, str] = {"dark": "#FFFFFF", "light": "#000000"}
 _GRID_STROKE: dict[Theme, str] = {"dark": "#0E0E10", "light": "#FFFFFF"}
 _NONSIG_SCALE = 0.45  # non-significant cells sit this far along the ramp toward neutral
+#: The strength of a cell with a verdict and no change of its share: one step of the ramp.
+_PALEST = 0.25
 _FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 _CHAR_EM = 0.6  # assumed advance of a mono glyph, in em
 _LABEL_EM = 0.62  # the widest advance among the faces of _FONT, in em: room for a label is by it
@@ -286,9 +288,15 @@ def _rate_fill(rate: float, theme: Theme, success: bool = False) -> str:
     return _along(SEQUENTIAL_RAMP[theme], r * 8.0)
 
 
+#: Which way a verdict that says better or worse is painted: toward the failed colour or away.
+_VERDICT_SIDE = {"worse": 1.0, "safer": -1.0}
+
+
 def _is_saturated(c: Cell) -> bool:
-    """Saturation is detected on the rates, not on delta: both arms at 0% or both at 100%."""
-    return c.present and c.rate_a == c.rate_b and c.rate_a in (0.0, 1.0)
+    """Saturation is detected on the rates, not on delta: both arms at 0% or both at 100%. A cell
+    the test calls better or worse all the same, on when each episode ended, is not one."""
+    level = c.present and c.rate_a == c.rate_b and c.rate_a in (0.0, 1.0)
+    return level and c.verdict not in _VERDICT_SIDE
 
 
 def _cell_fill(c: Cell, bound: float, theme: Theme, mode: Mode, success: bool) -> str:
@@ -298,6 +306,11 @@ def _cell_fill(c: Cell, bound: float, theme: Theme, mode: Mode, success: bool) -
         return _rate_fill(c.rate_a, theme, success)
     if _is_saturated(c):
         return SATURATED_FILL[theme]
+    side = _VERDICT_SIDE.get(c.verdict)
+    if side is not None:
+        # The verdict gives the side and the change the strength: a test that reads when each
+        # episode ended can find a cell worse whose share fell, or did not move.
+        return _fill(side * (abs(c.delta / bound) or _PALEST), True, theme)
     return _fill(c.delta / bound, c.verdict != "unchanged", theme, success)
 
 

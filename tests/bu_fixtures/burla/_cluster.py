@@ -20,7 +20,9 @@ The script's keys:
   answers ``PROVIDER_ERROR`` with ``message`` (the nodes it booted stay up: no rollback,
   ``management.py:319-341``). With ``"listed": j``, j of the refused nodes stay listed as
   ``BOOTING`` though the cloud refused their launch and holds no instance for them (1.8.4 on EC2's
-  ``UnauthorizedOperation``, the AWS rerun of 2026-11-12); the software's stop deletes them.
+  ``UnauthorizedOperation``, the AWS rerun of 2026-11-12); the software's stop deletes them. With
+  ``"unlisted": j``, j of the nodes it booted run in the cloud and are not listed: an ``ORPHAN``
+  each, as ``launch_in_flight`` leaves them.
 - ``launch_s``: seconds cluster start takes before it asks the cloud for any node (default 0).
 - ``start_hangs``: cluster start boots nothing and blocks until it is killed.
 - ``status_hangs``: while a node is ``BOOTING``, cluster status blocks until it is killed.

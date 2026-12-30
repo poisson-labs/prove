@@ -353,7 +353,7 @@ class _IO:
         self.out.write(f"  {label}  {value}\n" if term is None else term.detail(label, value))
 
     def next(self, command: str) -> None:
-        self.code(f"  next: {command}", "next:")
+        self.code(f"  next: {_look.on_one_line(command)}", "next:")
 
     def code(self, line: str, label: str = "") -> None:
         """A line carrying a command or code to copy, never broken."""
@@ -408,7 +408,7 @@ class _IO:
         self._err(f"error: {text}", lambda term, t: term.error(t[len("error: ") :]))
 
     def err_next(self, command: str) -> None:
-        self._err(f"  next: {command}", lambda term, t: term.command(t, "next:"))
+        self._err(f"  next: {_look.on_one_line(command)}", lambda term, t: term.command(t, "next:"))
 
     def err_detail(self, label: str, value: str) -> None:
         """A ``label  value`` line under an ``error:`` line, on stderr."""
@@ -1169,8 +1169,8 @@ def _build_parser(io: _IO) -> _Parser:
     ev = inspect_p.add_argument(
         "--event",
         metavar="NAME",
-        help="required: the outcome, or the error kind, to show (omitted: lists the events the "
-        "run carries; no default)",
+        help="required: the outcome, or the error kind, to show (omitted: lists the outcomes "
+        "and the errors the run carries; no default)",
     )
     ev.shown_required = True  # type: ignore[attr-defined]
     inspect_p.add_argument(
@@ -3627,18 +3627,9 @@ def _cmd_serve(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
 # ---------- inspect / runs ----------
 
 
-#: How much of an episode's ``meta`` ``inspect`` prints: it is one line, and the store has it all.
-_META_SHOWN = 500
-
-
 def _meta_text(meta: Mapping[str, Any]) -> str:
-    """What an episode kept in ``meta``, as one line of JSON, cut where it is long. A character a
-    terminal would act on or not show is written as its escape: a model wrote some of this."""
-    text = json.dumps(meta, sort_keys=True, ensure_ascii=False, default=str)
-    text = "".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in text)
-    if len(text) <= _META_SHOWN:
-        return text
-    return f"{text[:_META_SHOWN]}… ({_look.counted(len(text), 'character')})"
+    """What an episode kept in ``meta``, as one line of JSON, cut where it is long."""
+    return _look.cut(json.dumps(meta, sort_keys=True, ensure_ascii=False, default=str))
 
 
 def _inspect_episode(io: _IO, row: Mapping[str, Any], result: Any, *, one_line: bool) -> None:
@@ -3748,7 +3739,7 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
     hidden = [(error, k) for error, k in result.errors if error not in listed]
     more = len(result.rows) - len(rows)
     if more:
-        every = _with_option(state.argv, "--limit", str(len(result.rows)))
+        every = _look.on_one_line(_with_option(state.argv, "--limit", str(len(result.rows))))
         io.code(f"{_look.counted(more, 'more episode')}; to print them all: {every}")
         io.line()
     elif hidden:

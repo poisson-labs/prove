@@ -369,11 +369,13 @@ process was started ignoring stays ignored, as SIGINT is in a sweep a script sta
 background (`poisson-prove sweep --yes &`); `stop_cost` and a `kill` stop that sweep as any other.
 
 Prove never changes or stops a coordinator or nodes it did not start. When it finds either
-running for your account, the sweep is refused before anything starts. A `sweep --resume` is
-the exception for now ([#142](https://github.com/poisson-labs/prove/issues/142)): refused this way at its start, on a cloud account or on Modal, it
-exits 3 with verdict `failed` and `stopped_by` `error`, and adds `resumed`, `progress` and
-`interrupted` lines to the run's `events.jsonl`. No stored row is lost, and the next resume
-works.
+running for your account, the sweep is refused before anything starts, exit 1. A `sweep --resume`
+refused at its start, on a cloud account or on Modal, exits 1 too, and leaves the run and its log
+as they were. A sweep refused once Prove has asked for its coordinator, as when your account may not
+launch a node, leaves its charge in the ledger, the boot and the idle allowance in full, though no
+machine ran: the ledger reads high, never low. When the cloud shows a node launched for the
+sweep, work started, and it exits 3 with the `cluster` line, whether or not the cluster software
+listed it.
 
 While the nodes run, this machine is kept from idle sleep. A closed lid still puts it to sleep.
 

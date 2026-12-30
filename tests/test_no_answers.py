@@ -10,8 +10,9 @@ outcome of the provider's, ``api_error`` say, which is declared neither. Both ru
 - ``check`` fails, exit 4, when a condition it compares has no answer in one of the two runs or in
   both; each condition of each run is asked by itself. ``failed_for`` has ``no_answers``, and the line
   and the document name the run, the condition, the counts and the outcomes they ended in.
-- The rule is read only where the run declares at least one failure and at least one success, and only
-  for a gate on an outcome declared one of them.
+- A condition only the second run has is asked too, since nothing else would say that it broke.
+- The rule is read for a run only where that run declares at least one failure and at least one
+  success, and only for a gate on an outcome that run declares one of them.
 - The comparison's word, its shares and its tests are what they were.
 - The words are written once: ``diff``, ``report``, ``serve``, the dashboard, the terminal app and the
   end of a sweep all print the sentence ``check`` fails with.
@@ -153,6 +154,119 @@ def test_a_gate_on_an_outcome_declared_neither_is_not_failed_by_it(tmp_path: Pat
         (0, []), (0, []), (4, ["no_answers"]),
     ]
     assert "no_answers" not in alone[1] and "no answers" not in alone[1]["sentence"]
+
+
+BOTH_FAILURES = Declaration(outcomes=("api_error", "fail", "ok"), failures=("api_error", "fail"), successes=("ok",))
+GOOD: Mapping[str | None, int] = {"ok": 100}
+
+
+@pytest.mark.parametrize(
+    ("declared", "before", "after"),
+    [
+        ((DECLARED, BOTH_FAILURES), DEAD, GOOD),
+        ((BOTH_FAILURES, DECLARED), GOOD, DEAD),
+        ((Declaration(outcomes=("api_error", "fail", "ok"), failures=("api_error",)), DECLARED), DEAD, DEAD),
+        ((DECLARED, Declaration(outcomes=("api_error", "fail", "ok"), failures=("api_error",))), DEAD, DEAD),
+    ],
+    ids=["the second declares it", "the first declares it", "the first declares it alone", "the second declares it alone"],
+)
+def test_a_gate_on_an_outcome_one_run_declares_asks_nothing_of_the_run_that_does_not(
+    declared: tuple[Declaration, Declaration], before: Mapping[str | None, int], after: Mapping[str | None, int], tmp_path: Path
+) -> None:
+    """The two runs list the same outcomes and one of them alone declares ``api_error`` a failure. The
+    run that does not has all a gate on ``api_error`` reads; its other outcomes are none of the gate's."""
+    _pair(tmp_path, {"x": before}, {"x": after}, declared)
+    # A change is what the gate is for: ``--fail-on lower`` or ``higher`` names the way it did not go.
+    text, document = _check(tmp_path, "--fail-on", "higher" if after is GOOD else "lower", event="api_error")
+    assert (text.code, document["failed_for"]) == (0, []), document["sentence"]
+    assert "no_answers" not in document and "no answers" not in document["sentence"]
+
+
+def test_a_run_that_declares_what_the_gate_reads_is_still_asked_when_the_other_does_not(tmp_path: Path) -> None:
+    """``slow`` is a failure in the first run alone, and none of its episodes was an answer."""
+    own = Declaration(outcomes=("api_error", "fail", "ok", "slow"), failures=("fail", "slow"), successes=("ok",))
+    other = Declaration(outcomes=("api_error", "fail", "ok", "slow"), failures=("fail",), successes=("ok",))
+    _pair(tmp_path, {"x": DEAD}, {"x": DEAD}, (own, other))
+    text, document = _check(tmp_path, event="slow")
+    assert (text.code, document["failed_for"]) == (4, ["no_answers"]), document["sentence"]
+    assert [row["run"] for row in document["no_answers"]] == ["a"]
+
+
+# ---------- a condition only the second run has ----------
+
+NEW_DEAD = f"1 condition with no answers in the second run ({ALL_DEAD}): case y"
+NOT_FAILED_BY = "not compared, which does not fail the gate"
+
+
+def test_a_condition_only_the_second_run_has_fails_the_gate_when_it_has_no_answers(tmp_path: Path) -> None:
+    _pair(tmp_path, {"x": HELD}, {"x": HELD, "y": DEAD}, BOTH)
+    for fail_on in ("worse", "any"):
+        text, document = _check(tmp_path, "--fail-on", fail_on)
+        assert (text.code, document["failed_for"]) == (4, ["no_answers"]), document["sentence"]
+        assert document["no_answers"] == [entry("b", "y", {"api_error": 100})]
+        assert f"; failed for {NEW_DEAD}" in document["sentence"], document["sentence"]
+        assert NOT_FAILED_BY not in document["sentence"], document["sentence"]
+    from poisson_prove import compare
+
+    result = compare.check(tmp_path, A, B, events=["fail"])
+    assert (result.passed, result.failed_for) == (False, ("no_answers",))
+
+
+def test_a_new_condition_with_one_answer_passes_as_it_did_beside_one_with_none(tmp_path: Path) -> None:
+    answered: Mapping[str | None, int] = {"api_error": 99, "ok": 1}
+    alone = _pair(tmp_path / "alone", {"x": HELD}, {"x": HELD, "z": answered}, BOTH)
+    text, document = _check(alone)
+    assert (text.code, document["failed_for"]) == (0, []), document["sentence"]
+    assert document["sentence"].split("; ")[-1].startswith(f"{NOT_FAILED_BY}: 1 condition only the second run has: case z")
+    beside = _pair(tmp_path / "beside", {"x": HELD}, {"x": HELD, "y": DEAD, "z": answered}, BOTH)
+    text, document = _check(beside)
+    assert (text.code, document["failed_for"]) == (4, ["no_answers"]), document["sentence"]
+    assert NEW_DEAD in document["sentence"]
+    assert f"{NOT_FAILED_BY}: 1 condition only the second run has: case z" in document["sentence"]
+
+
+def test_a_new_condition_is_asked_for_answers_only_where_the_rule_is_read(tmp_path: Path) -> None:
+    """Not for a gate on the outcome it ended in, nor of a run that declares failures alone; and one a
+    partial first run may not have reached is lost, as it was, and is not said twice."""
+    gate = _pair(tmp_path / "gate", {"x": HELD}, {"x": HELD, "y": DEAD}, BOTH)
+    alone = _pair(tmp_path / "alone", {"x": HELD}, {"x": HELD, "y": DEAD}, (FAILURES_ALONE, FAILURES_ALONE))
+    partial = _pair(tmp_path / "partial", {"x": HELD}, {"x": HELD, "y": DEAD}, BOTH, partial=A)
+    found = [_check(gate, "--fail-on", "any", event="api_error"), _check(alone), _check(partial)]
+    assert [(text.code, document["failed_for"]) for text, document in found] == [(0, []), (0, []), (4, ["no_outcome"])]
+    assert all("no_answers" not in document for _, document in found)
+
+
+def test_every_face_names_a_new_condition_with_no_answers_as_it_names_the_others(tmp_path: Path) -> None:
+    root = _pair(tmp_path / "prove-runs", {"w": HELD, "x": HELD}, {"w": HELD, "x": HELD, "y": DEAD}, BOTH)
+    first = prove(root, "diff", A, B).out.splitlines()[0]
+    assert first.split("  ", 1)[1].startswith(f"{NEW_DEAD}; "), first
+    out = tmp_path / "report"
+    ran = prove(root, "report", A, B, "--x", "case", "--out", str(out))
+    assert NEW_DEAD in ran.out and NEW_DEAD in (out / "report.md").read_text(encoding="utf-8"), ran.out
+    served = strict(prove(root, "serve", A, B, "--x", "case", "--json").out)
+    assert NEW_DEAD in served["summary"]["verdict_line"]
+    opened = core.open_store(str(root))
+    saved = core.save(opened, core.compare(opened, A, B))
+    prove(root, "ui")
+    assert NEW_DEAD in plain((root / ".poisson" / "ui" / "comparisons" / f"{saved.id}.html").read_text(encoding="utf-8"))
+
+
+def test_the_terminal_app_names_a_new_condition_with_no_answers(tmp_path: Path) -> None:
+    pytest.importorskip("textual")
+    from pf6_support import drive
+    from test_pf6_app import reach
+
+    root = _pair(tmp_path / "prove-runs", {"w": HELD, "x": HELD}, {"w": HELD, "x": HELD, "y": DEAD}, BOTH)
+    opened = core.open_store(str(root))
+    core.save(opened, core.compare(opened, A, B))
+
+    async def scenario(s: Any) -> str:
+        compared = (await reach(s, "comparison", saved=True)).text()
+        await s.press("q")
+        return str(compared)
+
+    _, compared = drive(scenario, cwd=tmp_path, size=(200, 50))
+    assert NEW_DEAD in " ".join(compared.split()), compared
 
 
 def test_a_guardrail_that_ends_a_whole_condition_is_an_answer_once_declared_a_success(tmp_path: Path) -> None:
