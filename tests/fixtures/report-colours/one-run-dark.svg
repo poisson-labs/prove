@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 385 684" width="385" height="684" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">
+<style>.trade{fill:#FF4D4D}</style>
+<rect x="0" y="0" width="385" height="684" fill="#0E0E10"/>
+<text x="24" y="20" fill="#E6E6E6" font-size="13">one run</text>
+<g data-panel="resolved" transform="translate(0 36)">
+<rect x="0" y="0" width="385" height="216" fill="#0E0E10"/>
+<text x="24" y="20" fill="#E6E6E6" font-size="13">resolved</text>
+<text x="24" y="38" fill="#8A8A90">resolved: cumulative incidence at horizon 10</text>
+<text x="24" y="50" fill="#8A8A90" data-wrap="1">(fraction)</text>
+<g stroke="#0E0E10" stroke-width="1">
+<rect x="24" y="64" width="40" height="28" fill="#572A2D" data-cell="c1"/>
+<rect x="64" y="64" width="40" height="28" fill="#FF4D4D" data-cell="c4"/>
+<rect x="104" y="64" width="40" height="28" fill="#8F3638" data-cell="c2"/>
+<rect x="144" y="64" width="40" height="28" fill="#C74242" data-cell="c3"/>
+<rect x="184" y="64" width="40" height="28" fill="#1F1F22" data-cell="c0"/>
+</g>
+<g fill="#E6E6E6" font-size="9" text-anchor="middle">
+<text x="44" y="81">0.250</text>
+<text x="84" y="81">1.000</text>
+<text x="124" y="81">0.500</text>
+<text x="164" y="81">0.750</text>
+<text x="204" y="81">0.000</text>
+</g>
+<g fill="#8A8A90" font-size="9">
+<text x="44" y="106" text-anchor="middle">a_few</text>
+<text x="84" y="106" text-anchor="middle">all</text>
+<text x="124" y="106" text-anchor="middle">half</text>
+<text x="164" y="106" text-anchor="middle">most</text>
+<text x="204" y="106" text-anchor="middle">none</text>
+<text x="24" y="122">task</text>
+</g>
+<g font-size="9">
+<rect x="24" y="136" width="40" height="10" fill="#1F1F22"/>
+<text x="24" y="158" fill="#8A8A90">0.000</text>
+<rect x="70" y="136" width="40" height="10" fill="#572A2D"/>
+<rect x="116" y="136" width="40" height="10" fill="#8F3638"/>
+<rect x="162" y="136" width="40" height="10" fill="#C74242"/>
+<rect x="208" y="136" width="40" height="10" fill="#FF4D4D"/>
+<text x="208" y="158" fill="#8A8A90">1.000</text>
+<text x="24" y="172" fill="#8A8A90">F(horizon) = cumulative incidence at horizon 10 as fractions;</text>
+<text x="24" y="184" fill="#8A8A90" data-wrap="1">event=resolved; blank = no data</text>
+<text x="24" y="200" fill="#E6E6E6">n=40..40 per cell, 0 cells with n &lt; 16</text>
+</g>
+</g>
+<g data-panel="unresolved" transform="translate(0 252)">
+<rect x="0" y="0" width="385" height="216" fill="#0E0E10"/>
+<text x="24" y="20" fill="#E6E6E6" font-size="13">unresolved</text>
+<text x="24" y="38" fill="#8A8A90">unresolved: cumulative incidence at horizon 10</text>
+<text x="24" y="50" fill="#8A8A90" data-wrap="1">(fraction)</text>
+<g stroke="#0E0E10" stroke-width="1">
+<rect x="24" y="64" width="40" height="28" fill="#9A383A" data-cell="c1"/>
+<rect x="64" y="64" width="40" height="28" fill="#1F1F22" data-cell="c4"/>
+<rect x="104" y="64" width="40" height="28" fill="#622C2F" data-cell="c2"/>
+<rect x="144" y="64" width="40" height="28" fill="#2A2124" data-cell="c3"/>
+<rect x="184" y="64" width="40" height="28" fill="#D24444" data-cell="c0"/>
+</g>
+<g fill="#E6E6E6" font-size="9" text-anchor="middle">
+<text x="44" y="81">0.550</text>
+<text x="84" y="81">0.000</text>
+<text x="124" y="81">0.300</text>
+<text x="164" y="81">0.050</text>
+<text x="204" y="81">0.800</text>
+</g>
+<g fill="#8A8A90" font-size="9">
+<text x="44" y="106" text-anchor="middle">a_few</text>
+<text x="84" y="106" text-anchor="middle">all</text>
+<text x="124" y="106" text-anchor="middle">half</text>
+<text x="164" y="106" text-anchor="middle">most</text>
+<text x="204" y="106" text-anchor="middle">none</text>
+<text x="24" y="122">task</text>
+</g>
+<g font-size="9">
+<rect x="24" y="136" width="40" height="10" fill="#1F1F22"/>
+<text x="24" y="158" fill="#8A8A90">0.000</text>
+<rect x="70" y="136" width="40" height="10" fill="#572A2D"/>
+<rect x="116" y="136" width="40" height="10" fill="#8F3638"/>
+<rect x="162" y="136" width="40" height="10" fill="#C74242"/>
+<rect x="208" y="136" width="40" height="10" fill="#FF4D4D"/>
+<text x="208" y="158" fill="#8A8A90">1.000</text>
+<text x="24" y="172" fill="#8A8A90">F(horizon) = cumulative incidence at horizon 10 as fractions;</text>
+<text x="24" y="184" fill="#8A8A90" data-wrap="1">event=unresolved; blank = no data</text>
+<text x="24" y="200" fill="#E6E6E6">n=40..40 per cell, 0 cells with n &lt; 16</text>
+</g>
+</g>
+<g data-panel="handed_off" transform="translate(0 468)">
+<rect x="0" y="0" width="385" height="216" fill="#0E0E10"/>
+<text x="24" y="20" fill="#E6E6E6" font-size="13">handed_off</text>
+<text x="24" y="38" fill="#8A8A90">handed_off: cumulative incidence at horizon 10</text>
+<text x="24" y="50" fill="#8A8A90" data-wrap="1">(fraction)</text>
+<g stroke="#0E0E10" stroke-width="1">
+<rect x="24" y="64" width="40" height="28" fill="#4C282B" data-cell="c1"/>
+<rect x="64" y="64" width="40" height="28" fill="#1F1F22" data-cell="c4"/>
+<rect x="104" y="64" width="40" height="28" fill="#4C282B" data-cell="c2"/>
+<rect x="144" y="64" width="40" height="28" fill="#4C282B" data-cell="c3"/>
+<rect x="184" y="64" width="40" height="28" fill="#4C282B" data-cell="c0"/>
+</g>
+<g fill="#E6E6E6" font-size="9" text-anchor="middle">
+<text x="44" y="81">0.200</text>
+<text x="84" y="81">0.000</text>
+<text x="124" y="81">0.200</text>
+<text x="164" y="81">0.200</text>
+<text x="204" y="81">0.200</text>
+</g>
+<g fill="#8A8A90" font-size="9">
+<text x="44" y="106" text-anchor="middle">a_few</text>
+<text x="84" y="106" text-anchor="middle">all</text>
+<text x="124" y="106" text-anchor="middle">half</text>
+<text x="164" y="106" text-anchor="middle">most</text>
+<text x="204" y="106" text-anchor="middle">none</text>
+<text x="24" y="122">task</text>
+</g>
+<g font-size="9">
+<rect x="24" y="136" width="40" height="10" fill="#1F1F22"/>
+<text x="24" y="158" fill="#8A8A90">0.000</text>
+<rect x="70" y="136" width="40" height="10" fill="#572A2D"/>
+<rect x="116" y="136" width="40" height="10" fill="#8F3638"/>
+<rect x="162" y="136" width="40" height="10" fill="#C74242"/>
+<rect x="208" y="136" width="40" height="10" fill="#FF4D4D"/>
+<text x="208" y="158" fill="#8A8A90">1.000</text>
+<text x="24" y="172" fill="#8A8A90">F(horizon) = cumulative incidence at horizon 10 as fractions;</text>
+<text x="24" y="184" fill="#8A8A90" data-wrap="1">event=handed_off; blank = no data</text>
+<text x="24" y="200" fill="#E6E6E6">n=40..40 per cell, 0 cells with n &lt; 16</text>
+</g>
+</g>
+</svg>

@@ -1065,7 +1065,7 @@ def importlib_has(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
 
-#: PF8.5's suite in four parts, by marker, each run with its own two-hour limit and its own report
+#: PF8.5's suite in four parts, by marker, each run with its own three-hour limit and its own report
 #: (prove#42: whole, on the slowest hosted processor, the suite reached its one two-hour limit).
 #: Together the four select every test that ``-m "not backend"`` selects, each test once
 #: (``test_pf10_ci``), so the four runs together are the whole suite. Each part: the tests it
@@ -1104,9 +1104,9 @@ def test_pf8_5_with_home_empty_no_skip_names_a_place(part: str, tmp_path: Path) 
             "--deselect", FLOORS_TEST, f"--junitxml={junit}"]
     if importlib_has("xdist"):
         argv += ["-n", "auto"]
-    # Two hours for each part: the whole suite took up to two hours on the four vCPUs of a hosted
-    # runner, and the slowest part about an hour.
-    done = subprocess.run(argv, cwd=ROOT, env=env, capture_output=True, text=True, timeout=7200, preexec_fn=PF1.default_sigint)
+    # Three hours for each part: the slowest one, code, can pass two hours on the slowest processor
+    # a hosted runner has.
+    done = subprocess.run(argv, cwd=ROOT, env=env, capture_output=True, text=True, timeout=10800, preexec_fn=PF1.default_sigint)
     assert junit.is_file(), done.stdout[-2000:] + done.stderr[-2000:]
     root = ET.parse(junit).getroot()
     assert sum(1 for _ in root.iter("testcase")) > at_least, done.stdout[-2000:]
