@@ -18,7 +18,9 @@ own calls only when the spec declares what a rollout costs under `[cost]`; with 
 it says they are not priced ([What the plan prices](#what-the-plan-prices) below).
 
 Where the rollouts run is the spec's to say: this machine, Modal or your own cloud account.
-`poisson-prove where` shows and changes it, and `--backend` overrides it for one run.
+`poisson-prove where` shows and changes it, and `--backend` overrides it for one run. This machine
+runs one rollout at a time, and the plan's `order` line says so. While the sweep runs, the counter
+gives the time left, worked out from the rollouts that have ended (`46/200 · about 7 min 42 s left`).
 
 With `--try` it runs no sweep: it calls the rollout once, for real, on this machine, says how the
 call ended and stores nothing. That is the way to find a rollout that fails on every call before a
@@ -244,10 +246,11 @@ examples:
 - `--store PATH` is the store folder, `./prove-runs` unless `$POISSON_PROVE_STORE` says otherwise.
   A sweep makes the folder when it is not there. A path no run could be written into is refused
   while the sweep is planned, exit 1, by the sweep, `--dry-run` and `--try` alike, with one
-  `error:` line that names the path: a file, a path under a file, a folder you may not create
-  files in, or a path not there yet under a folder you may not create one in. The two permission
-  checks read the folder's mode and write nothing; on Windows, and as root, they pass, and a
-  folder that then cannot be written stops the sweep at its start, exit 3.
+  `error:` line that names the path: a file, a path under a file, a folder you may not enter or a
+  path under one, a folder whose files you may not list or in which you may not create any, or a
+  path not there yet under a folder you may not create one in. The permission checks read the
+  folder's mode and write nothing; on Windows, and as root, they pass, and a folder that then
+  cannot be written stops the sweep at its start, exit 3.
 - `--plain` prints plain text on a terminal too; `--debug` adds the traceback of an unexpected
   failure.
 
@@ -438,6 +441,11 @@ patched twin, as in the quickstart, with the options above that you typed, `--ta
 that `--resume` finishes ends as it would have had it not stopped, with the target and the size its
 run was asked for; the backend, the cap, the other remote options and the `--episode-timeout` are
 the ones typed with `--resume`.
+
+When a condition has no answers, as [`check`](check.md) counts them, the first `next:` line is
+`inspect` instead, of what most of its episodes ended in:
+`next: poisson-prove inspect latest --event api_error --limit 3`. Look there before you sweep again: a
+run whose every call was refused has nothing to compare. The other lines follow it as they would have.
 
 A spec that holds both a `[modal]` and a `[cloud]` table does not say where it runs. Swept with
 no `--backend` it is refused, in one line that names both tables and what keeps one:
@@ -1104,6 +1112,43 @@ own process, and on Modal what the Modal client writes there, goes to stderr as 
 the package the target sits in is imported in a process of its own, and nothing it writes is
 shown.
 
+## How the episodes ended
+
+A sweep that ran to its end counts its episodes by the outcome they ended in, on the `outcomes` line,
+with the declared outcomes none ended in at 0. Episodes that raised or timed out have no outcome, and
+the `errors` line counts them by the error's name, the commonest first, in a sweep that stopped short
+too. The last `next:` line shows three of the commonest:
+
+<!-- docs-check: skip: needs a target that raises -->
+```text
+done  400 rollouts in run "agent 2026-12-29 b" (complete) in 0.9 s
+  outcomes  api_error 0 · correct 247 · wrong 139
+  episodes with an outcome  386
+  episodes with no outcome  14
+  errors  TimeoutError 10 · ConnectionError 4
+  …
+  next: poisson-prove inspect "agent 2026-12-29 b" --event TimeoutError --limit 3
+```
+
+One such episode alone is named with its condition and its replicate:
+`errors  TimeoutError 1 (case sum, replicate 6)`.
+
+When a condition has no answers, as [`check`](check.md) counts them, a note on stderr says so, and the
+sweep still exits 0. Here the provider refused every call and the agent ended each episode in
+`api_error`:
+
+<!-- docs-check: skip: needs a target whose every call is refused -->
+```text
+note: 2 conditions with no answers (in each, 0 of 200 answers; all 200 ended in api_error): case capital, case sum
+done  400 rollouts in run "agent 2026-12-29 a" (complete) in 1.3 s
+  outcomes  api_error 400 · correct 0 · wrong 0
+  …
+```
+
+A gate over that run fails, so look at what the episodes kept first, with the first `next:` line,
+`poisson-prove inspect latest --event api_error --limit 3`. Where such a condition's episodes ended
+mostly in an error, that line names the error, and it is not given twice.
+
 ## When the first batch has no outcome
 
 A Modal or cloud sweep whose first batch has no outcome in any rollout stops there. Every rollout
@@ -1126,14 +1171,15 @@ it is printed there and is not in the `--json` document.
   With `--try`, the one call returned an Episode the sweep could store, or the answer at the
   question was no and nothing was called.
 - `1`: refused before anything ran, and nothing was written: the store's path is a file, is
-  under one or cannot be written, the spec or the rollout is wrong, the
+  under one, cannot be opened or cannot be written, the spec or the rollout is wrong, the
   target's import raised an error (on Modal, the import of the package the target sits in: the
   target's own module is imported only in the container), an option is out of range (but for the two under `2`),
   the run `--pair-with` names was imported from another tool, the design is underpowered, the
   backend's extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost`
-  was given and the spec declares no `[cost]`), or the question cannot be asked (piped, without
-  `--yes`). Declining the question also writes nothing. On a cloud account one refusal comes after
-  two calls of the rollout: once the sweep is confirmed, and before a node starts, the first rollout
+  was given and the spec declares no `[cost]`), a faulted sweep's agent on this machine has loaded no
+  client library, a resume on Modal or a cloud account is refused at its start, which leaves the run
+  as it was, or the question cannot be asked (piped, without `--yes`). Declining the question also
+  writes nothing. On a cloud account one refusal comes after two calls of the rollout: once the sweep is confirmed, and before a node starts, the first rollout
   is run twice on this machine, and the sweep is refused when the two results differ, an error the
   rollout raises counting as a result (`job 0 differs`), when the call cannot be made in one of the
   two views or ends the code that makes it, as `sys.exit` does without an episode timeout (`job 0
@@ -1159,12 +1205,8 @@ it is printed there and is not in the `--json` document.
   errored (the run is stored complete; `inspect` shows the errors), on Modal or a cloud account
   the first batch had no outcome in any rollout (the run is partial), or on a cloud account the
   spend reached `stop_cost`, while the nodes started or while the job ran, the cluster failed to
-  start after a node was started, or Prove could not confirm the nodes stopped. For now also a
-  `sweep --resume` on Modal or a cloud account that is refused at its start, such as by another
-  sweep running on the account: it is not refused with exit 1 as a new sweep is, and it adds
-  `resumed`, `progress` and `interrupted` lines to the run's `events.jsonl`
-  ([#142](https://github.com/poisson-labs/prove/issues/142)). Also a target that called `sys.exit`
-  in the sweep's own process (see [What the target prints](#what-the-target-prints-with---json)),
+  start after a node was started, or Prove could not confirm the nodes stopped. Also a target that
+  called `sys.exit` in the sweep's own process (see [What the target prints](#what-the-target-prints-with---json)),
   with `--json` or without, and any unexpected failure. With `--json` each of these prints one
   document: its verdict is `stopped` for a stop and `failed` for an error after work started,
   `stopped_by` says which case it is (`max_rollouts`, `first_batch_errored`, `stop_cost`, `error`,

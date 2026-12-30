@@ -350,7 +350,7 @@ file is mended, then closes the run's line if it is still open. `where cloud`, `
 - `3`: Prove could not confirm that what an earlier cloud sweep left has stopped; or an unexpected
   failure, whose traceback `--debug` prints. Also when it stopped what was left and the spend
   ledger could not be read or written.
-- `130`: interrupted with Ctrl-C.
+- `130`: interrupted with Ctrl-C. When the sweep file was changed by then, the line names it.
 
 ## What it writes
 

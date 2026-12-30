@@ -62,7 +62,8 @@ catch 4 times in 5, and links to the episodes of each run and to the condition's
 ## Episodes
 
 The episodes of one run that ended in one event, in one condition: each with its seed and replicate,
-its outcome and time, and the code that reproduces it, as `inspect` prints them.
+its outcome and time, and the code that reproduces it, as `inspect` prints them. A run that records no
+rollout to import has none, and the page says so.
 
 ## Could not detect
 
