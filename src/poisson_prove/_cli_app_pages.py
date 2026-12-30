@@ -482,8 +482,9 @@ class Screens:
         return _look.command(*_look.with_options(words, *self.store_words()))
 
     def nexts(self, commands: Iterable[str]) -> list[Detail]:
-        """The ``next`` lines of ``commands``."""
-        return [Detail("next", self.on_store(command), code=True) for command in commands]
+        """The ``next`` lines of ``commands``, each on one line as the command line prints it."""
+        shown = (_look.on_one_line(self.on_store(command)) for command in commands)
+        return [Detail("next", command, code=True) for command in shown]
 
     # what the app provides
     def push(self, page: Page) -> None:  # pragma: no cover - the app's

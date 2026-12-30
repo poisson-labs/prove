@@ -31,6 +31,11 @@ def _document(
     return strict
 
 
+def _typable(nexts: Sequence[str]) -> list[str]:
+    """The next commands without one no shell can be given, as an outcome's name can make it."""
+    return [command for command in nexts if _look.can_be_typed(command)]
+
+
 class LazyPayload(Mapping[str, Any]):
     """A result's own keys, built the first time something reads them: a face that renders only
     the word and the page pays nothing for the document."""
@@ -64,6 +69,9 @@ class Result:
     payload: Mapping[str, Any]
     next: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "next", tuple(_typable(self.next)))
 
     def to_json(self) -> dict[str, Any]:
         """One strict JSON document: ``schema``, ``verdict``, ``sentence``, the result's own keys,
@@ -426,8 +434,9 @@ class CheckResult(Comparison):
         """Why it failed, empty when it passed: ``change``, a condition counted as a change
         ``fail_on`` names; ``no_outcome``, a condition has no outcome in one of the runs or in
         both, or one run lacks it; ``no_pairs``, the paired test found no replicate of a condition
-        with an outcome in both runs; ``no_answers``, no episode of a condition ended in a
-        declared failure or success in one of the runs or in both."""
+        with an outcome in both runs; ``no_answers``, no episode of a condition, one only the
+        second run has among them, ended in a declared failure or success in one of the runs or in
+        both."""
         return tuple(self.payload["failed_for"])
 
 
@@ -605,7 +614,7 @@ class Refusal(Exception):
         document: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
-        self.next = list(next)
+        self.next = _typable(next)
         self.usage = usage
         self.plan = plan
         self.notes = list(notes)
@@ -646,7 +655,7 @@ class Stopped(Exception):
         super().__init__(error)
         self.details = tuple(details)
         self.sentence = sentence
-        self.next = list(next)
+        self.next = _typable(next)
         self.error = error
         self.stopped_by = stopped_by
         self.payload = dict(payload or {})
@@ -672,7 +681,7 @@ class Interrupted(KeyboardInterrupt):
         super().__init__(sentence)
         self.details = tuple(details)
         self.sentence = sentence
-        self.next = list(next)
+        self.next = _typable(next)
         self.payload = dict(payload or {})
 
 

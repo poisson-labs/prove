@@ -1015,7 +1015,7 @@ def episodes_view(ctx: _Context, run: str, event: str, h: str) -> View:
     name = ctx.run_name(run)
     imported = ":" in str((ctx.manifest(run).environment or {}).get("import_path") or "")
     look = f"{COMMAND} inspect {_look.quoted(name)} "
-    look += _look.command(*_look.option("--event", event))
+    look = _look.on_one_line(look + _look.command(*_look.option("--event", event)))
     episodes = [
         {
             "replicate_index": int(r.replicate_index),
@@ -1031,7 +1031,7 @@ def episodes_view(ctx: _Context, run: str, event: str, h: str) -> View:
         "verdict": "ok",
         "sentence": (
             f"{_look.fmt_count(len(hit))} of {_look.counted(len(sub), 'episode')} with outcome "
-            f'{event} in run "{name}"'
+            f'{_look.visible(event)} in run "{name}"'
         ),
         "run": name,
         "run_id": run,
@@ -1056,7 +1056,9 @@ def episodes_view(ctx: _Context, run: str, event: str, h: str) -> View:
         f"{look}",
     }
     if not episodes:
-        fields["empty"] = f"No episode of this condition ended in {event} in this run."
+        fields["empty"] = (
+            f"No episode of this condition ended in {_look.visible(event)} in this run."
+        )
     return _view("episodes", address, **fields)
 
 

@@ -11,6 +11,9 @@ run.
 
 - The end of a sweep counts the errors by name, and gives the ``inspect`` command for the commonest;
   one error alone has its condition and replicate too. The command, run as printed, finds the episodes.
+- A sweep stopped before its end, by ``--max-rollouts`` or from the terminal app, says its errors when
+  it has no other episode, with the ``inspect`` command after the one that resumes it. One resumed to
+  its end with every rollout errored names itself in that command when a newer run is ``latest``.
 - Bare ``inspect`` lists the run's errors beside its events.
 - A plan for this machine says one rollout runs at a time; the counter has the time left, worked out
   from the rollouts that have ended since this command started.
@@ -52,6 +55,11 @@ def many_failed(cfg, seed):
     if len(calls) == 5:
         raise ValueError("not a reply")
     return Episode(outcome="ok", t=1, horizon=1)
+
+
+def all_failed(cfg, seed):
+    calls.append(seed)
+    raise ConnectionRefusedError("no route to the model")
 
 
 def slow(cfg, seed):
@@ -138,6 +146,59 @@ def test_bare_inspect_lists_the_errors_beside_the_events(tmp_path: Path, monkeyp
     assert ran.code == 1, ran.out
     (error,) = [line for line in ran.err.splitlines() if line.startswith("error: ")]
     assert error.endswith(" carries events: ok; errors: TimeoutError, ValueError."), error
+
+
+def _finds(command: list[str], folder: str, episodes: int) -> None:
+    looked = prove("prove-runs", *command)
+    assert looked.code == 0 and "no route to the model" in looked.out, (looked.out, looked.err)
+    (run_id,) = [run for run in Store("prove-runs").runs() if Store("prove-runs").manifest(run).name == folder]
+    document = strict(prove("prove-runs", *command[: command.index("--limit")], "--json").out)
+    assert (document["run_id"], len(document["episodes"])) == (run_id, episodes), document["sentence"]
+
+
+def test_a_sweep_stopped_short_with_every_rollout_errored_says_its_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ran = _sweep(_folder(tmp_path, monkeypatch), "all_failed", "--name", "half", "--max-rollouts", "3")
+    assert ran.code == 3, (ran.out, ran.err)
+    done = ran.out.split("\nstopped  ", 1)[1]
+    assert _detail(done, "errors") == "ConnectionRefusedError 3", done
+    nexts = [line for line in done.splitlines() if line.startswith("  next: ")]
+    assert [shlex.split(line)[2] for line in nexts] == ["sweep", "inspect"] and "--resume" in nexts[0], nexts
+    _finds(_next(done, "inspect"), "half", 3)
+
+
+def test_a_sweep_stopped_from_the_terminal_app_says_its_errors_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app stops a sweep through the token the core is given."""
+    import threading
+
+    from poisson_prove import core
+
+    name, stop = _folder(tmp_path, monkeypatch), threading.Event()
+    planned = core.plan(None, store="prove-runs", overrides={"target": f"{name}:all_failed", "max_mde": 1.0, "name": "half"})
+    result = core.start(planned, on_event=lambda event: stop.set() if event.kind == "progress" else None, cancel=stop)
+    details = dict(result.details)
+    kept = int(details["episodes with no outcome"])
+    assert result.verdict == "stopped" and 0 < kept < 20, result.sentence
+    assert details["errors"].startswith(f"ConnectionRefusedError {kept}"), details
+    assert [shlex.split(command)[1] for command in result.next] == ["sweep", "inspect"], result.next
+    _finds(shlex.split(result.next[1])[1:], "half", kept)
+
+
+def test_a_resumed_sweep_whose_rollouts_all_errored_is_looked_at_by_its_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    name = _folder(tmp_path, monkeypatch)
+    _sweep(name, "all_failed", "--name", "older", "--max-rollouts", "3")
+    resume = ("sweep", "--yes", "--max-mde", "1", "--resume", "older")
+    _sweep(name, "many_failed", "--name", "newer")
+    ran = prove("prove-runs", *resume)
+    assert "every rollout errored" in ran.out, (ran.out, ran.err)
+    command = _next(ran.out, "inspect")
+    assert command[1] == "older", command
+    _finds(command, "older", 20)
+
+
+def test_the_newest_run_whose_rollouts_all_errored_is_still_looked_at_as_the_latest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ran = _sweep(_folder(tmp_path, monkeypatch), "all_failed", "--name", "only")
+    assert _next(ran.out, "inspect")[1] == "latest", ran.out
+    assert "  errors  " not in ran.out, ran.out
 
 
 # ---------- one rollout at a time, and the time left ----------

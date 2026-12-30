@@ -60,8 +60,8 @@ task_id --y tool_fail_rate
   and each condition's share of each outcome with its interval; `g` shows its event log. A run
   swept with `--note` shows its note.
 - **sweep**: the plan `sweep` prints, the same question, then the sweep's progress, with the time
-  left when it runs on this machine; declining writes nothing. The app sweeps inside its own process, and each sweep runs the agent of its own
-  spec's folder, as it is on disk. When a module loaded from that folder has changed since the
+  left when it runs on this machine; declining writes nothing. The app sweeps inside its own
+  process, and each sweep runs the agent of its own spec's folder, as it is on disk. When a module loaded from that folder has changed since the
   last sweep, or a module the folder has was loaded from another one (two folders that each hold
   an `agent.py`), every module from the folder is imported again, so what those modules held in
   memory starts over. Otherwise they are kept as they are. A helper that only the folder of an
@@ -79,7 +79,7 @@ task_id --y tool_fail_rate
 - **condition**: one condition: each run's share with its interval, the change and its
   interval, the test, the rise and fall it would catch 4 times in 5, and its episodes.
 - **episodes**: the episodes behind an event in one condition, with the snippet that reproduces
-  one; `e` moves to the condition's next event.
+  one, for a run that names a rollout to import; `e` moves to the condition's next event.
 - **could not detect** (`d`): the question the nothing-moved words answer, and each unchanged
   condition's limits against the threshold.
 - **where** (`w`): where sweeps of the folder's spec run, and whether that is ready on this

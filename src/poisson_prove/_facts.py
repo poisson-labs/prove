@@ -106,14 +106,16 @@ def no_pairs_clauses(multi: MultiDiffResult) -> list[str]:
 
 
 def no_answers_clauses(multi: MultiDiffResult) -> list[str]:
-    """The compared conditions with no answer in a run, named under the run and what their
-    episodes ended in."""
+    """The conditions with no answer in a run, named under the run and what their episodes ended
+    in."""
     return _answers.compared_clauses(multi.no_answers)
 
 
-def new_clauses(multi: MultiDiffResult) -> list[str]:
-    """The conditions the second run adds, named."""
-    rows = multi.new_conditions()
+def new_clauses(multi: MultiDiffResult, *, answered: bool = False) -> list[str]:
+    """The conditions the second run adds, named; with ``answered``, only those a gate passes: the
+    others have no answers, which it fails on."""
+    dead = {str(row["config_hash"]) for row in multi.no_answers} if answered else set()
+    rows = [row for row in multi.new_conditions() if str(row["config_hash"]) not in dead]
     return [_named_conditions(rows, "only the second run has")] if rows else []
 
 

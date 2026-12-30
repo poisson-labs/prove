@@ -379,6 +379,28 @@ def one_line(message: str) -> str:
     return out
 
 
+# ---------- text Prove did not write ----------
+
+#: How much of an agent's text one printed line holds: the store has it all.
+TEXT_SHOWN = 500
+
+
+def visible(text: str) -> str:
+    """``text`` an agent wrote, as part of one printed line: a character a terminal would act on or
+    not show, a line break among them, is written as its escape."""
+    if text.isprintable():
+        return text
+    return "".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in text)
+
+
+def cut(text: str) -> str:
+    """:func:`visible` text, cut where it is long."""
+    text = visible(text)
+    if len(text) <= TEXT_SHOWN:
+        return text
+    return f"{text[:TEXT_SHOWN]}… ({counted(len(text), 'character')})"
+
+
 # ---------- glyphs ----------
 
 
@@ -541,6 +563,28 @@ def shown(text: str) -> str:
 def command(*words: str) -> str:
     """A command line to copy, each word quoted by :func:`word` where it needs it."""
     return " ".join(word(w) for w in words)
+
+
+def on_one_line(line: str) -> str:
+    """A line :func:`command` wrote, as it is printed: a quoted character that is not printable, a
+    line break among them, is written by its bytes, ``"one"$'\\012'"two"``, which bash and zsh read
+    back as that character."""
+    if line.isprintable() or not can_be_typed(line):
+        return line
+    out = []
+    for printable, run in groupby(line, str.isprintable):
+        text = "".join(run)
+        if not printable:
+            octal = "".join(f"\\{byte:03o}" for byte in text.encode("utf-8", "surrogateescape"))
+            text = f"\"$'{octal}'\""
+        out.append(text)
+    return "".join(out)
+
+
+def can_be_typed(line: str) -> bool:
+    """Whether a shell can be given ``line``. No word of a command holds a NUL or half of a
+    character pair, and a stored name can."""
+    return "\0" not in line and all(map(_has_bytes, line))
 
 
 def split(line: str) -> list[str]:

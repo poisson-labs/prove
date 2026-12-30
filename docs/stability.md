@@ -68,6 +68,27 @@ is compared, at a rate of 0, where 0.7.4 refused it with exit 1. The comparison 
 in each case. A check's `sentence` counts the conditions that count for the verdict, and says after
 them how many more were flagged; 0.7.4's counted every flagged one.
 
+From 0.7.7 a check also fails, and exits 4, when a condition it compares has no answers in one of the
+runs or in both, or when a condition only the second run has has none, where 0.7.6's could pass; its
+`failed_for` holds `no_answers`, and `fail_on` does not change it. An answer is an episode that
+ended in an outcome its run declares a failure or a success. The rule is read only for a run that
+declares at least one of each, and only when an outcome compared is one that run declares a failure
+or a success: a gate on `api_error`, declared neither, is not failed by it. The comparison's
+`verdict`, shares, p-values and limits are unchanged; its `sentence` opens with those conditions,
+and its document and the check's list them as `no_answers`.
+
+From 0.7.7 four endings exit 1 where 0.7.6 exited 3, since nothing ran in any of them: a store you
+may not enter, or one under such a folder, a store whose files you may not list, a `sweep --resume`
+on Modal or a cloud account that is refused at its start, and a sweep on this machine with a fault
+whose agent has loaded no client library. Such a sweep leaves stdout empty under `--json`, as every
+refusal of a sweep that is not a dry run does but the power gate's, where 0.7.6 printed a `failed`
+document; a dry run refused for its store prints `refused`, with `reason` `store`. The resume adds
+nothing to the run or its log, and from Python `poisson_prove.core.start` raises `Refusal` for it,
+where 0.7.6 raised `Stopped`. The other way round, a cloud sweep that failed to start exits 3 where
+0.7.6 could exit 1, when the cloud launched a node for it that the cluster software did not list.
+And `poisson_prove.stats.KMCurve.at` and `poisson_prove.stats.CIFCurve.at` raise `ValueError` for a
+time that is not a number, where 0.7.6 returned the curve's last value.
+
 From 0.7.5 two runs imported from another tool are compared as two separate samples, by Fisher's
 test unless `--method` names another, where 0.7.4 paired them by the place of their rows in the
 file. For two such runs `method`, `seed_identity_match`, the p-values, the limits, the verdict and a
@@ -141,7 +162,8 @@ A command interrupted under `--json` before it wrote anything prints its schema 
 `stopped` and no key but `schema`, `verdict`, `sentence`, `next` and, for `sweep`, `stopped_by`,
 `signal` when a signal caused it, and `cluster` when nodes had been started, and exits 130. A
 sweep interrupted after its run was written prints the keys of a stopped sweep. "Always" does not
-reach the first of those documents.
+reach the first of those documents. One stopped while Prove was still loading exits 130 with nothing
+on stdout; its one line, `stopped  interrupted; nothing was written`, is on stderr.
 
 ### `poisson-prove.diff/1`
 
@@ -163,6 +185,11 @@ Printed by `poisson-prove diff --json`.
 | `horizon_a`, `horizon_b` | number: the baseline's and the candidate's own horizon, in the runs' `t_unit`. The comparison's `horizon` is the smaller, and an episode that reached it counts as still running there in both runs | only when the two runs' horizons differ; from 0.7.2 |
 | `events` | list of strings: the events compared, in the order compared | always |
 | `left_out` | list of strings: the outcomes the comparison left out | only when an outcome was left out; from 0.5.0 |
+| `no_answers` | list of objects: each condition, compared or only in the second run, in which no episode of a run ended in an outcome that run declares a failure or a success | only when there is one, and only for a run that declares at least one of each; from 0.7.7 |
+| `no_answers[].run` | one of `a`, `b` | always, but in `report --json` of one run, whose items have no `run` |
+| `no_answers[].config_hash`, `.config` | string, object | always |
+| `no_answers[].episodes`, `.answers`, `.no_outcome` | whole number: the condition's episodes in that run, 0, and how many of them had no outcome | always |
+| `no_answers[].outcomes` | object: each outcome the episodes ended in to its count, the commonest first | always |
 | `by_event` | object: one key per name in `events`, in that order | always |
 | `by_event.<event>.kind` | one of `failure`, `success`, or null | always |
 | `by_event.<event>.n_safer`, `.n_worse` | whole number, or null when `kind` is null | always |
@@ -222,7 +249,7 @@ Printed by `poisson-prove check --json`.
 | `sentence` | string | always |
 | `passed` | true or false | always |
 | `fail_on` | one of `worse`, `any`, `higher`, `lower` | always |
-| `failed_for` | list of strings: why the gate failed, `change` for a condition that counted as a change `fail_on` names and `no_outcome` for a condition whose episodes all errored in one of the runs or in both, that only the first run has, or that only the second run has while the first is partial, and `no_pairs` for a condition in which the paired test found no replicate with an outcome in both runs; empty when it passed. The list may gain a word within `/1` | always; from 0.7.5 |
+| `failed_for` | list of strings: why the gate failed, `change` for a condition that counted as a change `fail_on` names and `no_outcome` for a condition whose episodes all errored in one of the runs or in both, that only the first run has, or that only the second run has while the first is partial, `no_pairs` for a condition in which the paired test found no replicate with an outcome in both runs, and, from 0.7.7, `no_answers` for a condition with no answers in a run; empty when it passed. The list may gain a word within `/1` | always; from 0.7.5 |
 | every `poisson-prove.diff/1` key above but `left_out` and `conversations` | as in `poisson-prove.diff/1` | as in `poisson-prove.diff/1` |
 
 ### `poisson-prove.sweep/1`
@@ -235,8 +262,7 @@ anything ran), `ok` for `sweep --try`, `refused` for a sweep the power gate refu
 for any `sweep --dry-run` that is refused, `failed` for a `sweep --try` whose call was made and
 did not end in an Episode the sweep could store (from 0.6.0; stdout was empty before, and the
 exit code is 1 as it always was) and, from 0.7.2, for a sweep that failed on an error after work
-started (exit 3), and for now also for a `sweep --resume` on Modal or a cloud account that is
-refused at its start ([#142](https://github.com/poisson-labs/prove/issues/142); see `error` below).
+started (exit 3).
 
 | Key | Type | Present |
 |---|---|---|
@@ -551,10 +577,10 @@ standard error; closed pipes are tested on Linux and macOS only.
 
 | Command | `0` | `1` | `2` | `3` | `4` | `130` |
 |---|---|---|---|---|---|---|
-| `sweep` | the run is complete; with `--dry-run`, the plan was printed; with `--try`, the one call returned an Episode the sweep could store, or the answer at its question was no | refused before anything ran, with nothing written (but for now a `sweep --resume` on Modal or a cloud account refused at its start exits 3: see `error` below); with `--try`, also a call that was made and did not end in such an Episode, which under `--json` prints the `failed` document | the command line is wrong | stopped or failed after work started | never | interrupted: Ctrl-C, or on macOS and Linux a `kill` (SIGTERM) or a closed terminal (SIGHUP) |
+| `sweep` | the run is complete; with `--dry-run`, the plan was printed; with `--try`, the one call returned an Episode the sweep could store, or the answer at its question was no | refused before anything ran, with nothing written; with `--try`, also a call that was made and did not end in such an Episode, which under `--json` prints the `failed` document | the command line is wrong | stopped or failed after work started | never | interrupted: Ctrl-C, or on macOS and Linux a `kill` (SIGTERM) or a closed terminal (SIGHUP) |
 | `diff` | the comparison was printed, whatever it says | refused, with nothing compared | the command line is wrong | an unexpected failure | never | interrupted |
 | `check` | the gate passed | refused, with nothing compared | the command line is wrong | an unexpected failure | the gate failed | interrupted |
-| `runs` | the list was printed | refused: there is no store, or the store was written by a Prove this version is unable to open | the command line is wrong | an unexpected failure | never | interrupted |
+| `runs` | the list was printed | refused: there is no store, its path is a file or cannot be opened, or the store was written by a Prove this version is unable to open | the command line is wrong | an unexpected failure | never | interrupted |
 
 Under `--json`, three endings of exit 1 print one document on stdout. Two are from 0.6.0: a sweep
 the power gate refuses prints `refused` (`sweep --json`, `sweep --dry-run --json`, and `sweep --try
@@ -612,7 +638,7 @@ the exit code.
 | `max_rollouts` | `stopped` | 3 | `--max-rollouts` was reached; on every backend the sweep ran that many rollouts and no more | `partial` |
 | `first_batch_errored` | `stopped` | 3 | on Modal or a cloud account, the first batch had no outcome in any rollout | `partial` |
 | `stop_cost` | `stopped` | 3 | on a cloud account, the spend reached the sweep file's `stop_cost`, while the nodes started (no rollout has run) or while the job ran; the cluster was stopped | `partial` |
-| `error` | `failed` | 3 | the sweep failed after work started: an error Prove names on stderr, a target that ended the process, or an unexpected failure. `run_id` is there when the run was written. For now also a `sweep --resume` on Modal or a cloud account that is refused at its start, such as by another sweep running on the account: it adds `resumed`, `progress` and `interrupted` lines to the run's `events.jsonl` ([#142](https://github.com/poisson-labs/prove/issues/142)) | `partial`, or absent with no run |
+| `error` | `failed` | 3 | the sweep failed after work started: an error Prove names on stderr, a target that ended the process, or an unexpected failure. `run_id` is there when the run was written. | `partial`, or absent with no run |
 | `interrupt` | `stopped` | 130 | a person or a program stopped it: Ctrl-C, SIGTERM or SIGHUP, with `signal` naming which | `partial` |
 
 For an error the one `error:` line is on stderr as before, and what the error says to run first is
@@ -776,7 +802,7 @@ A bare name is given by place, a name with `=` by keyword.
 | `poisson_prove.stats.mde_two_proportion(p_a, n_a, n_b, alpha=, power=)` | a share, two whole sizes above 0, and an alpha and a power between 0 and 1 | a float: `NaN` at a share of 1; exactly `1.0 - p_a` when even the largest rise would not be caught |
 | `poisson_prove.stats.holm(p, q)` | p-values from 0 to 1, a tuple of plain Python numbers among them | adjusted p-values, one per input, in the input's order |
 | `poisson_prove.stats.kaplan_meier(t, observed)` | finite times and whether each ended in the event, one ending for each time, tuples of plain Python numbers and bools among them | a `KMCurve` |
-| `poisson_prove.stats.KMCurve.at(t)` | one number | a float |
+| `poisson_prove.stats.KMCurve.at(t)` | one number, an infinite one included and `NaN` refused | a float |
 | `poisson_prove.store.Store.create_run(manifest, produced_by=)` | a `RunManifest` and what made the run | the run opened, `partial` |
 | `poisson_prove.chaos.position(name, attempt=)` | a step's name and its 1-based attempt | a block every call inside is keyed on |
 | `poisson_prove.Episode(outcome, t, horizon, confidence=, meta=)` | an outcome's name, the time it ended at, the horizon, and optionally a confidence and a mapping | an `Episode`; raises `EpisodeValidationError` for one that cannot be |

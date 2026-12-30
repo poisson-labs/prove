@@ -284,7 +284,8 @@ Without `--repo` the files go into this folder, and the `next:` lines are
   with either, `--demo` with `--example`, `--target`, `--out`, `--agent` or `--print`, or
   `--with-setup` without `--demo`.
 - `3`: an unexpected failure; `--debug` prints its traceback.
-- `130`: interrupted with Ctrl-C. Under `--demo`, each file already in place is whole and is
+- `130`: interrupted with Ctrl-C. When the sweep file was written by then, as at the question of where
+  sweeps run, the line names it. Under `--demo`, each file already in place is whole and is
   named, the rest are not written, and `--force` is the way on.
 
 ## What it writes

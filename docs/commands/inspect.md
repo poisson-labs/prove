@@ -29,7 +29,8 @@ positional arguments:
 options:
   -h, --help         show this help message and exit
   --event NAME       required: the outcome, or the error kind, to show
-                     (omitted: lists the events the run carries; no default)
+                     (omitted: lists the outcomes and the errors the run
+                     carries; no default)
   --where KEY=VALUE  keep only episodes whose config has this value;
                      repeatable (default: all)
   --limit N          show at most N episodes (default: all; on a terminal, the
@@ -50,8 +51,9 @@ examples:
 
 - `RUN` is the run to read, `latest` when none is named; a name, an id or `#N` from `runs` works.
 - `--event NAME` is required: an outcome (`timeout`), or the kind of error an errored episode
-  stored (`TimeoutError`). Without it the refusal lists the events the run carries and the errors its
-  episodes stored, the commonest first.
+  stored (`TimeoutError`), the class of the exception that left the rollout. An episode another tool
+  stored with neither an outcome nor an error is under `unknown`. Without it the refusal lists the
+  outcomes the run carries and the errors its episodes stored, the commonest first.
 - `--where KEY=VALUE` keeps only the episodes whose condition has that value; repeat it to narrow
   further. The value is read as TOML, so a word is quoted: `--where 'task_id="refund"'`.
 - `--limit N` prints at most `N` episodes; `N` is 1 or more. Without it, a terminal shows the first
@@ -108,8 +110,10 @@ with its seed, and `--store` when you typed one. It has no `--yes` and no `--jso
 at a terminal, and asks before the call. Its config is compact JSON with every character outside
 ASCII written as a `\u` escape, and each word is quoted for a POSIX shell (double quotes, with
 `"`, `\`, `$` and the backquote escaped, and `!` written outside them) where it needs it, as in
-every command Prove prints: a word that opens with `#` or `=` is one that does. On Windows, run it
-from a POSIX shell such as Git Bash or WSL. The line is never broken on a terminal.
+every command Prove prints: a word that opens with `#` or `=` is one that does. A line break or
+another character that is not printable, which an outcome's name can hold, is written by its bytes,
+`$'\012'`, which bash and zsh read. On Windows, run it from a POSIX shell such as Git Bash or WSL.
+The line is never broken on a terminal.
 
 Run it from the folder you ran `inspect` in. A run records its spec's file name and the file's
 SHA-256, not its folder, so `inspect` looks for that file in this folder and then beside the store,

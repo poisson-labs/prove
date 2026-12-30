@@ -540,11 +540,11 @@ GO = ("--yes", "--max-mde", "1")
 #: What a store's first sweep is offered as where no sweep file is found, and the same with its two words filled in.
 FORM = "sweep SPEC.toml --target pkg.module:rollout"
 FILLED = "sweep mine.toml --target agent:before"
-#: An error whose text ends on a line that begins with ``-``: the word ``inspect`` finds it by.
+#: An error whose class has a name that begins with ``-``: the word ``inspect`` finds it by.
 LISTS = '''
 
 def lists(cfg, seed):
-    raise ValueError("two fields are missing:\\n-b: not given")
+    raise type("-b", (ValueError,), {})("two fields are missing")
 '''
 
 

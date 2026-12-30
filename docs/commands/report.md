@@ -115,7 +115,8 @@ examples:
   `--event NAME` reports one of them.
 - A condition with no answers in a run, as [`check`](check.md) counts them, is named on the
   terminal and first in `report.md` and `receipt.html`, whichever events were asked for in a report
-  of one run. `--json` lists such conditions as `no_answers`.
+  of one run. `--json` lists such conditions as `no_answers`, as [`check`](check.md) describes it;
+  in a report of one run an item has no `run`.
 - `--permutations N`, `--seed N`, `--by KEY`, `--max-group-mde FRACTION` and `--depth N` set the
   layered report as they do for `diff` (the group-level limit defaults to 0.200, the constant
   `--max-mde` of `sweep` uses): see [The layered report](../concepts/the-layered-report.md).

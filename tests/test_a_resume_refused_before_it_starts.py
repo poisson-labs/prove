@@ -126,9 +126,12 @@ def test_a_cloud_resume_after_a_refused_one_continues_the_run(w: CloudWorld) -> 
     assert kinds(run)[-1] == "finished" and kinds(run).count("resumed") == 1, kinds(run)
 
 
-def test_a_cloud_resume_whose_nodes_came_up_before_it_failed_still_ends_exit_3(w: CloudWorld) -> None:
+@pytest.mark.parametrize("unlisted", [0, 1], ids=["listed", "in the cloud and not listed"])
+def test_a_cloud_resume_whose_nodes_came_up_before_it_failed_still_ends_exit_3(w: CloudWorld, unlisted: int) -> None:
+    """What the cloud shows was launched is what counts, whatever its software lists."""
     run = partial(w, nodes=2)
-    w.script_cluster(start_fails_after={"nodes": 1, "message": "503: {'title': 'INSUFFICIENT_INSTANCE_CAPACITY'}"})
+    w.script_cluster(start_fails_after={
+        "nodes": 1, "unlisted": unlisted, "message": "503: {'title': 'INSUFFICIENT_INSTANCE_CAPACITY'}"})
     done = w.sweep("--resume", "--replicates", "3", "--json")
     assert done.code == 3 and json.loads(done.out)["run_id"] == run.name, done
     assert kinds(run)[-3:] == ["resumed", "progress", "interrupted"], kinds(run)

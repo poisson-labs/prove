@@ -70,9 +70,9 @@ def check(
     first run has it. One the second run adds is lost only when no episode of it has an outcome
     or the first run is partial. Under the paired test it also fails on a condition with no
     replicate that has an outcome in both runs. Where a run declares a failure and a success, it
-    fails too on a condition in which no episode of that run ended in either. ``failed_for`` says
-    which. Its ``to_json()`` is
-    the document ``poisson-prove check --json`` prints, under the check's own schema;
+    fails too on a condition in which no episode of that run ended in either, also one only the
+    second run has. ``failed_for`` says which. Its ``to_json()`` is the document
+    ``poisson-prove check --json`` prints, under the check's own schema;
     ``passed`` says how it went."""
     result: CheckResult = core.check(
         _opened(store, "check"), a, b, events=events, fail_on=fail_on, method=method, q=q
