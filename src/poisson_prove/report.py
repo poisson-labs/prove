@@ -14,6 +14,8 @@ no ``-0.0`` rule.
 
 Sign convention: ``delta = rate_b - rate_a``; negative is *safer* only when ``event`` names
 a failure. The event is printed in the provenance and the legend so a reader can check.
+The colours follow the verdict and not the sign: safer is green and worse is red, for a declared
+success as for a failure.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from poisson_prove.diff import (
     DiffResult,
     EventDiff,
     MultiDiffResult,
+    _declared_kinds,
     _unchanged_mde,
 )
 from poisson_prove.stats import WILSON_LEVEL
@@ -263,9 +266,10 @@ def _along(stops: Sequence[str], pos: float) -> str:
     return _mix(stops[lo], stops[lo + 1], pos - lo)
 
 
-def _fill(ratio: float, significant: bool, theme: Theme) -> str:
-    """Pure function of (delta / bound, significance, theme)."""
-    r = max(-1.0, min(1.0, ratio))
+def _fill(ratio: float, significant: bool, theme: Theme, success: bool = False) -> str:
+    """Pure function of (delta / bound, significance, theme, whether the event is a success). A
+    rise is painted toward the failed colour, and a success's rise toward the survived one."""
+    r = max(-1.0, min(1.0, -ratio if success else ratio))
     if not significant:
         r *= _NONSIG_SCALE
     if r == 0.0:
@@ -273,7 +277,11 @@ def _fill(ratio: float, significant: bool, theme: Theme) -> str:
     return _along(_ramp_stops(theme), (r + 1.0) * 4.0)
 
 
-def _rate_fill(rate: float, theme: Theme) -> str:
+def _rate_fill(rate: float, theme: Theme, success: bool = False) -> str:
+    """One run's rate, from neutral at 0 to the failed colour at 1, or to the survived colour for a
+    success."""
+    if success:
+        return _fill(rate, True, theme, success)
     r = max(0.0, min(1.0, rate))
     return _along(SEQUENTIAL_RAMP[theme], r * 8.0)
 
@@ -283,14 +291,14 @@ def _is_saturated(c: Cell) -> bool:
     return c.present and c.rate_a == c.rate_b and c.rate_a in (0.0, 1.0)
 
 
-def _cell_fill(c: Cell, bound: float, theme: Theme, mode: Mode) -> str:
+def _cell_fill(c: Cell, bound: float, theme: Theme, mode: Mode, success: bool) -> str:
     if not c.present:
         return ABSENT_FILL[theme]
     if mode == "rate":
-        return _rate_fill(c.rate_a, theme)
+        return _rate_fill(c.rate_a, theme, success)
     if _is_saturated(c):
         return SATURATED_FILL[theme]
-    return _fill(c.delta / bound, c.verdict != "unchanged", theme)
+    return _fill(c.delta / bound, c.verdict != "unchanged", theme, success)
 
 
 # ---------- data ----------
@@ -381,6 +389,8 @@ class Report:
     #: ``n_worse``: ``safer`` and ``worse`` for an event whose kind is known (and for every
     #: single-event report), ``lower`` and ``higher`` for one whose kind is not.
     _words: tuple[str, str] = field(default=("safer", "worse"), repr=False, compare=False)
+    #: Whether the event is declared a success, so that its rise is the better way.
+    _success: bool = field(default=False, repr=False, compare=False)
 
     def to_markdown(self) -> str:
         return _render_markdown(self)
@@ -834,6 +844,7 @@ def _build_panel(
     intervals: bool = False,
     words: tuple[str, str] = ("safer", "worse"),
     counted_of: Callable[[Sequence[Cell]], tuple[int, int]] | None = None,
+    success: bool = False,
 ) -> Report:
     """The one grid -> Report path. ``bound`` and ``reach`` are injected (shared across a multi
     report) or derived from this panel's own cells; ``mode`` picks the diverging or the sequential
@@ -841,7 +852,8 @@ def _build_panel(
     ``words`` are the panel's two verdicts for a significant change, counted into ``n_safer`` and
     ``n_worse`` in that order (``lower`` and ``higher`` when the event's kind is not
     known). ``counted_of`` counts the same two over the conditions that count for the verdict;
-    where the second is fewer, the honesty block's claim calls its number flagged."""
+    where the second is fewer, the honesty block's claim calls its number flagged. ``success``
+    says the event is declared a success, whose rise is painted as the better way."""
     if grid is None:
         grid = _grid(rows, spec, _diff_cell if mode == "diff" else _rate_cell)
     cells_t, x_values, y_values = grid
@@ -898,6 +910,7 @@ def _build_panel(
         _horizon=horizon,
         _intervals=intervals,
         _words=words,
+        _success=success,
     )
 
 
@@ -1496,6 +1509,7 @@ def build_multi_report(
             intervals=multi.intervals is not None,
             words=words,
             counted_of=counted,
+            success=ev.kind == "success",
         )
     return MultiReport(
         power=_facts.power_of(multi),
@@ -1682,6 +1696,7 @@ def build_survival_report(
     if spec.generated_at is not None:
         provenance["generated_at"] = spec.generated_at
 
+    kinds = _declared_kinds(manifest)
     panels: dict[str, Report] = {}
     for e in event_list:
         rows = [dict(r, _rate=_cif_at(r["curve"], e, horizon)) for r in base_rows]
@@ -1701,6 +1716,7 @@ def build_survival_report(
             honesty_of=lambda present, n_worse: _coverage(present),
             provenance=provenance,
             horizon=float(horizon),
+            success=kinds.get(e) == "success",
         )
     return SurvivalReport(
         spec=spec,
@@ -1994,7 +2010,7 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
                 markers += ' data-trade="1"'
             out.append(
                 f'<rect x="{x}" y="{y}" width="{cell_w}" height="{cell_h}" '
-                f'fill="{_cell_fill(c, rep._bound, theme, rep._mode)}" '
+                f'fill="{_cell_fill(c, rep._bound, theme, rep._mode, rep._success)}" '
                 f'data-cell="{_attr(data_cell)}"{markers}/>'
             )
     out.append("</g>")
@@ -2075,21 +2091,21 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
         for k, ratio in enumerate((0.0, 0.25, 0.5, 0.75, 1.0)):
             # The ends are named as the cells print their rates.
             label = _fmt(ratio, "pp1") if k in (0, 4) else ""
-            swatches.append((_rate_fill(ratio, theme), label))
+            swatches.append((_rate_fill(ratio, theme, rep._success), label))
     else:
         # Legend: data-driven, so a side with no cells on it draws no swatch.
         has_neg = any(c.delta < 0 for c in present)
         has_pos = any(c.delta > 0 for c in present)
         if has_neg:
             swatches += [
-                (_fill(-1.0, True, theme), f"-{_fmt(rep._bound, 'pp1')}"),
-                (_fill(-0.5, True, theme), ""),
+                (_fill(-1.0, True, theme, rep._success), f"-{_fmt(rep._bound, 'pp1')}"),
+                (_fill(-0.5, True, theme, rep._success), ""),
             ]
         swatches.append((_fill(0.0, True, theme), _fmt(0.0, "pp1")))
         if has_pos:
             swatches += [
-                (_fill(0.5, True, theme), ""),
-                (_fill(1.0, True, theme), f"+{_fmt(rep._bound, 'pp1')}"),
+                (_fill(0.5, True, theme, rep._success), ""),
+                (_fill(1.0, True, theme, rep._success), f"+{_fmt(rep._bound, 'pp1')}"),
             ]
         if any(_is_saturated(c) for c in present):
             swatches.append((SATURATED_FILL[theme], _SATURATION_LEGEND))
@@ -2184,7 +2200,7 @@ def _forest_body(rep: Report) -> tuple[list[str], int, int]:
             )
         out.append(
             f'<circle cx="{_fmt(px, "num")}" cy="{_fmt(cy, "num")}" r="4" '
-            f'fill="{_cell_fill(c, rep._bound, theme, rep._mode)}" data-point="1"/>'
+            f'fill="{_cell_fill(c, rep._bound, theme, rep._mode, rep._success)}" data-point="1"/>'
         )
         if c.verdict not in ("unchanged", ""):
             out.append(

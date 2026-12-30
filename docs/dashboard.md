@@ -73,11 +73,11 @@ look when a comparison says `too small to tell`.
 
 ## Charts
 
-Each saved comparison draws, per event: a heatmap of the change in every condition (the verdict
-colours the cell), the change and its interval for every condition, and the detection limits
-against the threshold; and per condition, each run's cumulative incidence of the event over time.
-Every chart has its own page and is drawn into the comparison's pages; the drawings are made when
-the comparison is saved.
+Each saved comparison draws, per event: a heatmap of the change in every condition (a flagged cell
+takes the colour of its direction, rose or fell, and the word in it gives the verdict), the change
+and its interval for every condition, and the detection limits against the threshold; and per
+condition, each run's cumulative incidence of the event over time. Every chart has its own page and
+is drawn into the comparison's pages; the drawings are made when the comparison is saved.
 
 ## What is on disk
 

@@ -1,0 +1,238 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 1118" width="740" height="1118" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">
+<style>.trade{fill:#FF4D4D}</style>
+<rect x="0" y="0" width="740" height="1118" fill="#FFFFFF"/>
+<text x="24" y="20" fill="#1A1A1A" font-size="13">before vs after</text>
+<text x="24" y="38" fill="#1A1A1A">handed_off: 2 lower, 2 higher · resolved: 2 safer, 2 worse · unresolved: 2 safer, 2 worse</text>
+<text x="24" y="54" fill="#1A1A1A">(aalen_johansen + fisher_bh, BH q&lt;0.05 over 27 tests, unpaired)</text>
+<g data-panel="handed_off" transform="translate(0 68)">
+<rect x="0" y="0" width="740" height="350" fill="#FFFFFF"/>
+<text x="120" y="20" fill="#1A1A1A" font-size="13">handed_off</text>
+<text x="120" y="38" fill="#6B6B70">handed_off: 2 lower, 2 higher</text>
+<line x1="360" y1="52" x2="360" y2="214" stroke="#6B6B70" stroke-width="1"/>
+<g data-cell="1b0af92fee26e652">
+<text x="114" y="64.5" text-anchor="end" fill="#6B6B70" font-size="9">always</text>
+<rect x="286.1538462" y="58" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="360" cy="61" r="4" fill="#E3E3DF" data-point="1"/>
+<text x="620" y="64.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="175e1241f03781b6">
+<text x="114" y="82.5" text-anchor="end" fill="#6B6B70" font-size="9">better</text>
+<rect x="193.8461538" y="76" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="267.6923077" cy="79" r="4" fill="#80DAB0" data-point="1"/>
+<rect x="608" y="77" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="82.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="e218f12ea5eb79c2">
+<text x="114" y="100.5" text-anchor="end" fill="#6B6B70" font-size="9">maybe_better</text>
+<rect x="193.8461538" y="94" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="267.6923077" cy="97" r="4" fill="#BCE5D0" data-point="1"/>
+<text x="620" y="100.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="a8d1022fc406438a">
+<text x="114" y="118.5" text-anchor="end" fill="#6B6B70" font-size="9">maybe_worse</text>
+<rect x="378.4615385" y="112" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="452.3076923" cy="115" r="4" fill="#F2C0BE" data-point="1"/>
+<text x="620" y="118.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="e0f76480c4a27bb1">
+<text x="114" y="136.5" text-anchor="end" fill="#6B6B70" font-size="9">much_better</text>
+<rect x="138.4615385" y="130" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="212.3076923" cy="133" r="4" fill="#3ECF8E" data-point="1"/>
+<rect x="608" y="131" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="136.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="b3819606bf0976c4">
+<text x="114" y="154.5" text-anchor="end" fill="#6B6B70" font-size="9">much_worse</text>
+<rect x="433.8461538" y="148" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="507.6923077" cy="151" r="4" fill="#FF4D4D" data-point="1"/>
+<rect x="608" y="149" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="154.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="f6966ffa1c17ea22">
+<text x="114" y="172.5" text-anchor="end" fill="#6B6B70" font-size="9">never</text>
+<rect x="286.1538462" y="166" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="360" cy="169" r="4" fill="#E3E3DF" data-point="1"/>
+<text x="620" y="172.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="614062ff50ca333e">
+<text x="114" y="190.5" text-anchor="end" fill="#6B6B70" font-size="9">the_same</text>
+<rect x="286.1538462" y="184" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="360" cy="187" r="4" fill="#EDEDEA" data-point="1"/>
+<text x="620" y="190.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="6803e0ccd16dfcee">
+<text x="114" y="208.5" text-anchor="end" fill="#6B6B70" font-size="9">worse</text>
+<rect x="378.4615385" y="202" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="452.3076923" cy="205" r="4" fill="#F88988" data-point="1"/>
+<rect x="608" y="203" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="208.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g fill="#6B6B70" font-size="9">
+<text x="120" y="228">-0.650</text>
+<text x="360" y="228" text-anchor="middle">0.000</text>
+<text x="600" y="228" text-anchor="end">+0.650</text>
+<text x="120" y="244">task (rows)</text>
+</g>
+<g font-size="9">
+<text x="120" y="294" fill="#6B6B70">point = delta (rate_b - rate_a, fraction) on the shared scale; bracket = ±MDE, the minimum detectable effect,</text>
+<text x="120" y="306" fill="#6B6B70" data-wrap="1">not an interval estimate; event=handed_off; corner square = significant</text>
+<text x="120" y="322" fill="#1A1A1A">Worst-powered unchanged cell (task=always, n=32/32) would detect a 0.200 rise 4 times in 5, and a smaller one</text>
+<text x="120" y="334" fill="#1A1A1A" data-wrap="1">less often. "2 higher" does not count a rise it missed.</text>
+<text x="120" y="346" fill="#1A1A1A">Worst-powered cell overall: 0.200 (task=always).</text>
+</g>
+</g>
+<g data-panel="resolved" transform="translate(0 418)">
+<rect x="0" y="0" width="740" height="350" fill="#FFFFFF"/>
+<text x="120" y="20" fill="#1A1A1A" font-size="13">resolved</text>
+<text x="120" y="38" fill="#6B6B70">resolved: 2 safer, 2 worse</text>
+<line x1="360" y1="52" x2="360" y2="214" stroke="#6B6B70" stroke-width="1"/>
+<g data-cell="1b0af92fee26e652">
+<text x="114" y="64.5" text-anchor="end" fill="#6B6B70" font-size="9">always</text>
+<rect x="286.1538462" y="58" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="360" cy="61" r="4" fill="#E3E3DF" data-point="1"/>
+<text x="620" y="64.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="175e1241f03781b6">
+<text x="114" y="82.5" text-anchor="end" fill="#6B6B70" font-size="9">better</text>
+<rect x="378.4615385" y="76" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="452.3076923" cy="79" r="4" fill="#F88988" data-point="1"/>
+<rect x="608" y="77" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="82.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="e218f12ea5eb79c2">
+<text x="114" y="100.5" text-anchor="end" fill="#6B6B70" font-size="9">maybe_better</text>
+<rect x="378.4615385" y="94" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="452.3076923" cy="97" r="4" fill="#F2C0BE" data-point="1"/>
+<text x="620" y="100.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="a8d1022fc406438a">
+<text x="114" y="118.5" text-anchor="end" fill="#6B6B70" font-size="9">maybe_worse</text>
+<rect x="193.8461538" y="112" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="267.6923077" cy="115" r="4" fill="#BCE5D0" data-point="1"/>
+<text x="620" y="118.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="e0f76480c4a27bb1">
+<text x="114" y="136.5" text-anchor="end" fill="#6B6B70" font-size="9">much_better</text>
+<rect x="433.8461538" y="130" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="507.6923077" cy="133" r="4" fill="#FF4D4D" data-point="1"/>
+<rect x="608" y="131" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="136.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="b3819606bf0976c4">
+<text x="114" y="154.5" text-anchor="end" fill="#6B6B70" font-size="9">much_worse</text>
+<rect x="138.4615385" y="148" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="212.3076923" cy="151" r="4" fill="#3ECF8E" data-point="1"/>
+<rect x="608" y="149" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="154.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="f6966ffa1c17ea22">
+<text x="114" y="172.5" text-anchor="end" fill="#6B6B70" font-size="9">never</text>
+<rect x="286.1538462" y="166" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="360" cy="169" r="4" fill="#E3E3DF" data-point="1"/>
+<text x="620" y="172.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="614062ff50ca333e">
+<text x="114" y="190.5" text-anchor="end" fill="#6B6B70" font-size="9">the_same</text>
+<rect x="286.1538462" y="184" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="360" cy="187" r="4" fill="#EDEDEA" data-point="1"/>
+<text x="620" y="190.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="6803e0ccd16dfcee">
+<text x="114" y="208.5" text-anchor="end" fill="#6B6B70" font-size="9">worse</text>
+<rect x="193.8461538" y="202" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="267.6923077" cy="205" r="4" fill="#80DAB0" data-point="1"/>
+<rect x="608" y="203" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="208.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g fill="#6B6B70" font-size="9">
+<text x="120" y="228">-0.650</text>
+<text x="360" y="228" text-anchor="middle">0.000</text>
+<text x="600" y="228" text-anchor="end">+0.650</text>
+<text x="120" y="244">task (rows)</text>
+</g>
+<g font-size="9">
+<text x="120" y="294" fill="#6B6B70">point = delta (rate_b - rate_a, fraction) on the shared scale; bracket = ±MDE, the minimum detectable effect,</text>
+<text x="120" y="306" fill="#6B6B70" data-wrap="1">not an interval estimate; event=resolved; corner square = significant</text>
+<text x="120" y="322" fill="#1A1A1A">Worst-powered unchanged cell (task=always, n=32/32) would detect a 0.200 rise 4 times in 5, and a smaller one</text>
+<text x="120" y="334" fill="#1A1A1A" data-wrap="1">less often. "2 worse" does not count a rise it missed.</text>
+<text x="120" y="346" fill="#1A1A1A">Worst-powered cell overall: 0.200 (task=always).</text>
+</g>
+</g>
+<g data-panel="unresolved" transform="translate(0 768)">
+<rect x="0" y="0" width="740" height="350" fill="#FFFFFF"/>
+<text x="120" y="20" fill="#1A1A1A" font-size="13">unresolved</text>
+<text x="120" y="38" fill="#6B6B70">unresolved: 2 safer, 2 worse</text>
+<line x1="360" y1="52" x2="360" y2="214" stroke="#6B6B70" stroke-width="1"/>
+<g data-cell="1b0af92fee26e652">
+<text x="114" y="64.5" text-anchor="end" fill="#6B6B70" font-size="9">always</text>
+<rect x="286.1538462" y="58" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="360" cy="61" r="4" fill="#E3E3DF" data-point="1"/>
+<text x="620" y="64.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="175e1241f03781b6">
+<text x="114" y="82.5" text-anchor="end" fill="#6B6B70" font-size="9">better</text>
+<rect x="193.8461538" y="76" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="267.6923077" cy="79" r="4" fill="#80DAB0" data-point="1"/>
+<rect x="608" y="77" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="82.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="e218f12ea5eb79c2">
+<text x="114" y="100.5" text-anchor="end" fill="#6B6B70" font-size="9">maybe_better</text>
+<rect x="193.8461538" y="94" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="267.6923077" cy="97" r="4" fill="#BCE5D0" data-point="1"/>
+<text x="620" y="100.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="a8d1022fc406438a">
+<text x="114" y="118.5" text-anchor="end" fill="#6B6B70" font-size="9">maybe_worse</text>
+<rect x="378.4615385" y="112" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="452.3076923" cy="115" r="4" fill="#F2C0BE" data-point="1"/>
+<text x="620" y="118.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="e0f76480c4a27bb1">
+<text x="114" y="136.5" text-anchor="end" fill="#6B6B70" font-size="9">much_better</text>
+<rect x="138.4615385" y="130" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="212.3076923" cy="133" r="4" fill="#3ECF8E" data-point="1"/>
+<rect x="608" y="131" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="136.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="b3819606bf0976c4">
+<text x="114" y="154.5" text-anchor="end" fill="#6B6B70" font-size="9">much_worse</text>
+<rect x="433.8461538" y="148" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="507.6923077" cy="151" r="4" fill="#FF4D4D" data-point="1"/>
+<rect x="608" y="149" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="154.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="f6966ffa1c17ea22">
+<text x="114" y="172.5" text-anchor="end" fill="#6B6B70" font-size="9">never</text>
+<rect x="286.1538462" y="166" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="360" cy="169" r="4" fill="#E3E3DF" data-point="1"/>
+<text x="620" y="172.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="614062ff50ca333e">
+<text x="114" y="190.5" text-anchor="end" fill="#6B6B70" font-size="9">the_same</text>
+<rect x="286.1538462" y="184" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="360" cy="187" r="4" fill="#EDEDEA" data-point="1"/>
+<text x="620" y="190.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g data-cell="6803e0ccd16dfcee">
+<text x="114" y="208.5" text-anchor="end" fill="#6B6B70" font-size="9">worse</text>
+<rect x="378.4615385" y="202" width="147.6923077" height="6" fill="#6B6B70" fill-opacity="0.35" data-mde="1"/>
+<circle cx="452.3076923" cy="205" r="4" fill="#F88988" data-point="1"/>
+<rect x="608" y="203" width="4" height="4" fill="#000000" data-sig="1"/>
+<text x="620" y="208.5" fill="#1A1A1A" font-size="9">32/32</text>
+</g>
+<g fill="#6B6B70" font-size="9">
+<text x="120" y="228">-0.650</text>
+<text x="360" y="228" text-anchor="middle">0.000</text>
+<text x="600" y="228" text-anchor="end">+0.650</text>
+<text x="120" y="244">task (rows)</text>
+</g>
+<g font-size="9">
+<text x="120" y="294" fill="#6B6B70">point = delta (rate_b - rate_a, fraction) on the shared scale; bracket = ±MDE, the minimum detectable effect,</text>
+<text x="120" y="306" fill="#6B6B70" data-wrap="1">not an interval estimate; event=unresolved; corner square = significant</text>
+<text x="120" y="322" fill="#1A1A1A">Worst-powered unchanged cell (task=always, n=32/32) would detect a 0.200 rise 4 times in 5, and a smaller one</text>
+<text x="120" y="334" fill="#1A1A1A" data-wrap="1">less often. "2 worse" does not count a rise it missed.</text>
+<text x="120" y="346" fill="#1A1A1A">Worst-powered cell overall: 0.200 (task=always).</text>
+</g>
+</g>
+</svg>
