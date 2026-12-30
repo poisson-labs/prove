@@ -66,7 +66,7 @@ def counts(row: Mapping[str, Any]) -> str:
     """``0 of 200 answers; all 200 ended in api_error``: what a condition's episodes ended in."""
     n = _look.fmt_count
     episodes = int(row["episodes"])
-    ended = [(f"ended in {name}", int(k)) for name, k in row["outcomes"].items()]
+    ended = [(f"ended in {_look.visible(name)}", int(k)) for name, k in row["outcomes"].items()]
     if row["no_outcome"]:
         ended.append(("with no outcome", int(row["no_outcome"])))
     if len(ended) == 1:

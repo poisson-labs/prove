@@ -992,12 +992,12 @@ def _missing_flags_refusal(
     carried = []
     if verb in ("report", "serve"):
         carried.append(f"axes: {', '.join(axes) or 'none stored'}")
-    carried.append(f"events: {', '.join(events) or 'none stored'}")
+    carried.append(f"events: {', '.join(map(_look.visible, events)) or 'none stored'}")
     # ``inspect`` takes an error's name too. A timed-out episode's is among the events already.
     errors = _error_kinds(*frames) if verb == "inspect" else []
     named = [kind for kind, _ in errors if kind != EPISODE_TIMEOUT]
     if named:
-        carried.append(f"errors: {', '.join(named)}")
+        carried.append(f"errors: {', '.join(map(_look.visible, named))}")
     message = f"{verb} requires {flags}, {given}{reason}. {who} {'; '.join(carried)}."
     filled: list[str] = []
     # An axis is across, down or pinned, once: one the command as typed places is not offered again.
@@ -1531,7 +1531,7 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
         tail += f"; failed for {'; for '.join(lost)}"
     if flagged:
         tail += f"; flagged, but not surely enough to count: {', '.join(flagged)}"
-    new = _facts.new_clauses(multi)
+    new = _facts.new_clauses(multi, answered=True)
     if new:
         tail += f"; not compared, which does not fail the gate: {'; '.join(new)}"
     return f"{'; '.join(parts)}; fail on {fail_on}{tail}"
@@ -1750,16 +1750,75 @@ def run(
 EPISODE_TIMEOUT = "episode_timeout"
 
 
-def _error_kind(error: Any) -> str | None:
-    if not isinstance(error, str) or not error:
+#: The kind of an episode with no outcome whose row says nothing of why. Prove writes none; another
+#: program's row can be one.
+UNKNOWN_ERROR = "unknown"
+
+_TRACEBACK = "Traceback (most recent call last):"
+#: How Python heads the traceback of an exception group, and the margin of that group's own lines.
+_GROUP_TRACEBACK, _GROUP_MARGIN = f"  + Exception Group {_TRACEBACK}", "  | "
+#: What Python writes between two tracebacks, each with a blank line on both sides.
+_CHAINED = (
+    "The above exception was the direct cause of the following exception:",
+    "During handling of the above exception, another exception occurred:",
+)
+#: The first frame of what left a rollout: the executor's call of it. An error that led to it was
+#: caught in the rollout, so its traceback starts there.
+_CALLED_BY_PROVE = re.compile(r'File ".*[/\\]poisson_prove[/\\]executor\w*\.py", line \d')
+
+
+def _raised_line(error: str) -> str | None:
+    """The line of a stored traceback that names what left the rollout, ``ValueError: ...``; None
+    when the text is no traceback. It is found from the start of its traceback, not from the end of
+    the text, since a message can have any lines, another traceback's among them."""
+    lines = error.split("\n")
+    starts = [
+        i
+        for i, line in enumerate(lines)
+        if line in (_TRACEBACK, _GROUP_TRACEBACK)
+        and (
+            i == 0 or (i > 2 and lines[i - 2] in _CHAINED and not lines[i - 1] and not lines[i - 3])
+        )
+    ]
+    if not starts:
         return None
+    called = (i for i in starts if _CALLED_BY_PROVE.search("".join(lines[i + 1 : i + 2])))
+    start = next(called, starts[-1])
+    margin = _GROUP_MARGIN if lines[start] == _GROUP_TRACEBACK else ""
+    for line in lines[start + 1 :]:
+        text = line.removeprefix(margin)
+        # A frame and its source are indented; the exception is the first line that is not.
+        if text.strip() and not text.startswith("  "):
+            return text.strip()
+    return None
+
+
+def _error_line(error: str) -> str:
+    """The one line of a stored error that says what it was: a traceback's exception, else the last
+    line, or the first of a sentence of Prove's own, which may end in what the rollout returned."""
+    raised = _raised_line(error)
+    if raised is not None:
+        return raised
+    lines = [line.strip() for line in error.split("\n") if line.strip()] or [""]
+    return lines[0] if lines[0].startswith("the rollout returned ") else lines[-1]
+
+
+def _error_kind(error: Any) -> str:
+    """The name of a stored error: the class of what left the rollout. Never empty, so that every
+    episode with no outcome is counted under a name."""
+    if not isinstance(error, str):
+        return UNKNOWN_ERROR
     if error == "timeout":
         return EPISODE_TIMEOUT
-    last = [line for line in error.splitlines() if line.strip()]
-    if not last:
-        return None
-    head = last[-1].strip().partition(":")[0].strip()
-    return head.rsplit(".", 1)[-1] if head else None
+    line = _error_line(error)
+    head = line.partition(":")[0].strip()
+    return head.rstrip(".").rsplit(".", 1)[-1] or line or UNKNOWN_ERROR
+
+
+def _errored(frame: pd.DataFrame) -> pd.DataFrame:
+    """The rows with no outcome, each with the ``kind`` of its error."""
+    rows = frame[frame["outcome"].isna()]
+    return rows.assign(kind=[_error_kind(error) for error in rows["error"]])
 
 
 def _kept_meta(meta: Any) -> dict[str, Any]:
@@ -1781,13 +1840,14 @@ def _stored_trace(meta: Any) -> Trace | None:
 
 def _selected(st: Store, run_id: str, event: str, where: Mapping[str, Any]) -> pd.DataFrame:
     df = st.read(run_id, meta=False)
-    kinds = df["error"].map(_error_kind)
+    errored = _errored(df)
+    by_kind = df.index.isin(errored.index[errored["kind"] == event])
     # ``timeout`` is an outcome when the run has one by that name; otherwise it still reaches the
     # episodes stopped at --episode-timeout, as it did before they had a name of their own.
     by_error = df["error"] == event
     if event == "timeout" and (df["outcome"] == event).any():
         by_error = by_error & False
-    rows = df[(df["outcome"] == event) | by_error | (kinds == event)]
+    rows = df[(df["outcome"] == event) | by_error | by_kind]
     for key, value in where.items():
         keep = [
             label
@@ -1844,7 +1904,7 @@ def episodes(
     }
     sentence = (
         f"{_look.fmt_count(len(rows))} of {_look.counted(total, 'episode')} with outcome or "
-        f'error "{event}" in run "{name}"'
+        f'error "{_look.visible(event)}" in run "{name}"'
     )
     return EpisodePage(verdict="ok", sentence=sentence, payload=payload)
 
@@ -1892,7 +1952,7 @@ def inspect(
     if limit is not None:
         rows = rows.head(max(limit, 0))
     if rows.empty:
-        sentence = f'no rows with outcome or error "{event}" in run "{name}"'
+        sentence = f'no rows with outcome or error "{_look.visible(event)}" in run "{name}"'
         empty = {
             "run_id": run_id,
             "run_name": name,
@@ -1917,7 +1977,7 @@ def inspect(
         module, fn = "your_module", "rollout"
     sentence = (
         f"{_look.fmt_count(len(full))} of {_look.counted(total, 'episode')} with outcome or "
-        f'error "{event}" in run "{name}"'
+        f'error "{_look.visible(event)}" in run "{name}"'
     )
     shown = []
     for row in full.itertuples(index=False):
@@ -1969,7 +2029,8 @@ def _no_replay(st: Store, run_id: str, meta: Any) -> tuple[tuple[str, str], ...]
     lines = [("replay", NO_REPLAY)]
     transcript = meta.get("transcript") if isinstance(meta, Mapping) else None
     if isinstance(transcript, str) and transcript:
-        made = st.manifest_extras(run_id).get("produced_by") or {}
+        made = st.manifest_extras(run_id).get("produced_by")
+        made = made if isinstance(made, Mapping) else {}
         sources = made.get("from")
         folders = [
             source["folder"]
@@ -1980,7 +2041,7 @@ def _no_replay(st: Store, run_id: str, meta: Any) -> tuple[tuple[str, str], ...]
         if len(folders) == 1:
             tool = made.get("tool") or "another tool"
             where = f" in {folders[0]}, the folder {tool} made this run from"
-        lines.append(("opened at", f"{transcript}{where}"))
+        lines.append(("opened at", _look.cut(f"{transcript}{where}")))
     return tuple(lines)
 
 
@@ -4392,8 +4453,9 @@ def _after_sweep(
 
 def _errors_kept(st: Store, run_id: str) -> tuple[str | None, str | None]:
     """The errors a run's episodes kept, counted by name, the commonest first, and the commonest's
-    name to ``inspect``; both None when there is none. One error alone has its condition and
-    replicate too, which is all there is to look for."""
+    name to ``inspect``; both None when there is none. The counts add up to the episodes with no
+    outcome. One error alone has its condition and replicate too, which is all there is to look
+    for."""
     try:
         frame = st.read(run_id, meta=False)
     except StoreError:
@@ -4401,9 +4463,9 @@ def _errors_kept(st: Store, run_id: str) -> tuple[str | None, str | None]:
     kinds = _error_kinds(frame)
     if not kinds:
         return None, None
-    said = " · ".join(f"{kind} {_look.fmt_count(k)}" for kind, k in kinds)
+    said = " · ".join(f"{_look.visible(kind)} {_look.fmt_count(k)}" for kind, k in kinds)
     if sum(k for _, k in kinds) == 1:
-        (row,) = frame[frame["error"].map(_error_kind).notna()].to_dict(orient="records")
+        (row,) = _errored(frame).to_dict(orient="records")
         said += (
             f" ({_look.condition_words(row['config'])}, "
             f"replicate {_look.fmt_count(row['replicate_index'])})"
@@ -4412,11 +4474,9 @@ def _errors_kept(st: Store, run_id: str) -> tuple[str | None, str | None]:
 
 
 def _error_kinds(*frames: pd.DataFrame) -> list[tuple[str, int]]:
-    """The names of the errors the rows hold, each with how many have it, the commonest first and
-    those as common by name."""
-    kinds = Counter(
-        kind for frame in frames for kind in map(_error_kind, frame["error"].tolist()) if kind
-    )
+    """The names of the errors of the rows with no outcome, each with how many have it, the
+    commonest first and those as common by name."""
+    kinds = Counter(kind for frame in frames for kind in _errored(frame)["kind"])
     return sorted(kinds.items(), key=lambda entry: (-entry[1], entry[0]))
 
 
@@ -4425,7 +4485,7 @@ def _commonest_error(store: Store, run_id: str) -> str | None:
         frame = store.read(run_id, meta=False)
     except StoreError:
         return None
-    kinds = Counter(k for k in (_error_kind(e) for e in frame["error"].tolist()) if k)
+    kinds: Counter[str] = Counter(_errored(frame)["kind"])
     if not kinds:
         return None
     top = max(kinds.values())
@@ -5087,6 +5147,11 @@ def _sweep_result(
         words = [COMMAND, "inspect", run, *_look.option("--event", event)]
         return join([*words, "--limit", "3", *_typed_store(o)])
 
+    def newest_or_named() -> str:
+        # A sweep resumed to its end can be older than ``latest``, the newest complete run.
+        newest = [r.run_id for r in idx.complete[:1]] == [run_id]
+        return "latest" if newest else str(idx.word_for(run_id))
+
     if summary.stopped_by == _modal.FIRST_BATCH_ERRORED:
         # No resume line: resuming would run the same broken target. The one next is a look at
         # three of the episodes that errored.
@@ -5117,23 +5182,20 @@ def _sweep_result(
         commonest = _commonest_error(st, run_id)
         sentence = (
             f'every rollout errored in run "{name}": {n(no_outcome)} of {n(kept)}, '
-            f"commonest {commonest or 'unknown'}"
+            f"commonest {_look.visible(commonest or UNKNOWN_ERROR)}"
         )
         _, line, count = _commonest_error_line(st, run_id, kind=commonest)
         if line is not None:
             details.append(("the commonest error", f"{line} ({n(count)} of {n(kept)})"))
         if commonest is not None:
-            inspect = [COMMAND, "inspect", "latest", *_look.option("--event", commonest)]
-            nexts.append(join([*inspect, "--limit", "3", *_typed_store(o)]))
+            nexts.append(look(newest_or_named(), commonest))
         stopped = True
     else:
         verdict = "done"
         unanswered = _unanswered_end(st, run_id)
         if unanswered is not None:
-            # Before the sweep or the comparison that would read a run that was never answered. A
-            # sweep resumed to its end can be older than ``latest``, the newest complete run.
-            newest = [r.run_id for r in idx.complete[:1]] == [run_id]
-            nexts.append(look("latest" if newest else idx.word_for(run_id), unanswered))
+            # Before the sweep or the comparison that would read a run that was never answered.
+            nexts.append(look(newest_or_named(), unanswered))
         after, then = _after_sweep(
             o, idx, run_id, plan.target, st=st, typed_target=plan.typed_target
         )
@@ -5152,13 +5214,16 @@ def _sweep_result(
         facts = _run_facts(st, st.manifest(run_id), baseline=True)
     except StoreError:
         facts = {}
-    # A sweep in which every episode errored has said its commonest error, and names it in ``next``.
-    errors, look_at = _errors_kept(st, run_id) if with_outcome else (None, None)
+    # A sweep that ended because every episode errored has said its commonest error, and names it in
+    # ``next``. One stopped before its end says its errors even when it has nothing else.
+    cut_short = not summary.complete and summary.stopped_by != _modal.FIRST_BATCH_ERRORED
+    errors, look_at = _errors_kept(st, run_id) if with_outcome or cut_short else (None, None)
     if look_at is not None and look_at != unanswered:
         nexts.append(look(idx.word_for(run_id), look_at))
     if verdict == "done" and "outcomes" in facts:
         ended = facts["outcomes"]["by_name"]
-        details.append(("outcomes", " · ".join(f"{name} {n(k)}" for name, k in ended.items())))
+        said = " · ".join(f"{_look.visible(name)} {n(k)}" for name, k in ended.items())
+        details.append(("outcomes", said))
     details += [
         ("episodes with an outcome", n(with_outcome)),
         ("episodes with no outcome", n(no_outcome)),
@@ -5198,22 +5263,23 @@ def _sweep_result(
 def _commonest_error_line(
     st: Store, run_id: str, *, kind: str | None = None
 ) -> tuple[str | None, str | None, int]:
-    """The commonest error among the run's rows, or among those of ``kind``: its kind, its last
-    line as stored (a traceback's last line, the exception and its message), and how many rows
-    end in that line."""
+    """The commonest error among the run's rows, or among those of ``kind``: its kind, the line of
+    it that says what it was (a traceback's exception and its message), and how many rows have
+    that line."""
     try:
         frame = st.read(run_id, meta=False)
     except StoreError:
         return None, None, 0
+    rows = _errored(frame)
     lines = Counter(
-        next((ln.strip() for ln in reversed(e.splitlines()) if ln.strip()), e)
-        for e in frame["error"].tolist()
-        if isinstance(e, str) and e and kind in (None, _error_kind(e))
+        (name, _error_line(error))
+        for name, error in zip(rows["kind"], rows["error"], strict=True)
+        if isinstance(error, str) and kind in (None, name)
     )
     if not lines:
         return None, None, 0
-    line, count = lines.most_common(1)[0]
-    return _error_kind(line), line, count
+    ((name, line), count) = lines.most_common(1)[0]
+    return name, _look.cut(line) or None, count
 
 
 @_operation

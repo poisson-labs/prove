@@ -1116,8 +1116,10 @@ shown.
 
 A sweep that ran to its end counts its episodes by the outcome they ended in, on the `outcomes` line,
 with the declared outcomes none ended in at 0. Episodes that raised or timed out have no outcome, and
-the `errors` line counts them by the error's name, the commonest first, in a sweep that stopped short
-too. The last `next:` line shows three of the commonest:
+the `errors` line counts them by the error's name, the class of the exception, the commonest first.
+The last `next:` line shows three of the commonest. A sweep stopped by `--max-rollouts` or from the
+terminal app has the `errors` line too. One ended by Ctrl-C, by `stop_cost` or by an error of its
+own has not: `poisson-prove inspect` with the run's name lists its errors.
 
 <!-- docs-check: skip: needs a target that raises -->
 ```text
@@ -1161,9 +1163,9 @@ after …`, the commonest error, one `next:` line that inspects three of the err
 an `error:` line, and exits 3. There is no resume line: resuming would run the same broken target.
 A first batch with one outcome in it does not stop the sweep, and errors in later batches never
 do. A local sweep is not stopped this way. It runs to the end, and when every rollout errored it
-prints `stopped  every rollout errored in run …`, the commonest error in the error's own words, and
-the same kind of `next:` line, and exits 3. An error's text can hold whatever your agent put in it;
-it is printed there and is not in the `--json` document.
+prints `stopped  every rollout errored in run …`, the commonest error in the first line of its own
+words, and the same kind of `next:` line, and exits 3. An error's text can hold whatever your agent
+put in it; it is printed there and is not in the `--json` document.
 
 ## Exit codes
 
@@ -1185,15 +1187,17 @@ it is printed there and is not in the `--json` document.
   two views or ends the code that makes it, as `sys.exit` does without an episode timeout (`job 0
   does not run in`), and when the process running it ends without a reply or the call runs past 600
   seconds (`the rehearsal of job 0`). Nothing is written, and on `--resume` nothing is added to the
-  run. With `--try`, also a call that was made and did not end in an Episode the sweep could
-  store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
-  not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints
-  its document on stdout, verdict `refused`, and a trial's call that was made and failed prints
-  one with verdict `failed`, which is how a program tells the two meanings of 1 apart; the exit
-  code is 1 as before. With `--json`, every `--dry-run` that is refused prints a document, verdict
-  `refused`, whose `reason` says what the refusal is about: `store`, `spec`, `option`, `run`,
-  `target`, `setup`, `cost`, or `underpowered` for the power gate. The same refusal of a sweep
-  that is not a dry run prints nothing on stdout, the power gate's excepted.
+  run. A cloud sweep refused later, once Prove has asked for its coordinator, as when no node could
+  be launched, leaves its charge in the spend ledger, the boot and the idle allowance, though no
+  machine ran. With `--try`, also a call that was made and did not end in an Episode the sweep
+  could store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
+  not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints its
+  document on stdout, verdict `refused`, and a trial's call that was made and failed prints one with
+  verdict `failed`, which is how a program tells the two meanings of 1 apart; the exit code is 1 as
+  before. With `--json`, every `--dry-run` that is refused prints a document, verdict `refused`,
+  whose `reason` says what the refusal is about: `store`, `spec`, `option`, `run`, `target`,
+  `setup`, `cost`, or `underpowered` for the power gate. The same refusal of a sweep that is not a
+  dry run prints nothing on stdout, the power gate's excepted.
 - `2`: the command line is wrong, such as `--pair-with` and `--resume` together, `--replicates`
   below 1, or on this machine a `--max-cost` below 0 or not finite. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal
@@ -1205,18 +1209,19 @@ it is printed there and is not in the `--json` document.
   errored (the run is stored complete; `inspect` shows the errors), on Modal or a cloud account
   the first batch had no outcome in any rollout (the run is partial), or on a cloud account the
   spend reached `stop_cost`, while the nodes started or while the job ran, the cluster failed to
-  start after a node was started, or Prove could not confirm the nodes stopped. Also a target that
-  called `sys.exit` in the sweep's own process (see [What the target prints](#what-the-target-prints-with---json)),
-  with `--json` or without, and any unexpected failure. With `--json` each of these prints one
-  document: its verdict is `stopped` for a stop and `failed` for an error after work started,
-  `stopped_by` says which case it is (`max_rollouts`, `first_batch_errored`, `stop_cost`, `error`,
-  or null when every rollout errored), and it names the run and counts the rows kept once the run
-  was written. Without `--json` the verdict line's first word is the same, `failed` for an error
-  and `stopped` for a stop, followed by its `next:` lines, the command that resumes a partial run
-  among them. The one `error:` line on stderr ends with the run's id once the run was written; for
-  an unexpected failure it also names the errors log. An unexpected failure before the run is
-  written prints only its `error:` line, which names the errors log and no run; on a cloud account
-  whose nodes had started it prints the `failed` and `cluster` lines too.
+  start after the cloud had launched a node, or Prove could not confirm the nodes stopped. Also a
+  target that called `sys.exit` in the sweep's own process
+  (see [What the target prints](#what-the-target-prints-with---json)),
+  with `--json` or without, and any unexpected failure. With `--json` each of these prints one document: its verdict is `stopped` for a stop and
+  `failed` for an error after work started, `stopped_by` says which case it is (`max_rollouts`,
+  `first_batch_errored`, `stop_cost`, `error`, or null when every rollout errored), and it names the
+  run and counts the rows kept once the run was written. Without `--json` the verdict line's first
+  word is the same, `failed` for an error and `stopped` for a stop, followed by its `next:` lines,
+  the command that resumes a partial run among them. The one `error:` line on stderr ends with the
+  run's id once the run was written; for an unexpected failure it also names the errors log. An
+  unexpected failure before the run is written prints only its `error:` line, which names the errors
+  log and no run; on a cloud account whose nodes had started it prints the `failed` and `cluster`
+  lines too.
 - `130`: interrupted; what ran is kept and the run is partial, to resume, and the run records
   that it was interrupted. On macOS and Linux a sweep takes three signals this way wherever it
   runs, on this machine, on Modal and on a cloud account: Ctrl-C (SIGINT), a `kill` (SIGTERM)

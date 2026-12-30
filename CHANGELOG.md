@@ -11,24 +11,30 @@ All notable changes to Poisson Prove are written here. The format follows
 Read these before you upgrade a gate in CI.
 
 - **`check` now fails, exit 4, when a condition it compares has no answers in one of the runs or in
-  both.** An answer is an episode that ended in an outcome its run declares a failure or a success.
-  When a provider refused every call and the agent ended each episode in an outcome such as
-  `api_error`, declared neither, `check` passed and `diff` said `no significant change`. `failed_for`
-  holds `no_answers`, `--fail-on` does not change it, and the line and `--json` give the run, the
-  condition, the counts and the outcomes they ended in. It is read only for a run whose `[declare]`
-  table names at least one failure and at least one success, and a gate on the undeclared outcome
-  itself, `check --event api_error --fail-on higher`, is not failed by it. If every episode of a
-  condition is meant to end that way, as when a guardrail blocks every request of a case, declare that
-  outcome a success and sweep both runs again. `poisson_prove.compare.check` does the same from Python.
-- Four endings of a command exit 1 where they exited 3, because nothing ran: a store under a folder
-  you may not enter, a store whose files you may not list, a `sweep --resume` on Modal or a cloud
-  account that is refused at its start, and a faulted sweep on this machine whose agent has loaded no
-  client library. Under `--json` such a sweep prints nothing on stdout, as every refused sweep that is
-  not a dry run does but one the power gate refuses; it printed a `failed` document. From Python,
-  `core.start` raises `core.Refusal` for the last, where it raised `ChaosError`.
+  both, or when a condition only the second run has has none in that run.** An answer is an episode
+  that ended in an outcome its run declares a failure or a success. When a provider refused every
+  call and the agent ended each episode in an outcome such as `api_error`, declared neither, `check`
+  passed and `diff` said `no significant change`. `failed_for` holds `no_answers`, `--fail-on` does
+  not change it, and the line and `--json` give the run, the condition, the counts and the outcomes
+  they ended in. It is read only for a run whose `[declare]` table names at least one failure and at
+  least one success, one of them an outcome the gate reads. A gate on the undeclared outcome itself,
+  `check --event api_error --fail-on higher`, is not failed by it, and a condition only the second
+  run has passes as before when one of its episodes is an answer. If every episode of a condition is
+  meant to end that way, as when a guardrail blocks every request of a case, declare that outcome a
+  success and sweep both runs again. `poisson_prove.compare.check` does the same from Python.
+- Four endings of a command exit 1 where they exited 3, because nothing ran: a store you may not
+  enter, or one under such a folder, a store whose files you may not list, a `sweep --resume` on
+  Modal or a cloud account that is refused at its start, and a faulted sweep on this machine whose
+  agent has loaded no client library. Under `--json` such a sweep prints nothing on stdout, as every
+  refused sweep that is not a dry run does but one the power gate refuses; it printed a `failed`
+  document. From Python, `core.start` raises `core.Refusal` for the last two, where it raised
+  `core.Stopped` for the resume and `ChaosError` for the fault.
   ([#136](https://github.com/poisson-labs/prove/issues/136),
   [#142](https://github.com/poisson-labs/prove/issues/142),
   [#178](https://github.com/poisson-labs/prove/issues/178))
+- A cloud sweep that failed to start exits 3 where it could exit 1, when the cloud shows an instance
+  launched for it that the cluster software does not list: it was billed. It prints the `cluster`
+  line with what the ledger was charged, and the log of a resumed run says it was interrupted.
 - `KMCurve.at` and `CIFCurve.at` raise `ValueError` for a time that is not a number. They gave the
   curve's last value. An infinite time still answers.
 - A script that reads the printed text, or takes the first command in `next`, meets new lines: a plan
@@ -42,7 +48,8 @@ Read these before you upgrade a gate in CI.
 
 - `diff`, `report`, `serve`, the dashboard and the terminal app name the conditions with no answers
   beside the comparison's word, and `diff --json`, `check --json` and `report --json` list them as
-  `no_answers`, a new and optional key. The word, the shares and the tests are unchanged.
+  `no_answers`, a new and optional key. In a report of one run an item has no `run`. The word, the
+  shares and the tests are unchanged.
 - The end of a sweep counts its episodes by outcome, on an `outcomes` line, and a note says which
   conditions have no answers.
 - A sweep that ends with a condition that has no answers now says first how to look at it:
@@ -51,7 +58,8 @@ Read these before you upgrade a gate in CI.
   compares it, comes after. `sweep --json` gives the same commands in `next`.
 - The end of a sweep names the errors behind the episodes with no outcome, on an `errors` line, with
   the condition and replicate when there is one alone, and the `inspect` command for the commonest.
-  `inspect` with no `--event` lists the errors beside the events.
+  So does one stopped by `--max-rollouts` or from the terminal app. `inspect` with no `--event`
+  lists the errors beside the events.
 - The plan for a sweep on this machine says that one rollout runs at a time, on an `order` line, and
   the counter gives the time left, in the terminal app too.
 - `inspect` prints what an episode kept in `meta`, cut at 500 characters.
@@ -70,6 +78,17 @@ Read these before you upgrade a gate in CI.
   worse is red, as for a failure. A report of one run runs a success's share toward green. They were
   the other way round, so a success in a report you kept has the opposite colours. The words and the
   numbers beside them were right and have not changed.
+- `report` and `serve` paint a condition the comparison calls `worse` red and one it calls `safer`
+  green, whichever way its share moved. Under `--method logrank_bh`, which reads when each episode
+  ended, a failure that came sooner in fewer episodes was called `worse` and painted green.
+- An error is named by its class whatever its message holds. The name was read from the last line of
+  the stored text, so a message of several lines could give a word of the message, or no name. A run
+  you already have can show another name for such an error, and `inspect --event` takes the new one.
+- A sweep resumed to its end in which every rollout errored names its own run in the `inspect`
+  command. It said `latest`, which is another run when a newer one is complete.
+- The name of an outcome or an error with a line break, or with a character a terminal acts on, is
+  written as its escape in the lines `inspect` prints, and a `next:` line that holds one is one
+  line, which bash and zsh read back as the name. `--json` and the store keep the name as it is.
 - `mcnemar_test`, `one_sided_p`, `interval_rd`, `interval_rd_paired`, `mde_two_proportion` and
   `wilson` read each count as a plain number first. A count in a narrow NumPy type could wrap round:
   `mcnemar_test(np.uint8(2), 3)` gave a difference of 255.

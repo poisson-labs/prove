@@ -2663,6 +2663,11 @@ def run_cloud(
         life.any_node = False
         if isinstance(failure, CloudStartError):
             failure.started = False
+    elif life.launched:
+        # And what it launched was billed, whether or not the software listed it: exit 3.
+        life.any_node = True
+        if isinstance(failure, CloudStartError):
+            failure.started = True
     if failure is not None:
         if life.any_node and isinstance(failure, ExecutorError):
             # Nodes were started: work started and money spent, whatever was stored.
