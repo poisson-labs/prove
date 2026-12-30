@@ -50,7 +50,7 @@ import time
 from pathlib import Path
 
 from burla import _cluster, _fake
-from burla._auth import STATE_ROOT, LocalHeadError, detect_cloud
+from burla._auth import STATE_ROOT, LocalHeadError, detect_cloud, register
 
 PREFERRED_HEAD_PORT = 5001
 _HEAD = Path(__file__).resolve().parents[1] / "burla_head.py"
@@ -163,9 +163,12 @@ def ensure_local_head() -> str:
     failure = _cluster.script().get("head_fails")
     if failure:
         raise LocalHeadError(str(failure))
-    _, project_id, _ = detect_cloud()
+    cloud, project_id, _ = detect_cloud()
     state_dir = _head_state_dir(project_id)
     head_state_path = state_dir / "head.json"
+    if cloud == "gcp":
+        # A project not used before is registered as its coordinator first starts.
+        register(project_id)
     recorded = _cluster.recorded_head(project_id)
     if recorded and _pid_alive(recorded.get("head_pid")):
         return str(recorded["url"])
@@ -185,7 +188,7 @@ def ensure_local_head() -> str:
         "subdomain": f"fake-{process.pid}",
         "tls_port": 0,
         "project_id": project_id,
-        "cloud": "aws",
+        "cloud": cloud,
         "logs_to_file": True,
         "private": os.environ.get("BURLA_PRIVATE", "").lower() == "true",
         "open_to_network": False,

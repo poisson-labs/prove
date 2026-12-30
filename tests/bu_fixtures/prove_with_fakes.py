@@ -8,7 +8,8 @@ real process, and a seam can only be set inside it. ``config.json`` holds:
 - ``syspath``: folders put first on ``sys.path`` (the fixture targets);
 - ``seams``: ``{"_launcher_argv": [...], "_head_argv": [...], "_cli_argv": [...]}``, each the
   command ``poisson_prove.executor_cloud``'s function of that name returns here;
-- ``constants``: ``{name: value}`` set on ``poisson_prove.executor_cloud`` (shortened intervals).
+- ``constants``: ``{name: value}`` set on ``poisson_prove.executor_cloud`` (shortened intervals);
+- ``offered``: when given, the clouds offered here, in place of the release's own list.
 
 Then it runs ``poisson_prove.cli.main`` on the arguments and exits with its code, exactly as
 ``python -m poisson_prove`` does.
@@ -28,6 +29,10 @@ def main():
         setattr(executor_cloud, name, lambda argv=list(argv): list(argv))
     for name, value in config.get("constants", {}).items():
         setattr(executor_cloud, name, value)
+    if config.get("offered") is not None:
+        from poisson_prove import _prices_cloud
+
+        _prices_cloud.OFFERED = tuple(config["offered"])
     sys.exit(cli.main(sys.argv[2:]))
 
 

@@ -59,6 +59,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import fake_ec2
+import fake_gce
 from burla import _fake
 
 LISTED = ("BOOTING", "READY", "RUNNING")
@@ -137,7 +138,8 @@ def status_document(state: dict[str, Any]) -> dict[str, Any]:
         status = "booting"
     else:
         status = "off"
-    vcpus = VCPUS.get(str(state.get("settings", {}).get("machine_type")), 0)
+    machine = str(state.get("settings", {}).get("machine_type"))
+    vcpus = VCPUS.get(machine, 0) or fake_gce.VCPUS.get(machine, 0)
     return {
         "status": status,
         "head_mode": "client_hosted",

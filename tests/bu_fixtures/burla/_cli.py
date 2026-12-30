@@ -6,6 +6,8 @@ cluster (``_cluster.py``) instead of a head's HTTP routes.
     python -m burla [--head URL] settings update [--image I] [--machine-type T] [--quantity N]
                                                  [--region R] [--disk-gb N]
                                                  [--inactivity-timeout-seconds N] [--max-vcpus N]
+    python -m burla [--head URL] nodes list [--status S] [--started-after TIME] [--limit N]
+                                            [--cursor C] [--order asc|desc]
 
 What 1.8.4 does and the fake keeps:
 
@@ -27,6 +29,25 @@ What 1.8.4 does and the fake keeps:
   included (``cluster_lifecycle.py:61-88``: ``READY``, ``BOOTING``, ``RUNNING``), and does not wait
   for or cancel a launch still in flight (the script's ``launch_in_flight``).
 - ``PROVIDER_ERROR`` is exit 6 and its ``message`` the provider's text as the head passes it on.
+- ``nodes list`` is ``GET /v1/management/nodes`` (``_cli.py:411-452``,
+  ``main_service/endpoints/management.py:380-444``): the nodes the software recorded, each written
+  down by name before the cloud is asked for its machine (``main_service/node.py:135``), so a
+  launch still in flight has one. ``--status`` is ``active`` unless given; ``all`` includes
+  deleted and failed nodes. ``--started-after`` takes an ISO-8601 UTC time. The answer is
+  ``{"items": [{"node_id", "status", "machine_type", "region", "started_booting_at",
+  "ended_at"}, ...], "next_cursor", "has_more", "total_count"}``, at most ``--limit`` items
+  (100 unless given, never over 1,000) a page. The script's ``nodes_page`` lowers that ceiling so
+  a test can make a second page; ``nodes_fails`` answers an error envelope; ``nodes_forgotten``
+  answers no node at all, as a coordinator that lost its records would.
+- On Google Cloud (the head's own record says which cloud it serves) a machine type is one of
+  ``n4-standard-2`` to ``-80`` (``providers/catalog.py:17-24``), a region reads ``us-central1``,
+  and each node is one machine of the head's project in a zone of the region
+  (``fake_gce.py``): ``<region>-a``, or the script's ``zones`` in turn. Under the script's
+  ``disks_stay`` a machine's disk is not deleted with it.
+- The script's ``stop_misses`` (``["running", "stopped"]``): ``cluster stop`` answers ok and off
+  and lists none of the nodes, but the machines of the first of them are not deleted: one named
+  ``running`` runs on, one named ``stopped`` is left powered off, which Google Cloud goes on
+  listing.
 
 Nothing here is one of Burla's routes Prove must not call (``POST /v1/settings``,
 ``/v1/cluster/import_history``, ``/v1/cluster/restart``, ``DELETE /v1/cluster/{node}``); the
@@ -41,9 +62,11 @@ import re
 import sys
 import time
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import fake_ec2
+import fake_gce
 from burla import _cluster, _fake
 
 ERROR_EXIT_CODES = {
@@ -56,6 +79,11 @@ AWS_TYPES = ("m7i.large", "m7i.xlarge", "m7i.2xlarge", "m7i.4xlarge", "m7i.8xlar
              "m7i.16xlarge", "r7i.16xlarge", "p4d.24xlarge", "p4de.24xlarge", "p5.4xlarge",
              "p5.48xlarge")
 REGION = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d$")
+GCP_REGION = re.compile(r"^[a-z]+-[a-z]+\d+$")
+#: The software's word for each status the fake keeps (``management.py:191-219`` lowers its own).
+NODE_STATUS = {"BOOTING": "booting", "READY": "ready", "RUNNING": "running", "FAILED": "failed",
+               "DELETED": "deleted", "ORPHAN": "deleted", "SELF_STOPPED": "deleted",
+               "TERMINATED": "deleted"}
 
 
 class _Error(Exception):
@@ -87,6 +115,17 @@ def _parser() -> argparse.ArgumentParser:
     update.add_argument("--inactivity-timeout-seconds", type=int)
     update.add_argument("--max-vcpus", type=int)
     update.add_argument("--max-gpus", action="append")
+    nodes = root.add_parser("nodes", allow_abbrev=False)
+    node_commands = nodes.add_subparsers(dest="nodes_command", required=True)
+    list_ = node_commands.add_parser("list", allow_abbrev=False)
+    list_.add_argument("--status", default="active",
+                       choices=("active", "booting", "ready", "running", "failed", "deleted", "all"))
+    list_.add_argument("--region")
+    list_.add_argument("--started-after")
+    list_.add_argument("--sort", choices=("started_at", "ended_at", "status", "machine_type"))
+    list_.add_argument("--order", choices=("asc", "desc"), default="desc")
+    list_.add_argument("--limit", type=int, default=100)
+    list_.add_argument("--cursor")
     return parser
 
 
@@ -116,6 +155,45 @@ def _status() -> dict[str, Any]:
         return _cluster.status_document(state)
 
 
+def _nodes(args: argparse.Namespace) -> dict[str, Any]:
+    script = _cluster.script()
+    _scripted_error("nodes_fails")
+    after = None
+    if args.started_after is not None:
+        try:
+            after = datetime.fromisoformat(args.started_after.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            raise _Error("INVALID_ARGUMENT",
+                         f"Invalid ISO-8601 timestamp: {args.started_after}") from None
+    wanted = {"active": ("booting", "ready", "running"), "all": None}.get(args.status, (args.status,))
+    with _cluster.locked() as state:
+        region = state.get("settings", {}).get("region")
+        known = []
+        for node in state["nodes"]:
+            status = NODE_STATUS.get(str(node.get("status")))
+            if status is None or script.get("nodes_forgotten"):
+                continue  # a machine the software did not start has no record of its
+            began = float(node.get("launched_at") or node["booted_at"])
+            if (wanted is None or status in wanted) and (after is None or began > after):
+                known.append((began, {
+                    "node_id": node["name"], "status": status,
+                    "machine_type": node.get("machine_type"), "region": region,
+                    "started_booting_at": datetime.fromtimestamp(began, UTC).isoformat(),
+                    "ended_at": (datetime.fromtimestamp(float(node["ended_at"]), UTC).isoformat()
+                                 if node.get("ended_at") else None),
+                }))
+    known.sort(key=lambda pair: pair[0], reverse=args.order == "desc")
+    limit = min(max(1, args.limit), 1000, int(script.get("nodes_page", 1000) or 1000))
+    try:
+        offset = int(args.cursor) if args.cursor else 0
+    except ValueError:
+        raise _Error("INVALID_CURSOR", "The cursor is not one this list gave.") from None
+    page = [item for _, item in known[offset:offset + limit]]
+    more = offset + limit < len(known)
+    return {"items": page, "next_cursor": str(offset + limit) if more else None,
+            "has_more": more, "total_count": len(known)}
+
+
 def _update(args: argparse.Namespace) -> dict[str, Any]:
     body = {
         key: value
@@ -129,9 +207,10 @@ def _update(args: argparse.Namespace) -> dict[str, Any]:
     }
     if not body:
         raise _Error("INVALID_ARGUMENT", "settings update requires at least one setting flag.")
+    gcp = _serves(args) == "gcp"
     checks = [
-        ("machine_type", lambda v: v in AWS_TYPES),
-        ("region", lambda v: bool(REGION.match(v))),
+        ("machine_type", lambda v: v in (fake_gce.VCPUS if gcp else AWS_TYPES)),
+        ("region", lambda v: bool((GCP_REGION if gcp else REGION).match(v))),
         ("quantity", lambda v: 1 <= v <= 1000),
         ("disk_gb", lambda v: 10 <= v <= 2000),
         ("inactivity_timeout_seconds", lambda v: 0 <= v <= 86400),
@@ -157,9 +236,18 @@ def _vcpu_limit(have: int, need: int, quota: int) -> str:
     )
 
 
-def _start() -> dict[str, Any]:
+def _serves(args: argparse.Namespace) -> str:
+    """The cloud of the head asked: its own record says, as 1.8.4's head knows its provider."""
+    head = _cluster.head_for(args.head) if args.head else None
+    return str((head or {}).get("cloud") or "aws")
+
+
+def _start(args: argparse.Namespace) -> dict[str, Any]:
     _cluster.seed_preexisting()
     script = _cluster.script()
+    head = _cluster.head_for(args.head) or {}
+    gcp = head.get("cloud") == "gcp"
+    zones = list(script.get("zones") or [])
     time.sleep(float(script.get("launch_s", 0) or 0))
     fails = script.get("start_fails_after")
     with _cluster.locked() as state:
@@ -185,6 +273,12 @@ def _start() -> dict[str, Any]:
             state["nodes"].append({"name": name, "status": "BOOTING", "booted_at": now,
                                    "id": fake_ec2.new_id(), "launched_at": now,
                                    "machine_type": machine})
+            if gcp:
+                region = str(state["settings"].get("region") or "us-central1")
+                state["nodes"][-1].update(
+                    project=head.get("project_id"), tags=[fake_gce.TAG],
+                    disk_stays=bool(script.get("disks_stay")),
+                    zone=zones[(len(names) - 1) % len(zones)] if zones else f"{region}-a")
     if script.get("start_hangs"):
         while True:
             time.sleep(0.5)
@@ -217,9 +311,11 @@ def _stop() -> dict[str, Any]:
     _scripted_error("stop_fails")
     leave = int(script.get("stop_leaves", 0) or 0)
     in_flight = script.get("launch_in_flight") or {}
+    misses = list(script.get("stop_misses") or [])
     with _cluster.locked() as state:
         listed = _cluster.listed(state)
         changed = bool(listed)
+        missed = dict(zip((id(node) for node in listed[leave:]), misses, strict=False))
         booting = [node for node in listed if node["status"] == "BOOTING"]
         late = booting[len(booting) - int(in_flight.get("nodes", 0) or 0):] if booting and in_flight else []
         now = _fake.now()
@@ -230,6 +326,9 @@ def _stop() -> dict[str, Any]:
                 node["status"] = "ORPHAN"
                 node["launched_at"] = now
                 node["hidden"] = bool(in_flight.get("hidden"))
+            elif id(node) in missed:
+                # The software answers off and lists it no more, and its machine is not deleted.
+                node["status"] = "ORPHAN" if missed[id(node)] == "running" else "SELF_STOPPED"
             else:
                 node["status"] = "DELETED"
                 node["ended_at"] = now
@@ -245,6 +344,7 @@ ROUTES = {
     ("cluster", "watch"): ("GET /v1/management/cluster/watch", "cluster.watch"),
     ("settings", "show"): ("GET /v1/management/settings", "settings.show"),
     ("settings", "update"): ("PATCH /v1/management/settings", "settings.update"),
+    ("nodes", "list"): ("GET /v1/management/nodes", "nodes.list"),
 }
 
 
@@ -252,7 +352,9 @@ def main(argv: list[str] | None = None) -> int:
     _cluster.interrupted_quietly()
     argv = list(sys.argv[1:] if argv is None else argv)
     args = _parser().parse_args(argv)
-    verb = args.cluster_command if args.root_command == "cluster" else args.settings_command
+    verb = {"cluster": "cluster_command", "settings": "settings_command",
+            "nodes": "nodes_command"}[args.root_command]
+    verb = getattr(args, verb)
     route, command = ROUTES[(args.root_command, verb)]
     request_id = uuid.uuid4().hex
     body = None
@@ -270,7 +372,9 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "settings.show":
             data = _cluster.snapshot()["settings"]
         elif command == "cluster.start":
-            data = _start()
+            data = _start(args)
+        elif command == "nodes.list":
+            data = _nodes(args)
         elif command == "cluster.stop":
             data = _stop()
         else:
