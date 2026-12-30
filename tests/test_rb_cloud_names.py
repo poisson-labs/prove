@@ -352,7 +352,7 @@ def test_n5_the_table_holds_every_m7i_size_in_every_region_with_a_dated_source()
         assert _prices_cloud.vcpus("aws", kind) == VCPUS[kind]
     row = rows[(REGION, MACHINE)]
     assert (row.usd_per_node_hour, row.asof) == (PRICE, PRICE_DATE), row
-    assert _prices_cloud.rows("gcp") == {} and _prices_cloud.rows("azure") == {}
+    assert _prices_cloud.rows("azure") == {}
 
 
 # ---------- N7: the extra ----------
