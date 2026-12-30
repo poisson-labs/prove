@@ -1966,7 +1966,7 @@ def number_taken(w: CloudWorld, argv: Sequence[str]) -> Iterator[subprocess.Pope
     """A sweep killed with its nodes up, and its number now that of a program started after it."""
     end(held_sweep(w))
     assert len(w.listed_nodes()) == 1 and len(w.alive_heads()) == 1
-    time.sleep(3.2)  # a start time is read in whole seconds
+    time.sleep(5.2)  # a start is read in whole seconds, and on Linux up to two seconds early
     other = subprocess.Popen(argv, start_new_session=True)
     workers = Pool(1)  # the ended sweep's job still holds the worker it had
     try:
@@ -2097,7 +2097,7 @@ def test_the_record_gains_nothing_and_an_older_one_is_read_by_the_same_rule(w: C
         refused_and_untouched(w, proc.pid)
     finally:
         end(proc)
-    time.sleep(3.2)
+    time.sleep(5.2)
     other = subprocess.Popen(["sleep", "600"], start_new_session=True)
     try:
         rewrite(w, lambda record: {**older(record), "pid": other.pid})
