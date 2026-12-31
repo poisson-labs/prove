@@ -278,7 +278,8 @@ The plan also reads the code of your target's module and of the local modules it
 running it. A local package one of them imports and the bundle lacks is refused. A variable the code
 reads by name and `pass_env` does not list is named on the plan's `Environment:` line. The plan does
 not show a variable that an installed package reads, one your code reads through another name for
-`os.environ` or by a name built as it runs, or a module imported by a string.
+`os.environ` or by a name built as it runs, or a module imported by a string. A block under
+`if TYPE_CHECKING:` never runs, so what it imports or reads does not count.
 
 The bundle carries package folders. An agent kept in a single `.py` file, or in a few beside each
 other, cannot go as it is: put the files in one folder with an `__init__.py`, import them by the
@@ -418,7 +419,8 @@ the `NOTICE` file quotes Burla's terms. On a cloud sweep:
 - Prove registers your cloud account with Burla's service by a proof that you own the account.
   There is no sign-in to that service, no password and no key.
 - Your code, its inputs and its results go between this machine and the nodes through Burla's
-  relay. The plan's `Traffic` line says the same before every cloud sweep.
+  relay. So do the variables `pass_env` names, with their values. The plan's `Traffic` line says the
+  same before every cloud sweep.
 - The coordinator on this machine fetches a licence key from that service when it starts.
 - Prove turns the software's telemetry off, on this machine and on the nodes.
 
@@ -426,7 +428,9 @@ The nodes fetch their container image from Docker Hub and your packages from PyP
 own code and your local packages to the workers as one bundle, and the plan names it with its
 digest. A listed package is sent whole, but for caches and `.env` files. The plan's `Bundle:` line
 names the `.env` files it left out and every other file that is not Python, so look there for one
-that holds a key. The cluster software pins every distribution your environment installed from an
+that holds a key. A `.env` file is one named `.env` or starting `.env.`; a link that leads to one,
+and a whole folder so named, are left out too. A link to any other file is sent as the file it leads
+to, and a linked folder is not sent. The cluster software pins every distribution your environment installed from an
 index and installs those pins on each node from the index: a Prove installed from PyPI is
 reinstalled there at the same version, so a version that is not on PyPI cannot be installed on the
 workers. An editable checkout of Prove is shipped in the bundle, not installed. Either way the
@@ -458,6 +462,6 @@ other pair. The store is always on this machine.
 What leaves the machine is up to the backend you choose. Locally, nothing but your agent's own
 calls. On Modal, your rollout's code, the image you declare and each batch's conditions and seeds
 go to your Modal account, and the rows come back. On your cloud account, Prove's bundle of your
-code and the same inputs go to the nodes through the cluster software's relay:
+code, the same inputs and the variables you pass go to the nodes through the cluster software's relay:
 [What leaves this machine](#what-leaves-this-machine) says who carries them. Prove itself sends
 nothing to Poisson Labs or anyone else.

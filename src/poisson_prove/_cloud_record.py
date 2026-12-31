@@ -32,6 +32,10 @@ from typing import Any
 #: ``ps`` gives a start in whole seconds, and the record's clock is read a moment apart from it.
 _START_MARGIN_S = 2
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+#: The runs whose sweeps go on in this process, from their record to the end of their stop. The
+#: record names a process, and a container gives its programs the same few numbers each time, so
+#: this process's own number in a record says nothing by itself.
+_GOING_ON: set[str] = set()
 _STARTED = re.compile(r"\b([A-Z][a-z]{2}) +(\d+) +(\d+):(\d+):(\d+) +(\d{4})\b")
 
 
@@ -57,6 +61,9 @@ class Record:
         return loaded if isinstance(loaded, dict) else None
 
     def write(self, **fields: Any) -> None:
+        """The first record of a sweep, which this process is in when it names this process."""
+        if fields.get("pid") == os.getpid():
+            _GOING_ON.add(str(fields.get("run_id")))
         with self._lock:
             self._write(dict(fields))
 
@@ -66,13 +73,20 @@ class Record:
             current.update(fields)
             self._write(current)
 
-    def let_go(self) -> None:
-        """Called when this process's sweep is over. A record whose stop was not confirmed stays
-        as it is, for the next command to finish, but no longer names this process: a dashboard or
-        a notebook lives on after its sweep, and would hold the account until it ended."""
+    def let_go(self, run_id: str) -> None:
+        """Called when this process's sweep of ``run_id`` is over. A record whose stop was not
+        confirmed stays as it is, for the next command to finish, but no longer names this process:
+        a dashboard or a notebook lives on after its sweep, and would hold the account until it
+        ended. The record of another sweep is left alone."""
+        _GOING_ON.discard(run_id)
         with self._lock:
             current = self.read()
-            if current and current.get("state") != "stopped" and current.get("pid") == os.getpid():
+            if (
+                current
+                and current.get("state") != "stopped"
+                and current.get("pid") == os.getpid()
+                and current.get("run_id") == run_id
+            ):
                 self._write({**current, "pid": None})
 
     def _write(self, body: dict[str, Any]) -> None:
@@ -147,7 +161,7 @@ def _process(pid: int) -> _Process:
 def held_by(found: Mapping[str, Any] | None) -> int | None:
     """The number of the process whose sweep holds the account by this record, or None when the
     sweep is over: the record says stopped, or names no process that is still the sweep. This
-    process's own number is not another sweep's.
+    process's own number is given back while the sweep goes on in it, in another thread.
 
     A process that started after the record was last alive is another program with the sweep's old
     number. The record was last alive at the latest of its times, not at ``last_alive`` alone,
@@ -157,8 +171,10 @@ def held_by(found: Mapping[str, Any] | None) -> int | None:
     if not found or found.get("state") == "stopped":
         return None
     pid = found.get("pid")
-    if not isinstance(pid, int) or pid == os.getpid() or not alive(pid):
+    if not isinstance(pid, int) or not alive(pid):
         return None
+    if pid == os.getpid():
+        return pid if str(found.get("run_id")) in _GOING_ON else None
     process = _process(pid)
     if process.ended:
         return None

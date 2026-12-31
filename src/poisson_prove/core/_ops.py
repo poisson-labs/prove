@@ -2713,7 +2713,7 @@ def _import_raised(
     """The refusal of a target whose import raised, in the check's process or in the sweep's own;
     the traceback goes to the errors log."""
     _log_traceback(trace, typed, passed)
-    said = _python_words(kind, passed.mask(words))
+    said = _python_words(passed.mask(kind), passed.mask(words))
     return refusal(
         f'the target "{target}" could not be imported ({said})',
         [f"the traceback is in {_ERRORS_LOG}"],
@@ -2814,7 +2814,12 @@ def _origin_here(module_name: str) -> str | None:
     return origin if isinstance(origin, str) else None
 
 
-def _target_line(target: str, params: Sequence[_signature.Param] | None, backend: str) -> str:
+def _target_line(
+    target: str,
+    params: Sequence[_signature.Param] | None,
+    backend: str,
+    passed: _passed.Passed = _passed.NOTHING,
+) -> str:
     """The plan's ``target`` line: the import path, and what was found where it was imported."""
     if backend == "modal":
         return f"target  {target}"
@@ -2822,7 +2827,7 @@ def _target_line(target: str, params: Sequence[_signature.Param] | None, backend
         return f"target  {target} (imports)"
     if _signature.named_so(params):
         return f"target  {target} (imports, takes cfg and seed)"
-    takes = _signature.shown(params)
+    takes = passed.mask(_signature.shown(params))
     return f"target  {target} (imports; takes {takes}, given cfg and seed in that order)"
 
 
@@ -2860,7 +2865,7 @@ def _resolve_target(
         raise refusal(f'cannot resolve --target "{target}": {exc}') from exc
     if checked:
         params, origin = _checked_import(target, module_name, attr, folder, typed, passed)
-        _fits_the_call(params)
+        _fits_the_call(params, passed)
         return None, params, origin
     # A process that has swept before holds the modules that sweep imported: another folder's are
     # forgotten, and the ones loaded from the spec's folder are imported again when one of them
@@ -2883,15 +2888,18 @@ def _resolve_target(
     finally:
         _fresh.remember(folder)
     params = _signature.seen(_signature.of(fn), _signature.of(fn, follow_wrapped=False))
-    _fits_the_call(params)
+    _fits_the_call(params, passed)
     return fn, params, _origin_here(module_name)
 
 
-def _fits_the_call(params: Sequence[_signature.Param] | None) -> None:
+def _fits_the_call(
+    params: Sequence[_signature.Param] | None, passed: _passed.Passed = _passed.NOTHING
+) -> None:
     """Refuse a target that ``rollout(cfg, seed)`` cannot call: every rollout would fail alike."""
     if params is not None and not _signature.takes_cfg_and_seed(params):
+        shown = passed.mask(_signature.shown(params))
         raise refusal(
-            f"the target takes {_signature.shown(params)}; a rollout takes (cfg, seed)",
+            f"the target takes {shown}; a rollout takes (cfg, seed)",
             [
                 "write it as def rollout(cfg, seed) -> Episode; the rollout contract: "
                 f"{YOUR_AGENT_PAGE}#the-rollout-contract"
@@ -3735,7 +3743,7 @@ def _planned(
         p, block, as_is, short=_cost.local_short(agent) if backend == "local" else None
     )
     lines = (
-        _target_line(target, params, backend),
+        _target_line(target, params, backend, passed),
         _outcomes_line(spec),
         *([_missing_line(missing, no_extra)] if missing or no_extra else []),
         *(_reprinted(line, as_is) for line in block.splitlines()),
@@ -4969,7 +4977,8 @@ def start(
                     st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
                 )
                 kept = closing_progress()
-                error = _final(f'{type(exc).__name__}: {exc} (run "{p.run_id}")')
+                said = _passed.carried(exc).mask(f"{type(exc).__name__}: {exc}")
+                error = _final(f'{said} (run "{p.run_id}")')
                 events.emit("interrupted", {"kept": kept, "status": "partial", "error": error})
                 payload = stop_payload("error")
         with contextlib.suppress(AttributeError, TypeError):

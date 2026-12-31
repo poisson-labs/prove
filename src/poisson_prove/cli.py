@@ -1910,10 +1910,8 @@ def _record_failure(typed: Sequence[str], exc: BaseException) -> str:
             where = str(path)
     except Exception:  # noqa: BLE001 - the log is best effort; the line below is not
         pass
-    return (
-        f"an unexpected failure inside {_COMMAND} ({type(exc).__name__}); the details "
-        f"are in {where}"
-    )
+    kind = _passed.carried(exc).mask(type(exc).__name__)
+    return f"an unexpected failure inside {_COMMAND} ({kind}); the details are in {where}"
 
 
 def _write_json(

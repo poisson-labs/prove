@@ -312,15 +312,17 @@ _PATHOBJ = re.compile(r"\b(?:Posix|Windows)?Path\('([^']*)'\)")
 
 
 def _plain_value(value: Any) -> str:
+    """``value`` without Python's spelling. Python had written a character a terminal acts on as
+    its escape, and it stays one."""
     if isinstance(value, Mapping):
-        return ", ".join(f"{k}={_plain_value(v)}" for k, v in value.items())
+        return ", ".join(f"{visible(str(k))}={_plain_value(v)}" for k, v in value.items())
     if isinstance(value, (list, tuple, set, frozenset)):
         return ", ".join(_plain_value(v) for v in value)
     if isinstance(value, bool):
         return "true" if value else "false"
     if value is None:
         return "none"
-    return str(value)
+    return visible(str(value))
 
 
 def _literal_spans(text: str) -> list[tuple[int, int, str]]:

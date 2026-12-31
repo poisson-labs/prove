@@ -13,10 +13,13 @@ All notable changes to Poisson Prove are written here. The format follows
   the names in the run and never writes the values. A listed name that is not set on this machine is
   refused by the plan and the dry run.
 - `[cloud] rehearsal` says what Prove does with the first rollout before a node starts: `"run"` (the
-  default), `"compare"` or `"off"`.
+  default), `"compare"` or `"off"`. One `rehearsed` line on stderr says what the first rollout gave,
+  before the nodes start, and a run's manifest records the setting, `rehearsal` under
+  `environment.cloud`.
 - A cloud plan has an `Environment:` line: the variables Prove sends to a worker, and the ones your
   agent's own code reads that Prove will not send.
 - A cloud plan's `Bundle:` line names each file of a listed package that is sent and is not Python.
+- A cloud plan's `Traffic:` line says that the variables you pass go through Burla's relay too.
 
 ### Changed
 
@@ -33,9 +36,11 @@ All notable changes to Poisson Prove are written here. The format follows
   sweep whose cap had no room for two more rollouts is now refused. Without `[cost]`, the plan's
   `Cost:` line names the calls.
 - A cloud plan refuses a local package that one of your agent's helper modules imports and the
-  bundle lacks. Before, only the target's own module was read.
+  bundle lacks. Before, only the target's own module was read. What is imported under
+  `if TYPE_CHECKING:` does not count, in the target's own module too, where it did.
 - `.env` files in a listed package are left out of what is sent to the nodes, and the plan names
-  them. Before, they were sent. An agent that read its key from one names it in `pass_env`.
+  them. Before, they were sent. An agent that read its key from one names it in `pass_env`. A link
+  that leads to such a file, and a whole folder named `.env` or starting `.env.`, are left out too.
 
 ### Fixed
 
@@ -45,6 +50,10 @@ All notable changes to Poisson Prove are written here. The format follows
 - A cloud sweep that could not confirm its nodes stopped no longer holds the account while the
   program it ran in is still open. Before, `poisson-prove where` and the next cloud sweep were
   refused, with `another sweep is running`, until that program ended.
+- A second cloud sweep started in the same program as one that is still running, as two threads of a
+  notebook or a server can, is refused, and so is `where` there: `another sweep is running on this
+  AWS account in this same program`. Before, the second took the first for one that had ended,
+  stopped its nodes and closed its line in the spend ledger.
 - A process's number is printed as digits alone, `process 91625`. From 1,000 up it was printed with
   a separator, `process 91,625`, which `kill` and `ps` do not take.
 
