@@ -462,6 +462,6 @@ other pair. The store is always on this machine.
 What leaves the machine is up to the backend you choose. Locally, nothing but your agent's own
 calls. On Modal, your rollout's code, the image you declare and each batch's conditions and seeds
 go to your Modal account, and the rows come back. On your cloud account, Prove's bundle of your
-code, the same inputs and the variables you pass go to the nodes through the cluster software's relay:
-[What leaves this machine](#what-leaves-this-machine) says who carries them. Prove itself sends
-nothing to Poisson Labs or anyone else.
+code, the same inputs and the variables you pass go to the nodes through the cluster software's
+relay: [What leaves this machine](#what-leaves-this-machine) says who carries them. Prove itself
+sends nothing to Poisson Labs or anyone else.
