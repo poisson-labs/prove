@@ -118,7 +118,8 @@ times.
 What these functions refuse, they refuse with `ValueError`, so one `except ValueError` catches every
 refusal. Refused are:
 
-- by `bh`, `holm` and `holm_directional`, a p-value that is not a number from 0 to 1;
+- by `bh`, `holm` and `holm_directional`, a p-value that is not a number from 0 to 1, read as it is
+  given: a `Decimal` just above 1 is refused, though it is 1 as a float, and so is a complex number;
 - by `kaplan_meier`, `aalen_johansen` and `logrank_test`, a time that is not finite, and times and
   endings that are not one-dimensional and of one length;
 - by `mde_two_proportion`, an `alpha` or a `power` that is not between 0 and 1;
@@ -127,7 +128,8 @@ refusal. Refused are:
   infinite time is one, and is answered);
 - by the functions of counts, a count that is not a whole number, one below 0 or over its sample,
   and a level or a share outside its range. A whole number held in a float, `2.0`, is a count, and
-  so is one in any of NumPy's types: each is read as a plain number before anything is worked out.
+  so is one in any of NumPy's types: each is read as a plain number before anything is worked out. A
+  `Decimal` or a `Fraction` just under 2 is not one, though it is 2 as a float.
 
 The adjusted p-values of `bh`, `holm` and `holm_directional` do not depend on `q`: it says the level
 they are read at, and each takes 0.05 when none is given. A value that equals the level but for

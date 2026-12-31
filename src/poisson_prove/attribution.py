@@ -514,17 +514,13 @@ def stage_inputs(plan_budget: Mapping[str, Any], stage_index: int) -> tuple[floa
     q, power = float(plan_budget["q"]), float(plan_budget["power"])
     _require_settings(q=q, power=power)
     planned = plan_budget["attempts_planned"]
-    if not _whole(float(planned)) or float(planned) < 1:
+    attempts = _diff._as_whole(planned)
+    if attempts is None or attempts < 1:
         raise ValueError(f"attempts_planned must be a whole number of one or more, got {planned!r}")
-    return q / int(planned), power
+    return q / attempts, power
 
 
 # ---------- numbers that cannot be ----------
-
-
-def _whole(value: float) -> bool:
-    """Whether a number is whole. One that is infinite, or not a number, is not."""
-    return float(value).is_integer()
 
 
 def _require_settings(*, q: float, power: float, accepted_change: float = 1.0) -> None:
@@ -537,15 +533,27 @@ def _require_settings(*, q: float, power: float, accepted_change: float = 1.0) -
         raise ValueError(f"accepted_change must be above 0 and at most 1, got {accepted_change!r}")
 
 
+def _plain(row: Counts) -> Counts | None:
+    """The row with its counts as plain ``int``, or None when one is not a whole number of 0 or
+    more. A NumPy type that holds nothing below 0 cannot say a fall: 0 less 8 is 4294967288."""
+    counts: dict[str, Any] = {}
+    for name in ("pairs", "n01", "n10", "events_before", "naming_pairs", "naming_events_before"):
+        count = getattr(row, name)
+        if count is None and name.startswith("naming"):
+            counts[name] = None
+            continue
+        counts[name] = whole = _diff._as_whole(count)
+        if whole is None or whole < 0:
+            return None
+    return dataclasses.replace(row, **counts)
+
+
 def _impossible(row: Counts) -> str | None:
     """What two arms could not have given in a row's counts, or None."""
     naming_pairs = row.pairs if row.naming_pairs is None else row.naming_pairs
     naming_events = (
         row.events_before if row.naming_events_before is None else row.naming_events_before
     )
-    counts = (row.pairs, row.n01, row.n10, row.events_before, naming_pairs, naming_events)
-    if not all(_whole(count) and count >= 0 for count in counts):
-        return "a count is not a whole number of 0 or more"
     if row.events_before > row.pairs:
         return f"{row.events_before} events before in {row.pairs} pairs"
     if row.n10 > row.events_before:
@@ -565,14 +573,22 @@ def _impossible(row: Counts) -> str | None:
     return None
 
 
-def _require_counts(rows: Sequence[Counts]) -> None:
-    """Refuse a row whose counts no two arms could have given, naming its condition and event."""
+def _require_counts(rows: Sequence[Counts]) -> list[Counts]:
+    """The rows with their counts as plain ``int``. A row whose counts no two arms could have given
+    is refused, naming its condition and event."""
+    plain = []
     for row in rows:
-        wrong = _impossible(row)
+        counted = _plain(row)
+        if counted is None:
+            wrong: str | None = "a count is not a whole number of 0 or more"
+        else:
+            wrong = _impossible(counted)
+            plain.append(counted)
         if wrong is not None:
             raise ValueError(
                 f"the counts of {row.event!r} in the condition {row.config_hash} cannot be: {wrong}"
             )
+    return plain
 
 
 # ---------- the decision ----------
@@ -963,18 +979,22 @@ def decide(
     _require_settings(q=q, power=power, accepted_change=accepted_change)
     if not gate_rows:
         raise ValueError("the gate has no row")
-    _require_counts(gate_rows)
+    gate_rows = _require_counts(gate_rows)
+    tested = []
     for candidate in candidates:
-        if not _whole(candidate.n_rows) or candidate.n_rows < 1:
+        n_rows = _diff._as_whole(candidate.n_rows)
+        if n_rows is None or n_rows < 1:
             raise ValueError(
                 f"candidate {candidate.key!r} must have at least one row, got {candidate.n_rows!r}"
             )
-        if candidate.rows is not None and len(candidate.rows) != candidate.n_rows:
+        if candidate.rows is not None and len(candidate.rows) != n_rows:
             raise ValueError(
                 f"candidate {candidate.key!r} has {len(candidate.rows)} rows and says "
                 f"{candidate.n_rows}"
             )
-        _require_counts(candidate.rows or ())
+        counted = None if candidate.rows is None else _require_counts(candidate.rows)
+        tested.append(dataclasses.replace(candidate, n_rows=n_rows, rows=counted))
+    candidates = tested
     several = len(candidates) > 0
     size_gate = len(gate_rows)
     size = sum(candidate.n_rows for candidate in candidates) if several else size_gate

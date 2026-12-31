@@ -168,6 +168,11 @@ All notable changes to Poisson Prove are written here. The format follows
 - The flips the fragility names always change the word. The verdict and the fragility worked Fisher's
   p-value out in two ways that could disagree at the level, so 2 failures of 2 against 5 of 23 named
   one flip that changed nothing, then 17 where one was enough. Both now read one p-value.
+- `poisson_prove.attribution.decide` takes counts in NumPy's unsigned types: a row's `delta` read
+  214748364.4 where it was -0.4. The word was right.
+- `poisson_prove.stats` and `poisson_prove.attribution` refuse, with `ValueError`, a count or a p-value
+  that is only a valid one once it is rounded, such as `Decimal("1.99999999999999999")` as a count or a
+  `Fraction` just above 1 as a p-value, and a complex number.
 
 ## 0.7.7 — 2026-12-30
 

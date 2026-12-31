@@ -269,24 +269,57 @@ class UnknownEvent(DiffError):
 # ---------- multiple comparisons ----------
 
 
+_COMPLEX = (complex, np.complexfloating)
+
+
+def _is_p_value(value: Any) -> bool:
+    """Whether a number is from 0 to 1, read as it was given: ``Decimal`` and ``Fraction`` hold
+    more digits than a float does, and one just above 1 is 1 as a float."""
+    try:
+        return not isinstance(value, _COMPLEX) and bool(0 <= value <= 1)
+    except (TypeError, ArithmeticError):
+        return False
+
+
 def _p_values(p: NDArray[Any]) -> NDArray[np.float64]:
     """``p`` as an array of floats, refused when one of them is not a number from 0 to 1. The
     range is exact: no test a comparison runs gives a p-value outside it."""
-    arr = np.asarray(p, dtype=np.float64)
-    bad = arr[~((arr >= 0.0) & (arr <= 1.0))]
-    if bad.size:
-        raise DiffError(f"every p-value must be a number from 0 to 1, got {float(bad[0])}")
-    return arr
+    given = np.asarray(p)
+    if given.dtype.kind == "c":
+        raise DiffError(f"every p-value must be a number from 0 to 1, got {given.flat[0]}")
+    if given.dtype.kind == "O":
+        bad = [value for value in given.flat if not _is_p_value(value)]
+    else:
+        given = given if given.dtype.kind in "fiu" else given.astype(np.float64)
+        bad = given[~((given >= 0) & (given <= 1))].tolist()
+    if bad:
+        raise DiffError(f"every p-value must be a number from 0 to 1, got {bad[0]}")
+    return given.astype(np.float64)
+
+
+def _as_whole(count: Any) -> int | None:
+    """A count as a plain ``int``, or None when it is not a whole number, read as it was given: a
+    ``Decimal`` a little under 2 is 2 as a float."""
+    if isinstance(count, _COMPLEX):
+        return None
+    try:
+        whole = int(count)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return whole if whole == count else None
 
 
 def _whole(*counts: float) -> tuple[int, ...]:
     """The counts as plain ``int``, one that is not a whole number refused. ``2.0`` is one, and so
     is a NumPy number. What is worked out from them is worked out in Python's own numbers: in a
     NumPy type of few bits, or of none below 0, 2 less 3 is 255, and 100 and 90 make -66."""
+    whole = []
     for count in counts:
-        if not float(count).is_integer():
+        plain = _as_whole(count)
+        if plain is None:
             raise DiffError(f"every count must be a whole number, got {count}")
-    return tuple(int(count) for count in counts)
+        whole.append(plain)
+    return tuple(whole)
 
 
 def holm(p: NDArray[Any], q: float = 0.05) -> NDArray[np.float64]:
