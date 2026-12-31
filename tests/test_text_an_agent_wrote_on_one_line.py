@@ -247,3 +247,78 @@ def test_the_place_of_a_transcript_is_one_line_cut_as_meta_is(tmp_path: Path) ->
 @pytest.mark.parametrize("produced_by", ["by hand", ["a", "b"], 3, True, None, {"from": "desk"}])
 def test_a_run_whose_maker_is_no_table_is_inspected(produced_by: Any, tmp_path: Path) -> None:
     assert _opened_at(tmp_path, "one.json", produced_by) == "one.json"
+
+
+# ---------- the lines around a comparison, a plan and a list ----------
+
+
+def test_the_outcomes_an_inferred_comparison_leaves_out_are_on_its_line(tmp_path: Path) -> None:
+    ends = {"w": HELD, "x": HELD, "y": {NAME: 40, "fail": 10, "ok": 50}}
+    declared = Declaration(outcomes=("fail", "ok", NAME), failures=("fail",), successes=("ok",))
+    root = _pair(tmp_path / "prove-runs", ends, ends, (declared, declared))
+    for words in (("diff", A, B), ("report", A, "--x", "case", "--out", str(tmp_path / "one"))):
+        said = prove(root, *words)
+        lines = [line for line in (said.out + said.err).split("\n") if SEEN in line and "inferred" in line]
+        assert len(lines) == 1 and _is_plain(lines[0]), (words, said)
+    assert strict(prove(root, "diff", A, B, "--json").out)["left_out"] == [NAME]
+
+
+@pytest.mark.parametrize("verb", ["diff", "check"])
+def test_the_outcomes_a_refusal_lists_are_on_its_line(tmp_path: Path, verb: str) -> None:
+    ends = {"w": HELD, "x": HELD, "y": {NAME: 40, "ok": 60}}
+    root = _pair(tmp_path / "prove-runs", ends, ends, (DECLARED, DECLARED))
+    refused = prove(root, verb, A, B, "--event", "no\nsuch")
+    assert refused.code == 1 and _is_plain(refused.err), refused
+    first = refused.err.splitlines()[0]
+    assert "no\\nsuch" in first and SEEN in first, refused.err
+
+
+def test_the_outcomes_a_plan_lists_are_on_its_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = SPEC.replace('failures = ["fail"]', f"failures = [{json.dumps(NAME)}]")
+    monkeypatch.setitem(globals(), "SPEC", spec)
+    planned = _swept(tmp_path, monkeypatch, "ended", NAME, "--dry-run")
+    (line,) = [line for line in planned.out.split("\n") if line.startswith("  outcomes  ")]
+    assert SEEN in line and line.isprintable(), planned
+
+
+def test_what_the_agents_file_raised_as_it_was_imported_is_on_the_refusals_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raised = "bad \x1b[31mred\nline"
+    monkeypatch.setitem(globals(), "TARGET", f"raise RuntimeError({raised!r})\n# {{name!r}}\n")
+    refused = _swept(tmp_path, monkeypatch, "ended")
+    first = refused.err.split("\n")[0]
+    assert refused.code == 1 and first.isprintable(), refused
+    assert "could not be imported (RuntimeError: bad \\u001b[31mred" in first, first
+
+
+@pytest.mark.parametrize("ends", ["an outcome", "an error"])
+def test_the_apps_list_of_episodes_shows_what_one_ended_in_on_one_line(tmp_path: Path, ends: str) -> None:
+    """The list of an error's name is opened as the app opens it, by the run, the name and the
+    condition."""
+    from pf6_support import drive
+
+    root, run_id, config = tmp_path / "prove-runs", "desk-aaaaaa", {"setting": "d1"}
+    event, raised = (NAME, None) if ends == "an outcome" else ("Odd", "Traceback (most recent call last):\nOdd: first\rline \x1b[31mred")
+    store = Store(root)
+    store.create_run(RunManifest(
+        run_id=run_id, target_id="desk", t_unit="jobs", run_salt="s" * 32, axis_types={"setting": "categorical"},
+        backend="local", environment={}, created_at="2026-12-20T10:00:00Z", name=run_id,
+    ))
+    t = 1.0 if raised is None else None
+    store.append(run_id, [EpisodeRecord(
+        run_id=run_id, config_hash=config_hash(config), config=config, seed=1, replicate_index=0,
+        outcome=NAME if raised is None else None, t=t, horizon=t, error=raised, confidence=None, meta={}, wall_time=0.1,
+        backend_meta={},
+    )])
+    store.mark_complete(run_id)
+
+    async def scenario(s: Any) -> str:
+        s.app.open_episodes(run_id, event, config_hash(config), None)
+        text = str((await s.wait_title("episodes")).text())
+        await s.press("q")
+        return text
+
+    _, text = drive(scenario, cwd=tmp_path, store="prove-runs", size=(240, 50))
+    assert _is_plain(text), [line for line in text.split("\n") if not line.isprintable()]
+    assert (SEEN if raised is None else "error: Traceback (most recent call last):\\nOdd: first\\rline \\u001b[31mred") in text, text

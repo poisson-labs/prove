@@ -108,6 +108,10 @@ All notable changes to Poisson Prove are written here. The format follows
   stopped its nodes and closed its line in the spend ledger.
 - A process's number is printed as digits alone, `process 91625`. From 1,000 up it was printed with
   a separator, `process 91,625`, which `kill` and `ps` do not take.
+- What an agent wrote stays on its line in five more places: the outcomes the `inferred:` line leaves
+  out, the ones a refusal lists after `Present:`, the plan's `outcomes` line, what the agent's file
+  raised as it was imported, and the terminal app's list of episodes. A line break or a terminal code
+  there is written as its escape. `--json` keeps the text as it is.
 
 ## 0.7.7 — 2026-12-30
 

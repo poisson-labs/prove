@@ -1041,8 +1041,8 @@ def _require_known_events(
     if missing:
         where = "either run" if len(frames) > 1 else "the run"
         raise UnknownEvent(
-            f'{verb}: event "{missing[0]}" does not appear in {where}. '
-            f"Present: {', '.join(present)}."
+            f'{verb}: event "{_look.visible(missing[0])}" does not appear in {where}. '
+            f"Present: {_look.listed(present)}."
         )
 
 
@@ -2817,7 +2817,7 @@ def _import_raised(
     """The refusal of a target whose import raised, in the check's process or in the sweep's own;
     the traceback goes to the errors log."""
     _log_traceback(trace, typed, passed)
-    said = _python_words(passed.mask(kind), passed.mask(words))
+    said = _look.visible(_python_words(passed.mask(kind), passed.mask(words)))
     return refusal(
         f'the target "{target}" could not be imported ({said})',
         [f"the traceback is in {_ERRORS_LOG}"],
@@ -3074,10 +3074,10 @@ def _outcomes_line(spec: SweepSpec) -> str:
     failures = tuple(declared.failures) if declared is not None else ()
     successes = tuple(declared.successes) if declared is not None else ()
     if not failures and not successes:
-        named = f"{', '.join(outcomes)}; " if outcomes else ""
+        named = f"{_look.listed(outcomes)}; " if outcomes else ""
         return f"outcomes  {named}none declared a failure or a success"
     parts = [
-        f"{label}: {', '.join(names)}"
+        f"{label}: {_look.listed(names)}"
         for label, names in (
             ("failures", failures),
             ("successes", successes),

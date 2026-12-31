@@ -1472,7 +1472,7 @@ class MultiDiffResult:
         were found; None when the events were given."""
         if not self.inferred:
             return None
-        events = ", ".join(self.events)
+        events = _look.listed(self.events)
         if self.non_event is None:
             return (
                 f"inferred: no event was given, so the event set is {events}, the failures and "
@@ -1480,7 +1480,7 @@ class MultiDiffResult:
             )
         return (
             f"inferred: no event was given, so the event set is {events}; the non-event is "
-            f"{self.non_event}, the most frequent outcome"
+            f"{_look.visible(self.non_event)}, the most frequent outcome"
         )
 
     def to_markdown(self) -> str:
@@ -2874,7 +2874,8 @@ def left_out_clause(left_out: Sequence[str]) -> str:
     was, so the line is then what it always was."""
     if not left_out:
         return ""
-    return f"; left out: {', '.join(left_out)}, declared neither (compare one with --event NAME)"
+    names = _look.listed(left_out)
+    return f"; left out: {names}, declared neither (compare one with --event NAME)"
 
 
 def declared_events(*manifests: RunManifest | None) -> tuple[str, ...]:

@@ -230,16 +230,17 @@ class RunDetail(Result):
         were named."""
         if not self.inferred:
             return None
+        events = _look.listed(self.events)
         if self.non_event is None:
             from poisson_prove.diff import left_out_clause
 
             return (
-                f"inferred: no event was given, so the event set is {', '.join(self.events)}, "
+                f"inferred: no event was given, so the event set is {events}, "
                 "the failures and successes the run declared" + left_out_clause(self.left_out)
             )
         return (
-            f"inferred: no event was given, so the event set is {', '.join(self.events)}; "
-            f"the non-event is {self.non_event}, the most frequent outcome"
+            f"inferred: no event was given, so the event set is {events}; "
+            f"the non-event is {_look.visible(self.non_event)}, the most frequent outcome"
         )
 
 
