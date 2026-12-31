@@ -1445,8 +1445,10 @@ def test_pf5_9_the_episodes_and_the_run_are_documents_that_agree_with_inspect(qu
     qs = quickstart / "prove-runs"
     store = c.open_store(qs)
     printed = cli(quickstart, "--store", qs, "inspect", "latest", "--event", "violated", "--json")
-    listed = printed.doc["episodes"]
-    assert len(listed) > 5
+    # What each episode kept in ``meta`` is ``inspect``'s to give: a page of them is a list to choose from,
+    # and does not read it.
+    listed = [{key: value for key, value in e.items() if key != "meta"} for e in printed.doc["episodes"]]
+    assert len(listed) > 5 and all("meta" in e for e in printed.doc["episodes"])
     assert inner(c.episodes(store, "latest", event="violated", limit=5))["episodes"] == listed[:5]
     assert inner(c.episodes(store, "latest", event="violated", offset=2, limit=3))["episodes"] == listed[2:5]
     condition = listed[-1]["config_hash"]
@@ -1798,8 +1800,10 @@ def test_pf5_carried_the_method_line_and_the_notes_come_from_the_result(
     assert found, "the page has no Summary section"
     summary = visible(found.group(1))
     assert method in header_of(markdown)
-    for surface in (receipt, visible(page), summary):
+    for surface in (receipt, visible(page)):
         assert " ".join(method.split()) in surface
+    # The page says it once, above its Summary.
+    assert " ".join(method.split()) not in summary
     for label, text in reported.detail:
         if label in ("method", "before", "after", "trade", "threshold", "comparison"):
             continue

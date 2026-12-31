@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TRACEBACK = "Traceback (most recent call last)"
 #: The keys of ``inspect --json``, and of each episode in it.
 DOCUMENT_KEYS = ["schema", "verdict", "sentence", "run_id", "run_name", "event", "episodes", "reproduce", "next"]
-EPISODE_KEYS = ["config_hash", "config", "seed", "replicate_index", "outcome", "t", "error"]
+EPISODE_KEYS = ["config_hash", "config", "seed", "replicate_index", "outcome", "t", "error", "meta"]
 
 
 def _inspect(world: dict[str, Path], name: str, event: str, *more: str) -> Any:

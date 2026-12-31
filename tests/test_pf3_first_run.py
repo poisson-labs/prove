@@ -906,11 +906,13 @@ def test_pf3_6b_every_surface_names_the_method_it_used_and_whether_it_was_the_de
         "report.md header": got["report.md"].split("\n## ", 1)[0].splitlines(),
         "receipt.html header": before_first_h2(got["receipt.html"]),
         "the page's first block": before_first_h2(got["page"]),
-        "the page's Summary": h2_section(got["page"], "Summary"),
     }
     for label, lines in surfaces.items():
         # The method's own name and how it was chosen, on one line (one block).
         assert any(own in x.lower() and word in x.lower() for x in lines), (label, case, lines[:12])
+    # Once on the page: its Summary, under that block, does not say it again.
+    summary = h2_section(got["page"], "Summary")
+    assert summary and not any(x.lower().startswith("method:") for x in summary), (case, summary[:12])
 
 
 # ---------- PF3.7 --fix by the axis's type ----------

@@ -1019,7 +1019,7 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
 | `episodes[].outcome` | string or null: null for an episode that ended in an error | always |
 | `episodes[].t` | number or null | always |
 | `episodes[].error` | string or null | always |
-| `episodes[].meta` | object: what the rollout kept in `meta`, whole, its trace under `trace`; `{}` where it kept nothing. It can hold what your customers wrote | from 0.8.0, always |
+| `episodes[].meta` | object: what the rollout kept in `meta`, whole, its trace under `trace`; `{}` where it kept nothing. It can hold what your customers wrote | always; from 0.8.0 |
 
 What is not promised, and why:
 

@@ -94,7 +94,8 @@ def spec_like_the_example(w: CloudWorld) -> None:
 
 
 def plan_lines(out: str) -> list[str]:
-    return [line for line in out.splitlines()[1:] if line.strip() and not line.strip().startswith("smallest")]
+    """The plan's own lines: not the design's limit, nor the sweep to run that a dry run ends with."""
+    return [line for line in out.splitlines()[1:] if line.strip() and not line.strip().startswith(("smallest", "next:"))]
 
 
 def test_v1_the_plan_is_the_specs_block_line_for_line(w: CloudWorld) -> None:

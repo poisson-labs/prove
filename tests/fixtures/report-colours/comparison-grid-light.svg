@@ -3,7 +3,7 @@
 <rect x="0" y="0" width="795" height="800" fill="#FFFFFF"/>
 <text x="24" y="20" fill="#1A1A1A" font-size="13">before vs after</text>
 <text x="24" y="38" fill="#1A1A1A">handed_off: 2 lower, 2 higher · resolved: 2 safer, 2 worse · unresolved: 2 safer, 2 worse</text>
-<text x="24" y="54" fill="#1A1A1A">(aalen_johansen + fisher_bh, BH q&lt;0.05 over 27 tests, unpaired)</text>
+<text x="24" y="54" fill="#1A1A1A">(two separate samples (Fisher); flags by Benjamini-Hochberg, q 0.05 over 27 tests)</text>
 <g data-panel="handed_off" transform="translate(0 68)">
 <rect x="0" y="0" width="795" height="244" fill="#FFFFFF"/>
 <text x="96" y="20" fill="#1A1A1A" font-size="13">handed_off</text>

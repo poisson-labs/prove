@@ -515,7 +515,8 @@ def test_pf6_2_piped_every_call_prints_the_same_bytes_with_plain_asked_for_or_ri
             continue
         a, b = corpus["pipe"][call.name], corpus[other][call.name]
         assert a["code"] == b["code"], (call.name, other)
-        assert _same_bytes(a["out"]) == _same_bytes(b["out"]), (call.name, other)
+        # A dry run's ``next:`` line repeats the command as typed, ``--plain`` with it.
+        assert _same_bytes(a["out"]) == _same_bytes(b["out"]).replace(" --plain", ""), (call.name, other)
         assert _without_progress(_same_bytes(a["err"])) == _without_progress(_same_bytes(b["err"])), (call.name, other)
 
 
@@ -533,7 +534,7 @@ def test_pf6_2_a_sweep_on_either_side_of_midnight_prints_the_same_bytes_and_a_wr
     for call in sweeps:
         a, b = late[call.name], early[call.name]
         assert a["code"] == b["code"] == call.code, (call.name, a["err"][-500:], b["err"][-500:])
-        assert _same_bytes(a["out"]) == _same_bytes(b["out"]), call.name
+        assert _same_bytes(a["out"]) == _same_bytes(b["out"]).replace(" --plain", ""), call.name
         assert _without_progress(_same_bytes(a["err"])) == _without_progress(_same_bytes(b["err"])), call.name
     names = {name: re.findall(r"mock-agent (\S+) a\b", late[name]["out"]) for name in ("sweep-done", "sweep-stopped", "json-plan")}
     assert all(found and set(found) == {"YYYY-MM-DD"} for found in names.values()), names

@@ -146,6 +146,7 @@ from pf6_support import (
     drive, joined_lines, kind_of, listing, network_attempts, normalise, prove, read_only, run_pty, run_times,
     saved_id, says, shared_world, shows_number, split_first_line, squash, strip_escapes, unshown, unshown_rows,
 )
+from wording_support import without_next
 
 ROOT = Path(__file__).resolve().parents[1]
 BIG = (120, 60)
@@ -1164,7 +1165,8 @@ def test_pf6_10_the_apps_sweep_shows_sweeps_plan_asks_its_question_and_no_writes
 
     rc, (text, _) = drive(scenario, cwd=folder, size=(120, 40))
     assert rc == 0
-    plan_block = plan.split("\n\n", 1)[0]
+    # The dry run's last line gives the sweep to run, which is the question asked here.
+    plan_block = without_next(plan).split("\n\n", 1)[0]
     for line in plan_block.splitlines():
         assert says(text, line.strip()), (line, text)
     assert says(text, question), (question, text)

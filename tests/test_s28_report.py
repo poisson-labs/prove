@@ -133,6 +133,7 @@ from poisson_prove.episode import Episode
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 from conftest import quickstart_design, shared, without_method_lines, without_run_lines
 from pf12_support import copy_fixture
+from wording_support import each_limit, limits_both_ways
 
 import lattice
 
@@ -814,6 +815,17 @@ def renders(cell: str, value: Any) -> bool:
     return token in set().union(*(fmt10(value, k) for k in kinds))
 
 
+def renders_limits(cell: str, leaf: Any) -> bool:
+    """``cell`` is the leaf's limit on a rise and on a fall, each its number or why there is none, or
+    the one number where the two are printed alike."""
+    for way, said in each_limit(cell).items():
+        value = getattr(leaf, f"mde_{way}")
+        none = value is None or math.isnan(value)
+        if not (said == f":{getattr(leaf, f'mde_{way}_note')}" if none else renders(said, value)):
+            return False
+    return True
+
+
 def has(text: str, value: Any) -> bool:
     return any(renders(tok, value) for tok in TOKEN_SPLIT.split(text))
 
@@ -906,7 +918,9 @@ def expected_tokens(result: Any, *, requested: str | None = None) -> tuple[set[s
             add(family, name, kind, need=True)
         for leaf in family.cells:
             for name, kind in by_structure["CellResult"]:
-                add(leaf, name, kind, need=leaf.rejects)
+                # A cell's limit is printed each way.
+                for each in ("mde_rise", "mde_fall") if name == "mde" else (name,):
+                    add(leaf, each, kind, need=leaf.rejects)
     for name, kind in by_structure["Bound"]:
         add(bound, name, kind, need=True)
     if leaves.reason == "depth":
@@ -1226,10 +1240,7 @@ def assert_tree_less_facts(report: Any, light: Any, multi: Any, event: str) -> N
         assert row[2] == f"{r['n_a']}/{r['n_b']}", row
         assert row[3:8] == [m7_form(r["rate_a"], "pp1"), m7_form(r["rate_b"], "pp1"), m7_form(r["delta"], "pp1"), m7_form(r["p"], "sig3"), m7_form(r["q"], "sig3")], row
         assert row[8] == r["direction"], row
-        if isinstance(r["mde_note"], str):
-            assert not re.search(r"\d+pp|(?i:nan)", row[9]), row
-        else:
-            assert row[9] == f"{m7_form(r['mde'], 'pp0')}pp", row
+        assert row[9] == limits_both_ways(r, lambda x: f"{m7_form(x, 'pp0')}pp"), row
     deltas = [float(row[5]) for row in body]
     assert deltas == sorted(deltas, reverse=True), deltas
     assert set(re.findall(r'data-cell="([0-9a-f]{16})"', svg)) == set(ev.cells["config_hash"])
@@ -1679,8 +1690,9 @@ def assert_cells(name: str, kind: str, items: Sequence[tuple[Any, ...]], result:
         assert len(rows) == len(rejected) == family.n_rejected, (name, kind, family.label, len(rows), family.n_rejected)
         for row, leaf in zip(rows, rejected, strict=True):
             assert len(row) == 5 and row[0] == config_text(leaf.config) and row[1] == leaf.event, (name, kind, row, leaf.config)
-            for cell, value in zip(row[2:], (leaf.delta, leaf.q_within, leaf.mde), strict=True):
+            for cell, value in zip(row[2:4], (leaf.delta, leaf.q_within), strict=True):
                 assert renders(cell, value), (name, kind, row, cell, value)
+            assert renders_limits(row[4], leaf), (name, kind, row, leaf)
 
 
 def test_r7_the_cells_section_prints_the_head_the_meaning_sentence_one_family_line_per_family_and_one_row_per_rejected_leaf(every_pair: Any) -> None:

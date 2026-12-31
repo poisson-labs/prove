@@ -129,6 +129,7 @@ from poisson_prove import diff as diff_mod
 from poisson_prove.diff import multi_diff
 from poisson_prove.episode import Episode
 from poisson_prove.store import EpisodeRecord, RunManifest, Store
+from wording_support import limits_both_ways
 
 PACKAGE = Path(poisson_prove.__file__).resolve().parent
 REPO = PACKAGE.parents[1]
@@ -1241,11 +1242,6 @@ def dark_fill(ratio: float, significant: bool) -> str:
     pos = (r + 1.0) * 4.0
     lo = min(len(stops) - 2, int(pos))
     return _mix(stops[lo], stops[lo + 1], pos - lo)
-
-
-def missing(value: Any) -> bool:
-    """Whether a frame holds no number there."""
-    return value is None or math.isnan(value)
 
 
 def lattice_family(events: Sequence[str], q: float = 0.05) -> dict[tuple[str, str], dict[str, Any]]:
@@ -2381,14 +2377,7 @@ def assert_region_facts(p: Pair, heading: str) -> None:
                 record = records[(panel["event"], h)]
                 # PF4.20, kindless events: the library's verdict is the direction word too.
                 assert row[verdict] == str(record["verdict"]), (p.name, row)
-                # The limit each way, a number or the reason there is none; one number where the two read alike.
-                ways = [
-                    str(record[f"mde_{way}_note"]) if missing(record[f"mde_{way}"]) else f"{m7_form(record[f'mde_{way}'], 'pp0')}pp"
-                    for way in ("rise", "fall")
-                ]
-                gaps = [":" if missing(record[f"mde_{way}"]) else "" for way in ("rise", "fall")]
-                both = f"rise{gaps[0]} {ways[0]}, fall{gaps[1]} {ways[1]}"
-                assert row[mde] == (ways[0] if ways[0] == ways[1] and gaps == ["", ""] else both), (p.name, row)
+                assert row[mde] == limits_both_ways(record, lambda x: f"{m7_form(x, 'pp0')}pp"), (p.name, row)
         return
     raise AssertionError((p.name, heading))
 
