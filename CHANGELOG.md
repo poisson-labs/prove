@@ -123,6 +123,9 @@ All notable changes to Poisson Prove are written here. The format follows
   `--dry-run`, a `--try` or a cloud sweep's rehearsal could run the version before: Python took the
   compiled copy it had kept for the new file. The change was then compared with itself. Prove no longer
   reads or leaves a compiled copy of your own modules. Installed packages load as they did.
+- `sweep --resume`, on Modal or a cloud account, of a run that holds every rollout and was only not
+  marked complete, marks it complete on this machine, exit 0, as it does for a local run. It called the
+  first rollout again, started machines and charged the ledger for them, with nothing left to run.
 
 ## 0.7.7 — 2026-12-30
 

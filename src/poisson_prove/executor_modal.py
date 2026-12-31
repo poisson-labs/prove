@@ -59,6 +59,7 @@ from poisson_prove.executor import (
     _storable,
     _sweep_line,
     _with_capture_envelope,
+    finish_stored,
 )
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, StoreError
 
@@ -1333,8 +1334,12 @@ def run_modal(
     counted and recorded), ``max_containers=concurrency`` and the named secrets of
     ``options.secrets`` mounted on that function; then ``run_with_mapper`` does the rest. The
     cost guard fires before the app starts. A secret is looked up by name in the caller's Modal
-    workspace: no value is read on this machine, and none is attached to the image.
+    workspace: no value is read on this machine, and none is attached to the image. A resume with
+    nothing left to run marks the run complete and opens no app.
     """
+    stored = finish_stored(p, store)
+    if stored is not None:
+        return stored
     try:
         import modal
     except ImportError as exc:

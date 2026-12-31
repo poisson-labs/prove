@@ -162,7 +162,8 @@ your agent's own errors. When no rollout of the first batch to come back has an 
 stops there, with exit 3, and does not pay for the rest. A sweep stopped part way by
 `--max-rollouts` or Ctrl-C is resumed with `sweep --resume`, as a local one is. `--max-rollouts N`
 runs `N` rollouts and no more, here and on a cloud account: the last batch is cut to what is left
-of `N`, and the plan prices `N` rollouts.
+of `N`, and the plan prices `N` rollouts. When a run stopped with every rollout stored, a resume, here
+and on a cloud account, starts nothing there: this machine marks the run complete.
 
 A number in the `[modal]` table, or given for it on the command line, must be finite: `max_cost`,
 `est_seconds_per_episode` and `episode_timeout` set to `nan` or `inf` are refused when the sweep

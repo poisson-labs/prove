@@ -154,7 +154,9 @@ examples:
   run where it stopped, with its salt and its replicates; alone, the latest partial run. A resume
   runs no fewer replicates than the run was asked for, whatever the spec gives: a spec or a
   `--replicates` that gives more grows the run, and a `--replicates` that gives fewer is refused.
-  Only one of the three may be given.
+  A partial run that already holds every rollout, as when a sweep was stopped between its last
+  rollout and its end, is marked complete on this machine, exit 0, whatever its backend: no rollout
+  runs, no machine starts and nothing is charged. Only one of the three may be given.
 - `--name TEXT` names the run. Without it the run is named by its target, the date and a letter,
   such as `mock-agent 2026-10-26 a`; every verb accepts the name in place of the run's id.
 - `--note TEXT` records what changed for this run, such as `--note "retry each tool call once"`,

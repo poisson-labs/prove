@@ -1756,6 +1756,26 @@ def check_local_options(
         raise ExecutorError(f"episode_timeout must be > 0 when given, got {episode_timeout}")
 
 
+def finish_stored(p: Plan, store: Store) -> RunSummary | None:
+    """A resume with nothing left to run: the run holds every rollout and was only not marked
+    complete, as when that write failed. It is marked so here, whatever backend ran it, and the
+    runner starts nothing. None when a rollout is left, or the plan is not a resume."""
+    if not p.resumed or p.pairs:
+        return None
+    if _manifest_or_raise(store, p.run_id, ExecutorError).status == "complete":
+        raise ExecutorError(f"run {p.run_id!r} is already complete")
+    store.mark_complete(p.run_id)
+    return RunSummary(
+        run_id=p.run_id,
+        n_ok=0,
+        n_errored=0,
+        n_timeout=0,
+        wall_time=0.0,
+        stopped_by=None,
+        complete=True,
+    )
+
+
 def run_local(
     p: Plan,
     rollout: Rollout,
@@ -1786,6 +1806,9 @@ def run_local(
             raise ExecutorError(f"resumed run {p.run_id!r} is not in the store")
     elif existing is not None:
         raise ExecutorError(f"run {p.run_id!r} already exists; plan with resume= to continue it")
+    finished = finish_stored(p, store)
+    if finished is not None:
+        return finished
 
     # Capture, before the manifest is written and after the run is known to be startable. With
     # a timeout every episode runs in a forked child, so the provider must be installed there:

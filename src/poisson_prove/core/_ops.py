@@ -3485,6 +3485,20 @@ def plan(
         return _planned(spec, store=store, overrides=overrides, on_path=on_path, _notes=_notes)
 
 
+def _nothing_left(st: Store, run_id: str | None, spec: SweepSpec) -> bool:
+    """Whether a run that is not marked complete holds every rollout ``spec`` asks of it."""
+    if run_id is None:
+        return False
+    try:
+        if st.manifest(run_id).status == "complete":
+            return False
+        return not st.missing(
+            run_id, [(h, k) for h in spec.cells() for k in range(spec.replicates)]
+        )
+    except StoreError:
+        return False
+
+
 def _after_dry_run(o: Mapping[str, Any], idx: Index) -> tuple[str, ...]:
     """The sweep a dry run that passed was of, as it was typed. A ladder prints a command for each
     size it can be run at instead, and a trial's comes from the call it makes."""
@@ -3739,6 +3753,18 @@ def _planned(
     # The spec's folder is first on the path while the sweep plans (Burla's bundle reads it) and,
     # in ``start``, while it runs, as the rollout may import more of the person's code.
     on_path.enter_context(_folder_first(folder))
+    asked_backend = backend
+    # A run that holds every rollout has nothing for Modal or a cloud account to do: this machine
+    # marks it complete, and nothing of theirs is checked, imported, priced or started.
+    finishing = backend != "local" and _nothing_left(st, resume_id, spec)
+    if finishing:
+        assert resume_id is not None
+        _notes.append(
+            f'every rollout of the run "{idx.name_of(resume_id)}" is stored, so nothing is left to '
+            f"run on {'Modal' if backend == 'modal' else 'your cloud account'}; this machine marks "
+            "the run complete"
+        )
+        backend = "local"
     rollout: Any = None
     params: list[_signature.Param] | None = None
     cloud_options: CloudOptions | None = None
@@ -3746,7 +3772,9 @@ def _planned(
     passed = _passed.NOTHING
     ready: _where_checks.CloudReady | None = None
     modal: tuple[Any, Any] | None = None
-    if backend == "modal":
+    if finishing:
+        origin = None
+    elif backend == "modal":
         with _reason.about("setup"):
             _where_checks.check_modal()
         with _reason.about("spec"):
@@ -3865,7 +3893,7 @@ def _planned(
         p, block, as_is, short=_cost.local_short(agent) if backend == "local" else None
     )
     lines = (
-        _target_line(target, params, backend, passed),
+        f"target  {target}" if finishing else _target_line(target, params, backend, passed),
         _outcomes_line(spec),
         *([_missing_line(missing, no_extra)] if missing or no_extra else []),
         *(_reprinted(line, as_is) for line in block.splitlines()),
@@ -4071,7 +4099,7 @@ def _planned(
             **o,
             "pair_with": pair_with,
             "name": name,
-            "backend": backend,
+            "backend": asked_backend,
             "image": image,
             "typed_named": _named_argv(typed, idx),
             "asked_for": asked_for,
@@ -4948,7 +4976,8 @@ def start(
             # Another process completed the run since this resume was planned: refused in the
             # plan's own words, before anything of the resume is written.
             raise refusal(_with_names(f"run {p.run_id!r} is already complete", _index(store)))
-        _fault_has_a_client(p)
+        if p.pairs:
+            _fault_has_a_client(p)
     try:
         if p.resumed:
             before = _resume_before(st, p)
@@ -5439,7 +5468,7 @@ def _sweep_result(
         nexts.extend(after)
         missing = ", ".join(f'"{m}"' for m in plan.missing_instrumentors)
         unrecorded = f"; no spans from {missing}, not installed" if missing else ""
-        if _capture_needs_extra(p.spec, p.backend):
+        if p.pairs and _capture_needs_extra(p.spec, p.backend):
             unrecorded = f'; no spans, the "agent" extra is not installed: {EXTRA_HINTS["agent"]}'
         sentence = (
             f'{_look.counted(kept, "rollout")} in run "{name}" ({status}) in '

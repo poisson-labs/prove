@@ -77,6 +77,7 @@ from poisson_prove.executor import (
     RunSummary,
     _capture_line,
     _sweep_line,
+    finish_stored,
 )
 from poisson_prove.executor_modal import (
     FIRST_BATCH_ERRORED,
@@ -862,9 +863,9 @@ request = pickle.load(sys.stdin.buffer)
 root = request["root"]
 if root is None:
     sys.path[:] = request["paths"]
-else:
     # The bundle's files are new; this machine's may lie beside an old compiled copy.
     __import__("poisson_prove._fresh", fromlist=["run_from_source"]).run_from_source()
+else:
     with tarfile.open(fileobj=io.BytesIO(request["bundle"]), mode="r:gz") as tar:
         tar.extractall(root, filter="data")
     sys.path[:] = [root, *request["stdlib"], *request["site"]]
@@ -2738,7 +2739,11 @@ def run_cloud(
     sweep. ``cancel``, once set, is a Ctrl-C from a face that gets no signal (the terminal
     app): whatever is under way (the coordinator's start, the boot, the job) is interrupted at
     once, the cluster is stopped, and the ledger's line closes ``cancelled``. ``rehearsal`` is the
-    calls the plan priced beside the rollouts: the cap goes on holding them."""
+    calls the plan priced beside the rollouts: the cap goes on holding them. A resume with nothing
+    left to run marks the run complete, and starts and charges nothing."""
+    stored = finish_stored(p, store)
+    if stored is not None:
+        return stored
     _where_checks.refuse_on_windows()
     resolved = resolve(options)
     name = _prices_cloud.NAMES.get(options.provider, options.provider)
