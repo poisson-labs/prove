@@ -69,6 +69,11 @@ All notable changes to Poisson Prove are written here. The format follows
   logrank_bh` a condition can be worse, and red, though its share fell, and the legend had no red.
 - The `MDE` column of `report.md`, `receipt.html` and `serve` gives the rise and the fall: `rise
   0.105, fall: none detectable`. It said `none detectable` where only the fall had no limit.
+- The first screen of `serve` names each condition that got better, as it names each that got worse,
+  so a `trade` gives both sides; `serve --json` has them as `summary.events[].better`. A fall is
+  `a fall of 32.0 percentage points` and no longer `a fall of -32.0`. When no `--event` was given,
+  the page says that the events are the failures and successes the runs declared; it said they were
+  given. The method is said once, under the title.
 - A cloud sweep and `poisson-prove where` no longer take an unrelated program for an earlier sweep
   because it has that sweep's process number. Before, both refused, with `another sweep is running`,
   until that program ended, and what the earlier sweep left was not stopped.

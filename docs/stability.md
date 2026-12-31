@@ -464,6 +464,7 @@ key before it.
 | `summary.events[].worse[].where` | string |
 | `summary.events[].worse[].config_hash` | string |
 | `summary.events[].worse[].confidence` | string or null: the label of how sure, null below the level the labels start at |
+| `summary.events[].better` | list, its items as those of `.worse`: the conditions that changed the other way; from 0.8.0 |
 | `summary.events[].limit` | object |
 | `summary.events[].limit.label` | string or null |
 | `summary.events[].limit.line` | string |

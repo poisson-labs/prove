@@ -2030,20 +2030,11 @@ def _method_markdown(markdown: str, line: str, pair: Sequence[str] = ()) -> str:
     return f"{markdown[: at + 2]}{block}\n{markdown[at + 2 :]}"
 
 
-def _method_html(page: str, line: str, *, summary: bool = False, pair: Sequence[str] = ()) -> str:
-    """A page with the method's line as a paragraph of its own under its ``<h1>`` (and, with
-    ``summary``, under its Summary heading), the two runs by name and id before it."""
-    words = html.escape(line)
+def _method_html(page: str, line: str, *, pair: Sequence[str] = ()) -> str:
+    """A page with the method's line as a paragraph of its own under its ``<h1>``, the two runs by
+    name and id before it."""
     runs = "".join(f"\n<p>{html.escape(entry)}</p>" for entry in pair)
-    page = page.replace("</h1>", f"</h1>{runs}\n<p>method: {words}</p>", 1)
-    if summary:
-        page = re.sub(
-            r"(<h2\b[^>]*>\s*Summary\s*</h2>)",
-            lambda m: f"{m.group(1)}\n<p>Method: {words}.</p>",
-            page,
-            count=1,
-        )
-    return page
+    return page.replace("</h1>", f"</h1>{runs}\n<p>method: {html.escape(line)}</p>", 1)
 
 
 def _noted(markdown: str, page: str, line: str) -> tuple[str, str]:
@@ -3607,7 +3598,7 @@ def _cmd_serve(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         structure = _add_names(structure, result.names)
         _write_json(io, "serve", "ok", sentence, structure, None)
         return 0
-    page = _method_html(render_html(structure), _method_of(result), summary=True)
+    page = _method_html(render_html(structure), _method_of(result))
 
     def announce(srv: Any) -> None:
         io.verdict(

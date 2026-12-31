@@ -196,7 +196,7 @@ SUMMARY_KEYS = (
     "partial", "complement", "pairing", "events", "pointer",
 )
 PAIRING_KEYS = ("line",)
-EVENT_ENTRY_KEYS = ("event", "line", "worse", "limit")
+EVENT_ENTRY_KEYS = ("event", "line", "worse", "better", "limit")
 WORSE_ROW_KEYS = ("where", "config_hash", "before", "after", "change", "confidence", "q", "line")
 LIMIT_KEYS = ("label", "mde", "where", "line")
 #: LS5. Fourteen ``<h2>``, ``Summary`` first, ``Run pair`` thirteenth.
@@ -647,7 +647,7 @@ def summary_sentences(structure: Mapping[str, Any]) -> list[str]:
         out.append(s["complement"]["line"])
     for entry in s["events"]:
         out.append(entry["line"])
-        out.extend(row["line"] for row in entry["worse"])
+        out.extend(row["line"] for way in ("worse", "better") for row in entry[way])
         out.append(entry["limit"]["line"])
     out.extend(verdict_block_lines(structure))
     out.append(s["pointer"])
@@ -1758,8 +1758,8 @@ def test_ls7_the_summary_object_has_its_keys_in_order(all_pairs: list[Pair]) -> 
         assert [e["event"] for e in s["events"]] == [panel["event"] for panel in p.structure["panels"]]
         for entry in s["events"]:
             assert tuple(entry) == EVENT_ENTRY_KEYS, tuple(entry)
-            assert len(entry["worse"]) <= p.structure["view"]["top_n"]
-            for row in entry["worse"]:
+            assert max(len(entry["worse"]), len(entry["better"])) <= p.structure["view"]["top_n"]
+            for row in (*entry["worse"], *entry["better"]):
                 assert tuple(row) == WORSE_ROW_KEYS, tuple(row)
             assert tuple(entry["limit"]) == LIMIT_KEYS
         assert s["pointer"] == POINTER_LINE

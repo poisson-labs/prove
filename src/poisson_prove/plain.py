@@ -81,7 +81,16 @@ def _counts(panel: Mapping[str, Any], q: str) -> str:
     return f"{line} Of the {len(flagged)} flagged, {counted or 'none'} {verb} sure enough to count."
 
 
-def _row(event: str, cell: Mapping[str, Any], way: str) -> dict[str, Any]:
+def _moved(cell: Mapping[str, Any]) -> str:
+    """Which way a condition's share went and how far, with no sign: the word is the direction. A
+    test that reads when each episode ended can flag one whose share stayed."""
+    if not cell["delta"]:
+        return "the same share"
+    way = "rise" if cell["delta"] > 0 else "fall"
+    return f"a {way} of {str(cell['text']['delta']).lstrip('+-')} percentage points"
+
+
+def _row(event: str, cell: Mapping[str, Any]) -> dict[str, Any]:
     text = cell["text"]
     label = _confidence(cell["q"])
     # Where the paired test's shares are not the rates, the cell carries them, and the change is
@@ -93,7 +102,7 @@ def _row(event: str, cell: Mapping[str, Any], way: str) -> dict[str, Any]:
     of = "the matched pairs" if paired else "trials"
     head = (
         f"{cell['coords']}: {event} was {before}% of {of} and is now {after}%, "
-        f"a {way} of {text['delta']} percentage points. How sure: "
+        f"{_moved(cell)}. How sure: "
     )
     if label is None:
         line = f"{head}no label (q = {text['q']}; the labels start at {_LABELS_START})."
@@ -111,21 +120,20 @@ def _row(event: str, cell: Mapping[str, Any], way: str) -> dict[str, Any]:
     }
 
 
-def _worse(panel: Mapping[str, Any], top_n: int) -> list[dict[str, Any]]:
-    """The conditions that changed for the worse: a rise of a failure, a fall of a success, and a
-    rise when the event's kind is not known."""
-    word = "higher" if panel.get("kind") is None else "worse"
-    way = "fall" if panel.get("kind") == "success" else "rise"
+def _flagged(panel: Mapping[str, Any], words: tuple[str, str], top_n: int) -> list[dict[str, Any]]:
+    """The conditions flagged ``words``' first when the event's kind is known, its second when it is
+    not, the largest change first."""
+    word = words[1] if panel.get("kind") is None else words[0]
     cells = sorted(
         (c for c in panel["cells"] if c["verdict"] == word),
         key=lambda c: (
-            -c["delta"],
+            -abs(c["delta"]),
             c["q"],
             math.inf if c["mde"] is None else c["mde"],
             c["config_hash"],
         ),
     )
-    return [_row(str(panel["event"]), c, way) for c in cells[:top_n]]
+    return [_row(str(panel["event"]), c) for c in cells[:top_n]]
 
 
 def _limit(panel: Mapping[str, Any], not_compared: int) -> dict[str, Any]:
@@ -257,7 +265,10 @@ def build_summary(
             {
                 "event": str(panel["event"]),
                 "line": _counts(panel, q),
-                "worse": _worse(panel, top_n),
+                # What changed for the worse, a rise when the event's kind is not known, and then
+                # what changed the other way.
+                "worse": _flagged(panel, ("worse", "higher"), top_n),
+                "better": _flagged(panel, ("safer", "lower"), top_n),
                 "limit": _limit(panel, not_compared),
             }
             for panel in panels

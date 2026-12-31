@@ -116,6 +116,7 @@ _SIGN_CONVENTION = "delta = rate_b - rate_a"
 #: The same where the paired test compared matched pairs whose shares are not the rates.
 _SHARES_CONVENTION = "delta = share_b - share_a, over the matched pairs"
 _EVENT_LINE_TAIL = "given by --event, not inferred"
+_EVENT_LINE_DECLARED = "the failures and successes the runs declared; no --event was given"
 _HOLE_MESSAGE = "No comparable data for this cell."
 _HOLES_HEADING = "Holes"
 _HOLES_OPTGROUP = "holes"
@@ -1018,7 +1019,7 @@ def _summary_html(summary: Mapping[str, Any]) -> list[str]:
         lines.append(str(summary["complement"]["line"]))
     for entry in summary["events"]:
         lines.append(str(entry["line"]))
-        lines.extend(str(row["line"]) for row in entry["worse"])
+        lines.extend(str(row["line"]) for way in ("worse", "better") for row in entry[way])
         lines.append(str(entry["limit"]["line"]))
     for fact in summary.get("facts", []):
         lines.append(f"{fact['label']}: {fact['line']}")
@@ -1460,7 +1461,8 @@ def render_html(structure: Mapping[str, Any]) -> str:
 
     events = ", ".join(str(name) for name in diff["events"])
     parts.append("<h2>Events</h2>")
-    parts.append(f"<p>Events: {_html.escape(events)} ({_EVENT_LINE_TAIL}).</p>")
+    origin = _EVENT_LINE_DECLARED if diff["inferred"] else _EVENT_LINE_TAIL
+    parts.append(f"<p>Events: {_html.escape(events)} ({origin}).</p>")
 
     # The omnibus is the first result on the page: the ladder's rung three, above the flat
     # family's rung two, because it is the headline of the layered report.
