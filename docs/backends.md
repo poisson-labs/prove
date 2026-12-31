@@ -258,14 +258,16 @@ that a policy on the account, such as a spend limit, does not allow starting ins
 
 A key your agent needs is named in the sweep spec: `pass_env = ["OPENAI_API_KEY"]` under `[cloud]`.
 Prove reads the value from this machine's environment and sends it to each worker with your code. It
-records the name in the run, and writes the value nowhere itself. In a trial on AWS, no file on the
-disk of a worker's container held the value while the agent ran. On a worker, your agent, its
+records the name in the run, and writes the value nowhere itself. On a worker, your agent, its
 packages and any program they start can read it. An agent that returns its key or puts it in an
 error's text puts it in the run. One that prints it puts it in the launcher's log beside the ledger
 and in the cluster software's own history on this machine. In what Prove prints of the plan's import
 and the rehearsal, a passed value of eight characters or more is replaced by its name; a variable
 you did not pass is not. Naming `AWS_SECRET_ACCESS_KEY` gives your agent, on every node, whatever
 that credential may do in your account.
+
+In a trial on AWS, no file on the disk of a worker's container held a passed value while the agent
+ran.
 
 The plan also builds the bundle a worker would get and imports your rollout from it the way a worker
 would: in an interpreter of its own, with the unpacked bundle and this environment's installed
