@@ -58,6 +58,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from poisson_prove import _limits
+from poisson_prove._level import below, edge
 
 HIGHER, LOWER, UNCHANGED = "higher", "lower", "unchanged"
 NO_SIGNIFICANT_CHANGE = "no significant change"
@@ -190,7 +191,7 @@ def both_ways(
         falls = bool(each[i, 1] < each[i, 0])
         value = float(fall[i] if falls else rise[i])
         values.append(value)
-        ways.append((LOWER if falls else HIGHER) if value < q else None)
+        ways.append((LOWER if falls else HIGHER) if below(value, q) else None)
     return values, ways
 
 
@@ -244,8 +245,8 @@ def _meets(p: float, signed: float, target: float, want: str | None) -> bool:
     """Whether a row with this p and change is at or above ``target`` or has no direction (``want``
     None), or below ``target`` in direction ``want``."""
     if want is None:
-        return p >= target or signed == 0
-    return p < target and direction_of(signed) == want
+        return not below(p, target) or signed == 0
+    return below(p, target) and direction_of(signed) == want
 
 
 def _cheapest_cell(
@@ -258,9 +259,9 @@ def _cheapest_cell(
 ) -> tuple[int, ...] | None:
     """The cheapest reachable cell of a table of outcomes that meets the target."""
     if want is None:
-        ok = (p >= target) | (signed == 0)
+        ok = (p >= edge(target)) | (signed == 0)
     else:
-        ok = (p < target) & ((signed > 0) if want == HIGHER else (signed < 0))
+        ok = (p < edge(target)) & ((signed > 0) if want == HIGHER else (signed < 0))
     ok &= reachable
     priced = np.where(ok, cost, _NEVER)
     best = np.unravel_index(int(np.argmin(priced)), priced.shape)
@@ -298,10 +299,10 @@ class _Reach:
     def costs(self, targets: NDArray[np.float64], want: str | None) -> NDArray[np.int64]:
         """The fewest flips that meet each target, as ``_meets`` reads it."""
         if want is None:
-            found = np.searchsorted(self.quiet, targets, side="left")
+            found = np.searchsorted(self.quiet, edge(targets), side="left")
         else:
             best = self.rise if want == HIGHER else self.fall
-            found = np.searchsorted(-best, -targets, side="right")
+            found = np.searchsorted(-best, -edge(targets), side="right")
         return np.where(found < self.quiet.size, found, _OUT_OF_REACH)
 
 
@@ -999,7 +1000,7 @@ def fragility(rows: Sequence[Row], *, q: float, threshold: float, events: int) -
     if search.best is None:
         # With no p these numbers of runs can give below the first place's level, no outcomes at
         # all make a row count or give it a limit, whatever the search covered.
-        proven = exact or all(row.facts.limits.p_min >= search.levels[0] for row in rows)
+        proven = exact or not any(below(row.facts.limits.p_min, search.levels[0]) for row in rows)
         return Fragility(None, (), NO_FLIPS if proven else NONE_FOUND, exact)
     flips = search.flips()
     clearing = None

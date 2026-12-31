@@ -42,6 +42,11 @@ value is below q: of the pairs flagged, at most 5% on average are expected to be
 guarantee is proven for tests that are independent or positively related; the events of one
 condition compete with each other, so read it as close rather than exact.
 
+A p-value that equals its level is not below it. A computer rounds both, so Prove reads a p-value
+within a millionth of a millionth of the level's own size as equal to it. The flags, the verdict, the
+limits, the fragility and the groups all read it so, and all from one p: 2 failures of 4 against 0 of
+12 has a p of exactly 1 in 20, and at q 0.05 it is too small to tell.
+
 **The verdict word** is stricter than the flags. It counts only the changes that also hold at the
 family-wise level, where the chance of even one false alarm in the whole comparison is at most
 5%. Each condition is tested twice, for a rise and for a fall, and Holm's procedure at q runs over

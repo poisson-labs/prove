@@ -15,6 +15,12 @@ All notable changes to Poisson Prove are written here. The format follows
   the line counts the pairs: `1 condition with no answers among its matched pairs in either run (0 of
   98 answers; all 98 ended in api_error)`. In `--json` such an item of `no_answers` has a new key,
   `pairs`. It is rare: both runs must be nearly without answers.
+- **A gate can turn green: a p-value that equals its level no longer counts as below it.** Rounding
+  put some of them below, so a comparison could read `worse` or `safer`, and `check` fail, on a
+  p-value of exactly 0.05: 2 failures of 4 against 0 of 12 read `safer`. Of the 28 tables of up to 40
+  episodes a run whose p-value is exactly 0.05, four did and 24 read `too small to tell`; now all 28
+  do. The flags, the verdict, the limits, the fault lines and an attribution all read a level this
+  way. No gate that passed fails by it.
 
 ### Added
 
@@ -159,6 +165,9 @@ All notable changes to Poisson Prove are written here. The format follows
   It wrote the larger size it had been asked for and three lines of log.
 - The page on backends says what the cluster software sends of your AWS sign-in the first time an account
   is used, and the credentials file it keeps.
+- The flips the fragility names always change the word. The verdict and the fragility worked Fisher's
+  p-value out in two ways that could disagree at the level, so 2 failures of 2 against 5 of 23 named
+  one flip that changed nothing, then 17 where one was enough. Both now read one p-value.
 
 ## 0.7.7 — 2026-12-30
 

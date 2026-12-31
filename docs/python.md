@@ -130,7 +130,9 @@ refusal. Refused are:
   so is one in any of NumPy's types: each is read as a plain number before anything is worked out.
 
 The adjusted p-values of `bh`, `holm` and `holm_directional` do not depend on `q`: it says the level
-they are read at, and each takes 0.05 when none is given.
+they are read at, and each takes 0.05 when none is given. A value that equals the level but for
+rounding is not below it: Prove counts one as below only when it is under the level by more than
+1e-12 of the level's size.
 
 <!-- docs-check: run -->
 ```python

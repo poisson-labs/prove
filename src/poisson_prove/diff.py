@@ -21,6 +21,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from poisson_prove import _answers, _limits, _look, _verdict
+from poisson_prove._level import below
 from poisson_prove._names import imported
 from poisson_prove.store import RunManifest
 from poisson_prove.survival import aalen_johansen, competing_set
@@ -500,11 +501,11 @@ def _correct(rows: list[dict[str, Any]], q: float, method: str, kinds: Mapping[s
     for r, flag_q, two_sided_q, value, way in zip(
         rows, bh(p, q), holm(p, q), values, ways, strict=True
     ):
-        r["q"], r["q_holm"], r["holm"] = float(flag_q), float(two_sided_q), bool(two_sided_q < q)
+        r["q"], r["q_holm"], r["holm"] = float(flag_q), float(two_sided_q), below(two_sided_q, q)
         r["q_holm_one_sided"], r["holm_one_sided"] = value, way is not None
         r["holm_one_sided_direction"] = way
         r["holm_one_sided_note"] = _level_note(method, int(r["n_a"]), int(r["n_b"]))
-        r["direction"] = _direction(flag_q < q, r["_signed"])
+        r["direction"] = _direction(below(flag_q, q), r["_signed"])
         r["verdict"] = _verdict_word(r["direction"], kinds.get(r["event"]))
         timing = method == "logrank_bh" and r["direction"] != _verdict.UNCHANGED
         if timing and (r["delta"] == 0 or (r["delta"] > 0) != (r["_signed"] > 0)):
@@ -553,10 +554,8 @@ def _cells_frame(records: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
 
 
 def _fisher(ea: int, na: int, eb: int, nb: int) -> tuple[float, float]:
-    from scipy import stats
-
-    res = stats.fisher_exact([[ea, na - ea], [eb, nb - eb]], alternative="two-sided")
-    return float(res[0]), float(res[1])
+    """Fisher's exact test: the odds ratio and the two-sided p, the one the fragility reads too."""
+    return _limits.fisher_exact(ea, na, eb, nb)
 
 
 def _discordant(
@@ -2208,7 +2207,7 @@ def _errors_differ(coverage: pd.DataFrame, q: float) -> list[dict[str, Any]]:
         if errored_a == errored_b == 0:
             continue
         p = _fisher(errored_a, rows_a, errored_b, rows_b)[1]
-        if p < q:
+        if below(p, q):
             out.append(
                 {
                     "config_hash": str(record["config_hash"]),
@@ -2323,7 +2322,7 @@ def _set_limits(
                 "mde_anchor": "observed baseline",
                 "mde_hr": limits.rise.hazard_ratio,
                 "p_min": float(limits.p_min),
-                "flaggable": bool(limits.p_min < level),
+                "flaggable": below(limits.p_min, level),
                 "mde_moves_with": partner,
                 "mde_rise_verdict": at_verdict.rise.value,
                 "mde_fall_verdict": at_verdict.fall.value,
@@ -2347,7 +2346,7 @@ def _set_competing_shift(rows: list[dict[str, Any]], q: float) -> None:
         for other in sorted(ended - {r["event"]}):
             count_a = int(np.sum(arms.outcomes[0] == other))
             count_b = int(np.sum(arms.outcomes[1] == other))
-            if _fisher(count_a, int(r["n_a"]), count_b, int(r["n_b"]))[1] < q:
+            if below(_fisher(count_a, int(r["n_a"]), count_b, int(r["n_b"]))[1], q):
                 shifted.append(other)
         r["competing_shift"] = shifted
 
@@ -2731,7 +2730,7 @@ def multi_diff(
     # pass flagged -- the count of hypotheses it rejected, not the safer/worse sum, which drops a
     # rejected cell whose delta is exactly zero. On one real sweep under log-rank those two
     # differed by 196 to 88. Every row carries its interval, flagged or not.
-    n_rejected = sum(1 for r in rows if r["q"] < q)
+    n_rejected = sum(1 for r in rows if below(r["q"], q))
     intervals, interval_level, alpha_star, n_interval_only, n_verdict_only = _build_intervals(
         rows, groups_a, groups_b, method=method, q=q, n_rejected=n_rejected, n_tests=m
     )
@@ -2792,7 +2791,7 @@ def multi_diff(
         threshold_source=threshold_source,
         word=decided.word,
         verdict_limit=decided.verdict_limit,
-        n_flagged_only=sum(1 for r in rows if r["q"] < q and not r["holm_one_sided"]),
+        n_flagged_only=sum(1 for r in rows if below(r["q"], q) and not r["holm_one_sided"]),
         n_approximate_level=sum(1 for r in rows if r["holm_one_sided_note"] is not None),
         peeking=tuple(_peeking(manifest_a, manifest_b)),
         errors_differ=tuple(errors_differ),

@@ -85,6 +85,13 @@ a success happened in neither run, when the two runs differ in how many episodes
 declared neither a failure nor a success, or more than half of one did, and, for a comparison, when a
 condition has no outcome in a run; the `verdict`, `passed` and the exit code are unchanged by that.
 
+From 0.8.0 a p-value that equals its level is never below it. Rounding put some below, so a condition
+could count, or be flagged, on a p-value of exactly `q`. Such a comparison of the same two runs can
+now read `too small to tell` where it read `worse` or `safer`, and a check of it can pass, exit 0,
+where it exited 4; none that passed fails. The cells' `verdict`, `direction`, `holm`, `flaggable` and
+limits follow, and `fragility` and `fragility_flips` can differ, since they are now worked out from
+the comparison's own p-values. Under Fisher's test the last digits of `p_min` can differ.
+
 From 0.7.7 four endings exit 1 where 0.7.6 exited 3, since nothing ran in any of them: a store you
 may not enter, or one under such a folder, a store whose files you may not list, a `sweep --resume`
 on Modal or a cloud account that is refused at its start, and a sweep on this machine with a fault

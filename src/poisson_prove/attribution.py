@@ -51,6 +51,7 @@ import numpy as np
 
 from poisson_prove import _limits, stats
 from poisson_prove import diff as _diff
+from poisson_prove._level import below
 from poisson_prove.store import RunManifest, Store
 
 if TYPE_CHECKING:
@@ -726,7 +727,7 @@ def _read_family(
     p_fall = np.array([t[1] for t in tails], dtype=np.float64)
     holm_rise, holm_fall = stats.holm_directional(p_rise, p_fall, q)
     flag_values = np.asarray(stats.bh(np.array([t[2] for t in tails], dtype=np.float64), q))
-    flags = [bool(value < q) for value in flag_values]
+    flags = [below(value, q) for value in flag_values]
     alpha = q * max(sum(flags), 1) / size
     level_row = q / size
     rows: list[dict[str, Any]] = []
@@ -743,7 +744,7 @@ def _read_family(
         # A row counts once, in the direction of its smaller p-value: above a q of 0.5 both of
         # its adjusted values can be below q.
         falls = fall < rise
-        counts = bool((holm_fall[at] if falls else holm_rise[at]) < q)
+        counts = below(holm_fall[at] if falls else holm_rise[at], q)
         direction = ("fall" if falls else "rise") if counts else None
         if direction is None:
             word = None

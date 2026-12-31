@@ -47,6 +47,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from poisson_prove import _look, stats
+from poisson_prove._level import below
 from poisson_prove._limits import group_limit
 from poisson_prove.diff import (
     DiffError,
@@ -908,7 +909,7 @@ def _root(
         p_location={e: float(p_statistics[i]) for i, e in enumerate(multi.events)},
         p_dispersion={e: float(p_statistics[n_events + i]) for i, e in enumerate(multi.events)},
         p_omnibus=float(omnibus_p),
-        rejects=bool(omnibus_p < multi.q),
+        rejects=below(omnibus_p, multi.q),
     )
 
 
@@ -1973,7 +1974,7 @@ def _fault_lines(
             p_dispersion=record["p_dispersion"],
             p_group=record["p_group"],
             q_group=q_group,
-            rejects=None if q_group is None else bool(q_group < root.q),
+            rejects=None if q_group is None else below(q_group, root.q),
         )
         for record, q_group in zip(measured, adjusted, strict=True)
     )
@@ -2053,7 +2054,7 @@ def _family(
             delta=float(row["delta"]),
             p=float(row["p"]),
             q_within=float(value),
-            rejects=bool(float(value) < q),
+            rejects=below(float(value), q),
             mde=float(row["mde"]),
             mde_note=_words(row.get("mde_note")),
             mde_rise=_limit(row.get("mde_rise")),
