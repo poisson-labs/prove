@@ -295,6 +295,8 @@ def _start(args: argparse.Namespace) -> dict[str, Any]:
                         node["refused"] = True
                     elif node["name"] in names[i:]:
                         node["status"] = "FAILED"
+                    elif node["name"] in names[:int(fails.get("unlisted", 0) or 0)]:
+                        node["status"] = "ORPHAN"
             raise _Error("PROVIDER_ERROR", str(fails.get("message", "")), retryable=True)
         time.sleep(boot_s)
         with _cluster.locked() as state:

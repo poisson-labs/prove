@@ -266,6 +266,9 @@ and the rehearsal, a passed value of eight characters or more is replaced by its
 you did not pass is not. Naming `AWS_SECRET_ACCESS_KEY` gives your agent, on every node, whatever
 that credential may do in your account.
 
+In a trial on AWS, no file on the disk of a worker's container held a passed value while the agent
+ran.
+
 The plan also builds the bundle a worker would get and imports your rollout from it the way a worker
 would: in an interpreter of its own, with the unpacked bundle and this environment's installed
 packages on its path, an environment that holds only the variables `pass_env` names, and connections
@@ -278,7 +281,8 @@ The plan also reads the code of your target's module and of the local modules it
 running it. A local package one of them imports and the bundle lacks is refused. A variable the code
 reads by name and `pass_env` does not list is named on the plan's `Environment:` line. The plan does
 not show a variable that an installed package reads, one your code reads through another name for
-`os.environ` or by a name built as it runs, or a module imported by a string.
+`os.environ` or by a name built as it runs, or a module imported by a string. A block under
+`if TYPE_CHECKING:` never runs, so what it imports or reads does not count.
 
 The bundle carries package folders. An agent kept in a single `.py` file, or in a few beside each
 other, cannot go as it is: put the files in one folder with an `__init__.py`, import them by the
@@ -369,11 +373,13 @@ process was started ignoring stays ignored, as SIGINT is in a sweep a script sta
 background (`poisson-prove sweep --yes &`); `stop_cost` and a `kill` stop that sweep as any other.
 
 Prove never changes or stops a coordinator or nodes it did not start. When it finds either
-running for your account, the sweep is refused before anything starts. A `sweep --resume` is
-the exception for now ([#142](https://github.com/poisson-labs/prove/issues/142)): refused this way at its start, on a cloud account or on Modal, it
-exits 3 with verdict `failed` and `stopped_by` `error`, and adds `resumed`, `progress` and
-`interrupted` lines to the run's `events.jsonl`. No stored row is lost, and the next resume
-works.
+running for your account, the sweep is refused before anything starts, exit 1. A `sweep --resume`
+refused at its start, on a cloud account or on Modal, exits 1 too, and leaves the run and its log
+as they were. A sweep refused once Prove has asked for its coordinator, as when your account may not
+launch a node, leaves its charge in the ledger, the boot and the idle allowance in full, though no
+machine ran: the ledger reads high, never low. When the cloud shows a node launched for the
+sweep, work started, and it exits 3 with the `cluster` line, whether or not the cluster software
+listed it.
 
 While the nodes run, this machine is kept from idle sleep. A closed lid still puts it to sleep.
 
@@ -416,7 +422,8 @@ the `NOTICE` file quotes Burla's terms. On a cloud sweep:
 - Prove registers your cloud account with Burla's service by a proof that you own the account.
   There is no sign-in to that service, no password and no key.
 - Your code, its inputs and its results go between this machine and the nodes through Burla's
-  relay. The plan's `Traffic` line says the same before every cloud sweep.
+  relay. So do the variables `pass_env` names, with their values. The plan's `Traffic` line says the
+  same before every cloud sweep.
 - The coordinator on this machine fetches a licence key from that service when it starts.
 - Prove turns the software's telemetry off, on this machine and on the nodes.
 
@@ -424,12 +431,14 @@ The nodes fetch their container image from Docker Hub and your packages from PyP
 own code and your local packages to the workers as one bundle, and the plan names it with its
 digest. A listed package is sent whole, but for caches and `.env` files. The plan's `Bundle:` line
 names the `.env` files it left out and every other file that is not Python, so look there for one
-that holds a key. The cluster software pins every distribution your environment installed from an
-index and installs those pins on each node from the index: a Prove installed from PyPI is
-reinstalled there at the same version, so a version that is not on PyPI cannot be installed on the
-workers. An editable checkout of Prove is shipped in the bundle, not installed. Either way the
-bundle goes first on each worker's path, so the code that runs your rollouts is the Prove on this
-machine.
+that holds a key. A `.env` file is one named `.env` or starting `.env.`; a link that leads to one,
+and a whole folder so named, are left out too. A link to any other file is sent as the file it leads
+to, and a linked folder is not sent. The cluster software pins every distribution your environment
+installed from an index and installs those pins on each node from the index: a Prove installed from
+PyPI is reinstalled there at the same version, so a version that is not on PyPI cannot be installed
+on the workers. An editable checkout of Prove is shipped in the bundle, not installed. Either way
+the bundle goes first on each worker's path, so the code that runs your rollouts is the Prove on
+this machine.
 
 Some names cannot be passed, because they change how the worker itself runs: `PATH`, `HOME`,
 `TMPDIR`, `TEMP`, `TMP`, `VIRTUAL_ENV`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`,
@@ -456,6 +465,6 @@ other pair. The store is always on this machine.
 What leaves the machine is up to the backend you choose. Locally, nothing but your agent's own
 calls. On Modal, your rollout's code, the image you declare and each batch's conditions and seeds
 go to your Modal account, and the rows come back. On your cloud account, Prove's bundle of your
-code and the same inputs go to the nodes through the cluster software's relay:
-[What leaves this machine](#what-leaves-this-machine) says who carries them. Prove itself sends
-nothing to Poisson Labs or anyone else.
+code, the same inputs and the variables you pass go to the nodes through the cluster software's
+relay: [What leaves this machine](#what-leaves-this-machine) says who carries them. Prove itself
+sends nothing to Poisson Labs or anyone else.

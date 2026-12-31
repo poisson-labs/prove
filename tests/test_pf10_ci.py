@@ -440,7 +440,7 @@ def test_pf10_4_the_home_run_is_alone_on_every_python_and_keeps_the_report_of_it
     assert '"--deselect", FLOORS_TEST' in source and f'FLOORS_TEST = "{FLOORS_TEST}"' in source, "the floors run is not run again under it"
     assert '"-m", f"({selected}) and not backend"' in source, "each case runs its part, and no backend test"
     assert '@pytest.mark.parametrize("part", list(HOME_PARTS))' in source
-    assert "timeout=7200" in source and home[1] == "7200", "the lane reports against the limit the test gives each part"
+    assert "timeout=10800" in source and home[1] == "7200", "the test's limit sits above the lane's budget, so a slow night is reported"
 
 
 def test_pf10_4_the_four_home_parts_are_the_whole_suite_each_test_once() -> None:

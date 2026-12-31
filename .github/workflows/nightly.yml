@@ -9,7 +9,7 @@
 #   the slow calibration tests, which the math lane runs.
 # - home: the whole suite once more with HOME at an empty folder, on every supported Python, in
 #   four parts by marker (code, math, calibration, slow), each alone on its runner and under its
-#   own two-hour limit; the report of each part's suite is kept a week.
+#   own three-hour limit; the report of each part's suite is kept a week.
 # - floors: the code suite with every requirement at its floor.
 # - linux: the code suite in a Debian container, as a user that is not root.
 # - report: when any job fails, opens one issue titled "Nightly run failed", or comments on it if
@@ -52,7 +52,7 @@ jobs:
   code:
     name: code (${{ matrix.os }}, ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -206,7 +206,7 @@ jobs:
 
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

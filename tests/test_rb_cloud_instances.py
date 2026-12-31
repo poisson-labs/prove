@@ -560,6 +560,22 @@ def test_r1_a_start_that_launched_one_instance_before_the_refusal_still_exits_3(
     assert w.not_terminated() == [], w.instances()
 
 
+def test_r1_what_the_cloud_launched_exits_3_though_the_software_lists_no_node(w: CloudWorld) -> None:
+    """The other way round: the software's list is empty and the cloud holds an instance of the
+    sweep's. The sweep started work and was billed for it, so it says so."""
+    w.script_cluster(start_fails_after={"nodes": 1, "unlisted": 1, "message": REFUSED_BY_SIGN_IN})
+    w.write_spec(table=cloud_table(nodes=4))
+    done = w.sweep()
+    assert len(w.instances()) == 1, w.instances()
+    assert done.code == 3, done
+    assert done.errors == [SIGN_IN], done
+    (line,) = stopped_lines(done.err)
+    assert line.startswith("stopped  1 node, up "), done.err
+    (charged,) = [line for line in done.out.splitlines() if line.startswith("  cluster  ")]
+    assert re.search(r"\$\d", charged), done.out
+    assert w.not_terminated() == [], w.instances()
+
+
 def test_r2_a_service_control_policy_deny_reads_as_a_policy_on_the_account(w: CloudWorld) -> None:
     w.script_cluster(start_fails_after={"nodes": 0, "listed": 3, "message": REFUSED_BY_POLICY})
     w.write_spec(table=cloud_table(nodes=4))

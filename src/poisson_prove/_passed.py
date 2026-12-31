@@ -95,8 +95,12 @@ def around(passed: Passed) -> Iterator[None]:
         raise
 
 
+def carried(exc: BaseException) -> Passed:
+    """What ``around`` left with ``exc`` for whoever reports it."""
+    passed = getattr(exc, "passed", None)
+    return passed if isinstance(passed, Passed) else NOTHING
+
+
 def reported(exc: BaseException) -> str:
     """The traceback of ``exc`` as the errors log and ``--debug`` give it."""
-    passed = getattr(exc, "passed", None)
-    text = "".join(traceback.format_exception(exc))
-    return passed.mask(text) if isinstance(passed, Passed) else text
+    return carried(exc).mask("".join(traceback.format_exception(exc)))

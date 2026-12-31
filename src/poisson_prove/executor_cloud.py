@@ -390,8 +390,9 @@ def _listed_names(listed: object) -> tuple[str, ...]:
 
 
 def _passed_here(options: CloudOptions) -> _passed.Passed:
-    """The variables the sweep passes, read from this process's environment whenever they are
-    needed and kept nowhere. One that is not set here, or is set to nothing, is refused."""
+    """The variables the sweep passes, read from this process's environment by the plan, by the
+    rehearsal and, once more, before the sweep starts anything. One that is not set here, or is
+    set to nothing, is refused."""
     passed = _passed.set_here(options.pass_env)
     for place, name in enumerate(options.pass_env, 1):
         if name not in passed.values:
@@ -631,7 +632,8 @@ class _Bundle:
     sha256: str
     packages: Mapping[str, Mapping[str, Any]]
     #: The listed packages' ``.env`` files, which are not in it, and their files that are and are
-    #: not Python: either may hold a key, so the plan names both. Sorted, as the bundle names them.
+    #: not Python: either may hold a key, so the plan names both. Sorted, as the bundle names them;
+    #: a folder left out whole ends in a slash.
     left_out: tuple[str, ...] = ()
     other_files: tuple[str, ...] = ()
 
@@ -700,10 +702,33 @@ def _version(name: str) -> str | None:
     return None
 
 
+def _is_env(name: str) -> bool:
+    return name == ".env" or name.startswith(".env.")
+
+
+def _leads_to_env(path: Path, folder: Path) -> bool:
+    """Whether a file of the package in ``folder`` is a ``.env`` file: by its own name, or by that
+    of any file or folder it leads to, through any number of links. The folders that ``folder`` is
+    itself in do not count: an environment is often kept in one named ``.env``."""
+    if _is_env(path.name):
+        return True
+    seen: set[Path] = set()
+    while path.is_symlink() and path not in seen:
+        seen.add(path)
+        written = path.parent / os.readlink(path)
+        # As the link has it, whose folders may be links too, and where that is.
+        path = written.parent.resolve() / written.name
+        for at in (Path(os.path.normpath(written)), path):
+            if any(map(_is_env, at.relative_to(os.path.commonpath([at, folder])).parts)):
+                return True
+    return False
+
+
 def _build_bundle(packages: Sequence[str]) -> _Bundle:
     """``poisson_prove`` and each named package, as a deterministic gzip'd tar: sorted entries,
     mtimes and owners zeroed, modes 0644 and 0755, gzip mtime zero, no caches. A named package's
-    ``.env`` files are left out: they hold keys, and a key is passed by its variable's name.
+    ``.env`` files are left out, and so are a link that leads to one and a folder of that name:
+    they hold keys, and a key is passed by its variable's name.
 
     Each named package is recorded with its version, commit and whether it has uncommitted
     changes; ``poisson_prove`` with its version only, since a commit of the tool says nothing
@@ -715,8 +740,9 @@ def _build_bundle(packages: Sequence[str]) -> _Bundle:
     left_out: list[str] = []
     other_files: list[str] = []
     for name in names:
+        own = name == "poisson_prove"
         folder = _package_folder(name)
-        if name == "poisson_prove":
+        if own:
             info[name] = {"version": _version(name)}
         else:
             commit = _git(folder, "rev-parse", "HEAD")
@@ -729,16 +755,22 @@ def _build_bundle(packages: Sequence[str]) -> _Bundle:
         for root, dirs, files in os.walk(folder):
             dirs[:] = sorted(d for d in dirs if d != "__pycache__")
             rel_root = Path(root).relative_to(folder)
+            if not own:
+                held = [d for d in dirs if _is_env(d)]
+                left_out += [f"{os.path.normpath(Path(name) / rel_root / d)}/" for d in held]
+                dirs[:] = [d for d in dirs if d not in held]
             members.append((os.path.normpath(str(Path(name) / rel_root)), Path(root)))
             for file in sorted(files):
                 if file.endswith((".pyc", ".pyo")):
                     continue
                 arcname = os.path.normpath(str(Path(name) / rel_root / file))
-                if name != "poisson_prove":
-                    if file == ".env" or file.startswith(".env."):
+                if not own:
+                    if _leads_to_env(Path(root) / file, folder):
                         left_out.append(arcname)
                         continue
-                    if not file.endswith(".py"):
+                    # A link is sent as the file it leads to, so it is that file's name that says.
+                    leads_to = os.path.realpath(Path(root) / file)
+                    if not (file.endswith(".py") and leads_to.endswith(".py")):
                         other_files.append(arcname)
                 members.append((arcname, Path(root) / file))
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
@@ -876,7 +908,7 @@ def watched_from(path):
     def watched(cfg, seed):
         try:
             return rollout(cfg, seed)
-        except Exception as exc:
+        except BaseException as exc:
             tell(exc)
             raise
 
@@ -986,16 +1018,22 @@ reply.flush()
 _WORKER_IMPORT_LIMIT_S = 600
 
 
+def _shown_lines(text: str) -> str:
+    """Lines an agent wrote, as they are printed: a character a terminal acts on is written as its
+    escape, and a line stays a line."""
+    return "\n".join(map(_look.visible, text.splitlines()))
+
+
 def _last_words(stderr: bytes, passed: _passed.Passed) -> str:
     """The end of what a process that gave no reply wrote on its stderr."""
-    return passed.mask(stderr.decode("utf-8", "replace"))[-4000:]
+    return _shown_lines(passed.mask(stderr.decode("utf-8", "replace"))[-4000:])
 
 
 def _raised(raised: Sequence[str | None], passed: _passed.Passed) -> str:
     """What the target's code raised in a process of the plan's: the error, and the module it
     lacked where it was that."""
     error, missing = raised
-    said = passed.mask(str(error))
+    said = _shown_lines(passed.mask(str(error)))
     return f"{said}; the bundle does not carry {passed.mask(missing)!r}" if missing else said
 
 
@@ -1069,8 +1107,8 @@ def _worker_view_import(
     params = _signature.seen(wrapped, called)
     if params is not None and not _signature.takes_cfg_and_seed(params):
         raise CloudBackendError(
-            f"the target takes {_signature.shown(params)} in the worker's view; a rollout takes "
-            "(cfg, seed)"
+            f"the target takes {passed.mask(_signature.shown(params))} in the worker's view; a "
+            "rollout takes (cfg, seed)"
         )
 
 
@@ -1131,7 +1169,8 @@ class _Gave:
     ``known`` is what an error is told from another by: the class of the exception that left the
     rollout, read from the exception and not from its text, or Prove's own words where nothing was
     raised. ``compared`` is what ``rehearsal = "compare"`` compares. ``words`` and ``shown`` are
-    the two as they are printed, the passed values masked."""
+    the two as they are printed: the passed values masked, and a character a terminal acts on
+    written as its escape."""
 
     kind: str
     known: str
@@ -1150,7 +1189,7 @@ def _gave(
     the rollout, None where nothing did."""
     compared = _comparable(result)
     if not isinstance(result, str) and "error" not in result:
-        outcome = _look.one_line(passed.mask(str(result["outcome"])))
+        outcome = _look.visible(passed.mask(str(result["outcome"])))
         shown = passed.mask(repr(passed.mask_strings(compared)))
         return _Gave("episode", outcome, f"an Episode, outcome {outcome}", compared, shown)
     # Masked whole, then taken by its last line: a value may hold a line end.
@@ -1161,11 +1200,11 @@ def _gave(
         return _Gave("timeout", text, words, compared, shown)
     if raised is not None:
         known, message = raised
-        first = _first_line(passed.mask(message))
-        words = passed.mask(known) + (f": {first}" if first else "")
+        first = _look.visible(_first_line(passed.mask(message)))
+        words = _look.visible(passed.mask(known)) + (f": {first}" if first else "")
         return _Gave("error", known, words, compared, shown)
     # Nothing left the rollout, so the text is Prove's own.
-    known = words = _first_line(text)
+    known = words = _look.visible(_first_line(text))
     if found := re.fullmatch(r"rollout returned (.+), expected Episode", known):
         known = words = f"returned {found[1]}, not an Episode"
     elif found := re.search(r"exited with code (-?\d+) before", known):
@@ -1255,14 +1294,14 @@ def _head_line(options: CloudOptions, bundle: _Bundle) -> str:
     size_mb = bundle.size / 1e6
     line = f"Bundle: {', '.join(parts)} · {size_mb:.1f} MB · sha256 {bundle.sha256[:12]}…"
     if bundle.other_files:
-        line += f" · also sent, not .py: {', '.join(bundle.other_files[:_FILES_SHOWN])}"
+        shown = map(_look.visible, bundle.other_files[:_FILES_SHOWN])
+        line += f" · also sent, not .py: {', '.join(shown)}"
         more = len(bundle.other_files) - _FILES_SHOWN
         if more > 0:
             line += f" and {_look.fmt_count(more)} more"
     if bundle.left_out:
-        line += (
-            f" · left out: {', '.join(bundle.left_out)} (name its variables in [cloud] pass_env)"
-        )
+        shown = map(_look.visible, bundle.left_out)
+        line += f" · left out: {', '.join(shown)} (name its variables in [cloud] pass_env)"
     return line
 
 
@@ -1392,6 +1431,7 @@ def preflight_checks(
         f"{n} × {options.machine_type} at ${resolved.usd_per_node_hour:g}/node-hour, "
         f"{resolved.price_source}"
     )
+    sent = ", the variables it is passed" if options.pass_env else ""
     if resolved.disk_gb_priced is not None:
         source += f", each node's disk priced at {resolved.disk_gb_priced} GB"
     lines = [
@@ -1409,8 +1449,9 @@ def preflight_checks(
         _head_line(options, bundle),
         _worker_view_line(options, rehearsal),
         _environment_line(options, not_passed),
-        "Traffic: your code, its inputs and its results go between this machine and the nodes "
-        "through Burla's relay (the cluster software Prove uses); the store stays on this machine",
+        f"Traffic: your code, its inputs{sent} and its results go between this machine and the "
+        "nodes through Burla's relay (the cluster software Prove uses); the store stays on this "
+        "machine",
         f"Cost: ~{_look.fmt_dollars(estimate)} this run ({source}) · "
         f"ledger {_shown_ledger(options)} {_look.fmt_dollars(total)} so far · "
         f"stop {_look.fmt_dollars(options.stop_cost)} · cap {_look.fmt_dollars(options.max_cost)}"
@@ -1484,7 +1525,7 @@ def rehearse_cloud(
                     "none of this machine's variables but those named in [cloud] pass_env"
                 )
     if there.kind == "error":
-        same = f"gave the same error in both views: {passed.mask(there.known)}"
+        same = f"gave the same error in both views: {_look.visible(passed.mask(there.known))}"
     elif there.kind == "timeout":
         same = "ran past its episode timeout in both views"
     _tell_rehearsed(on_cluster, f"job 0 {same} · 2 calls, not stored")
@@ -1594,6 +1635,7 @@ class _CloudMapper:
         options: CloudOptions,
         resolved: Resolved,
         bundle: _Bundle,
+        passed: _passed.Passed,
         deadline: float,
         head_url: str,
         log: Path,
@@ -1604,6 +1646,7 @@ class _CloudMapper:
         self.options = options
         self.resolved = resolved
         self.bundle = bundle
+        self.passed = passed
         self.deadline = deadline
         self.head_url = head_url
         self.cancel = cancel
@@ -1652,7 +1695,7 @@ class _CloudMapper:
             "items": items,
             "bundle": self.bundle.data,
             "bundle_sha256": self.bundle.sha256,
-            "environment": dict(_passed_here(self.options).values),
+            "environment": dict(self.passed.values),
             "deadline": self.deadline,
             "pin": _PIN,
             "call": {
@@ -2007,8 +2050,9 @@ def _refuse_a_second(found: Mapping[str, Any] | None, provider: str) -> None:
     pid = held_by(found)
     if pid is not None:
         name = _prices_cloud.NAMES.get(provider, provider)
+        where = "in this same program" if pid == os.getpid() else "from this machine"
         raise CloudRefusal(
-            f"another sweep is running on this {name} account from this machine (process {pid})"
+            f"another sweep is running on this {name} account {where} (process {pid})"
         )
 
 
@@ -2718,6 +2762,9 @@ def run_cloud(
     if head.get("alive"):
         raise _foreign(name, head.get("pid"))
     total = _check_cap(ledger, estimate, options, agent=agent_part(p, options, rehearsal))
+    # A variable can be gone since the plan. These values are the ones sent, whatever becomes of
+    # this process's environment while the nodes start.
+    passed = _passed_here(options)
     bundle = _build_bundle(options.packages)
     if p.produced_by is not None:
         p = dataclasses.replace(
@@ -2876,6 +2923,7 @@ def run_cloud(
                         options,
                         resolved,
                         bundle,
+                        passed,
                         deadline,
                         life.url,
                         record.log_path,
@@ -2946,7 +2994,7 @@ def run_cloud(
                 },
             )
         finally:
-            record.let_go()
+            record.let_go(p.run_id)
     ran = life.launched if life.launched is not None else life.started
     if life.booted_at is not None and stopped_at is not None and ran:
         _tell(
@@ -2969,6 +3017,11 @@ def run_cloud(
         life.any_node = False
         if isinstance(failure, CloudStartError):
             failure.started = False
+    elif life.launched:
+        # And what it launched was billed, whether or not the software listed it: exit 3.
+        life.any_node = True
+        if isinstance(failure, CloudStartError):
+            failure.started = True
     if failure is not None:
         if life.any_node and isinstance(failure, ExecutorError):
             # Nodes were started: work started and money spent, whatever was stored.

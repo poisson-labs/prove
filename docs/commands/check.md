@@ -8,17 +8,17 @@ The gate also fails when a condition is lost: its episodes all errored in one of
 both, or only the first run has it. There is nothing to compare there, so a change that stops the
 agent from running at all would otherwise pass. A condition only the second
 run has, with an outcome in at least one episode, is not lost: the first line names it as not
-compared, and the gate can pass. It does count as lost when the first run is partial, because that
-run may have stopped before it reached the condition.
+compared, and the gate can pass when it has an answer (below). It does count as lost when the first
+run is partial, because that run may have stopped before it reached the condition.
 
-And it fails when a condition it compares has no answers in one of the runs or in both. An answer is
-an episode that ended in an outcome the run declares a failure or a success. When a provider refuses
-every call, an agent that catches the error ends each episode in an outcome such as `api_error`,
-declared neither: nothing moved between two such runs, and nothing was measured either. The gate
-asks this only of a run whose `[declare]` table names at least one failure and at least one success,
-since with one of the two nothing says which other endings are answers, and only when it reads an
-outcome one of the runs declares a failure or a success: `check --event api_error --fail-on higher`
-is not failed by it.
+And it fails when a condition it compares has no answers in one of the runs or in both, or when a
+condition only the second run has has none in that run. An answer is an episode that ended in an
+outcome the run declares a failure or a success. When a provider refuses every call, an agent that
+catches the error ends each episode in an outcome such as `api_error`, declared neither: nothing
+moved between two such runs, and nothing was measured either. The gate asks this only of a run whose
+`[declare]` table names at least one failure and at least one success, since with one of the two
+nothing says which other endings are answers, and only when it reads an outcome that run declares a
+failure or a success: `check --event api_error --fail-on higher` is not failed by it.
 
 <!-- docs-check: setup quickstart -->
 
@@ -115,13 +115,13 @@ examples:
   condition is lost, with its `cause` in `coverage`; `no_pairs`, the paired test had nothing to read
   in a condition, whose cell has `pairs` 0; `no_answers`, a condition has no answers in a run. It is
   empty when the gate passed. With `no_answers` the document has a list of that name, one item for
-  each condition and run: `run` (`a` or `b`), `config_hash`, `config`, `episodes`, `answers` (0),
-  `outcomes` (how many episodes ended in each outcome) and `no_outcome` (how many had none).
+  each such condition and run: `run` (`a` or `b`), `config_hash`, `config`, `episodes`, `answers`
+  (0), `outcomes` (how many episodes ended in each outcome) and `no_outcome` (how many had none).
   Like `diff --json` it names the two runs it compared, `runs` by id and `run_names` by name, each
-  with `a` for the baseline and `b` for the candidate, and gives what each was priced at, `cost`: each side is the `cost` that
-  run's entry in `runs --json` gives, or null for a run that recorded no price. Whether the gate
-  passes never reads a price. A check saved before 0.6.0 has none of the three. The keys a tool
-  may rely on are in [What stays the same](../stability.md).
+  with `a` for the baseline and `b` for the candidate, and gives what each was priced at, `cost`:
+  each side is the `cost` that run's entry in `runs --json` gives, or null for a run that recorded
+  no price. Whether the gate passes never reads a price. A check saved before 0.6.0 has none of the
+  three. The keys a tool may rely on are in [What stays the same](../stability.md).
 - `--save` saves the check into the store, under `.poisson/artifacts/`.
 - `--store PATH` is the store folder; `--plain` prints plain text on a terminal too; `--debug`
   adds the traceback of an unexpected failure.
@@ -196,7 +196,8 @@ declare that outcome a success: each block is then an answer. A run keeps the `[
 was swept with, so sweep both runs again.
 
 A condition the second run adds is named at the end of the line, after `not compared, which does not
-fail the gate`, whether the gate passed or failed. It is compared once a first run has it too.
+fail the gate`, whether the gate passed or failed. It is compared once a first run has it too. One
+with no answers is named with the others that have none, `in the second run`, and fails the gate.
 
 With no event, the gate is refused and lists what it could read:
 

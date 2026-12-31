@@ -30,7 +30,7 @@ the format is left off this page. The examples are from the quickstart's two run
       artifact.json                   its descriptor
       comparison.json                 the result
       conditions.parquet              the long-form table
-      charts/heatmap-<event>.svg      the verdict heatmap, with heatmap-<event>.json beside it
+      charts/heatmap-<event>.svg      the heatmap, with heatmap-<event>.json beside it
       charts/differences-<event>.svg  each condition's change and interval
       charts/limits-<event>.svg       the limits against the threshold
       charts/<condition hash>/incidence-<event>.svg   each run's cumulative incidence
@@ -320,7 +320,7 @@ is `next`, the commands to run next. A check carries `passed`,
 | `truncated` | rows cut at the horizon: those past it, and those on it when the two runs' horizons differ |
 | `note_a`, `note_b` | each run's note, what `sweep --note` recorded for it (the format's 1.2); each is absent for a run with no note |
 | `inferred`, `non_event`, `events` | whether the events were defaulted (to the failures and successes the runs declare, else to every outcome but the most frequent), that most frequent outcome when it was used (null otherwise), and the events compared |
-| `no_answers` | the compared conditions in which no episode of a run ended in an outcome that run declares a failure or a success: `run` (`a` or `b`), `config_hash`, `config`, `episodes`, `answers` (0), `outcomes` and `no_outcome`. Only when there is one, and only for a run that declares at least one of each (after 0.7.6) |
+| `no_answers` | the conditions, compared or only in the second run, in which no episode of a run ended in an outcome that run declares a failure or a success: `run` (`a` or `b`), `config_hash`, `config`, `episodes`, `answers` (0), `outcomes` and `no_outcome`. Only when there is one, and only for a run that declares at least one of each (from 0.7.7) |
 | `by_event` | per event, its counts and its conditions (below) |
 | `trades` | conditions where one event got safer and another worse: `config`, `config_hash`, `safer_events`, `worse_events` |
 | `coverage` | per condition, the rows each run had, those with no outcome, whether it is `comparable` and, when not, the `cause`: `config`, `config_hash`, `rows_a`, `rows_b`, `no_outcome_a`, `no_outcome_b`, `comparable`, `cause` |
@@ -394,7 +394,7 @@ The tree holds `root`, `grouping`, `fault_lines`, `leaves`, `bound` and `agreeme
 
 A check carries the comparison's top level and `by_event` with `passed` (whether the gate passed),
 `fail_on` (`worse`, `any`, `higher` or `lower`) and, from 0.7.5, `failed_for` (why it failed, empty
-when it passed: `change`, `no_outcome`, `no_pairs` and, after 0.7.6, `no_answers`, as
+when it passed: `change`, `no_outcome`, `no_pairs` and, from 0.7.7, `no_answers`, as
 [`check`](commands/check.md) says), and neither `omnibus` nor `tree`.
 
 ### An attribution: `attribution.json` (`poisson-prove.attribution/1`)

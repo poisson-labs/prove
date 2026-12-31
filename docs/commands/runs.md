@@ -115,7 +115,8 @@ error: no store at nowhere. …
 ## Exit codes
 
 - `0`: the list was printed; an empty store is listed as empty.
-- `1`: refused: no store at that path, or a store this version cannot read.
+- `1`: refused: no store at that path, a path that is a file or that you may not open, or a store
+  this version cannot read.
 - `2`: the command line is wrong.
 - `3`: an unexpected failure; `--debug` prints its traceback.
 - `130`: interrupted with Ctrl-C.

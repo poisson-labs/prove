@@ -13,10 +13,13 @@ All notable changes to Poisson Prove are written here. The format follows
   the names in the run and never writes the values. A listed name that is not set on this machine is
   refused by the plan and the dry run.
 - `[cloud] rehearsal` says what Prove does with the first rollout before a node starts: `"run"` (the
-  default), `"compare"` or `"off"`.
+  default), `"compare"` or `"off"`. One `rehearsed` line on stderr says what the first rollout gave,
+  before the nodes start, and a run's manifest records the setting, `rehearsal` under
+  `environment.cloud`.
 - A cloud plan has an `Environment:` line: the variables Prove sends to a worker, and the ones your
   agent's own code reads that Prove will not send.
 - A cloud plan's `Bundle:` line names each file of a listed package that is sent and is not Python.
+- A cloud plan's `Traffic:` line says that the variables you pass go through Burla's relay too.
 
 ### Changed
 
@@ -33,9 +36,11 @@ All notable changes to Poisson Prove are written here. The format follows
   sweep whose cap had no room for two more rollouts is now refused. Without `[cost]`, the plan's
   `Cost:` line names the calls.
 - A cloud plan refuses a local package that one of your agent's helper modules imports and the
-  bundle lacks. Before, only the target's own module was read.
+  bundle lacks. Before, only the target's own module was read. What is imported under
+  `if TYPE_CHECKING:` does not count, in the target's own module too, where it did.
 - `.env` files in a listed package are left out of what is sent to the nodes, and the plan names
-  them. Before, they were sent. An agent that read its key from one names it in `pass_env`.
+  them. Before, they were sent. An agent that read its key from one names it in `pass_env`. A link
+  that leads to such a file, and a whole folder named `.env` or starting `.env.`, are left out too.
 
 ### Fixed
 
@@ -45,8 +50,121 @@ All notable changes to Poisson Prove are written here. The format follows
 - A cloud sweep that could not confirm its nodes stopped no longer holds the account while the
   program it ran in is still open. Before, `poisson-prove where` and the next cloud sweep were
   refused, with `another sweep is running`, until that program ended.
+- A second cloud sweep started in the same program as one that is still running, as two threads of a
+  notebook or a server can, is refused, and so is `where` there: `another sweep is running on this
+  AWS account in this same program`. Before, the second took the first for one that had ended,
+  stopped its nodes and closed its line in the spend ledger.
 - A process's number is printed as digits alone, `process 91625`. From 1,000 up it was printed with
   a separator, `process 91,625`, which `kill` and `ps` do not take.
+
+## 0.7.7 — 2026-12-30
+
+### What can turn a build red
+
+Read these before you upgrade a gate in CI.
+
+- **`check` now fails, exit 4, when a condition it compares has no answers in one of the runs or in
+  both, or when a condition only the second run has has none in that run.** An answer is an episode
+  that ended in an outcome its run declares a failure or a success. When a provider refused every
+  call and the agent ended each episode in an outcome such as `api_error`, declared neither, `check`
+  passed and `diff` said `no significant change`. `failed_for` holds `no_answers`, `--fail-on` does
+  not change it, and the line and `--json` give the run, the condition, the counts and the outcomes
+  they ended in. It is read only for a run whose `[declare]` table names at least one failure and at
+  least one success, one of them an outcome the gate reads. A gate on the undeclared outcome itself,
+  `check --event api_error --fail-on higher`, is not failed by it, and a condition only the second
+  run has passes as before when one of its episodes is an answer. If every episode of a condition is
+  meant to end that way, as when a guardrail blocks every request of a case, declare that outcome a
+  success and sweep both runs again. `poisson_prove.compare.check` does the same from Python.
+- Four endings of a command exit 1 where they exited 3, because nothing ran: a store you may not
+  enter, or one under such a folder, a store whose files you may not list, a `sweep --resume` on
+  Modal or a cloud account that is refused at its start, and a faulted sweep on this machine whose
+  agent has loaded no client library. Under `--json` such a sweep prints nothing on stdout, as every
+  refused sweep that is not a dry run does but one the power gate refuses; it printed a `failed`
+  document. From Python, `core.start` raises `core.Refusal` for the last two, where it raised
+  `core.Stopped` for the resume and `ChaosError` for the fault.
+  ([#136](https://github.com/poisson-labs/prove/issues/136),
+  [#142](https://github.com/poisson-labs/prove/issues/142),
+  [#178](https://github.com/poisson-labs/prove/issues/178))
+- A cloud sweep that failed to start exits 3 where it could exit 1, when the cloud shows an instance
+  launched for it that the cluster software does not list: it was billed. It prints the `cluster`
+  line with what the ledger was charged, and the log of a resumed run says it was interrupted.
+- `KMCurve.at` and `CIFCurve.at` raise `ValueError` for a time that is not a number. They gave the
+  curve's last value. An infinite time still answers.
+- A script that reads the printed text, or takes the first command in `next`, meets new lines: a plan
+  for this machine has an `order` line, the counter has the time left beside it
+  (`46/200 · about 7 min 42 s left`), the end of a sweep has an `outcomes` line and may have an
+  `errors` line, and its first `next:` line is `inspect` when a condition has no answers. The first
+  line of `diff` names such conditions before its counts, and so does the document's `sentence`.
+  `inspect` prints a `meta:` line under an episode.
+
+### Added
+
+- `diff`, `report`, `serve`, the dashboard and the terminal app name the conditions with no answers
+  beside the comparison's word, and `diff --json`, `check --json` and `report --json` list them as
+  `no_answers`, a new and optional key. In a report of one run an item has no `run`. The word, the
+  shares and the tests are unchanged.
+- The end of a sweep counts its episodes by outcome, on an `outcomes` line, and a note says which
+  conditions have no answers.
+- A sweep that ends with a condition that has no answers now says first how to look at it:
+  `next: poisson-prove inspect latest --event api_error --limit 3`, with what most of those episodes
+  ended in, an outcome or an error's name. The line that pairs the next sweep with the run, or
+  compares it, comes after. `sweep --json` gives the same commands in `next`.
+- The end of a sweep names the errors behind the episodes with no outcome, on an `errors` line, with
+  the condition and replicate when there is one alone, and the `inspect` command for the commonest.
+  So does one stopped by `--max-rollouts` or from the terminal app. `inspect` with no `--event`
+  lists the errors beside the events.
+- The plan for a sweep on this machine says that one rollout runs at a time, on an `order` line, and
+  the counter gives the time left, in the terminal app too.
+- `inspect` prints what an episode kept in `meta`, cut at 500 characters.
+
+### Changed
+
+- The example in `examples/your-first-real-agent` and the pages call `gpt-6-luna`: OpenAI stops
+  serving `gpt-4.1-mini` on 2027-01-14. An episode of the example keeps the model's answer, and the
+  error's name when the call failed.
+- The setup skill says what to return for an agent that answers in one call, for a provider that
+  failed and for a model that takes no seed, and what declaring an outcome neither does to `check`.
+
+### Fixed
+
+- `report` and `serve` paint a declared success by its verdict: what got better is green and what got
+  worse is red, as for a failure. A report of one run runs a success's share toward green. They were
+  the other way round, so a success in a report you kept has the opposite colours. The words and the
+  numbers beside them were right and have not changed.
+- `report` and `serve` paint a condition the comparison calls `worse` red and one it calls `safer`
+  green, whichever way its share moved. Under `--method logrank_bh`, which reads when each episode
+  ended, a failure that came sooner in fewer episodes was called `worse` and painted green.
+- An error is named by its class whatever its message holds. The name was read from the last line of
+  the stored text, so a message of several lines could give a word of the message, or no name. A run
+  you already have can show another name for such an error, and `inspect --event` takes the new one.
+- A sweep resumed to its end in which every rollout errored names its own run in the `inspect`
+  command. It said `latest`, which is another run when a newer one is complete.
+- The name of an outcome or an error with a line break, or with a character a terminal acts on, is
+  written as its escape in the lines `inspect` prints, and a `next:` line that holds one is one
+  line, which bash and zsh read back as the name. `--json` and the store keep the name as it is.
+- `mcnemar_test`, `one_sided_p`, `interval_rd`, `interval_rd_paired`, `mde_two_proportion` and
+  `wilson` read each count as a plain number first. A count in a narrow NumPy type could wrap round:
+  `mcnemar_test(np.uint8(2), 3)` gave a difference of 255.
+- A resume refused at its start on Modal or a cloud account leaves the run and its log as they were.
+  ([#142](https://github.com/poisson-labs/prove/issues/142))
+- A store path that is a file is said to be one, and no sweep into it is offered.
+  ([#177](https://github.com/poisson-labs/prove/issues/177))
+- Ctrl-C says what is on disk: after `init` or `where` wrote the sweep file the line names it, and
+  while the command is still loading it prints one line and exits 130, not a traceback.
+- A faulted sweep with no client library loaded says why on the `error:` line, with what to do next.
+  ([#136](https://github.com/poisson-labs/prove/issues/136))
+- `inspect` printed a replay that could not run, `from your_module import rollout`, for a run that
+  records no rollout to import, such as one that Tasks exported. It says there is none, and where
+  the episode can be opened when the run holds that. The dashboard and the terminal app show none
+  either.
+- The example's page sent the reader to a line that `diff` does not print. It gives the command,
+  `poisson-prove diff --event api_error`.
+- The quickstart's second `init` carries `--runs-on local`: typed as it was shown, it asked a question
+  the page does not show.
+- A sweep file with the name of an option, typed after `--`, stays in the next command.
+- An editable install's module keeps its state when the swept folder has a file of its name, and a
+  package Modal's client imported to send is not lent to the next folder's agent.
+- `chaos.injecting` raises its refusal also when the block ends in another error.
 
 ## 0.7.6 — 2026-12-29
 
