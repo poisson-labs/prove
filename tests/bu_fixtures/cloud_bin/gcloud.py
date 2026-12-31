@@ -8,7 +8,8 @@ the test's interpreter), beside ``gcloud-state.json``:
      "account": "reader@example.com" | null,
      "billing": true | false | "denied", "compute_api": true | false | "denied",
      "network": true | false | "denied", "quota": {"limit": 8, "usage": 0} | "denied" | null,
-     "hangs": ["compute"], "list": "denied", "delete": "denied" | "early",
+     "hangs": ["compute"], "list": "denied", "delete": "denied" | "early" | "silent",
+     "instances_list": {"fail": [1]} | {"fail_from": 2}, "disks_list": {"fail": [1]} | {"fail_from": 1},
      "gce": {"state": "<the fake's state folder>", "fixtures": "<bu_fixtures>"}}
 
 Every call is appended to ``gcloud-calls.jsonl`` beside it: its arguments, its whole environment,
@@ -39,12 +40,18 @@ nothing, or from its own help):
   (``fake_gce.py``), every state; only the tagged ones when the expression holds
   ``tags.items=burla-cluster-node``.
 - ``gcloud compute disks list [--filter=EXPRESSION]``: the project's disks.
+- either list fails, exit 1 with a permission error, the times the state names: ``"list":
+  "denied"`` fails both every time; ``"instances_list"`` and ``"disks_list"`` fail the calls of
+  their kind counted from 1 in ``fail``, and every call from ``fail_from`` on. A read that fails
+  once and works again is a network that came back; one that fails from some call on is a Mac
+  that lost its network, or a sign-in withdrawn mid-stop.
 - ``gcloud compute instances delete NAME [NAME ...] --zone Z --quiet``: the named machines start
   to be deleted. The one change Prove makes to the project. It needs no ``--format``. Like the
   real command, which has no flag to return early, it answers only when none of them is listed
   any more: after the cluster script's ``delete_s`` seconds, or never under ``delete_never``.
   With ``"delete": "early"`` in the state it answers at once, the machines still listed: a list
-  that lags the delete's own answer.
+  that lags the delete's own answer. With ``"delete": "silent"`` it deletes them and never answers:
+  a call cut off on its way back.
 
 ``"denied"`` for a check answers exit 1 with a permission error. Anything else (a sign-in, a
 setting, a token printed, a service enabled, a network or a disk changed) is recorded and
@@ -94,6 +101,16 @@ def _denied(command, project):
     print(f"ERROR: (gcloud.{command}) PERMISSION_DENIED: the caller does not have permission on "
           f"project {project}", file=sys.stderr)
     return 1
+
+
+def _fails(state, kind, args):
+    """Whether this call of ``compute <kind> list`` is one the state says fails."""
+    if state.get("list") == "denied":
+        return True
+    rule = state.get(f"{kind}_list") or {}
+    with open(os.path.join(HERE, "gcloud-calls.jsonl"), encoding="utf-8") as fh:
+        nth = sum(1 for line in fh if _flags(json.loads(line)["argv"])[1][:3] == ["compute", kind, "list"])
+    return nth in (rule.get("fail") or []) or ("fail_from" in rule and nth >= int(rule["fail_from"]))
 
 
 def main():
@@ -191,7 +208,7 @@ def main():
     import fake_gce
 
     if head == ["compute", "instances", "list"]:
-        if state.get("list") == "denied":
+        if _fails(state, "instances", args):
             return _denied(command, project)
         tagged = f"tags.items={fake_gce.TAG}" in str(flags.get("--filter"))
         shown = [m for m in fake_gce.machines(where["state"], project)
@@ -199,7 +216,7 @@ def main():
         print(json.dumps(shown, indent=2))
         return 0
     if head == ["compute", "disks", "list"]:
-        if state.get("list") == "denied":
+        if _fails(state, "disks", args):
             return _denied(command, project)
         print(json.dumps(fake_gce.disks(where["state"], project), indent=2))
         return 0
@@ -215,6 +232,8 @@ def main():
               f"'projects/{project}/zones/{zone}/instances/{missing.args[0]}' was not found",
               file=sys.stderr)
         return 1
+    while state.get("delete") == "silent":
+        time.sleep(0.5)  # the machines are deleted, and the call never answers
     while state.get("delete") != "early" and any(
             m["name"] in rest and m["zone"].endswith("/" + zone)
             for m in fake_gce.machines(where["state"], project)):

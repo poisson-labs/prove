@@ -10,8 +10,9 @@ The tests point the cloud backend's three seams here (``executor_cloud._launcher
 ``mode`` is ``fake`` (the fake ``burla``, ``boto3`` and ``botocore`` are importable) or ``absent``
 (``burla`` cannot be imported at all, even when the real one is installed: the cloud extra is
 missing). Each start is appended to ``software.jsonl`` in the state folder (its arguments, pid,
-process group, session and time, and under ``cloud`` which cloud and which Google Cloud project
-its environment names), and everything the script writes to stdout is also copied to
+process group, session and time, under ``cloud`` which cloud and which Google Cloud project
+its environment names, and under ``project_names`` the other names a Google Cloud project is read
+from: ``GOOGLE_CLOUD_PROJECT``, ``GCLOUD_PROJECT`` and ``PROJECT_ID``), and everything the script writes to stdout is also copied to
 ``software-out.txt``, so a test can read what a probe reported.
 """
 
@@ -82,7 +83,11 @@ def main():
                              "sid": os.getsid(0), "time": time.time(),
                              "cloud": {key: os.environ[key]
                                        for key in ("BURLA_CLOUD", "CLOUDSDK_CORE_PROJECT")
-                                       if key in os.environ}}) + "\n")
+                                       if key in os.environ},
+                             "project_names": {key: os.environ[key]
+                                               for key in ("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT",
+                                                           "PROJECT_ID")
+                                               if key in os.environ}}) + "\n")
     if mode == "fake":
         sys.path[:0] = [HERE, os.path.join(HERE, "sdk")]
     elif mode == "absent":

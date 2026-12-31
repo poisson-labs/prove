@@ -11,3 +11,7 @@ class DefaultCredentialsError(GoogleAuthError):
 
 class RefreshError(GoogleAuthError):
     pass
+
+
+class TransportError(GoogleAuthError):
+    pass

@@ -44,10 +44,15 @@ What 1.8.4 does and the fake keeps:
   and each node is one machine of the head's project in a zone of the region
   (``fake_gce.py``): ``<region>-a``, or the script's ``zones`` in turn. Under the script's
   ``disks_stay`` a machine's disk is not deleted with it.
-- The script's ``stop_misses`` (``["running", "stopped"]``): ``cluster stop`` answers ok and off
-  and lists none of the nodes, but the machines of the first of them are not deleted: one named
-  ``running`` runs on, one named ``stopped`` is left powered off, which Google Cloud goes on
-  listing.
+- The script's ``stop_misses`` (``["running", "stopped", "stopping"]``): ``cluster stop`` answers
+  ok and off and lists none of the nodes, but the machines of the first of them are not deleted:
+  one named ``running`` runs on (in the state the script's ``left_state`` names, ``RUNNING``
+  unless given), one named ``stopped`` is left powered off, which Google Cloud goes on listing,
+  and one named ``stopping`` is powering itself off: listed as ``STOPPING`` for the script's
+  ``rest_s`` seconds and as ``TERMINATED`` from then on.
+- The script's ``late_s``: the cloud does not show a launch that was in flight at the stop, or a
+  machine a refused start left behind (``start_fails_after``'s ``unlisted``), until that many
+  seconds after ``cluster stop`` answered. The software wrote their names down all the same.
 
 Nothing here is one of Burla's routes Prove must not call (``POST /v1/settings``,
 ``/v1/cluster/import_history``, ``/v1/cluster/restart``, ``DELETE /v1/cluster/{node}``); the
@@ -297,6 +302,9 @@ def _start(args: argparse.Namespace) -> dict[str, Any]:
                         node["status"] = "FAILED"
                     elif node["name"] in names[:int(fails.get("unlisted", 0) or 0)]:
                         node["status"] = "ORPHAN"
+                        if script.get("late_s") is not None:
+                            node["hidden"] = True
+                            node["late"] = True
             raise _Error("PROVIDER_ERROR", str(fails.get("message", "")), retryable=True)
         time.sleep(boot_s)
         with _cluster.locked() as state:
@@ -321,6 +329,12 @@ def _stop() -> dict[str, Any]:
         booting = [node for node in listed if node["status"] == "BOOTING"]
         late = booting[len(booting) - int(in_flight.get("nodes", 0) or 0):] if booting and in_flight else []
         now = _fake.now()
+        shown_at = now + float(script["late_s"]) if script.get("late_s") is not None else None
+        for node in state["nodes"]:
+            if node.pop("late", None) and shown_at is not None:
+                # A machine a refused start left: the cloud shows it only now.
+                node["hidden"] = False
+                node["shown_at"] = shown_at
         for node in listed[leave:]:
             if any(node is other for other in late):
                 # Its RunInstances was already on its way: the instance launches after the stop,
@@ -328,9 +342,15 @@ def _stop() -> dict[str, Any]:
                 node["status"] = "ORPHAN"
                 node["launched_at"] = now
                 node["hidden"] = bool(in_flight.get("hidden"))
+                if shown_at is not None:
+                    node["shown_at"] = shown_at
             elif id(node) in missed:
                 # The software answers off and lists it no more, and its machine is not deleted.
                 node["status"] = "ORPHAN" if missed[id(node)] == "running" else "SELF_STOPPED"
+                if missed[id(node)] == "running" and script.get("left_state"):
+                    node["gce"] = str(script["left_state"])
+                if missed[id(node)] == "stopping":
+                    node["stopping_until"] = now + float(script.get("rest_s", 0) or 0)
             else:
                 node["status"] = "DELETED"
                 node["ended_at"] = now
