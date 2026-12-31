@@ -547,10 +547,18 @@ def near(value: Any) -> Any:
 @pytest.mark.parametrize("name", PLANS)
 def test_without_the_option_a_plan_and_a_refusal_print_what_they_printed_before_it(name: str, folders: Path) -> None:
     """What each printed at 0.7.5, but for the line a plan that can run has since (``plan_since``); a
-    refused one has none."""
+    refused one has none. A cap refused for want of a price now says what to add to the sweep file."""
     before = json.loads(MAIN.read_text(encoding="utf-8"))[name]
     if before["code"] == 0:
         before["out"] = plan_since(before["out"])
+    if name == "a cap with nothing to hold":
+        said = (
+            "add two lines at the end of unpriced.toml, with what one rollout costs in dollars: "
+            "[cost] and then usd_per_rollout = 0.01"
+        )
+        before["err"] += f"  next: {said}\n"
+        before["json"]["err"] += f"  next: {said}\n"
+        before["json"]["document"]["next"] = [said]
     now = printed(folders, name)
     assert now == near(before)
     assert "ladder" not in json.dumps(now)

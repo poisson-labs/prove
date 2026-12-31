@@ -1730,7 +1730,7 @@ def test_pf4_41_logrank_is_labelled_the_cause_specific_hazard_and_a_shifted_comp
     # In the method line and the headline themselves, not only in a note.
     assert _says(s["diff --json"]["headline"], "cause-specific hazard"), s["diff --json"]["headline"]
     (method,) = _detail(s["diff"].out, "method")
-    headline = next(line for line in s["diff"].out.splitlines() if line.startswith("(aalen_johansen + logrank_bh"))
+    headline = next(line for line in s["diff"].out.splitlines() if line.startswith("(time to the event (log-rank)"))
     assert _says(headline, "cause-specific hazard"), headline
     assert "log-rank" in method or "logrank" in method, method
     c = _cells_of(s["diff --json"])[_hash("c")]

@@ -1402,9 +1402,14 @@ class MultiDiffResult:
         # provenance. A reader reading about the analysis reads a fact about the analysis; the
         # runs' seed identity is its own field, and ``unpaired_analysis`` beside it says the
         # identity was there and the request discarded it.
+        counts = " · ".join(parts)
+        if _look.active():
+            # On a page a person reads, the test by the name every other line gives it.
+            how = _facts.method_words(self.method)
+            return f"{counts}\n({how}{_facts.flags_words(self.method, self.q, self.n_tests)})"
         pairing = "paired" if self.method in _PAIRED_METHODS else "unpaired"
         return (
-            " · ".join(parts) + f"\n(aalen_johansen + {self._method_label()}, BH q<{self.q} over "
+            f"{counts}\n(aalen_johansen + {self._method_label()}, BH q<{self.q} over "
             f"{self.n_tests} {_look.noun(self.n_tests, 'test')}, {pairing})"
         )
 

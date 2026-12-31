@@ -43,6 +43,11 @@ VERDICT_WORDS = frozenset({
 _TURNED = re.compile(r'outcomes? would change the word to "([^"]+)"((?:, (?:as many|[\d,]+) would leave no change for the worse)?)')
 _ACCEPTED = re.compile(r", and you accepted ([\d.]+(?: points)?) \(--max-group-mde ")
 _RUNS = re.compile(r"(\d+) runs? of ([AB]) in ")
+_PLAIN = {
+    "mcnemar_bh": "paired test on shared seeds (McNemar)",
+    "fisher_bh": "two separate samples (Fisher)",
+    "logrank_bh": "time to the event (log-rank); it tests the cause-specific hazard",
+}
 _ESTIMATORS = re.compile(r"^\(aalen_johansen \+ (\w+).*, BH q<([\d.]+) over ([\d,]+ tests?), \w+\)$", re.M)
 
 
@@ -103,6 +108,9 @@ def block_since(before: str, now: str, verb: str, *, full: bool = False) -> str:
         assert not cleared or word in ("worse", "trade"), said
         before = before.replace("would change the word", f'would change the word to "{word}"{cleared}')
     before = _RUNS.sub(lambda m: f"{m[1]} episode{'' if m[1] == '1' else 's'} of the {'before' if m[2] == 'A' else 'after'} run in ", before)
+    if full:
+        # The line under the counts names the test as every other line does.
+        before = _ESTIMATORS.sub(lambda m: f"({_PLAIN[m[1]]}; flags by Benjamini-Hochberg, q {m[2]} over {m[3]})", before)
     if verb == "check":
         (method,) = re.findall(r"^  method  (.*)$", before, re.M)
         hazard = "; it tests the cause-specific hazard" if "logrank_bh" in before else ""

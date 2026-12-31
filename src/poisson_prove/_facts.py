@@ -39,6 +39,26 @@ def is_nothing_moved(word: str) -> bool:
     return word in _NOTHING_MOVED
 
 
+#: Each test of a comparison in plain words, and its own name.
+METHOD_WORDS = {
+    "mcnemar_bh": ("paired test on shared seeds", "McNemar"),
+    "fisher_bh": ("two separate samples", "Fisher"),
+    "logrank_bh": ("time to the event", "log-rank"),
+}
+
+
+def method_words(method: str) -> str:
+    plain, own = METHOD_WORDS[method]
+    return f"{plain} ({own})"
+
+
+def flags_words(method: str, q: float, n_tests: int) -> str:
+    """What a line that names the test says after it: what the log-rank test is of, and what decides
+    a flag."""
+    hazard = "; it tests the cause-specific hazard" if method == "logrank_bh" else ""
+    return f"{hazard}; flags by Benjamini-Hochberg, q {q:g} over {_look.counted(n_tests, 'test')}"
+
+
 def test_name(method: str) -> str:
     return _TEST_NAMES[method]
 

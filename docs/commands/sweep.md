@@ -615,7 +615,7 @@ cases:
 | where | `[cost]` | what `--max-cost` holds |
 |---|---|---|
 | this machine | declared | your agent's declared calls |
-| this machine | not declared | nothing, so the cap is refused: `--max-cost has nothing to hold on this machine` |
+| this machine | not declared | nothing, so the cap is refused: `--max-cost has nothing to hold on this machine`, with the two lines to add as its `next:` |
 | Modal, a cloud account | declared | the compute estimate plus your agent's declared calls (on a cloud account, plus the ledger so far); the refusal names each part |
 | Modal, a cloud account | not declared | the compute estimate alone, as before, and the cost line says `compute only` beside the cap |
 

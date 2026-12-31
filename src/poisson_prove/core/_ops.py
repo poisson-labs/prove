@@ -158,11 +158,6 @@ DEFAULT_SPEC = "prove.toml"
 DEFAULT_Q = stats.DEFAULT_Q
 DEFAULT_BATCH_SIZE = 64
 METHODS: tuple[str, ...] = ("fisher_bh", "mcnemar_bh", "logrank_bh")
-METHOD_WORDS = {
-    "mcnemar_bh": ("paired test on shared seeds", "McNemar"),
-    "fisher_bh": ("two separate samples", "Fisher"),
-    "logrank_bh": ("time to the event", "log-rank"),
-}
 MOCK_ROLLOUT = "poisson_prove.examples.mock_agent:rollout"
 #: Why a plan needs no earlier run to size itself, said in the paired line of a first sweep's plan.
 NO_PILOT = (
@@ -672,6 +667,16 @@ def resolve(store: Any, text: str, *, _notes: list[str]) -> str:
     return _run_of(_index(_opened(store)), text, _notes)
 
 
+@_operation
+def two_newest(
+    store: Any, verb: str, typed: Sequence[str] = (), *, _notes: list[str]
+) -> tuple[str, str]:
+    """The ids of the two runs ``verb`` compares when none is named, or its refusal: with one
+    complete run in the store, the sweep that makes the second."""
+    store = _opened(store)
+    return _pair_of(store, _index(store), verb, None, None, typed, _notes)
+
+
 # ---------- comparisons ----------
 
 
@@ -682,18 +687,17 @@ def condition_text(config: Any) -> str:
 
 
 def method_line(method: str, chosen: str) -> str:
-    plain, own = METHOD_WORDS[method]
     if chosen == "named":
         how = "named with --method"
     elif method == "mcnemar_bh":
         how = "the default for runs paired at sweep time"
     else:
         how = "the default for runs not paired at sweep time"
-    return f"{plain} ({own}), {how}"
+    return f"{_facts.method_words(method)}, {how}"
 
 
 def _with_method(sentence: str, method: str) -> str:
-    return f"{sentence} ({METHOD_WORDS[method][0]})"
+    return f"{sentence} ({_facts.METHOD_WORDS[method][0]})"
 
 
 def _method_first(payload: Mapping[str, Any], method: str, chosen: str) -> dict[str, Any]:
@@ -3597,7 +3601,11 @@ def _planned(
             raise _reason.tagged(
                 refusal(
                     f"--max-cost has nothing to hold on this machine: {_cost.spec_name(spec)} "
-                    f"declares no [cost], so {_cost.CALLS} are not priced"
+                    f"declares no [cost], so {_cost.CALLS} are not priced",
+                    [
+                        f"add two lines at the end of {_cost.spec_name(spec)}, with what one "
+                        "rollout costs in dollars: [cost] and then usd_per_rollout = 0.01"
+                    ],
                 ),
                 "option",
             )

@@ -2286,11 +2286,8 @@ def _write_summary(io: _IO, result: core.Comparison) -> None:
         io.line(inferred)
     counts, _, _ = multi.headline().partition("\n")
     io.line(counts)
-    hazard = "; it tests the cause-specific hazard" if multi.method == "logrank_bh" else ""
-    io.line(
-        f"method: {_method_of(result)}{hazard}; flags by Benjamini-Hochberg, q "
-        f"{multi.q:g} over {_look.counted(multi.n_tests, 'test')}"
-    )
+    flags = _facts.flags_words(multi.method, multi.q, multi.n_tests)
+    io.line(f"method: {_method_of(result)}{flags}")
     trade = multi.trade_line()
     if trade is not None:
         io.line(trade)
@@ -3264,8 +3261,12 @@ def _report_pair(
             f"{', '.join(stray)}: single-run flag{'s' if len(stray) > 1 else ''}; a diff report "
             f"takes its horizon from the two runs ({_REPORT_FORMS})"
         )
-    first = core.resolve(store, "previous" if a is None else a)
-    second = core.resolve(store, "latest" if b is None else b)
+    if a is None or b is None:
+        from poisson_prove.core._ops import two_newest
+
+        first, second = two_newest(store, "report", state.argv)
+    else:
+        first, second = core.resolve(store, a), core.resolve(store, b)
     named = core.runs(store, counted=False)
     names = {run.run_id: run.run_name for run in named}
     out_dir = _prepare_out_dir(

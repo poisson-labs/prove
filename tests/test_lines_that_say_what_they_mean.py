@@ -186,6 +186,28 @@ def test_reports_lines_name_the_method_as_diff_does(method: str | None, reading_
             assert inner not in text, (inner, text[-900:])
 
 
+@pytest.mark.parametrize(("method", "named"), [
+    (None, "paired test on shared seeds (McNemar)"),
+    ("fisher_bh", "two separate samples (Fisher)"),
+    ("logrank_bh", "time to the event (log-rank); it tests the cause-specific hazard"),
+])
+def test_the_full_comparison_and_the_saved_files_name_the_method_in_words_too(method: str | None, named: str, reading_world: dict[str, Path], tmp_path: Path) -> None:  # noqa: F811
+    """The line under the counts held the functions' own names, ``(aalen_johansen + mcnemar_bh, ...)``."""
+    given = () if method is None else ("--method", method)
+    store = copy_store(reading_world["kinds"], tmp_path / "prove-runs")
+    full = cli(store, "diff", "--full", *given)
+    assert cli(store, "report", "--x", "task_id", "--y", "tool_fail_rate", "--out", str(tmp_path / "out"), *given).code == 0
+    line = f"({named}; flags by Benjamini-Hochberg, q 0.05 over 18 tests)"
+    assert line in full.out.splitlines(), full.out[:900]
+    for text in (full.out, *((tmp_path / "out" / name).read_text(encoding="utf-8") for name in ("report.md", "receipt.html", "heatmap.svg"))):
+        assert "aalen_johansen" not in text
+    assert line in (tmp_path / "out" / "report.md").read_text(encoding="utf-8").splitlines()
+    assert line in (tmp_path / "out" / "receipt.html").read_text(encoding="utf-8")
+    # The document a program reads keeps its own line.
+    document = json.loads(cli(store, "diff", "--json", *given).out)
+    assert document["headline"].splitlines()[1].startswith(f"(aalen_johansen + {method or 'mcnemar_bh'}")
+
+
 # ---------- the accepted change ----------
 
 SPEC = """\

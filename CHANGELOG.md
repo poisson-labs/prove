@@ -74,6 +74,14 @@ All notable changes to Poisson Prove are written here. The format follows
   `a fall of 32.0 percentage points` and no longer `a fall of -32.0`. When no `--event` was given,
   the page says that the events are the failures and successes the runs declared; it said they were
   given. The method is said once, under the title.
+- `report` with its axes and one complete run in the store says what `diff` and plain `report` say, and
+  its `next:` line is the sweep to pair with that run. It said that `previous` is the second newest
+  run, and pointed at `runs`.
+- `diff --full`, `report.md`, `heatmap.svg` and `receipt.html` name the test as `diff` does, `(paired
+  test on shared seeds (McNemar); flags by Benjamini-Hochberg, q 0.05 over 18 tests)`. They held the
+  functions' own names, `(aalen_johansen + mcnemar_bh, …)`. `headline` in `--json` is as it was.
+- `--max-cost` refused on this machine for an agent with no declared price now gives the two lines to
+  add to the sweep file: `[cost]` and `usd_per_rollout`.
 - A cloud sweep and `poisson-prove where` no longer take an unrelated program for an earlier sweep
   because it has that sweep's process number. Before, both refused, with `another sweep is running`,
   until that program ended, and what the earlier sweep left was not stopped.
