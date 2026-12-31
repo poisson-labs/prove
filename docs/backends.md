@@ -424,6 +424,10 @@ the `NOTICE` file quotes Burla's terms. On a cloud sweep:
 
 - Prove registers your cloud account with Burla's service by a proof that you own the account.
   There is no sign-in to that service, no password and no key.
+- The first time an AWS account is used from this machine, or when another was used since, the
+  cluster software also sends that service the name at the end of your AWS sign-in, the last part of
+  its ARN, which can be your email address, and keeps what it gets back in a credentials file of its
+  own, `burla_credentials.json`.
 - Your code, its inputs and its results go between this machine and the nodes through Burla's
   relay. So do the variables `pass_env` names, with their values. The plan's `Traffic` line says the
   same before every cloud sweep.

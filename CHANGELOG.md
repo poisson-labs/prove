@@ -157,6 +157,8 @@ All notable changes to Poisson Prove are written here. The format follows
   its first rollout is sent, leaves the run and its log as they were: with Ctrl-C, exit 130, and on Modal
   when the image or the app's start is refused, which now exits 1 as a new sweep does, where it exited 3.
   It wrote the larger size it had been asked for and three lines of log.
+- The page on backends says what the cluster software sends of your AWS sign-in the first time an account
+  is used, and the credentials file it keeps.
 
 ## 0.7.7 — 2026-12-30
 
