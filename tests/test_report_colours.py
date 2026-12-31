@@ -567,6 +567,23 @@ def _kept(name: str) -> str:
     return (KEPT / f"{name}.svg").read_text(encoding="utf-8")
 
 
+#: The key under the picture of one axis, which it has from 0.8.0: a swatch, and the word under it.
+FOREST_KEY = re.compile(
+    r'<rect x="(\d+)" y="\d+" width="40" height="10" fill="[^"]*"/>\n'
+    r'<text x="\1" y="\d+" fill="[^"]*">(better|worse|fell|rose|same|both 0% / both 100%)</text>\n'
+)
+
+
+def _drawn(name: str) -> str:
+    """The picture as it is drawn now, without the key the kept one of one axis had not."""
+    draw, given = PICTURES[name]
+    svg = draw(*given)
+    if name.startswith("comparison-forest"):
+        assert FOREST_KEY.search(_kept(name)) is None and FOREST_KEY.search(svg)
+        svg = FOREST_KEY.sub("", svg)
+    return svg
+
+
 def _split(svg: str) -> dict[str, str]:
     """The picture's text, cut at its panels: what stands before the first, and each panel."""
     head, *panels = re.split(r'(?=<g data-panel=")', svg)
@@ -575,8 +592,7 @@ def _split(svg: str) -> dict[str, str]:
 
 @pytest.mark.parametrize("name", PICTURES)
 def test_a_failure_and_an_event_declared_neither_are_painted_as_they_were(name: str) -> None:
-    draw, given = PICTURES[name]
-    now, kept = _split(draw(*given)), _split(_kept(name))
+    now, kept = _split(_drawn(name)), _split(_kept(name))
     assert list(now) == list(kept) and set(now) == {"", SUCCESS, FAILURE, NEITHER}
     for part in ("", FAILURE, NEITHER):
         assert now[part] == kept[part], part
@@ -585,12 +601,11 @@ def test_a_failure_and_an_event_declared_neither_are_painted_as_they_were(name: 
 @pytest.mark.parametrize("name", PICTURES)
 def test_nothing_of_a_success_moved_but_the_fills_of_its_conditions_and_swatches(name: str) -> None:
     """Every word, number, mark, place and size of the panel is the kept one."""
-    draw, given = PICTURES[name]
     painted = re.compile(
         r'(<rect [^>]*width="40" height="10" fill="|<rect [^>]*?fill="(?=[^"]*" data-cell="(?!absent))'
         r'|<circle [^>]*?fill=")[^"]*'
     )
-    now, kept = (painted.sub(r"\1", _split(svg)[SUCCESS]) for svg in (draw(*given), _kept(name)))
+    now, kept = (painted.sub(r"\1", _split(svg)[SUCCESS]) for svg in (_drawn(name), _kept(name)))
     assert now == kept
 
 

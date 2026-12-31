@@ -73,6 +73,7 @@ import poisson_prove.cli as cli
 import poisson_prove.diff as diff_module
 import poisson_prove.executor_modal as executor_modal
 import poisson_prove.store as store_module
+from poisson_prove._facts import lost_clauses
 from poisson_prove.diff import DiffResult, MultiDiffResult, multi_diff
 from poisson_prove.episode import Episode
 from poisson_prove.executor import plan, run_local
@@ -1669,17 +1670,25 @@ def test_e14_the_synthetic_report_is_byte_identical_with_coverage_replaced_by_no
     bare = build_multi_report(replace(syn.multi, coverage=None), syn.spec, manifests=(ma, mb), observations=counts)
     assert syn.report.to_svg() == bare.to_svg()
     # From 0.7.5 the markdown names the conditions left out, which only the coverage holds: one line
-    # and the blank line before it, and nothing else, is what the coverage adds.
-    lines = syn.report.to_markdown().splitlines(keepends=True)
+    # and the blank line before it. From 0.8.0 the verdict's line opens on those with no outcome in a
+    # run, in the page too. Nothing else is what the coverage adds.
+    clauses = lost_clauses(syn.multi, errored=True)
+    assert [int(clause.split(" ", 1)[0]) for clause in clauses] == [1, 2, 1], clauses
+    opens = f"{'; '.join(clauses)}; "
+    text = syn.report.to_markdown()
+    assert text.splitlines()[2].partition("  ")[2].startswith(opens) and "with no outcome in" not in bare.to_markdown()
+    lines = text.replace(opens, "", 1).splitlines(keepends=True)
     (at,) = [i for i, line in enumerate(lines) if line.startswith("not compared: ")]
     assert lines[at - 1] == "\n" and "not compared: " not in bare.to_markdown()
     assert "".join(lines[: at - 1] + lines[at + 1 :]) == bare.to_markdown()
     causes = [c["cause"] for c in syn.multi.coverage.to_dict(orient="records") if not c["comparable"]]
     said = [int(n) for n in re.findall(r"(?:: |; )(\d+) conditions? ", lines[at])]
     assert sum(said) == len(causes) and len(said) == len(set(causes)), (lines[at], causes)
-    # The receipt gains the same line and nothing else.
+    # The receipt gains the same two and nothing else.
     page, line = syn.report.to_html(), f"<p>{html_escape(lines[at].strip())}</p>\n"
-    assert page.count(line) == 1 and page.replace(line, "") == bare.to_html()
+    page_opens = html_escape(opens)
+    assert page.count(line) == 1 and page.replace(line, "").count(page_opens) == 1
+    assert page.replace(line, "").replace(page_opens, "") == bare.to_html()
 
 
 def test_e14_every_absent_rect_still_says_absent_and_provenance_gains_no_key(syn: Built) -> None:
