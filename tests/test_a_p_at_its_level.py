@@ -166,6 +166,14 @@ def test_the_table_the_search_reads_holds_the_verdicts_p_far_inside_the_margin()
         assert _limits.fisher_p_min(n_a, n_b) == pytest.approx(mine.min(), rel=1e-13, abs=0)
 
 
+@pytest.mark.parametrize("n", [19, 1999, 4999])
+def test_the_smallest_p_of_one_episode_against_many_is_exact_to_far_inside_the_margin(n: int) -> None:
+    """1 in 2,000 worked out from logarithms was off by twice the margin."""
+    truth = Fraction(1, n + 1)
+    for found in (_limits.fisher_p_min(1, n), _limits.fisher_p_min(n, 1)):
+        assert abs(Fraction(found) - truth) <= truth / 10**14
+
+
 def test_the_verdict_and_the_fragility_read_one_p() -> None:
     from poisson_prove.diff import _fisher
 
