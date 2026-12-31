@@ -146,6 +146,14 @@ class GoogleWorld(CloudWorld):
     def sdk_calls(self) -> list[str]:
         return [str(e["call"]) for e in self._lines(self.state / "sdk.jsonl")]
 
+    def userinfo_calls(self) -> list[dict[str, Any]]:
+        """Each call the probe made to ask Google whose the credentials are."""
+        return self._lines(self.state / "userinfo.jsonl")
+
+    def unregister(self, project: str = PROJECT) -> None:
+        """The project's cluster token is not on this machine (any more)."""
+        (self.state / "clusters" / project / "cluster_token").unlink(missing_ok=True)
+
     def detections(self) -> list[dict[str, Any]]:
         return self._lines(self.state / "detect.jsonl")
 
@@ -201,6 +209,18 @@ class GoogleWorld(CloudWorld):
         with gce_.locked(str(self.state)) as state:
             for node in state["nodes"]:
                 node["hidden"] = False
+
+    def machines_gone(self, names: list[str]) -> None:
+        """The named machines are deleted outside Prove, as a person's own delete leaves them: not
+        listed any more."""
+        gce_ = _gce()
+        with gce_.locked(str(self.state)) as state:
+            for node in state["nodes"]:
+                if node["name"] in names:
+                    node.update(was=node.get("status"), status="DELETED", ended_at=0.0)
+
+    def record_path(self, project: str = PROJECT) -> Path:
+        return self.xdg / "poisson-prove" / "cloud" / f"gcp-{project}.json"
 
     def node_names(self) -> list[str]:
         """The names of every node the software recorded, whatever became of it."""

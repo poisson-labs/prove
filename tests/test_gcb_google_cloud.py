@@ -31,6 +31,10 @@ What the tests fix that a reader might wonder at:
 - A machine the cluster software is already deleting is waited for and not deleted a second time.
 - A count of the sweep's nodes is the cluster software's own: the cloud cannot count machines
   that are gone.
+- A machine's creation time is Google's clock and a sweep's window is this machine's, so a name
+  the cluster software recorded says whose a machine is, and the window does not. The window is
+  read only for machines of unknown name, and there it reaches ten minutes further each way.
+- A read of the cloud that fails is not an answer. The tests make one fail the times they name.
 """
 
 from __future__ import annotations
@@ -59,6 +63,7 @@ from gcb_support import (
     PRICE,
     PRICE_DATE,
     PROJECT,
+    READER,
     REGION,
     ROUTES,
     TABLE_REGIONS,
@@ -71,7 +76,10 @@ from gcb_support import (
     world,
 )
 from rb_cloud_support import CLOUD_BIN, FIXTURES, PIN, SRC, Done, Pool, alive, cloud_module, this_minor, wait_for
+from pf6_support import Session, drive, says
 from test_rb_cloud_life import assert_no_forbidden_route, ended_clean, finish, hold_spec, start_held, the_run
+from test_rb_docs import data_flow, flat
+from test_rb_where_app import gone
 
 GCP = {"provider": "gcp", "region": REGION, "machine_type": MACHINE}
 ACCOUNT_LINE = f"Account: Google Cloud project {PROJECT}, signed in with the gcloud CLI"
@@ -152,6 +160,37 @@ DISK_LEFT = re.compile(
     r'^error: (?P<n>\d+) disks? left by (?P<whose>this sweep|the sweep of "[^"]+") (?:is|are) still in '
     + re.escape(REGION) + r" and still billed \((?P<names>[^)]+)\); Prove deletes machines, not disks" + RUN_NAMED
 )
+#: The plan's line when gcloud's sign-in and the application default credentials are two accounts.
+SIGN_IN = ("gcloud is signed in as {gcloud}; the cluster software starts the machines as {adc}, your "
+           "application default credentials")
+SIGN_IN_UNREAD = ("note: Prove could not read which account your Google Cloud application default "
+                  "credentials belong to, so it could not check that it is gcloud's ({gcloud}); the "
+                  "cluster software starts the machines with them")
+REGISTRATION_OF = (
+    "Registration: this project is not yet registered with Burla's service; to register it, the "
+    "cluster software sends Burla a Google access token of {adc}, good for about an hour and for "
+    "everything that account can reach in every project; if that sign-in fails at that moment it sends "
+    "one of {gcloud}, gcloud's own"
+)
+OTHER_READER = "second-account@example.com"
+SERVICE_ACCOUNT = f"sweeps@{PROJECT}.iam.gserviceaccount.com"
+USERINFO = "https://openidconnect.googleapis.com/v1/userinfo"
+#: What a line that says the nodes stop themselves adds on Google Cloud, where they stay.
+STAY = "; they stay in your project until poisson-prove where deletes them"
+#: A machine was listed and no later read of the cloud worked.
+UNSEEN = re.compile(
+    rf"^error: the nodes may still exist in {REGION}; Prove could not confirm they were deleted "
+    r"\(the last read that worked showed (?P<listed>\d+)\)" + RUN_NAMED
+)
+DISKS_UNREAD = re.compile(
+    rf"^note: Prove could not read this Google Cloud project's disks in {REGION}, so it could not "
+    r"check that none was left(?:; poisson-prove where(?: --spec \S+)? checks again)?$"
+)
+#: A sweep that died is not closed while the cloud cannot be read.
+UNREAD_DIED = re.compile(
+    rf"^error: Prove could not read this Google Cloud project's machines in {REGION}, so it could "
+    r'not check that the nodes of the sweep of "(?P<name>[^"]+)" were deleted$'
+)
 HAD_NOT_STOPPED = re.compile(r'^note: the cluster from the sweep of "[^"]+" had not stopped; Prove stopped it ')
 #: The words of another cloud: none belongs in a line about a Google Cloud sweep.
 NOT_GOOGLES = ("terminated", "AWS", "aws login", "aws sso", "EC2", "instance")
@@ -184,6 +223,8 @@ def _bound_the_wait(made: GoogleWorld) -> None:
     of the wait itself set their own."""
     if hasattr(cloud_module(), "_GCP_WAIT_S"):
         made.set_constant("_GCP_WAIT_S", 20.0)
+    if hasattr(cloud_module(), "_GCP_LATE_S"):
+        made.set_constant("_GCP_LATE_S", 1.0)
 
 
 @pytest.fixture
@@ -544,6 +585,15 @@ def test_a_check_this_sign_in_may_not_read_is_a_note_and_the_sweep_goes_on(w: Go
     assert done.code == 0, done
     assert [n for n in done.notes if "checked" in n] == [UNREAD_CHECKS[check]], done
     assert done.out.startswith("plan  "), done
+
+
+def test_the_notes_of_checks_that_could_not_be_read_name_no_other_cloud(w: GoogleWorld) -> None:
+    w.gcloud_state(**{check: "denied" for check in UNREAD_CHECKS})
+    w.write_spec(table=gcp_table())
+    for done in (w.sweep("--dry-run"), w.run("where")):
+        assert done.code == 0, done
+        assert sorted(n for n in done.notes if "checked" in n) == sorted(UNREAD_CHECKS.values()), done
+        assert no_other_clouds_words(done.out + done.err) == [], done
 
 
 def test_a_project_whose_limits_do_not_list_the_vcpus_is_a_note(w: GoogleWorld) -> None:
@@ -923,9 +973,338 @@ def test_the_cloud_is_not_asked_about_a_sweep_that_asked_for_no_node(w: GoogleWo
     assert calls_of(w, "compute", "instances") == [], w.gcloud_argvs()
 
 
+# ---------- every state but one is a machine that is still there ----------
+
+#: Every state Google Cloud lists a machine in but STOPPING: each is a machine that exists.
+STILL_THERE = ["PROVISIONING", "STAGING", "RUNNING", "SUSPENDING", "SUSPENDED", "REPAIRING", "TERMINATED"]
+
+
+@pytest.mark.parametrize("state", STILL_THERE)
+def test_a_machine_the_stop_left_in_any_state_is_deleted(w: GoogleWorld, state: str) -> None:
+    w.script_cluster(stop_misses=["running"], left_state=state)
+    w.write_spec(table=gcp_table())
+    done = w.sweep()
+    assert done.code == 0, done
+    (left,) = [n["name"] for n in w.cluster()["nodes"] if n.get("was") == "ORPHAN"]
+    assert deletes(w) == [(ZONE, [left])], f"{state}: {w.gcloud_argvs()}"
+    assert w.machines() == [] and w.disks() == [], (w.machines(), w.disks())
+    (note,) = notes(done.err, DELETED)
+    assert note["names"] == left, done.err
+    assert ended_clean(w) == [], done
+
+
+@pytest.mark.parametrize("state", STILL_THERE)
+def test_where_deletes_a_machine_of_the_sweeps_in_any_state(w: GoogleWorld, state: str) -> None:
+    w.write_spec(table=gcp_table())
+    assert w.sweep().code == 0
+    record = w.record()
+    assert record is not None and record["state"] == "stopped", record
+    left = w.add_machine(sorted(record["node_names"])[0], created=float(record["stopped_at"]) - 0.01, gce=state)
+    assert [m["state"] for m in w.machines()] == [state], w.machines()
+    done = w.run("where")
+    assert done.code == 0, done
+    assert deletes(w) == [(ZONE, [left])], f"{state}: {w.gcloud_argvs()}"
+    assert w.machines() == [] and len(notes(done.err, DELETED)) == 1, (w.machines(), done.err)
+
+
+def test_a_machine_that_was_stopping_and_came_to_rest_stopped_is_deleted_then(w: GoogleWorld) -> None:
+    """A node that powers itself off is listed as STOPPING first. It is on its way to stopped, not
+    to deleted: once it rests, it is still there and its disk is billed."""
+    w.script_cluster(stop_misses=["stopping"], rest_s=1.5)
+    w.write_spec(table=gcp_table())
+    done = w.sweep()
+    assert done.code == 0, done
+    (left,) = [n["name"] for n in w.cluster()["nodes"] if n.get("was") == "SELF_STOPPED"]
+    (asked,) = calls_of(w, "compute", "instances", "delete")
+    assert deletes(w) == [(ZONE, [left])], w.gcloud_argvs()
+    stop = route_time(w, "POST /v1/management/cluster/stop")
+    assert asked["time"] >= stop + 1.5 - 0.2, "a machine listed as STOPPING was deleted a second time"
+    assert w.machines() == [] and w.disks() == [], (w.machines(), w.disks())
+    (note,) = notes(done.err, DELETED)
+    assert note["names"] == left, done.err
+    assert ended_clean(w) == [], done
+
+
+# ---------- a launch the cloud has not shown yet ----------
+
+
+def test_the_wait_for_a_launch_that_has_not_shown_is_thirty_seconds() -> None:
+    assert cloud_module()._GCP_LATE_S == 30.0  # noqa: SLF001
+
+
+def _interrupted_in_the_boot(held: GoogleWorld, **script: Any) -> tuple[int, str, str]:
+    """Ctrl-C while two nodes boot, one more launch in flight when the software's stop answers."""
+    held.script_cluster(start_hangs=True, launch_in_flight={"nodes": 1}, **script)
+    hold_spec(held, nodes=2, **GCP)
+    proc = held.spawn()
+    wait_for(lambda: sum(n["status"] == "BOOTING" for n in held.cluster()["nodes"]) == 2
+             or proc.poll() is not None, 120, "the boot")
+    os.killpg(proc.pid, signal.SIGINT)
+    return finish(proc)
+
+
+def test_a_launch_the_cloud_shows_after_the_coordinator_stopped_is_waited_for_and_deleted(
+        held: GoogleWorld) -> None:
+    """The first read of the cloud is empty: the launch that was in flight shows two seconds on."""
+    held.set_constant("_GCP_LATE_S", 10.0)
+    code, out, err = _interrupted_in_the_boot(held, late_s=2.0)
+    assert code == 130, (out, err)
+    (late,) = [n["name"] for n in held.cluster()["nodes"] if n.get("was") == "ORPHAN"]
+    assert deletes(held) == [(ZONE, [late])], held.gcloud_argvs()
+    (asked,) = calls_of(held, "compute", "instances", "delete")
+    assert asked["time"] >= route_time(held, "POST /v1/management/cluster/stop") + 2.0 - 0.2, asked
+    assert held.machines() == [], held.machines()
+    (note,) = notes(err, DELETED)
+    assert (note["whose"], note["names"]) == ("this sweep", late), err
+    assert ended_clean(held) == [], err
+
+
+def test_a_machine_a_refused_start_left_that_shows_late_is_waited_for_and_deleted(w: GoogleWorld) -> None:
+    w.set_constant("_GCP_LATE_S", 10.0)
+    w.script_cluster(start_fails_after={"nodes": 1, "unlisted": 1, "message": STARTS["quota"][0]}, late_s=2.0)
+    w.write_spec(table=gcp_table(nodes=2))
+    done = w.sweep()
+    assert done.code in (1, 3), done
+    assert lines(done) == STARTS["quota"][1], done
+    (late,) = [n["name"] for n in w.cluster()["nodes"] if n.get("was") == "ORPHAN"]
+    assert deletes(w) == [(ZONE, [late])], w.gcloud_argvs()
+    (asked,) = calls_of(w, "compute", "instances", "delete")
+    assert asked["time"] >= route_time(w, "POST /v1/management/cluster/stop") + 2.0 - 0.2, asked
+    assert w.machines() == [], w.machines()
+    (note,) = notes(done.err, DELETED)
+    assert (note["whose"], note["names"]) == ("this sweep", late), done.err
+    assert ended_clean(w) == [], done
+
+
+def test_a_launch_that_shows_after_the_wait_is_deleted_by_where(held: GoogleWorld) -> None:
+    held.set_constant("_GCP_LATE_S", 1.5)
+    code, out, err = _interrupted_in_the_boot(held, late_s=5.0)
+    assert code == 130, (out, err)
+    assert deletes(held) == [] and not notes(err, DELETED), (deletes(held), err)
+    record = held.record()
+    assert record is not None and record["state"] == "stopped", record
+    assert float(record["stopped_at"]) >= route_time(held, "head stop") + 1.5 - 0.2, \
+        "the first empty read was believed while a launch had not shown"
+    (late,) = [n["name"] for n in held.cluster()["nodes"] if n["status"] == "ORPHAN"]
+    assert late in record["node_names"], record
+    wait_for(lambda: [m["name"] for m in held.machines()] == [late], 30, "the launch to show")
+    done = held.run("where")
+    assert done.code == 0, done
+    assert deletes(held) == [(ZONE, [late])] and held.machines() == [], (deletes(held), held.machines())
+    (note,) = notes(done.err, DELETED)
+    assert note["whose"].startswith('the sweep of "') and note["names"] == late, done.err
+
+
+@pytest.mark.parametrize("left", ["nothing", "one-machine"])
+def test_a_stop_whose_machines_were_all_up_is_not_made_to_wait(w: GoogleWorld, left: str) -> None:
+    """Every name the stop answers was in the record once the cluster was up, so nothing can
+    still be on its way: the first empty read confirms the stop."""
+    w.set_constant("_GCP_LATE_S", 15.0)
+    if left == "one-machine":
+        w.script_cluster(stop_misses=["running"])
+    w.write_spec(table=gcp_table(nodes=2))
+    done = w.sweep()
+    assert done.code == 0, done
+    record = w.record()
+    assert record is not None and record["state"] == "stopped", record
+    assert float(record["stopped_at"]) - route_time(w, "head stop") < 7.5, "a stop with no launch in flight waited"
+    assert len(deletes(w)) == (1 if left == "one-machine" else 0) and w.machines() == [], deletes(w)
+
+
+# ---------- a read of the cloud that fails ----------
+
+
+def test_the_cloud_is_read_once_more_when_the_wait_has_ended(w: GoogleWorld) -> None:
+    """A delete that deletes and never answers takes the whole wait, as a machine asleep through
+    it would. The one read after the wait shows the machine gone."""
+    w.set_constant("_GCP_WAIT_S", 1.5)
+    w.gcloud_state(delete="silent")
+    w.script_cluster(stop_misses=["running"])
+    w.write_spec(table=gcp_table())
+    done = w.sweep()
+    assert done.code == 0, done
+    (asked,) = calls_of(w, "compute", "instances", "delete")
+    reads = calls_of(w, "compute", "instances", "list")
+    assert any(c["time"] >= asked["time"] + 1.5 - 0.2 for c in reads), "no read after the wait's end"
+    record = w.record()
+    assert record is not None and record["state"] == "stopped", record
+    assert w.machines() == [] and len(notes(done.err, DELETED)) == 1, (w.machines(), done.err)
+    wait_for(lambda: not any(alive(c["pid"]) for c in w.gcloud_calls()), 10, "gcloud to be ended")
+
+
+@pytest.mark.parametrize("fails", [[1], [1, 2], [2]])
+def test_a_read_that_fails_and_then_works_is_tried_again(w: GoogleWorld, fails: list[int]) -> None:
+    w.gcloud_state(instances_list={"fail": fails})
+    w.script_cluster(stop_misses=["running"], delete_s=0.5)
+    w.write_spec(table=gcp_table())
+    done = w.sweep()
+    assert done.code == 0, done
+    (left,) = [n["name"] for n in w.cluster()["nodes"] if n.get("was") == "ORPHAN"]
+    assert deletes(w) == [(ZONE, [left])] and w.machines() == [], (deletes(w), w.machines())
+    assert len(notes(done.err, DELETED)) == 1 and not notes(done.err, UNREAD), done.err
+    record = w.record()
+    assert record is not None and record["state"] == "stopped", record
+
+
+def test_machines_that_were_never_read_are_a_note_after_three_tries(w: GoogleWorld) -> None:
+    w.gcloud_state(instances_list={"fail_from": 1})
+    w.script_cluster(stop_misses=["running"])
+    w.write_spec(table=gcp_table())
+    done = w.sweep()
+    assert done.code == 0, done
+    assert len(calls_of(w, "compute", "instances", "list")) == 3, w.gcloud_argvs()
+    assert len(notes(done.err, UNREAD)) == 1 and not notes(done.err, DISKS_UNREAD), done.err
+    assert deletes(w) == [] and done.errors == [], done
+    record = w.record()
+    assert record is not None and record["state"] == "stopped", record
+
+
+def test_a_machine_that_was_listed_and_then_could_not_be_read_is_not_confirmed(w: GoogleWorld) -> None:
+    """The delete answers, and no read of the cloud works after it: the list confirms a stop,
+    and there is no list."""
+    w.set_constant("_GCP_WAIT_S", 1.5)
+    w.gcloud_state(instances_list={"fail_from": 2})
+    w.script_cluster(stop_misses=["running"])
+    w.write_spec(table=gcp_table())
+    done = w.sweep()
+    assert done.code == 3, done
+    assert len(done.errors) == 1 and (m := UNSEEN.match(done.errors[0])) and m["listed"] == "1", done
+    assert no_other_clouds_words(done.out + done.err) == [], done
+    assert done.nexts[-1] == "next: poisson-prove where", done
+    assert notes(done.err, DELETED) == [] and notes(done.err, UNREAD) == [], done.err
+    record = w.record()
+    assert record is not None and record["state"] == "stopping", record
+    assert w.ledger()[-1]["ended"] == "error", w.ledger()
+    reads = calls_of(w, "compute", "instances", "list")
+    assert reads[-1]["time"] >= reads[0]["time"] + 1.5 - 0.2, "the read was not tried to the wait's end"
+    # The cloud can be read again: where finishes it.
+    w.gcloud_state(instances_list=None)
+    w.script_cluster()
+    again = w.run("where")
+    assert again.code == 0, again
+    record = w.record()
+    assert record is not None and record["state"] == "stopped", record
+
+
+def test_disks_that_cannot_be_read_are_a_note_of_their_own_after_three_tries(w: GoogleWorld) -> None:
+    w.gcloud_state(disks_list={"fail_from": 1})
+    w.script_cluster(stop_misses=["running"])
+    w.write_spec(table=gcp_table())
+    done = w.sweep()
+    assert done.code == 0, done
+    assert len(calls_of(w, "compute", "disks", "list")) == 3, w.gcloud_argvs()
+    (note,) = notes(done.err, DISKS_UNREAD)
+    assert note.group(0).endswith("; poisson-prove where checks again"), done.err
+    assert no_other_clouds_words(done.out + done.err) == [], done
+    assert not notes(done.err, UNREAD) and len(notes(done.err, DELETED)) == 1 and done.errors == [], done.err
+    record = w.record()
+    assert record is not None and record["state"] == "stopped", record
+    assert w.machines() == [], w.machines()
+
+
+def test_a_read_of_the_disks_that_fails_once_is_tried_again(w: GoogleWorld) -> None:
+    w.set_constant("_GCP_WAIT_S", 1.5)
+    w.gcloud_state(disks_list={"fail": [1]})
+    w.script_cluster(disks_stay=True, stop_misses=["running"])
+    w.write_spec(table=gcp_table())
+    done = w.sweep()
+    assert done.code == 3, done
+    assert len(done.errors) == 1 and DISK_LEFT.match(done.errors[0]), done
+    assert not notes(done.err, DISKS_UNREAD), done.err
+    record = w.record()
+    assert record is not None and record["state"] == "stopping", record
+
+
+@pytest.mark.parametrize("ending", ["ctrl-c-in-the-boot", "a-refused-start"])
+def test_a_first_read_that_fails_does_not_end_the_wait_for_a_launch(held: GoogleWorld, ending: str) -> None:
+    held.set_constant("_GCP_LATE_S", 10.0)
+    held.gcloud_state(instances_list={"fail": [1]})
+    if ending == "ctrl-c-in-the-boot":
+        code, out, err = _interrupted_in_the_boot(held, late_s=2.0)
+        assert code == 130, (out, err)
+    else:
+        held.script_cluster(start_fails_after={"nodes": 1, "unlisted": 1, "message": STARTS["quota"][0]},
+                            late_s=2.0)
+        held.write_spec(table=gcp_table(nodes=2))
+        done = held.sweep()
+        code, err = done.code, done.err
+        assert code in (1, 3), done
+    assert len(deleted_names(held)) == 1 and held.machines() == [], (deletes(held), held.machines())
+    assert len(notes(err, DELETED)) == 1 and not notes(err, UNREAD), err
+    assert ended_clean(held) == [], err
+
+
+@pytest.mark.parametrize("reads", ["fail-once", "never-work"])
+def test_where_after_a_confirmed_stop_tries_a_failed_read_again_and_says_when_none_worked(
+        w: GoogleWorld, reads: str) -> None:
+    w.write_spec(table=gcp_table())
+    assert w.sweep().code == 0
+    record = w.record()
+    assert record is not None and record["state"] == "stopped", record
+    kept = w.record_path().read_bytes()
+    left = w.add_machine(sorted(record["node_names"])[0], created=float(record["stopped_at"]) - 0.01)
+    asked = len(calls_of(w, "compute", "instances", "list"))
+    w.gcloud_state(instances_list={"fail": [asked + 1]} if reads == "fail-once" else {"fail_from": asked + 1})
+    done = w.run("where")
+    assert done.code == 0 and done.errors == [], done
+    assert no_other_clouds_words(done.out + done.err) == [], done
+    if reads == "fail-once":
+        assert deletes(w) == [(ZONE, [left])] and w.machines() == [] and len(notes(done.err, DELETED)) == 1, done
+        return
+    assert len(calls_of(w, "compute", "instances", "list")) == asked + 3, w.gcloud_argvs()
+    assert len(notes(done.err, UNREAD)) == 1 and deletes(w) == [], done
+    assert [m["name"] for m in w.machines()] == [left] and w.record_path().read_bytes() == kept
+    # The cloud can be read again: the machine is found and deleted.
+    w.gcloud_state(instances_list=None)
+    again = w.run("where")
+    assert again.code == 0 and deletes(w) == [(ZONE, [left])] and w.machines() == [], again
+
+
+@pytest.mark.parametrize("by", ["where", "next-sweep"])
+def test_a_stop_that_was_not_confirmed_is_not_closed_while_the_cloud_cannot_be_read(w: GoogleWorld, by: str) -> None:
+    w.set_constant("_GCP_WAIT_S", 1.5)
+    w.gcloud_state(delete="denied")
+    w.script_cluster(stop_misses=["running"])
+    w.write_spec(table=gcp_table(stop_cost=20.0, max_cost=20.0))
+    first = w.sweep()
+    assert first.code == 3 and len(first.errors) == 1 and UNCONFIRMED.match(first.errors[0]), first
+    name = run_name(w, w.record()["run_id"])  # type: ignore[index]
+    w.gcloud_state(delete=None, instances_list={"fail_from": len(calls_of(w, "compute", "instances", "list")) + 1})
+    w.script_cluster()
+    record, ledger = w.record_path().read_bytes(), (w.root / "ledger.jsonl").read_bytes()
+    tried = len(deletes(w))
+    done = w.run("where") if by == "where" else w.sweep()
+    assert done.code == (3 if by == "where" else 1), done
+    assert len(done.errors) == 1 and (m := UNREAD_DIED.match(done.errors[0])) and m["name"] == name, done
+    if by == "next-sweep":
+        assert done.nexts == ["next: poisson-prove where"], done
+    assert w.record_path().read_bytes() == record and (w.root / "ledger.jsonl").read_bytes() == ledger
+    assert len(deletes(w)) == tried and len(w.machines()) == 1, (deletes(w), w.machines())
+    assert no_other_clouds_words(done.out + done.err) == [], done
+    w.gcloud_state(instances_list=None)
+    again = w.run("where")
+    assert again.code == 0 and w.machines() == [], again
+    record_after = w.record()
+    assert record_after is not None and record_after["state"] == "stopped", record_after
+
+
+def test_a_late_launch_that_no_read_could_show_is_a_note(held: GoogleWorld) -> None:
+    """The first read works and shows nothing; a launch has not shown; no later read works. No
+    machine was ever seen, so the result stands, with the note."""
+    held.set_constant("_GCP_LATE_S", 1.5)
+    held.gcloud_state(instances_list={"fail_from": 2})
+    code, out, err = _interrupted_in_the_boot(held, late_s=60.0)
+    assert code == 130, (out, err)
+    assert len(notes(err, UNREAD)) == 1 and not [x for x in err.splitlines() if x.startswith("error:")], err
+    assert len(calls_of(held, "compute", "instances", "list")) >= 2, held.gcloud_argvs()
+    record = held.record()
+    assert record is not None and record["state"] == "stopped", record
+    assert float(record["stopped_at"]) >= route_time(held, "head stop") + 1.5 - 0.2, record
+
+
 # ---------- which machines are never touched ----------
 
-NEVER = ["another-clusters", "made-before", "made-after", "another-region", "untagged", "another-name"]
+NEVER = ["another-clusters", "another-region", "untagged", "another-name"]
 
 
 def _a_machine_beside(w: GoogleWorld, case: str, record: dict[str, Any]) -> str:
@@ -936,10 +1315,6 @@ def _a_machine_beside(w: GoogleWorld, case: str, record: dict[str, Any]) -> str:
         return w.add_machine(recorded, created=inside)
     if case == "another-clusters":
         return w.add_machine("burla-node-0ther001", created=inside)
-    if case == "made-before":
-        return w.add_machine(recorded, created=float(record["started_at"]) - 60)
-    if case == "made-after":
-        return w.add_machine(recorded, created=float(record["stopped_at"]) + 0.3)
     if case == "another-region":
         return w.add_machine(recorded, created=inside, zone="us-east1-b")
     if case == "untagged":
@@ -978,6 +1353,141 @@ def test_another_clusters_machine_made_during_the_sweep_is_left_running(held: Go
     assert [(m["name"], m["state"]) for m in held.machines()] == [(theirs, "RUNNING")], held.machines()
     assert not notes(err, DELETED) and not [x for x in err.splitlines() if x.startswith("error:")], err
     assert ended_clean(held) == [], err
+
+
+# ---------- a recorded name says whose a machine is, and the clock does not ----------
+
+#: Google's clock against this machine's, in seconds: a creation time that far before the
+#: sweep's window (this machine's clock is fast) or after it (slow).
+CLOCKS = {"90-s-fast": -90.0, "20-min-fast": -1200.0, "90-s-slow": 90.0, "20-min-slow": 1200.0}
+
+
+@pytest.mark.parametrize("clock", list(CLOCKS))
+@pytest.mark.parametrize("by", ["where", "next-sweep"])
+def test_a_recorded_name_made_outside_the_window_is_the_sweeps_own_and_is_deleted(
+        w: GoogleWorld, clock: str, by: str) -> None:
+    w.write_spec(table=gcp_table())
+    assert w.sweep().code == 0
+    record = w.record()
+    assert record is not None and record["state"] == "stopped", record
+    name = run_name(w, record["run_id"])
+    out = CLOCKS[clock]
+    edge = float(record["started_at"]) if out < 0 else float(record["stopped_at"])
+    left = w.add_machine(sorted(record["node_names"])[0], created=edge + out)
+    done = w.run("where") if by == "where" else w.sweep()
+    assert done.code == 0, done
+    assert deletes(w) == [(ZONE, [left])], f"{clock}: {w.gcloud_argvs()}"
+    assert w.machines() == [] and w.disks() == [], (w.machines(), w.disks())
+    (note,) = notes(done.err, DELETED)
+    assert (note["whose"], note["names"]) == (f'the sweep of "{name}"', left), done.err
+
+
+@pytest.mark.parametrize("clock", list(CLOCKS))
+def test_a_machine_the_stop_left_is_deleted_whatever_the_two_clocks_say(held: GoogleWorld, clock: str) -> None:
+    held.script_cluster(stop_misses=["running"])
+    proc = start_held(held, nodes=1, **GCP)
+    (own,) = held.node_names()
+    record = held.record()
+    assert record is not None
+    out = CLOCKS[clock]
+    held.change_nodes(created_at=(float(record["started_at"]) if out < 0 else time.time()) + out)
+    os.killpg(proc.pid, signal.SIGINT)
+    code, said, err = finish(proc)
+    assert code == 130, (said, err)
+    assert deletes(held) == [(ZONE, [own])], f"{clock}: {held.gcloud_argvs()}"
+    assert held.machines() == [], held.machines()
+    (note,) = notes(err, DELETED)
+    assert (note["whose"], note["names"]) == ("this sweep", own), err
+    assert ended_clean(held) == [], err
+
+
+ENDINGS = ["a-machine-left-running", "a-launch-in-flight", "a-refused-start", "one-that-will-not-go",
+           "a-sweep-that-died", "a-launch-that-showed-after-the-wait"]
+
+
+@pytest.mark.parametrize("clock", [-1200.0, 1200.0], ids=["google-20-min-behind", "google-20-min-ahead"])
+@pytest.mark.parametrize("ending", ENDINGS)
+def test_each_ending_is_the_same_with_googles_clock_twenty_minutes_from_this_machines(
+        held: GoogleWorld, ending: str, clock: float) -> None:
+    """Every machine the software launches carries a creation time that far outside the sweep's
+    window. Each ending of a stop finds its machines by their names all the same."""
+    if ending == "a-machine-left-running":
+        held.script_cluster(stop_misses=["running"], google_clock_s=clock)
+        held.write_spec(table=gcp_table())
+        done = held.sweep()
+        assert done.code == 0 and len(deletes(held)) == 1 and len(notes(done.err, DELETED)) == 1, done
+    elif ending == "a-launch-in-flight":
+        code, out, err = _interrupted_in_the_boot(held, google_clock_s=clock)
+        assert code == 130 and len(deleted_names(held)) == 1 and len(notes(err, DELETED)) == 1, (out, err)
+    elif ending == "a-refused-start":
+        held.script_cluster(start_fails_after={"nodes": 1, "unlisted": 1, "message": STARTS["quota"][0]},
+                            google_clock_s=clock)
+        held.write_spec(table=gcp_table(nodes=2))
+        done = held.sweep()
+        assert done.code in (1, 3) and len(deleted_names(held)) == 1 and len(notes(done.err, DELETED)) == 1, done
+    elif ending == "one-that-will-not-go":
+        held.set_constant("_GCP_WAIT_S", 1.5)
+        held.script_cluster(stop_misses=["running"], delete_never=True, google_clock_s=clock)
+        held.write_spec(table=gcp_table())
+        done = held.sweep()
+        assert done.code == 3 and len(done.errors) == 1 and UNCONFIRMED.match(done.errors[0]), done
+        record = held.record()
+        assert record is not None and record["state"] == "stopping", record
+        wait_for(lambda: not any(alive(c["pid"]) for c in held.gcloud_calls()), 10, "gcloud to be ended")
+        return
+    elif ending == "a-sweep-that-died":
+        _, stopped = _dies_with_its_coordinator(held, nodes=1)
+        held.script_cluster(nodes_forgotten=True, google_clock_s=clock)
+        done = held.run("where")
+        assert done.code == 0 and deleted_names(held) == stopped and len(notes(done.err, DELETED)) == 1, done
+    else:
+        held.set_constant("_GCP_LATE_S", 1.5)
+        code, out, err = _interrupted_in_the_boot(held, late_s=5.0, google_clock_s=clock)
+        assert code == 130 and deletes(held) == [], (out, err)
+        wait_for(lambda: len(held.machines()) == 1, 30, "the launch to show")
+        done = held.run("where")
+        assert done.code == 0 and len(deleted_names(held)) == 1 and len(notes(done.err, DELETED)) == 1, done
+    assert held.machines() == [] and held.disks() == [], (held.machines(), held.disks())
+    record = held.record()
+    assert record is not None and record["state"] == "stopped", record
+
+
+#: With a list of names that is not whole, a machine of unknown name could be the sweep's this
+#: far outside the window, each way: nine minutes is inside it and eleven is not.
+NEAR, FAR = 9 * 60.0, 11 * 60.0
+
+
+@pytest.mark.parametrize("by", ["stop", "where"])
+def test_with_a_list_that_is_not_whole_the_window_says_which_unknown_machines_are_named(
+        held: GoogleWorld, by: str) -> None:
+    held.script_cluster(nodes_fails=NO_NAMES)
+    proc = start_held(held, nodes=1, **GCP)
+    if by == "where":
+        os.killpg(proc.pid, signal.SIGINT)
+        code, said, err = finish(proc)
+        assert code == 130, (said, err)
+    record = held.record()
+    assert record is not None and not record.get("node_names"), record
+    start = float(record["started_at"])
+    end = float(record["stopped_at"]) if by == "where" else time.time()
+    near = [held.add_machine("burla-node-0ea40001", created=start - NEAR),
+            held.add_machine("burla-node-0ea40002", created=end + NEAR)]
+    far = [held.add_machine("burla-node-0fa40001", created=start - FAR),
+           held.add_machine("burla-node-0fa40002", created=end + FAR)]
+    if by == "where":
+        done = held.run("where")
+        code, err = done.code, done.err
+    else:
+        os.killpg(proc.pid, signal.SIGINT)
+        code, said, err = finish(proc)
+    assert code == 3, err
+    errors = [line for line in err.splitlines() if line.startswith("error:")]
+    assert len(errors) == 1 and (m := MAY_BE_LEFT.match(errors[0])), err
+    assert m["n"] == "2" and sorted(m["names"].split(", ")) == sorted(near), errors
+    assert "they are" in errors[0] and "so it did not delete them" in errors[0], errors
+    assert no_other_clouds_words(err) == [], err
+    assert deletes(held) == [], deletes(held)
+    assert sorted(x["name"] for x in held.machines()) == sorted(near + far), held.machines()
 
 
 # ---------- when the names cannot be read ----------
@@ -1170,6 +1680,132 @@ def test_with_no_name_in_the_record_and_none_from_the_software_nothing_is_delete
     assert held.alive_heads() == [], "the coordinator started to ask was left running"
 
 
+# ---------- a sweep that died, and a cloud that cannot be read ----------
+
+
+@pytest.mark.parametrize("by", ["where", "next-sweep"])
+def test_a_sweep_that_died_is_not_closed_while_the_cloud_cannot_be_read(held: GoogleWorld, by: str) -> None:
+    name, stopped = _dies_with_its_coordinator(held, nodes=1)
+    held.gcloud_state(instances_list={"fail_from": 1})
+    record, ledger = held.record_path().read_bytes(), (held.root / "ledger.jsonl").read_bytes()
+    runs = [r["run_id"] for r in held.runs()]
+    if by == "next-sweep":
+        # A cap with room beside what the ledger holds open for the sweep that died.
+        held.write_spec(table=gcp_table(stop_cost=20.0, max_cost=20.0))
+    before = time.time()
+    done = held.run("where") if by == "where" else held.sweep()
+    assert done.code == (3 if by == "where" else 1), done
+    assert len(done.errors) == 1 and (m := UNREAD_DIED.match(done.errors[0])) and m["name"] == name, done
+    assert no_other_clouds_words(done.out + done.err) == [], done
+    if by == "next-sweep":
+        assert done.nexts == ["next: poisson-prove where"], done
+    assert held.record_path().read_bytes() == record, "the record of the sweep that died was changed"
+    assert (held.root / "ledger.jsonl").read_bytes() == ledger, "the ledger was written to"
+    assert [r["run_id"] for r in held.runs()] == runs, "the refused sweep stored a run"
+    assert deletes(held) == [] and not notes(done.err, HAD_NOT_STOPPED), (deletes(held), done.err)
+    assert [x["state"] for x in held.machines()] == ["TERMINATED"], held.machines()
+    asked = [e["route"] for e in held.management() if e["time"] > before]
+    assert "POST /v1/management/cluster/start" not in asked and "PATCH /v1/management/settings" not in asked
+    assert held.alive_heads() == [], "the coordinator started to ask was left running"
+    # The cloud can be read again: where finishes the sweep and closes its line.
+    held.gcloud_state(instances_list=None)
+    again = held.run("where")
+    assert again.code == 0, again
+    assert deleted_names(held) == stopped and held.machines() == [], (deletes(held), held.machines())
+    assert [e["ended"] for e in held.ledger() if e["event"] == "close"] == ["lost"], held.ledger()
+
+
+def test_a_sweep_that_died_is_finished_when_a_read_fails_once_and_then_works(held: GoogleWorld) -> None:
+    _, stopped = _dies_with_its_coordinator(held, nodes=1)
+    held.gcloud_state(instances_list={"fail": [1]})
+    done = held.run("where")
+    assert done.code == 0, done
+    assert deleted_names(held) == stopped and held.machines() == [], (deletes(held), held.machines())
+    record = held.record()
+    assert record is not None and record["state"] == "stopped", record
+
+
+def test_a_sweep_that_died_whose_disks_cannot_be_read_is_closed_with_the_note(held: GoogleWorld) -> None:
+    name, stopped = _dies_with_its_coordinator(held, nodes=1)
+    held.gcloud_state(disks_list={"fail_from": 1})
+    done = held.run("where")
+    assert done.code == 0, done
+    assert deleted_names(held) == stopped and held.machines() == [], (deletes(held), held.machines())
+    assert len(notes(done.err, DISKS_UNREAD)) == 1 and len(notes(done.err, HAD_NOT_STOPPED)) == 1, done.err
+    assert no_other_clouds_words(done.out + done.err) == [], done
+    record = held.record()
+    assert record is not None and record["state"] == "stopped", record
+    assert [e["ended"] for e in held.ledger() if e["event"] == "close"] == ["lost"], held.ledger()
+
+
+def test_a_sweep_that_died_with_a_launch_no_read_could_show_is_not_closed(held: GoogleWorld) -> None:
+    """Its record holds no name, the software answers them, and the machines are gone already:
+    the first read shows nothing and no later read works. A sweep that died is not closed on
+    that."""
+    held.set_constant("_GCP_LATE_S", 1.5)
+    proc = start_held(held, nodes=1, **GCP)
+    name = run_name(held, the_run(held))
+    os.kill(proc.pid, signal.SIGKILL)
+    proc.wait(timeout=30)
+    for head in held.alive_heads():
+        os.kill(head, signal.SIGKILL)
+        wait_for(lambda head=head: not alive(head), 10, "the coordinator to die")
+    held.machines_gone(held.stop_themselves())
+    body = json.loads(held.record_path().read_text(encoding="utf-8"))
+    body.pop("node_names")
+    held.record_path().write_text(json.dumps(body), encoding="utf-8")
+    held.gcloud_state(instances_list={"fail_from": 2})
+    record, ledger = held.record_path().read_bytes(), (held.root / "ledger.jsonl").read_bytes()
+    done = held.run("where")
+    assert done.code == 3, done
+    assert len(done.errors) == 1 and (m := UNREAD_DIED.match(done.errors[0])) and m["name"] == name, done
+    assert held.record_path().read_bytes() == record and (held.root / "ledger.jsonl").read_bytes() == ledger
+
+
+# ---------- a new sweep after a stop that was not confirmed ----------
+
+LEFT = ["a-disk", "a-machine-of-unknown-name", "a-machine-that-would-not-go"]
+
+
+@pytest.mark.parametrize("left", LEFT)
+def test_a_new_sweep_after_a_stop_that_was_not_confirmed_is_refused_and_changes_nothing(
+        w: GoogleWorld, left: str) -> None:
+    w.set_constant("_GCP_WAIT_S", 1.5)
+    if left == "a-disk":
+        w.script_cluster(disks_stay=True, stop_misses=["running"])
+        line = DISK_LEFT
+    elif left == "a-machine-of-unknown-name":
+        w.script_cluster(nodes_fails=NO_NAMES, stop_misses=["running"])
+        line = MAY_BE_LEFT
+    else:
+        w.gcloud_state(delete="denied")
+        w.script_cluster(stop_misses=["running"])
+        line = UNCONFIRMED
+    w.write_spec(table=gcp_table())
+    first = w.sweep()
+    assert first.code == 3 and len(first.errors) == 1 and line.match(first.errors[0]), first
+    assert no_other_clouds_words(first.out + first.err) == [], first
+    name = run_name(w, w.record()["run_id"])  # type: ignore[index]
+    record, ledger = w.record_path().read_bytes(), (w.root / "ledger.jsonl").read_bytes()
+    runs = [r["run_id"] for r in w.runs()]
+    machines, disks = w.machines(), w.disks()
+    before = time.time()
+    done = w.sweep()
+    assert done.code == 1, done
+    assert len(done.errors) == 1 and (m := line.match(done.errors[0])), done
+    if left != "a-machine-that-would-not-go":
+        assert m["whose"] == f'the sweep of "{name}"', done.errors
+    assert done.nexts == ["next: poisson-prove where"], done
+    assert no_other_clouds_words(done.out + done.err) == [], done
+    assert w.record_path().read_bytes() == record, "the record of the sweep before was changed"
+    assert (w.root / "ledger.jsonl").read_bytes() == ledger, "the refused sweep wrote to the ledger"
+    assert [r["run_id"] for r in w.runs()] == runs, "the refused sweep stored a run"
+    started = [e["route"] for e in w.management() if e["time"] > before]
+    assert "POST /v1/management/cluster/start" not in started and "PATCH /v1/management/settings" not in started
+    assert w.machines() == machines and w.disks() == disks, (w.machines(), w.disks())
+    assert w.alive_heads() == [], "a coordinator was left running"
+
+
 # ---------- the disk ----------
 
 
@@ -1206,8 +1842,9 @@ def test_a_disk_a_listed_machine_uses_is_that_machines_and_not_the_sweeps(w: Goo
     assert w.sweep().code == 0
     record = w.record()
     assert record is not None and record["state"] == "stopped", record
-    # A machine made before the sweep, with a name the sweep recorded: its disk carries that name.
-    kept = w.add_machine(sorted(record["node_names"])[0], created=float(record["started_at"]) - 60)
+    # A machine without the cluster's tag, with a name the sweep recorded: its disk carries that name.
+    kept = w.add_machine(sorted(record["node_names"])[0], created=float(record["stopped_at"]) - 0.01,
+                         tags=("web",))
     assert w.disks() == [kept], w.disks()
     done = w.run("where")
     assert done.code == 0 and done.errors == [], done
@@ -1305,6 +1942,280 @@ def test_the_line_is_gone_once_a_sweep_has_registered_the_project(w: GoogleWorld
     second = w.sweep("--dry-run")
     assert second.code == 0, second
     assert not [line for line in _plan_lines(second) if line.startswith("Registration:")], second.out
+
+
+# ---------- whose sign-in starts the machines ----------
+
+
+def _sign_in_lines(done: Done) -> list[str]:
+    return [line for line in _plan_lines(done) if line.startswith("Sign-in:")]
+
+
+def _sign_in_notes(done: Done) -> list[str]:
+    return [n for n in done.notes if "application default credentials" in n or "gcloud is signed in" in n]
+
+
+def test_one_account_behind_both_sign_ins_is_said_nowhere_and_google_is_asked_once(w: GoogleWorld) -> None:
+    w.write_spec(table=gcp_table())
+    done = w.sweep("--dry-run", "--json")
+    assert done.code == 0, done
+    assert json.loads(done.out)["plan"]["cloud"]["sign_in"] == {
+        "gcloud": READER, "application_default": READER}, done.out
+    shown = w.sweep("--dry-run")
+    assert shown.code == 0 and _sign_in_lines(shown) == [] and _sign_in_notes(shown) == [], shown
+    assert REGISTRATION in _plan_lines(shown), shown.out
+    asked = w.userinfo_calls()
+    assert len(asked) == 2, "each plan asks Google once whose the credentials are"
+    for call in asked:
+        assert (call["url"], call["method"], call["body"]) == (USERINFO, "GET", False), call
+        assert call["bearer"] == "issued" and call["token_in_url"] is False, call
+        assert call["headers"] == ["authorization"], call
+    where = w.run("where")
+    assert where.code == 0 and _sign_in_notes(where) == [], where
+
+
+@pytest.mark.parametrize("whose", ["another-person", "a-service-account"])
+def test_two_accounts_are_named_under_the_account_line_and_the_sweep_goes_on(w: GoogleWorld, whose: str) -> None:
+    adc = OTHER_READER if whose == "another-person" else SERVICE_ACCOUNT
+    w.sdk(adc_account={"kind": "person" if whose == "another-person" else "service", "email": adc})
+    w.write_spec(table=gcp_table())
+    done = w.sweep("--dry-run")
+    assert done.code == 0, done
+    shown = _plan_lines(done)
+    line = "Sign-in: " + SIGN_IN.format(gcloud=READER, adc=adc)
+    account = next(i for i, text in enumerate(shown) if text.startswith("Account:"))
+    assert shown[account + 1] == line and _sign_in_lines(done) == [line], shown[account:account + 2]
+    traffic = next(i for i, text in enumerate(shown) if text.startswith("Traffic:"))
+    assert shown[traffic + 1] == REGISTRATION_OF.format(gcloud=READER, adc=adc), shown[traffic:traffic + 2]
+    assert _sign_in_notes(done) == [] and no_other_clouds_words(done.out + done.err) == [], done
+    if whose == "a-service-account":
+        assert w.userinfo_calls() == [], "a service account's address is its credentials' own"
+    as_json = w.sweep("--dry-run", "--json")
+    assert json.loads(as_json.out)["plan"]["cloud"]["sign_in"] == {
+        "gcloud": READER, "application_default": adc}, as_json.out
+    where = w.run("where")
+    assert where.code == 0, where
+    assert _sign_in_notes(where) == ["note: " + SIGN_IN.format(gcloud=READER, adc=adc)], where
+    ran = w.sweep()
+    assert ran.code == 0 and ended_clean(w) == [], ran
+    assert [r["project"] for r in w.registrations()] == [PROJECT], w.registrations()
+
+
+@pytest.mark.parametrize("why", ["unauthorized", "no-email", "down"])
+def test_an_account_that_cannot_be_read_is_a_note_and_the_sweep_goes_on(w: GoogleWorld, why: str) -> None:
+    w.sdk(userinfo=why)
+    w.write_spec(table=gcp_table())
+    done = w.sweep("--dry-run")
+    assert done.code == 0, done
+    note = SIGN_IN_UNREAD.format(gcloud=READER)
+    assert _sign_in_notes(done) == [note] and _sign_in_lines(done) == [], done
+    assert REGISTRATION in _plan_lines(done), done.out
+    assert no_other_clouds_words(done.out + done.err) == [], done
+    as_json = w.sweep("--dry-run", "--json")
+    assert json.loads(as_json.out)["plan"]["cloud"]["sign_in"] == {
+        "gcloud": READER, "application_default": None}, as_json.out
+    where = w.run("where")
+    assert where.code == 0 and _sign_in_notes(where) == [note], where
+    ran = w.sweep()
+    assert ran.code == 0 and _sign_in_notes(ran) == [note] and ended_clean(w) == [], ran
+
+
+def test_the_token_reaches_no_url_argument_output_or_file_and_the_addresses_no_file(w: GoogleWorld) -> None:
+    w.sdk(adc_account={"kind": "person", "email": OTHER_READER})
+    w.script_cluster(stop_misses=["running"])
+    w.write_spec(table=gcp_table())
+    done = w.sweep("--json")
+    assert done.code == 0, done
+    assert json.loads(done.out)["plan"]["cloud"]["sign_in"]["application_default"] == OTHER_READER, done.out
+    (run,) = w.runs()
+    written = json.dumps([w.records(), w.ledger(), w.manifest(run["run_id"]), w.events(run["run_id"])])
+    kept = "".join(p.read_text(encoding="utf-8", errors="replace")
+                   for folder in (w.xdg / "poisson-prove", w.store) for p in folder.rglob("*") if p.is_file())
+    for address in (READER, OTHER_READER):
+        assert address not in written and address not in kept, f"{address} was written to a file"
+    asked = w.userinfo_calls()
+    assert asked and all(c["url"] == USERINFO and not c["token_in_url"] and not c["body"] for c in asked), asked
+    argued = json.dumps([s["argv"] for s in w.software_starts()] + w.gcloud_argvs())
+    told = (w.state / "software-out.txt").read_text(encoding="utf-8")
+    asked_text = (w.state / "userinfo.jsonl").read_text(encoding="utf-8")
+    assert secrets_in(done.out + done.err + written + kept + argued + told + asked_text) == []
+
+
+@pytest.mark.parametrize("case", ["no-token", "no-token-two-accounts", "token-saved"])
+def test_where_says_what_registering_sends_before_it_starts_a_coordinator_for_a_sweep_that_died(
+        held: GoogleWorld, case: str) -> None:
+    _, stopped = _dies_with_its_coordinator(held, nodes=1)
+    said = "note: " + REGISTRATION[len("Registration: "):]
+    if case == "no-token-two-accounts":
+        held.sdk(adc_account={"kind": "person", "email": OTHER_READER})
+        said = "note: " + REGISTRATION_OF.format(gcloud=READER, adc=OTHER_READER)[len("Registration: "):]
+    if case != "token-saved":
+        held.unregister()
+    registered = len(held.registrations())
+    done = held.run("where")
+    assert done.code == 0, done
+    assert deleted_names(held) == stopped and held.machines() == [], (deletes(held), held.machines())
+    if case == "token-saved":
+        assert not [n for n in done.notes if "registered with Burla" in n], done.notes
+        assert len(held.registrations()) == registered, held.registrations()
+        return
+    assert done.notes.count(said) == 1 and len([n for n in done.notes if "registered with Burla" in n]) == 1
+    (gone,) = notes(done.err, HAD_NOT_STOPPED)
+    assert done.notes.index(said) < done.notes.index(gone.string), done.notes
+    assert len(held.registrations()) == registered + 1, held.registrations()
+    assert no_other_clouds_words(done.out + done.err) == [], done
+
+
+# ---------- the project, whatever the shell names ----------
+
+
+def test_other_projects_named_in_the_shell_do_not_move_the_machines(w: GoogleWorld,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """``GOOGLE_CLOUD_PROJECT`` is read by the Google sign-in library and by the coordinator when
+    nothing above it is set: Prove sets it, with gcloud's own variable, to the plan's project."""
+    for name in ("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "PROJECT_ID"):
+        monkeypatch.setenv(name, OTHER_PROJECT)
+    w.script_cluster(stop_misses=["running"])
+    w.write_spec(table=gcp_table())
+    done = w.sweep()
+    assert done.code == 0, done
+    assert ACCOUNT_LINE in done.out, done.out
+    starts = [s for s in w.software_starts() if s["argv"][1:2] != ["probe"]]
+    assert {s["argv"][1] for s in starts} >= {"find", "start", "stop", "burla"}, starts
+    assert any(str(s["argv"][0]).endswith("_cloud_submit.py") for s in starts), starts
+    assert all(s["cloud"].get("CLOUDSDK_CORE_PROJECT") == PROJECT for s in starts), starts
+    assert all(s["project_names"].get("GOOGLE_CLOUD_PROJECT") == PROJECT for s in starts), [
+        s["project_names"] for s in starts]
+    assert [r["project"] for r in w.registrations()] == [PROJECT], w.registrations()
+    assert {d["project"] for d in w.detections()} == {PROJECT}, w.detections()
+    assert w.machines(OTHER_PROJECT) == [] and w.record(OTHER_PROJECT) is None, w.machines(OTHER_PROJECT)
+    assert len(deletes(w)) == 1 and w.machines() == [], (deletes(w), w.machines())
+    assert all(parsed(c["argv"])[1].get("--project") in (PROJECT, None) for c in w.gcloud_calls()), w.gcloud_argvs()
+
+
+# ---------- the lines that say the nodes stop themselves ----------
+
+
+def test_the_plan_says_the_nodes_stay_in_the_project_until_they_are_deleted(w: GoogleWorld) -> None:
+    for idle, bound in ((2, 3), (5, 5)):
+        w.write_spec(table=gcp_table(idle_minutes=idle))
+        done = w.sweep("--dry-run")
+        assert done.code == 0, done
+        (cluster,) = [line for line in _plan_lines(done) if line.startswith("Cluster:")]
+        assert (f" · if this machine stops first, the nodes stop themselves within {bound} min and stay in "
+                "your project, their disks still billed, until poisson-prove where or your next sweep "
+                "deletes them · ") in cluster, cluster
+        assert no_other_clouds_words(done.out + done.err) == [], done
+
+
+def test_a_second_ctrl_c_during_the_stop_says_the_nodes_stay(held: GoogleWorld) -> None:
+    held.script_cluster(stop_s=3)
+    proc = start_held(held, idle_minutes=5, **GCP)
+    os.killpg(proc.pid, signal.SIGINT)
+    wait_for(lambda: "POST /v1/management/cluster/stop" in held.routes(), 60, "the stop to begin")
+    time.sleep(0.3)
+    os.killpg(proc.pid, signal.SIGINT)
+    code, out, err = finish(proc)
+    assert code == 130, err
+    assert err.splitlines().count(
+        "note: stopping the cluster; press Ctrl-C again to leave it, and the nodes will stop themselves "
+        "within 5 min" + STAY) == 1, err
+    assert ended_clean(held) == [] and no_other_clouds_words(out + err) == [], err
+
+
+def test_leaving_a_finished_runs_stop_says_the_nodes_stay(w: GoogleWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    from poisson_prove import core, executor_cloud
+
+    w.write_spec(table=gcp_table(batch_size=2), cells=("fast", "also"), replicates=2)
+    planned = core.plan(
+        core.read_spec(w.spec), store=core.open_store(w.store),
+        overrides={"target": "bu_targets.cloud:quick", "backend": "cloud", "max_mde": 1},
+    )
+    stop_all = executor_cloud._stop_all  # noqa: SLF001
+
+    def interrupted_stop(*args: Any, **kwargs: Any) -> Any:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(executor_cloud, "_stop_all", interrupted_stop)
+    said: list[Any] = []
+    result = core.start(planned, on_event=said.append)
+    assert result.verdict == "done", result
+    left = [str(event) for event in said if "left before the cluster's stop was confirmed" in str(event)]
+    assert len(left) == 1 and ("left before the cluster's stop was confirmed; the nodes will stop themselves "
+                               "within 3 min" + STAY) in left[0], said
+    assert no_other_clouds_words(left[0]) == [], left
+    # What was left is found and stopped by where.
+    monkeypatch.setattr(executor_cloud, "_stop_all", stop_all)
+    done = w.run("where")
+    assert done.code == 0 and ended_clean(w) == [] and w.machines() == [], done
+
+
+def test_in_the_app_the_lines_of_a_stop_that_is_left_say_the_nodes_stay(
+        held: GoogleWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("POISSON_PROVE_STORE", "PROOFLOAD_STORE", "XDG_CACHE_HOME", "NO_COLOR", "CI", "TEXTUAL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("COLUMNS", "250")
+    held.store = held.root / "prove-runs"
+    held.write_spec(table=gcp_table(max_cost=20.0, batch_size=4), cells=("a", "b"), replicates=130,
+                    target="bu_targets.cloud:slow")
+    held.script_cluster(stop_s=30)
+
+    async def scenario(s: Session) -> tuple[str, Any]:
+        await s.wait_title("home")
+        await s.press("s")
+        await s.wait(lambda g: g.title() == "sweep" and says(g.text(), "[y/N]"), 120, "the plan")
+        await s.press("y")
+        await s.wait(lambda g: says(g.text(), "of 260"), 180, "the first batches")
+        await s.press("ctrl+c")
+        await s.wait(lambda g: says(g.text(), "stopping the cluster"), 60, "the stop to begin")
+        await s.press("ctrl+c")
+        noted = await s.wait(lambda g: says(g.text(), "press ctrl-c again to leave it"), 30, "the note")
+        await s.press("ctrl+c")
+        await gone(s, 10)
+        return noted.text(), s.app.after
+
+    # Wide enough for the note's whole line: the app cuts a line at the window's edge.
+    rc, (noted, after) = drive(scenario, cwd=held.root, store=None, size=(240, 44))
+    assert rc == 130, rc
+    assert says(noted, "the nodes will stop themselves within 3 min" + STAY), noted
+    assert after[0] == "stopped" and after[2] == ["poisson-prove where"], after
+    assert after[1] == ("interrupted: left while the cluster was stopping; the nodes stop themselves within "
+                        "3 min, and the next cloud sweep finishes the stop" + STAY), after
+    assert no_other_clouds_words(noted + after[1]) == [], (noted, after)
+    # The stop the app left goes on beside it; wait it out so the fake is not left running.
+    until = time.monotonic() + 90
+    while (held.record() or {}).get("state") != "stopped" and time.monotonic() < until:
+        time.sleep(0.5)
+
+
+# ---------- the page ----------
+
+
+def _sentences_of_what_leaves() -> list[str]:
+    return [flat(part) for part in re.split(r"(?<=[.])\s+|\n\s*- ", data_flow()) if part.strip()]
+
+
+def test_the_page_says_what_is_sent_to_register_a_google_cloud_project() -> None:
+    sentences = _sentences_of_what_leaves()
+    telling = [s for s in sentences if "Google Cloud" in s and re.search(r"\baccess token\b", s)]
+    assert telling, "no sentence says a Google access token is sent to Burla"
+    assert any("Burla" in s and re.search(r"\bsign-in\b", s) and "about an hour" in s
+               and re.search(r"\breach", s) and "every project" in s for s in telling), telling
+
+
+def test_the_page_says_the_address_of_the_sign_in_is_sent_and_a_sign_in_saved() -> None:
+    """Registering a project also makes the reader a user of the cluster at Burla's service: the
+    cluster software sends the address of the sign-in and keeps the sign-in it is answered with."""
+    sentences = [s for s in _sentences_of_what_leaves() if "Google Cloud" in s and "Burla" in s]
+    assert any(re.search(r"\bemail address\b", s) and re.search(r"\bsign-in\b", s)
+               and re.search(r"\bsaved?s?\b", s) and "this machine" in s for s in sentences), sentences
+
+
+def test_the_page_does_not_say_of_every_cloud_that_nothing_of_a_sign_in_is_sent() -> None:
+    saying = [s for s in _sentences_of_what_leaves()
+              if re.search(r"(?i)no sign-in|without signing in|no account with", s)]
+    for sentence in saying:
+        assert re.search(r"\bAWS\b", sentence) and "Google Cloud" not in sentence, sentence
 
 
 # ---------- until Google Cloud is offered ----------
@@ -1445,3 +2356,20 @@ def test_a_node_that_loses_its_coordinator_stops_and_is_not_deleted() -> None:
     reaper = _function(provider, "delete_stopped_instances")
     assert '"TERMINATED"' in reaper and "_self_delete_was_requested" in reaper, reaper
     assert "SELF_DELETE_GUEST_ATTRIBUTE" in _function(provider, "_self_delete_was_requested")
+
+
+@at_the_pin
+def test_the_software_reads_a_project_from_the_shell_in_three_places_and_gcloud_comes_first_in_two() -> None:
+    """The coordinator is started with the project gcloud named, over what the shell holds, and
+    reads that name first. The client asks the Google sign-in library, which reads
+    ``GOOGLE_CLOUD_PROJECT`` before the credentials' own project."""
+    head = re.sub(r"\s+", " ", _real("burla/_local_head.py"))
+    assert re.search(r'environment = \{ \*\*os\.environ, [^}]*"PROJECT_ID": project_id,', head), (
+        "the coordinator's project is no longer set over the shell's")
+    resolve = _function(_real("main_service/__init__.py"), "_resolve_project_id")
+    assert resolve.index('"PROJECT_ID"') < resolve.index('"GOOGLE_CLOUD_PROJECT"') < resolve.index(
+        "google.auth.default"), resolve
+    identity = _function(_real("burla/_auth.py"), "_get_adc_identity")
+    assert "google.auth.default(" in identity and '"GOOGLE_CLOUD_PROJECT"' in identity, identity
+    for rel in ("burla/_local_head.py", "main_service/__init__.py", "main_service/providers/gcp.py"):
+        assert "GCLOUD_PROJECT" not in _real(rel), f"{rel} reads GCLOUD_PROJECT"
