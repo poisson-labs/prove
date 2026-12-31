@@ -845,6 +845,7 @@ def run_with_mapper(
     options: ModalOptions,
     image: ImageSpec | None = None,
     on_progress: Callable[[int, int], None] | None = None,
+    on_start: Callable[[], None] | None = None,
     backend: str = _BACKEND,
     placement: Mapping[str, Any] | None = None,
     cost_check: Callable[[Plan], None] | None = None,
@@ -867,6 +868,9 @@ def run_with_mapper(
     and something asked for is still unrun, nothing more is taken from the mapper, its iterator
     is closed (the backend's cancel), every batch already returned stays stored, and the run is
     left partial with ``stopped_by="first_batch_errored"``.
+
+    ``on_start`` is called once, when nothing more can refuse the run and before the first batch
+    is handed to the mapper.
     """
     _validate_options(options)
     if backend != _BACKEND and (placement is None or cost_check is None):
@@ -937,6 +941,8 @@ def run_with_mapper(
         n_errored += len(records)
         store_batch(records)
 
+    if on_start is not None:
+        on_start()
     while pending and not first.stop:
         submitted, pending = pending, []
         for k in submitted:
@@ -1326,6 +1332,7 @@ def run_modal(
     *,
     options: ModalOptions = _DEFAULT_OPTIONS,
     on_progress: Callable[[int, int], None] | None = None,
+    on_start: Callable[[], None] | None = None,
 ) -> RunSummary:
     """Run the plan on Modal. Imports ``modal`` here and nowhere else.
 
@@ -1335,7 +1342,8 @@ def run_modal(
     ``options.secrets`` mounted on that function; then ``run_with_mapper`` does the rest. The
     cost guard fires before the app starts. A secret is looked up by name in the caller's Modal
     workspace: no value is read on this machine, and none is attached to the image. A resume with
-    nothing left to run marks the run complete and opens no app.
+    nothing left to run marks the run complete and opens no app. ``on_start`` is called when the
+    app is up, before its first batch is sent.
     """
     stored = finish_stored(p, store)
     if stored is not None:
@@ -1371,7 +1379,13 @@ def run_modal(
     with app.run():
         finished.append(
             run_with_mapper(
-                p, mapper, store, options=options, image=target.image, on_progress=on_progress
+                p,
+                mapper,
+                store,
+                options=options,
+                image=target.image,
+                on_progress=on_progress,
+                on_start=on_start,
             )
         )
     if not finished:

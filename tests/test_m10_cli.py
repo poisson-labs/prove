@@ -351,6 +351,7 @@ class CapturedRunModal:
         *,
         options: ModalOptions | None = None,
         on_progress: Any = None,
+        on_start: Any = None,
     ) -> RunSummary:
         self.calls.append((p, target, store, options))
         return RunSummary(

@@ -376,9 +376,11 @@ background (`poisson-prove sweep --yes &`); `stop_cost` and a `kill` stop that s
 Prove never changes or stops a coordinator or nodes it did not start. When it finds either
 running for your account, the sweep is refused before anything starts, exit 1. A `sweep --resume`
 refused at its start, on a cloud account or on Modal, exits 1 too, and leaves the run and its log
-as they were. A sweep refused once Prove has asked for its coordinator, as when your account may not
-launch a node, leaves its charge in the ledger, the boot and the idle allowance in full, though no
-machine ran: the ledger reads high, never low. When the cloud shows a node launched for the
+as they were. So does one stopped with Ctrl-C before it asked for a machine, or before Modal was
+sent its first rollout, exit 130. A sweep that ends before it asked for a machine is charged
+nothing: its line in the ledger closes at 0. Once one is asked for, the line keeps the boot and
+the idle allowance in full, though the cloud may have launched none, as when your account may not
+launch a node: the ledger reads high, never low. When the cloud shows a node launched for the
 sweep, work started, and it exits 3 with the `cluster` line, whether or not the cluster software
 listed it.
 

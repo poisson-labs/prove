@@ -513,8 +513,11 @@ def estimate_cloud_cost(p: Plan, options: CloudOptions) -> float:
     return options.nodes * r.usd_per_node_hour * minutes / 60
 
 
-def _charge(options: CloudOptions, elapsed_s: float) -> float:
-    """A run's charge: its window plus both allowances in full, so the ledger reads high."""
+def _charge(options: CloudOptions, elapsed_s: float, *, asked: bool) -> float:
+    """A run's charge: its window plus both allowances in full, so the ledger reads high. Nothing
+    where no machine was ``asked`` for, since none can be billed."""
+    if not asked:
+        return 0.0
     minutes = elapsed_s / 60 + options.boot_minutes + options.idle_minutes
     return options.nodes * resolve(options).usd_per_node_hour * minutes / 60
 
@@ -2465,7 +2468,9 @@ def _region_of(found: Mapping[str, Any], opened: Mapping[str, Any] | None, fallb
 
 def _close_lost(found: Mapping[str, Any]) -> float | None:
     """Close the ledger line of a sweep that died ``lost``, at an upper bound: the charge, or
-    None when its line was closed already or was never opened."""
+    None when its line was closed already or was never opened. A sweep whose record says it had
+    asked for no machine is charged nothing; one that does not say, as an earlier Prove's does
+    not, is taken to have asked."""
     run_id = str(found.get("run_id"))
     ledger = _Ledger(Path(str(found.get("ledger"))))
     opened = ledger.opened(run_id)
@@ -2479,7 +2484,8 @@ def _close_lost(found: Mapping[str, Any]) -> float | None:
         + float(opened.get("boot_minutes", 5.0))
     )
     rate = int(opened.get("nodes", 1)) * float(opened.get("usd_per_node_hour", 0.0))
-    charge = rate * minutes / 60
+    asked = "booted_at" not in found or found["booted_at"] is not None
+    charge = rate * minutes / 60 if asked else 0.0
     try:
         ledger.close(run_id=run_id, end=time.time(), charge=charge, ended="lost")
     except OSError as exc:
@@ -2819,6 +2825,7 @@ def run_cloud(
                     coordinator=None,
                     cluster_id=None,
                     software_version=_PIN,
+                    booted_at=None,
                 )
                 life.recorded = True
                 ledger.open(
@@ -3015,7 +3022,7 @@ def run_cloud(
                 "started": _iso(life.booted_at),
                 "stopped": _iso(stopped_at),
                 "up_seconds": stopped_at - life.booted_at,
-                "charge": _charge(options, stopped_at - start),
+                "charge": _charge(options, stopped_at - start, asked=True),
             },
         )
     if life.launched == 0:
@@ -3035,7 +3042,8 @@ def run_cloud(
             failure.spent = True  # type: ignore[attr-defined]
         raise failure
     if stop is not None:
-        charge = _charge(options, (stopped_at or time.time()) - start)
+        until = stopped_at or time.time()
+        charge = _charge(options, until - start, asked=life.booted_at is not None)
         raise CloudSpendStop(
             f"run {p.run_id!r} stopped at {_look.fmt_dollars(charge)} against the stop "
             f"{_look.fmt_dollars(options.stop_cost)} (ledger {options.ledger}); the stored "
@@ -3082,7 +3090,8 @@ def _stop_all(
 
     def close(how: str, end: float) -> None:
         if life.opened:
-            ledger.close(run_id=run_id, end=end, charge=_charge(options, end - start), ended=how)
+            charge = _charge(options, end - start, asked=life.booted_at is not None)
+            ledger.close(run_id=run_id, end=end, charge=charge, ended=how)
 
     if life.url is None or life.head_pid is None:
         # No coordinator answered. One the launcher began before it failed or was interrupted

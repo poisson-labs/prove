@@ -9,7 +9,9 @@ size it had been asked for.
 It is the same refusal now: exit 1, one ``error:`` line, nothing on stdout, and the run's folder byte
 for byte as it was, so the resume that follows continues the run. What started work still ends exit
 3 with the run's log saying so: nodes that came up before the start failed or were ready before
-the sweep did, and a spend stop.
+the sweep did, and a spend stop. A resume that Ctrl-C ends before its first rollout is sent, or before a
+machine is asked for, ends exit 130 with the folder as it was, and one that ends there in an error
+nobody expected ends as a new sweep would.
 
 Nothing here reaches Modal or a cloud. The cloud is the fakes of ``rb_cloud_support.py``, and Modal's
 client is the stand-in of ``test_each_folder_runs_its_own_agent.py``.
@@ -169,6 +171,57 @@ def test_a_cloud_resume_that_fails_once_its_nodes_are_ready_still_ends_exit_3(w:
     assert asked == [3] and kinds(run)[-3:] == ["resumed", "progress", "interrupted"], (asked, kinds(run))
 
 
+def _raising(w: CloudWorld, step: str, error: BaseException) -> None:
+    """The step of the start that ends in ``error``: a call of the cluster software once the coordinator
+    is up, before a node is asked for."""
+    cloud = cloud_module()
+    asked = cloud._Software.cli
+
+    def cli_(self: Any, url: str, *words: str, **options: Any) -> Any:
+        if " ".join(words).startswith(step):
+            w.mp.setattr(cloud._Software, "cli", asked)
+            raise error
+        return asked(self, url, *words, **options)
+
+    w.mp.setattr(cloud._Software, "cli", cli_)
+
+
+@pytest.mark.parametrize("step", ["cluster status", "settings update"])
+def test_ctrl_c_on_a_cloud_resume_before_a_machine_is_asked_for_leaves_the_run_as_it_was(w: CloudWorld, step: str) -> None:
+    run = partial(w)
+    before = held(run)
+    _raising(w, step, KeyboardInterrupt())
+    done = w.sweep("--resume", "--replicates", "3", "--json")
+    assert w.alive_heads() == []
+    assert done.code == 130 and held(run) == before, (done, kinds(run))
+    _raising(w, step, KeyboardInterrupt())
+    anew = w.sweep("--json")
+    assert (anew.code, anew.out, anew.errors) == (130, done.out, done.errors), (anew, done)
+
+
+def test_an_error_nobody_expected_before_a_machine_is_asked_for_leaves_the_run_as_it_was(w: CloudWorld) -> None:
+    run = partial(w)
+    before = held(run)
+    _raising(w, "settings update", RuntimeError("not foreseen"))
+    done = w.sweep("--resume", "--replicates", "3", "--json")
+    assert held(run) == before, (done, kinds(run))
+    _raising(w, "settings update", RuntimeError("not foreseen"))
+    anew = w.sweep("--json")
+    assert (done.code, done.errors) == (anew.code, anew.errors), (anew, done)
+    assert "resume" not in done.out, "nothing of the run is offered: nothing of it was touched"
+
+
+def test_ctrl_c_once_a_machine_is_asked_for_is_in_the_runs_log(w: CloudWorld) -> None:
+    run = partial(w)
+
+    def interrupted(*_: Any, **__: Any) -> Any:
+        raise KeyboardInterrupt
+
+    w.mp.setattr(cloud_module()._Software, "start_cluster", interrupted)
+    done = w.sweep("--resume", "--replicates", "3", "--json")
+    assert done.code == 130 and kinds(run)[-3:] == ["resumed", "progress", "interrupted"], (done, kinds(run))
+
+
 # ---------- Modal ----------
 
 
@@ -207,6 +260,81 @@ def test_a_modal_resume_refused_at_its_start_leaves_the_run_as_it_was(
     # The refused resume can be started once what refused it is gone.
     core.start(resume)
     assert Store(store.root).count(run.name) == 3 and kinds(run)[-1] == "finished"
+
+
+def the_image(changed: pytest.MonkeyPatch, error: BaseException) -> None:
+    def build(*_: Any, **__: Any) -> Any:
+        raise error
+
+    changed.setattr(executor_modal, "_build_image", build)
+
+
+def the_options(changed: pytest.MonkeyPatch, error: BaseException) -> None:
+    def check(*_: Any, **__: Any) -> None:
+        raise error
+
+    changed.setattr(executor_modal, "_validate_options", check)
+
+
+def the_app(changed: pytest.MonkeyPatch, error: BaseException) -> None:
+    """The app's own start, which builds the image and can take minutes."""
+
+    @contextlib.contextmanager
+    def run(*_: Any) -> Iterator[None]:
+        raise error
+        yield
+
+    changed.setattr(sys.modules["modal"].App, "run", run)
+
+
+@pytest.mark.parametrize("where", [the_options, the_image, the_app])
+@pytest.mark.parametrize("error", [
+    executor_modal.ModalBackendError("refused late"), KeyboardInterrupt(), RuntimeError("not foreseen"),
+], ids=["refused", "ctrl-c", "unexpected"])
+def test_a_modal_resume_that_ends_before_its_first_rollout_leaves_the_run_as_it_was(
+    make: Callable[..., Folder], modal: None, monkeypatch: pytest.MonkeyPatch, where: Any, error: BaseException
+) -> None:
+    folder = make("one", {f"{AGENT}.py": ANSWERS.format(word="ok")}, tables=ON_MODAL.replace("concurrency = 1", "concurrency = 1\nbatch_size = 1"))
+    monkeypatch.chdir(folder.path)
+
+    def sweep(*words: str) -> tuple[int, str, list[str]]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(["sweep", "--yes", "--max-mde", "1", *words, "--json"], stdout=out, stderr=err, stdin=io.StringIO())
+        return code, out.getvalue(), [line for line in err.getvalue().splitlines() if line.startswith(("error:", "interrupted"))]
+
+    assert sweep("--max-rollouts", "1")[0] == 3
+    (run,) = (path.parent for path in (folder.path / "prove-runs").glob("*/manifest.json"))
+    before = held(run)
+    with monkeypatch.context() as changed:
+        where(changed, error)
+        late, anew = sweep("--resume", run.name, "--replicates", "3"), sweep()
+    assert held(run) == before, (late, kinds(run))
+    assert (late[0], late[2]) == (anew[0], anew[2]), (late, anew)
+    # An error nobody expected ends every command exit 3.
+    assert late[0] == {KeyboardInterrupt: 130, RuntimeError: 3}.get(type(error), 1), late
+    assert sweep("--resume", run.name, "--replicates", "3")[0] == 0
+    assert Store(folder.path / "prove-runs").count(run.name) == 3 and kinds(run).count("resumed") == 1
+
+
+def test_a_modal_resume_writes_its_size_before_its_first_rollout_is_sent(
+    make: Callable[..., Folder], modal: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = make("one", {f"{AGENT}.py": ANSWERS.format(word="ok")}, tables=ON_MODAL.replace("concurrency = 1", "concurrency = 1\nbatch_size = 1"))
+    store = core.open_store(folder.path / "prove-runs")
+    spec = core.read_spec(folder.path / "prove.toml")
+    first = core.start(core.plan(spec, store=store, overrides={"max_mde": 1, "max_rollouts": 1}))
+    run = folder.path / "prove-runs" / str(first.run_id)
+    asked: list[Any] = []
+
+    def sent(*_: Any) -> Any:
+        manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+        asked.append((manifest["environment"].get("replicates_asked"), kinds(run)[-1]))
+        raise RuntimeError("the service went away")
+
+    monkeypatch.setattr(executor_modal._ModalMapper, "__call__", sent)
+    with pytest.raises(RuntimeError, match="went away"):
+        core.start(core.plan(spec, store=store, overrides={"max_mde": 1, "resume": run.name, "replicates": 3}))
+    assert asked == [(3, "resumed")] and kinds(run)[-1] == "interrupted"
 
 
 # ---------- this machine ----------

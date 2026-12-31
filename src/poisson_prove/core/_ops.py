@@ -4898,7 +4898,7 @@ def start(
         if started_once["done"]:
             return
         started_once["done"] = True
-        if p.resumed and p.backend == "cloud":
+        if p.resumed and p.backend != "local":
             _record_growth(st, p)
         try:
             _artifacts.ensure_descriptor(store.root)
@@ -4935,17 +4935,26 @@ def start(
             return False
 
     cluster: dict[str, Any] = {}
-    nodes_ready = threading.Event()
+    nodes_asked, nodes_ready = threading.Event(), threading.Event()
 
     def refused_at_its_start(exc: BaseException, stopped_by: str) -> bool:
-        """Whether a cloud account's resume was refused before anything of it ran: no node of its
-        own came up and nothing was added to the run. A new sweep is told apart by not being in
-        the store; a resumed one always is there."""
+        """Whether a resume on Modal or a cloud account was refused before anything of it ran: no
+        rollout was sent, no node of its own came up and nothing was added to the run. A new sweep
+        is told apart by not being in the store; a resumed one always is there."""
         return (
             p.resumed
-            and p.backend == "cloud"
+            and p.backend != "local"
             and stopped_by == "error"
             and not (started_once["done"] or nodes_ready.is_set() or getattr(exc, "spent", False))
+        )
+
+    def nothing_begun() -> bool:
+        """Whether a resume on Modal or a cloud account has sent no rollout and asked for no
+        machine: ended here, it leaves the run and its log as they were."""
+        return (
+            p.resumed
+            and p.backend != "local"
+            and not (started_once["done"] or nodes_asked.is_set())
         )
 
     def with_cluster(payload: dict[str, Any]) -> dict[str, Any]:
@@ -5000,14 +5009,13 @@ def start(
     try:
         if p.resumed:
             before = _resume_before(st, p)
-            if p.backend != "cloud":
-                # A cloud account can still refuse the sweep: its run is told once the nodes are
-                # there, or once it is known to have stopped (``begin``).
+            if p.backend == "local":
+                # Modal and a cloud account can still refuse the sweep: its run is told once the
+                # first rollout is sent or the nodes are there, or once it is known to have
+                # stopped (``begin``).
                 _record_growth(st, p)
         if p.backend == "modal":
             assert plan.modal is not None
-            if p.resumed:
-                begin()
             # Modal's client asks this process's Python where each local package is.
             with _folder_first(folder):
                 summary = _modal_run(p, plan, st, on_progress, begin)
@@ -5021,6 +5029,8 @@ def start(
                     return run_id
 
             def on_cluster(detail: dict[str, Any]) -> None:
+                if detail.get("phase") == "starting":
+                    nodes_asked.set()
                 if detail.get("phase") == "ready":
                     nodes_ready.set()
                     if p.resumed:
@@ -5070,7 +5080,7 @@ def start(
         # The stop is under way: a further stop signal waits until it has been recorded and
         # said, and never ends the command before its rows and its line are written.
         _stop.settle()
-        if written():
+        if written() and not nothing_begun():
             begin()
             sentence, nexts = _kept(
                 st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
@@ -5145,7 +5155,7 @@ def start(
         nexts_kept: list[str] = []
         payload = with_cluster({**_plan_keys(plan), "stopped_by": "error"})
         with contextlib.suppress(Exception):
-            if written():
+            if written() and not nothing_begun():
                 begin()
                 sentence_kept, nexts_kept = _kept(
                     st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
@@ -5336,10 +5346,11 @@ def _modal_run(
     p: Any, plan: Plan, st: Store, on_progress: Callable[..., None], begin: Callable[[], None]
 ) -> RunSummary:
     target, options = plan.modal
-    begin()
+    if not p.resumed:
+        begin()
     try:
         return _modal.run_modal(
-            p, target, st, options=options, on_progress=_starting(begin, on_progress)
+            p, target, st, options=options, on_progress=on_progress, on_start=begin
         )
     finally:
         # Modal's client imports the package of a module it sends, from the spec's folder: noted,

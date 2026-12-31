@@ -1202,17 +1202,18 @@ put in it; it is printed there and is not in the `--json` document.
   an episode timeout (`job 0 does not run in`), and when the process running it ends without a reply
   or the call runs past 600 seconds (`the rehearsal of job 0`). Nothing is written, and on
   `--resume` nothing is added to the run. `rehearsal` under `[cloud]` changes which calls are made.
-  A cloud sweep refused later, once Prove has asked for its coordinator, as when no node could be
+  A cloud sweep refused later, once Prove has asked for a machine, as when no node could be
   launched, leaves its charge in the spend ledger, the boot and the idle allowance, though no
-  machine ran. With `--try`, also a call that was made and did not end in an Episode the sweep
-  could store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
-  not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints its
-  document on stdout, verdict `refused`, and a trial's call that was made and failed prints one with
-  verdict `failed`, which is how a program tells the two meanings of 1 apart; the exit code is 1 as
-  before. With `--json`, every `--dry-run` that is refused prints a document, verdict `refused`,
-  whose `reason` says what the refusal is about: `store`, `spec`, `option`, `run`, `target`,
-  `setup`, `cost`, or `underpowered` for the power gate. The same refusal of a sweep that is not a
-  dry run prints nothing on stdout, the power gate's excepted.
+  machine ran; one refused before that is charged nothing. With `--try`, also a call that was made
+  and did not end in an Episode the sweep could store: it raised, ran past its limit, returned
+  something else or an outcome `[declare]` does not list, or ended its own process. With `--json`,
+  a sweep the power gate refuses also prints its document on stdout, verdict `refused`, and a
+  trial's call that was made and failed prints one with verdict `failed`, which is how a program
+  tells the two meanings of 1 apart; the exit code is 1 as before. With `--json`, every
+  `--dry-run` that is refused prints a document, verdict `refused`, whose `reason` says what the
+  refusal is about: `store`, `spec`, `option`, `run`, `target`, `setup`, `cost`, or `underpowered`
+  for the power gate. The same refusal of a sweep that is not a dry run prints nothing on stdout,
+  the power gate's excepted.
 - `2`: the command line is wrong, such as `--pair-with` and `--resume` together, `--replicates`
   below 1, or on this machine a `--max-cost` below 0 or not finite. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal
