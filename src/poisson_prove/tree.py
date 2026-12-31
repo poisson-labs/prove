@@ -1221,6 +1221,11 @@ class CellResult:
     mde: float
     #: Why a null limit is null, from the flat row; None when ``mde`` is a number.
     mde_note: str | None = None
+    #: The limit each way, from the flat row, or why there is none: what a table prints of it.
+    mde_rise: float | None = None
+    mde_fall: float | None = None
+    mde_rise_note: str | None = None
+    mde_fall_note: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -2006,6 +2011,15 @@ def _flat_rows(multi: MultiDiffResult) -> dict[str, dict[str, Mapping[str, Any]]
     }
 
 
+def _words(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _limit(value: Any) -> float | None:
+    """A flat row's limit one way; None where the row has none, which a frame may hold as NaN."""
+    return None if value is None or math.isnan(value) else float(value)
+
+
 def _family(
     flat: Mapping[str, Mapping[str, Mapping[str, Any]]],
     events: Sequence[str],
@@ -2041,7 +2055,11 @@ def _family(
             q_within=float(value),
             rejects=bool(float(value) < q),
             mde=float(row["mde"]),
-            mde_note=row.get("mde_note") if isinstance(row.get("mde_note"), str) else None,
+            mde_note=_words(row.get("mde_note")),
+            mde_rise=_limit(row.get("mde_rise")),
+            mde_fall=_limit(row.get("mde_fall")),
+            mde_rise_note=_words(row.get("mde_rise_note")),
+            mde_fall_note=_words(row.get("mde_fall_note")),
         )
         for (config_hash, event, row), value in zip(rows, adjusted, strict=True)
     )

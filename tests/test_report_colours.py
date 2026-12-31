@@ -1,18 +1,26 @@
-"""The colours of the report's picture say what its words say: green is better, red is worse.
+"""The colours of the report's picture say what its words say: green is better, red is worse, and an
+outcome nothing judges is orange where it rose and blue where it fell.
 
 **The defect.** A change was painted by whether the event's share rose, red, or fell, green. For an
 event declared a failure that is the verdict. For one declared a success it is the opposite: the
 condition the words call ``safer`` was red and the one they call ``worse`` was green. A report of one
 run painted every event's share toward red, so a success at 97% was the reddest cell of the page.
 
+An event declared neither a failure nor a success, or compared between runs that declare nothing, is
+``higher`` or ``lower`` in every word, and was red where it rose and green where it fell.
+
 **What is pinned.** A success and the failure that is its complement give every condition one colour,
 in the grid and in the forest, in both themes; the legend's swatches are the cells' colours; the files
 ``report`` writes and the picture ``serve`` shows agree; and one run's share of a success runs from
-neutral to green.
+neutral to green. An event declared neither has the dashboard's own two colours, its rise's and its
+fall's, and one run's share of it runs from neutral to the blue. The legend has each side a condition
+is painted in, whichever way its share moved. A kind given with ``--event NAME:success`` counts in a
+report of one run as it does in a comparison.
 
 **What did not move.** ``fixtures/report-colours`` holds the pictures as they were drawn before the
-colours followed the verdict. The panel of a failure, and that of an event declared neither, are those
-bytes. A success's panel differs from them in the fills of its conditions and swatches alone, and not
+colours followed the verdict, and in them the panel of an event declared neither as it was drawn when
+it took the two colours that judge nothing: its fills alone changed. The panel of a failure, and that
+of an event declared neither, are those bytes. A success's panel differs from them in the fills of its conditions and swatches alone, and not
 in those of a condition at 0% or at 100% in both runs, one with no change, or a missing one.
 """
 
@@ -20,6 +28,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -29,7 +38,7 @@ import pandas as pd
 import pytest
 from test_m7_multi import make_cell, make_event, make_multi
 
-from poisson_prove import _look, cli
+from poisson_prove import _look, _render_charts, cli, core
 from poisson_prove.episode import Episode
 from poisson_prove.report import ReportSpec, build_multi_report, build_survival_report
 from poisson_prove.store import Declaration, EpisodeRecord, RunManifest, Store
@@ -37,6 +46,9 @@ from poisson_prove.survival import cell_table
 
 KEPT = Path(__file__).parent / "fixtures" / "report-colours"
 GREEN, RED = "#3ECF8E", "#FF4D4D"
+#: The dashboard's colours of a rise and of a fall.
+ROSE = {"dark": "#E0703F", "light": "#C4511F"}
+FELL = {"dark": "#4F94E8", "light": "#2A6FC4"}
 NEUTRAL = {"dark": "#1F1F22", "light": "#EDEDEA"}
 SATURATED = {"dark": "#2A2A2E", "light": "#E3E3DF"}
 THEMES = ("dark", "light")
@@ -191,6 +203,17 @@ def _side(fill: str, theme: str) -> str:
     return "green" if int(fill[3:5], 16) > int(fill[1:3], 16) else "red"
 
 
+def _hue(fill: str, theme: str) -> str:
+    """Which of the two colours that judge nothing a fill is made of: orange has the most red, and blue
+    the most blue. The report's red has as much blue as green, and its green the most green."""
+    red, green, blue = (int(fill[i:i + 2], 16) - int(NEUTRAL[theme][i:i + 2], 16) for i in (1, 3, 5))
+    if fill == NEUTRAL[theme]:
+        return "neutral"
+    if red > green > blue:
+        return "orange"
+    return "blue" if blue > green > red else f"neither ({fill})"
+
+
 def _from_neutral(fill: str, theme: str) -> int:
     return sum(abs(int(fill[i:i + 2], 16) - int(NEUTRAL[theme][i:i + 2], 16)) for i in (1, 3, 5))
 
@@ -279,6 +302,73 @@ def _palest(side: str, theme: str) -> str:
     """A quarter of the way from neutral to the colour of ``side``."""
     ends = [(int(NEUTRAL[theme][i:i + 2], 16), int(side[i:i + 2], 16)) for i in (1, 3, 5)]
     return "#" + "".join(f"{round(low + (high - low) / 4):02X}" for low, high in ends)
+
+
+# ---------- an event declared neither ----------
+
+
+def test_the_two_colours_that_judge_nothing_are_the_dashboard_s() -> None:
+    for theme, tokens in (("light", _render_charts.LIGHT), ("dark", _render_charts.DARK)):
+        assert (tokens["rise"].upper(), tokens["fall"].upper()) == (ROSE[theme], FELL[theme])
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("shape", SHAPES)
+def test_an_event_declared_neither_is_orange_where_it_rose_and_blue_where_it_fell(shape: str, theme: str) -> None:
+    """Its share moved the other way from the success's, in every condition."""
+    fills = _fill_of(shape, theme, NEITHER)
+    assert (fills["much_worse"], fills["much_better"]) == (ROSE[theme], FELL[theme])
+    assert {n: _hue(fills[n], theme) for n in (*BETTER, *WORSE)} == {
+        **{n: "blue" for n in BETTER}, **{n: "orange" for n in WORSE}
+    }
+    for flagged, unflagged in (("better", "maybe_better"), ("worse", "maybe_worse")):
+        assert 0 < _from_neutral(fills[unflagged], theme) < _from_neutral(fills[flagged], theme)
+    if shape == "grid":
+        legend = _swatches(comparison(shape, theme), NEITHER)
+        assert [_hue(fill, theme) for fill, _ in legend[:5]] == ["blue", "blue", "neutral", "orange", "orange"]
+        assert (legend[0], legend[4]) == ((FELL[theme], "-0.400"), (ROSE[theme], "+0.400"))
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_one_run_s_share_of_an_event_declared_neither_runs_from_neutral_to_the_blue(theme: str) -> None:
+    svg = one_run(theme)
+    a_few, everyone, half, most, none = _fills(svg, NEITHER)
+    # Eight of forty were handed off wherever that many did not end resolved.
+    assert a_few == half == most == none and everyone == NEUTRAL[theme]
+    assert _hue(none, theme) == "blue"
+    legend = [fill for fill, _ in _swatches(svg, NEITHER)]
+    assert (legend[0], legend[-1]) == (NEUTRAL[theme], FELL[theme])
+    away = [_from_neutral(fill, theme) for fill in legend]
+    assert away == sorted(set(away)) and {_hue(fill, theme) for fill in legend[1:]} == {"blue"}
+
+
+# ---------- the legend ----------
+
+
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize(
+    ("kind", "names", "sides"),
+    [
+        ("failure", ("worse_and_fell", "still"), ["neutral", "red", "red"]),
+        ("success", ("worse_and_fell", "still"), ["red", "red", "neutral"]),
+        ("success", ("safer_and_rose", "worse_and_still"), ["red", "red", "neutral", "green", "green"]),
+        ("failure", ("safer_and_rose", "worse_and_still"), ["green", "green", "neutral", "red", "red"]),
+        ("failure", ("all", "still"), ["neutral", "saturated"]),
+    ],
+)
+def test_the_legend_has_each_side_a_condition_is_painted_in(
+    kind: str, names: tuple[str, ...], sides: list[str], theme: str
+) -> None:
+    """A test that reads when each episode ended can call a condition worse whose share fell. It is red,
+    and the legend under it had no red."""
+    cells = [make_cell({"task": n}, rate_a=BY_WHEN[n][0], delta=BY_WHEN[n][1], verdict=BY_WHEN[n][2]) for n in names]
+    spec = ReportSpec(title="before vs after", x_axis="task", theme=theme, forest="never")
+    with _look.rule10():
+        svg = build_multi_report(make_multi([make_event(FAILURE, cells, kind=kind)]), spec).to_svg()
+    legend = [fill for fill, _ in _swatches(svg, FAILURE)]
+    assert ["saturated" if f == SATURATED[theme] else _side(f, theme) for f in legend] == sides
+    painted = {_side(fill, theme) for fill in _fills(svg, FAILURE) if fill != SATURATED[theme]} - {"neutral"}
+    assert painted == set(sides) - {"neutral", "saturated"}
 
 
 # ---------- what the commands write and serve ----------
@@ -373,6 +463,12 @@ def test_a_failure_that_came_sooner_and_no_oftener_is_red_in_the_report_and_the_
         (served["heatmap_svg"], "dark"),
     ):
         assert [_side(fill, theme) for fill in _fills(svg, FAILURE)] == ["red", "neutral"]
+    # As a grid, which has a legend: the red it shows is in it.
+    _cli(tmp_path / "runs", "report", *pair, "--forest", "never", "--out", str(tmp_path / "grid"))
+    grid = (tmp_path / "grid" / "heatmap.svg").read_text(encoding="utf-8")
+    served = json.loads(_cli(tmp_path / "runs", "serve", *pair, "--forest", "never", "--json"))
+    for svg in (grid, served["heatmap_svg"]):
+        assert [_side(fill, "dark") for fill, _ in _swatches(svg, FAILURE)] == ["neutral", "red", "red"]
 
 
 # ---------- a report of one run ----------
@@ -397,6 +493,71 @@ def test_the_files_of_a_report_of_one_run_paint_a_success_toward_green(stored: P
     ):
         assert {_side(fill, theme) for fill in _fills(svg, SUCCESS)} == {"green"}
         assert {_side(fill, theme) for fill in _fills(svg, FAILURE)} == {"red"}
+
+
+KINDLESS = Declaration(outcomes=(SUCCESS, FAILURE))
+
+
+@pytest.fixture
+def undeclared(tmp_path: Path) -> Path:
+    """Two runs that list their outcomes and declare none of them a failure or a success."""
+    store = Store(tmp_path / "undeclared")
+    for side, run_id in enumerate(("before", "after")):
+        store.create_run(replace(_manifest(run_id), declared=KINDLESS))
+        store.append(run_id, [
+            EpisodeRecord.from_episode(
+                Episode(outcome=SUCCESS if k < counts[side] else FAILURE, t=1, horizon=10), run_id=run_id,
+                config={"task": task}, seed=1000 * i + k, replicate_index=k, wall_time=0.0,
+            )
+            for i, (task, counts) in enumerate(STORED.items()) for k in range(200)
+        ])
+        store.mark_complete(run_id)
+    return tmp_path / "undeclared"
+
+
+def test_runs_that_declare_nothing_are_painted_in_the_two_colours_that_judge_nothing(
+    undeclared: Path, tmp_path: Path
+) -> None:
+    pair = ("before", "after", "--x", "task", "--method", "fisher_bh", "--event", SUCCESS)
+    _cli(undeclared, "report", *pair, "--out", str(tmp_path / "out"))
+    served = json.loads(_cli(undeclared, "serve", *pair, "--json"))
+    for svg, theme in (
+        ((tmp_path / "out" / "heatmap.svg").read_text(encoding="utf-8"), "dark"),
+        (_figure((tmp_path / "out" / "receipt.html").read_text(encoding="utf-8")), "light"),
+        (served["heatmap_svg"], "dark"),
+    ):
+        assert [_hue(fill, theme) for fill in _fills(svg, SUCCESS)] == ["orange", "blue"]
+
+
+@pytest.mark.parametrize(("given", "side"), [(":success", "green"), (":failure", "red"), ("", "blue")])
+def test_a_kind_given_with_the_event_counts_in_a_report_of_one_run(
+    given: str, side: str, undeclared: Path, tmp_path: Path
+) -> None:
+    _cli(undeclared, "report", "after", "--x", "task", "--event", f"{SUCCESS}{given}", "--out", str(tmp_path / "out"))
+    for svg, theme in (
+        ((tmp_path / "out" / "heatmap.svg").read_text(encoding="utf-8"), "dark"),
+        (_figure((tmp_path / "out" / "receipt.html").read_text(encoding="utf-8")), "light"),
+    ):
+        shown = _hue if side == "blue" else _side
+        assert {shown(fill, theme) for fill in _fills(svg, SUCCESS)} == {side}
+    detail = core.run(core.open_store(undeclared), "after", events=[f"{SUCCESS}{given}"])
+    assert detail.kinds == ({SUCCESS: given[1:]} if given else {})
+    assert "kinds" not in detail.to_json()
+
+
+def test_a_kind_the_run_contradicts_is_refused_as_a_comparison_refuses_it(stored: Path, tmp_path: Path) -> None:
+    """The run declares it a success."""
+    said = {}
+    for name, argv in {
+        "one run": ("report", "after", "--x", "task", "--out", str(tmp_path / "one")),
+        "a comparison": ("report", "before", "after", "--x", "task", "--out", str(tmp_path / "two")),
+    }.items():
+        out, err = StringIO(), StringIO()
+        code = cli.main(["--store", str(stored), *argv, "--event", f"{SUCCESS}:failure"], stdout=out, stderr=err, stdin=StringIO())
+        said[name] = (code, out.getvalue(), err.getvalue())
+    assert said["one run"] == said["a comparison"]
+    assert said["one run"][0] == 1 and f'"{SUCCESS}" was given as a failure, and a run declares it a success' in said["one run"][2]
+    assert not list((tmp_path / "one").glob("*"))
 
 
 # ---------- what did not move ----------

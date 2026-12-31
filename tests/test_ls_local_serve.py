@@ -1196,10 +1196,11 @@ BUILDER_PAIRS = ("axes", "identical", "bh", "gate", "multi-event", "one-value", 
 #: margin on the right, 52 px of top band and 112 px of bottom band before anything wraps, and the
 #: significance glyph is a 4 px square 1 px inside the cell's top right corner.
 GRID_LEFT_WITH_Y, GRID_RIGHT, GRID_TOP, GRID_BOTTOM, GLYPH = 96, 24, 52, 112, 4
-#: The dark theme's colour rule, restated (the report's cell colouring): a nine-stop ramp from
-#: the survived colour through neutral to the failed colour, linear in sRGB, a non-significant
-#: change drawn 0.45 of the way toward neutral, both arms at 0% or both at 100% drawn saturated.
-DARK_NEUTRAL, DARK_SATURATED, SURVIVED, FAILED, NONSIG_SCALE = "#1F1F22", "#2A2A2E", "#3ECF8E", "#FF4D4D", 0.45
+#: The dark theme's colour rule, restated (the report's cell colouring) for these runs, which declare
+#: no outcome a failure or a success: a nine-stop ramp from the colour of a fall through neutral to
+#: that of a rise, linear in sRGB, a non-significant change drawn 0.45 of the way toward neutral, both
+#: arms at 0% or both at 100% drawn saturated.
+DARK_NEUTRAL, DARK_SATURATED, FELL, ROSE, NONSIG_SCALE = "#1F1F22", "#2A2A2E", "#4F94E8", "#E0703F", 0.45
 #: A grid position no condition is on is drawn in the dark theme's no-data colour, its
 #: ``data-cell`` the word ``absent``.
 DARK_ABSENT = "#141416"
@@ -1233,13 +1234,18 @@ def _mix(a: str, b: str, t: float) -> str:
 
 
 def dark_fill(ratio: float, significant: bool) -> str:
-    stops = [*(_mix(DARK_NEUTRAL, SURVIVED, t) for t in (1.0, 0.75, 0.5, 0.25)), DARK_NEUTRAL, *(_mix(DARK_NEUTRAL, FAILED, t) for t in (0.25, 0.5, 0.75, 1.0))]
+    stops = [*(_mix(DARK_NEUTRAL, FELL, t) for t in (1.0, 0.75, 0.5, 0.25)), DARK_NEUTRAL, *(_mix(DARK_NEUTRAL, ROSE, t) for t in (0.25, 0.5, 0.75, 1.0))]
     r = max(-1.0, min(1.0, ratio)) * (1.0 if significant else NONSIG_SCALE)
     if r == 0.0:
         return DARK_NEUTRAL
     pos = (r + 1.0) * 4.0
     lo = min(len(stops) - 2, int(pos))
     return _mix(stops[lo], stops[lo + 1], pos - lo)
+
+
+def missing(value: Any) -> bool:
+    """Whether a frame holds no number there."""
+    return value is None or math.isnan(value)
 
 
 def lattice_family(events: Sequence[str], q: float = 0.05) -> dict[tuple[str, str], dict[str, Any]]:
@@ -2375,10 +2381,14 @@ def assert_region_facts(p: Pair, heading: str) -> None:
                 record = records[(panel["event"], h)]
                 # PF4.20, kindless events: the library's verdict is the direction word too.
                 assert row[verdict] == str(record["verdict"]), (p.name, row)
-                if isinstance(record["mde_note"], str):
-                    assert not re.search(r"\d+pp", row[mde]), (p.name, row)
-                else:
-                    assert row[mde] == f"{m7_form(record['mde'], 'pp0')}pp", (p.name, row)
+                # The limit each way, a number or the reason there is none; one number where the two read alike.
+                ways = [
+                    str(record[f"mde_{way}_note"]) if missing(record[f"mde_{way}"]) else f"{m7_form(record[f'mde_{way}'], 'pp0')}pp"
+                    for way in ("rise", "fall")
+                ]
+                gaps = [":" if missing(record[f"mde_{way}"]) else "" for way in ("rise", "fall")]
+                both = f"rise{gaps[0]} {ways[0]}, fall{gaps[1]} {ways[1]}"
+                assert row[mde] == (ways[0] if ways[0] == ways[1] and gaps == ["", ""] else both), (p.name, row)
         return
     raise AssertionError((p.name, heading))
 

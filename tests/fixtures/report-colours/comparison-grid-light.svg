@@ -10,10 +10,10 @@
 <text x="96" y="38" fill="#6B6B70">handed_off: 2 lower, 2 higher</text>
 <g stroke="#FFFFFF" stroke-width="1">
 <rect x="96" y="52" width="75" height="28" fill="#F7F7F4" data-cell="absent"/>
-<rect x="171" y="52" width="75" height="28" fill="#80DAB0" data-cell="de657ed6f0920228"/>
-<rect x="246" y="52" width="75" height="28" fill="#BCE5D0" data-cell="359acf45d7803b5e"/>
+<rect x="171" y="52" width="75" height="28" fill="#749ED2" data-cell="de657ed6f0920228"/>
+<rect x="246" y="52" width="75" height="28" fill="#B6CADF" data-cell="359acf45d7803b5e"/>
 <rect x="321" y="52" width="75" height="28" fill="#F7F7F4" data-cell="absent"/>
-<rect x="396" y="52" width="75" height="28" fill="#3ECF8E" data-cell="73adab2ae967a386"/>
+<rect x="396" y="52" width="75" height="28" fill="#2A6FC4" data-cell="73adab2ae967a386"/>
 <rect x="471" y="52" width="75" height="28" fill="#F7F7F4" data-cell="absent"/>
 <rect x="546" y="52" width="75" height="28" fill="#F7F7F4" data-cell="absent"/>
 <rect x="621" y="52" width="75" height="28" fill="#F7F7F4" data-cell="absent"/>
@@ -21,12 +21,12 @@
 <rect x="96" y="80" width="75" height="28" fill="#E3E3DF" data-cell="9e89ad25c48e4dfd" data-sat="1"/>
 <rect x="171" y="80" width="75" height="28" fill="#F7F7F4" data-cell="absent"/>
 <rect x="246" y="80" width="75" height="28" fill="#F7F7F4" data-cell="absent"/>
-<rect x="321" y="80" width="75" height="28" fill="#F2C0BE" data-cell="6e9165fc419689d4"/>
+<rect x="321" y="80" width="75" height="28" fill="#E2C1B1" data-cell="6e9165fc419689d4"/>
 <rect x="396" y="80" width="75" height="28" fill="#F7F7F4" data-cell="absent"/>
-<rect x="471" y="80" width="75" height="28" fill="#FF4D4D" data-cell="1aa8054b5cfdc7ad"/>
+<rect x="471" y="80" width="75" height="28" fill="#C4511F" data-cell="1aa8054b5cfdc7ad"/>
 <rect x="546" y="80" width="75" height="28" fill="#E3E3DF" data-cell="bda46b9c48ecf337" data-sat="1"/>
 <rect x="621" y="80" width="75" height="28" fill="#EDEDEA" data-cell="f622369c4cf85b75"/>
-<rect x="696" y="80" width="75" height="28" fill="#F88988" data-cell="5d16f204da66ccc0"/>
+<rect x="696" y="80" width="75" height="28" fill="#D38C6B" data-cell="5d16f204da66ccc0"/>
 </g>
 <g fill="#000000">
 <rect x="241" y="53" width="4" height="4" data-sig="1"/>
@@ -60,13 +60,13 @@
 <text x="96" y="138">task (rows: model)</text>
 </g>
 <g font-size="9">
-<rect x="96" y="152" width="40" height="10" fill="#3ECF8E"/>
+<rect x="96" y="152" width="40" height="10" fill="#2A6FC4"/>
 <text x="96" y="174" fill="#6B6B70">-0.400</text>
-<rect x="142" y="152" width="40" height="10" fill="#96DEBC"/>
+<rect x="142" y="152" width="40" height="10" fill="#8CAED7"/>
 <rect x="188" y="152" width="40" height="10" fill="#EDEDEA"/>
 <text x="188" y="174" fill="#6B6B70">0.000</text>
-<rect x="234" y="152" width="40" height="10" fill="#F69D9C"/>
-<rect x="280" y="152" width="40" height="10" fill="#FF4D4D"/>
+<rect x="234" y="152" width="40" height="10" fill="#D89F84"/>
+<rect x="280" y="152" width="40" height="10" fill="#C4511F"/>
 <text x="280" y="174" fill="#6B6B70">+0.400</text>
 <rect x="326" y="152" width="40" height="10" fill="#E3E3DF"/>
 <text x="326" y="174" fill="#6B6B70">both 0% / both 100%</text>

@@ -60,8 +60,9 @@ outside a rejecting group is unchanged.
 
 ## Heatmap
 
-Every condition on the two axes, coloured by its change; click a cell to open it below. Text inside
-the figure is not a click target.
+Every condition on the two axes, coloured by its change: green for the better way and red for the
+worse one, or, for an outcome declared neither a failure nor a success, orange where it rose and blue
+where it fell. Click a cell to open it below. Text inside the figure is not a click target.
 
 ## Cell
 

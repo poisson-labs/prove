@@ -3423,6 +3423,7 @@ def _report_run(ns: argparse.Namespace, io: _IO, store: Any, word: str, state: _
         shares=detail.shares,
         design_mde=detail.design,
         no_answers=detail.no_answers,
+        kinds=detail.kinds,
     )
     with _look.rule10():
         report = build_survival_report(detail.cells, spec, **kwargs)

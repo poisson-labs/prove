@@ -93,6 +93,7 @@ from poisson_prove.diff import (
     MixedCases,
     MultiDiffResult,
     UnknownEvent,
+    _resolve_kinds,
     baseline_figure,
     declared_events,
     infer_events,
@@ -1668,7 +1669,8 @@ def run(
 ) -> RunDetail:
     """One run: its manifest's facts and, per event, each condition's share with its interval
     at the run's horizon (or ``horizon``), the cumulative incidence beside it, and the design's
-    limit."""
+    limit. An event may say what it is, ``NAME:failure`` or ``NAME:success``, as a comparison's
+    may; one the run declares the other way is refused."""
     store = _opened(store)
     idx = _index(store)
     run_id = _run_of(idx, ref, _notes)
@@ -1683,7 +1685,7 @@ def run(
     manifest = st.manifest(run_id)
     fixed = _typed_fix(fix, (manifest,)) if fix else {}
     df = st.read(run_id, meta=False)
-    named, _ = _split_events(events)
+    named, given = _split_events(events)
     _require_known_events("report", named, (manifest,), df)
     inferred = named is None
     left_out: tuple[str, ...] = ()
@@ -1701,6 +1703,7 @@ def run(
             ) from exc
     else:
         found, non_event = tuple(dict.fromkeys(named)), None
+    kinds = _resolve_kinds(found, given, manifest, None)
     valid_t = df["t"].dropna()
     if valid_t.empty:
         raise refusal(f"run {run_id} has no rows with a time; nothing to report")
@@ -1747,6 +1750,7 @@ def run(
         declarations=_declaration_check(st, run_id),
         fixed=fixed,
         no_answers=_answers.clause(unanswered) or None,
+        kinds=kinds,
     )
 
 

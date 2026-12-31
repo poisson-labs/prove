@@ -33,6 +33,11 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ### Changed
 
+- The figures of `report` and `serve` paint an outcome declared neither a failure nor a success
+  orange where it rose and blue where it fell, the dashboard's own colours. It was red where it rose
+  and green where it fell, though every word beside it says only `higher` and `lower`. The figures of
+  runs that declare nothing all change colour. In a report of one run the share of such an outcome
+  now runs from neutral to blue, where it ran to red.
 - Before a node starts, a cloud sweep now runs the first rollout once, as a worker would run it, and
   goes on when that gives an Episode. It runs it a second time, as this machine would, only when the
   first gave an error or passed its episode timeout. Before, it always ran both and refused any
@@ -57,6 +62,13 @@ All notable changes to Poisson Prove are written here. The format follows
 - `diff`, `check`, `report` and `serve` say so beside the verdict when a declared success happened in
   neither run: `no episode of either run ended in ok, which is a success`. The verdict's word and the
   exit code are what they were. `no significant change` alone read as if all were well.
+- A report of one run keeps the kind given with `--event NAME:success` or `--event NAME:failure`. It
+  dropped the kind and painted a success toward red. A kind the run declares the other way is
+  refused, as in a comparison.
+- The legend of `report` and `serve` shows each colour a condition is painted in. Under `--method
+  logrank_bh` a condition can be worse, and red, though its share fell, and the legend had no red.
+- The `MDE` column of `report.md`, `receipt.html` and `serve` gives the rise and the fall: `rise
+  0.105, fall: none detectable`. It said `none detectable` where only the fall had no limit.
 - A cloud sweep and `poisson-prove where` no longer take an unrelated program for an earlier sweep
   because it has that sweep's process number. Before, both refused, with `another sweep is running`,
   until that program ended, and what the earlier sweep left was not stopped.

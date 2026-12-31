@@ -220,6 +220,9 @@ class RunDetail(Result):
     fixed: Mapping[str, Any] = field(default_factory=dict)
     #: The conditions in which no episode was an answer, in words; None when there is none.
     no_answers: str | None = None
+    #: Each event's kind, ``failure`` or ``success``: the one the run declares, or the one given
+    #: with the event. An event with neither is not in it.
+    kinds: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def inference(self) -> str | None:

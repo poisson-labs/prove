@@ -151,15 +151,25 @@ def limit_text(record: Mapping[str, Any]) -> str:
     """A condition's limits as a cell table prints them: each direction's number or, when it has
     none, the reason in words (``rise 0.568, fall: none detectable``); the one number when both
     print as it, to three decimals, which the table's caption says."""
-    rise, fall = _number(record.get("mde_rise")), _number(record.get("mde_fall"))
-    if rise is not None and fall is not None and f"{rise:.3f}" == f"{fall:.3f}":
-        return f"{rise:.3f}"
-    parts = []
-    for way, value in (("rise", rise), ("fall", fall)):
-        parts.append(
-            f"{way} {value:.3f}" if value is not None else f"{way}: {record.get(f'mde_{way}_note')}"
-        )
-    return ", ".join(parts)
+    return both_limits(
+        (_number(record.get("mde_rise")), record.get("mde_rise_note")),
+        (_number(record.get("mde_fall")), record.get("mde_fall_note")),
+        "{:.3f}".format,
+    )
+
+
+def both_limits(
+    rise: tuple[float | None, Any], fall: tuple[float | None, Any], shown: Callable[[float], str]
+) -> str:
+    """The limits on a rise and on a fall, each a number, printed by ``shown``, or why there is
+    none."""
+    numbers = [None if value is None else shown(value) for value, _ in (rise, fall)]
+    if numbers[0] is not None and numbers[0] == numbers[1]:
+        return numbers[0]
+    return ", ".join(
+        f"{way}: {note}" if number is None else f"{way} {number}"
+        for way, number, (_, note) in zip(("rise", "fall"), numbers, (rise, fall), strict=True)
+    )
 
 
 def limits_caption(power: float | None = None) -> str:
