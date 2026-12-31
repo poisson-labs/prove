@@ -85,6 +85,9 @@ mean the target cannot reach the step; it does not mean the step was not instrum
 mean anything is wrong. A sweep whose configs never take the `verify` branch reports
 `never reached: verify` correctly, and that is the finding.
 
+`inspect` leaves out the empty lines of a kind the run declared none of: a run that declares only its
+outcomes has the two lines of its outcomes, and no `declared steps: none`.
+
 It says nothing at all about a run with no declaration, for which the lines do not exist and the
 phrase appears nowhere. A declaration that matches nothing, as on a run whose capture was off for
 the whole run, prints every declared step and is not refused.

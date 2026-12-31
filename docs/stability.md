@@ -985,7 +985,8 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
 - `inspect --json`'s `reproduce` gives the four values, `module`, `function`, `config` and
   `seed`, for the first listed episode, and each item of its `episodes` gives a listed episode's
   keys below. These keys keep within `/1`, though `inspect/1` is otherwise not one of the four
-  documents. `inspect` prints the two Python lines, and the command as its `next:` line.
+  documents. `inspect` prints the two Python lines, and the command as its `next:` line; from 0.8.0
+  the document's `next` holds that command too.
 - The same four values are in a `poisson-prove.runs/1` entry's `target` and a `Store.read` row's
   `config` and `seed`. From 0.7.2 the `config` is the condition as the sweep passed it, a whole
   number an `int`; 0.6.0 to 0.7.1 gave every number as a float.
@@ -1017,6 +1018,7 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
 | `episodes[].outcome` | string or null: null for an episode that ended in an error | always |
 | `episodes[].t` | number or null | always |
 | `episodes[].error` | string or null | always |
+| `episodes[].meta` | object: what the rollout kept in `meta`, whole, its trace under `trace`; `{}` where it kept nothing. It can hold what your customers wrote | from 0.8.0, always |
 
 What is not promised, and why:
 

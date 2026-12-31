@@ -155,6 +155,8 @@ COMMAND = "poisson-prove"
 ENV_STORE = "POISSON_PROVE_STORE"
 DEFAULT_STORE = "./prove-runs"
 DEFAULT_SPEC = "prove.toml"
+#: The most specs of a folder a refusal names, each with its command.
+SPECS_NAMED = 3
 DEFAULT_Q = stats.DEFAULT_Q
 DEFAULT_BATCH_SIZE = 64
 METHODS: tuple[str, ...] = ("fisher_bh", "mcnemar_bh", "logrank_bh")
@@ -167,6 +169,11 @@ MOCK_PATCHED = "poisson_prove.examples.mock_agent:rollout_patched"
 SWEEP_NEXT = "sweep SPEC.toml --target pkg.module:rollout"
 #: The page a refusal sends its reader to. ``pip`` installs no docs, so it is the site's.
 YOUR_AGENT_PAGE = f"{_look.DOCS}/your-own-agent/"
+#: How a rollout's steps come to be stored, for a run whose episodes hold none.
+RECORD_STEPS = (
+    "to see what the agent did, record each step with poisson_prove.step, or with a [capture] "
+    f"table for an agent on OpenTelemetry, and sweep again: {_look.DOCS}/concepts/traces/"
+)
 FAULT_PAGE = f"{_look.DOCS}/fault-injection/"
 LATEST_PARTIAL = "\0latest-partial"
 EXTRA_HINTS = {
@@ -835,6 +842,74 @@ def _parse_pairs(items: Sequence[str], flag: str) -> dict[str, Any]:
                 f'{flag} "{item}": the value must be a TOML scalar (100, 0.5, "text", true): {exc}'
             ) from exc
     return out
+
+
+def _typed_where(items: Sequence[str]) -> dict[str, tuple[Any, ...]]:
+    """Each ``--where``'s value in every way it can be read: as the text typed, and as the TOML
+    value that text is (``100``, ``0.5``, ``true``). Quotes around it change nothing, as with
+    ``--fix``: a shell takes one pair off, and which one was meant is not to be guessed."""
+    out: dict[str, tuple[Any, ...]] = {}
+    for item in items:
+        key, sep, text = item.partition("=")
+        key, text = key.strip(), text.strip()
+        if not sep or not key:
+            raise refusal(f'--where expects KEY=VALUE, got "{item}"')
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+            text = str(_parse_pairs([f"{key}={text}"], "--where")[key])
+        readings: list[Any] = [text]
+        with contextlib.suppress(tomllib.TOMLDecodeError):
+            readings.append(tomllib.loads(f"v = {text}")["v"])
+        out[key] = tuple(readings)
+    return out
+
+
+def _is_reading(value: Any, readings: Sequence[Any]) -> bool:
+    """Whether a condition's value is one of the ways a typed one reads. ``true`` is no number."""
+    return any(
+        value == reading and isinstance(value, bool) == isinstance(reading, bool)
+        for reading in readings
+    )
+
+
+def _specs_here() -> list[str]:
+    """The files of this folder that are sweep specs by what they hold, by name."""
+    found = []
+    for path in sorted(Path().glob("*.toml")):
+        try:
+            held = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            continue
+        if isinstance(held.get("axes"), Mapping) and "t_unit" in held:
+            found.append(path.name)
+    return found
+
+
+def _no_spec(o: Mapping[str, Any]) -> Refusal:
+    """The refusal of a sweep with no spec named in a folder without the default one: the specs
+    of other names that are there, each with the command as typed on it, else how to begin."""
+    here = _specs_here()
+    said = f"no sweep spec here: no ./{DEFAULT_SPEC} in this folder, and none was given"
+    if not here:
+        return refusal(
+            f"{said} (a spec of another name is given by its path: {COMMAND} sweep my.toml)",
+            [f"{COMMAND} init", f"{COMMAND} init --example", f"{COMMAND} init --agent"],
+        )
+    typed = list(o.get("typed") or ["sweep"])
+    if o.get("ladder"):
+        typed = ["--ladder" if word == "--dry-run" else word for word in typed]
+    at = typed.index("sweep") + 1
+    nexts = [
+        join([COMMAND, *typed[:at], *_look.with_file(name, typed[at:])])
+        for name in here[:SPECS_NAMED]
+    ]
+    some = here if len(here) <= SPECS_NAMED else [*here[:SPECS_NAMED], "others"]
+    words = some[0] if len(some) == 1 else f"{', '.join(some[:-1])} and {some[-1]}"
+    is_are = "is a sweep spec" if len(some) == 1 else "are sweep specs"
+    return refusal(
+        f"no sweep spec was given, and there is no ./{DEFAULT_SPEC} in this folder; "
+        f"{words} here {is_are}",
+        nexts,
+    )
 
 
 def _typed_fix(items: Sequence[str], manifests: Sequence[RunManifest]) -> dict[str, Any]:
@@ -1839,6 +1914,19 @@ def _kept_meta(meta: Any) -> dict[str, Any]:
     return {k: v for k, v in meta.items() if k != "trace"} if isinstance(meta, Mapping) else {}
 
 
+def _declared_of(checked: Any) -> dict[str, list[str]]:
+    """What a run declared, against what its spans show, without the lines of a kind it declared
+    nothing of: ``declared steps: none`` is no finding on a run that declares only its outcomes."""
+    declared = checked.provenance()
+    of_kind = {
+        "declared_steps": ("declared_steps", "never_reached", "undeclared_steps"),
+        "declared_outcomes": ("declared_outcomes", "undeclared_outcomes"),
+        "declared_gates": ("declared_gates", "gates_never_reached", "emitted_gates_not_declared"),
+    }
+    silent = {key for kind, keys in of_kind.items() if not declared[kind] for key in keys}
+    return {key: names for key, names in declared.items() if names or key not in silent}
+
+
 def _stored_trace(meta: Any) -> Trace | None:
     if not isinstance(meta, Mapping):
         return None
@@ -1851,7 +1939,9 @@ def _stored_trace(meta: Any) -> Trace | None:
         return None
 
 
-def _selected(st: Store, run_id: str, event: str, where: Mapping[str, Any]) -> pd.DataFrame:
+def _selected(
+    st: Store, run_id: str, event: str, where: Mapping[str, Sequence[Any]]
+) -> pd.DataFrame:
     df = st.read(run_id, meta=False)
     errored = _errored(df)
     by_kind = df.index.isin(errored.index[errored["kind"] == event])
@@ -1861,11 +1951,11 @@ def _selected(st: Store, run_id: str, event: str, where: Mapping[str, Any]) -> p
     if event == "timeout" and (df["outcome"] == event).any():
         by_error = by_error & False
     rows = df[(df["outcome"] == event) | by_error | by_kind]
-    for key, value in where.items():
+    for key, readings in where.items():
         keep = [
             label
             for label, cfg in zip(rows.index, rows["config"], strict=True)
-            if isinstance(cfg, Mapping) and cfg.get(key) == value
+            if isinstance(cfg, Mapping) and _is_reading(cfg.get(key), readings)
         ]
         rows = rows.loc[keep]
     return rows.sort_values(["config_hash", "replicate_index"], kind="stable")
@@ -1951,8 +2041,8 @@ def inspect(
             f"--limit must be 1 or more, got {limit}", [f"{COMMAND} inspect --help"], usage=True
         )
     checked = _declaration_check(st, run_id)
-    provenance = () if checked is None else tuple(_provenance_lines(checked.provenance()))
-    rows = _selected(st, run_id, event, _parse_pairs(where, "--where"))
+    provenance = () if checked is None else tuple(_provenance_lines(_declared_of(checked)))
+    rows = _selected(st, run_id, event, _typed_where(where))
     if condition is not None:
         rows = rows[rows["config_hash"].astype(str) == condition]
     total = len(rows)
@@ -2002,7 +2092,10 @@ def inspect(
         "run_name": name,
         **_note_key(manifest),
         "event": event,
-        "episodes": [_episode_json(row) for row in full.itertuples(index=False)],
+        "episodes": [
+            {**_episode_json(row), "meta": dict(row.meta) if isinstance(row.meta, Mapping) else {}}
+            for row in full.itertuples(index=False)
+        ],
         "reproduce": {
             "module": module,
             "function": fn,
@@ -2020,6 +2113,7 @@ def inspect(
         verdict="ok",
         sentence=sentence,
         payload=payload,
+        next=() if try_line is None else (try_line,),
         rows=tuple(shown),
         provenance=provenance,
         reproduce=cast("Mapping[str, Any]", payload["reproduce"]),
@@ -3383,6 +3477,15 @@ def plan(
         return _planned(spec, store=store, overrides=overrides, on_path=on_path, _notes=_notes)
 
 
+def _after_dry_run(o: Mapping[str, Any], idx: Index) -> tuple[str, ...]:
+    """The sweep a dry run that passed was of, as it was typed. A ladder prints a command for each
+    size it can be run at instead, and a trial's comes from the call it makes."""
+    typed = list(o.get("typed") or ())
+    if not typed or not o.get("dry_run") or o.get("ladder") or o.get("try"):
+        return ()
+    return (join([COMMAND, *_named_argv(drop_flags(typed, "--dry-run"), idx)]),)
+
+
 def _spec_backend(spec: Any, o: Mapping[str, Any]) -> str:
     """Where the spec says it runs, when the command line does not: the table it holds. A spec
     that holds a cloud table and ``[modal]`` together does not say, and is refused."""
@@ -3527,10 +3630,7 @@ def _planned(
         typed_spec = o.get("spec_typed")
         with _reason.about("spec"):
             if typed_spec is None and not Path(DEFAULT_SPEC).is_file():
-                raise refusal(
-                    f"no sweep spec here: no ./{DEFAULT_SPEC} in this folder, and none was given",
-                    [f"{COMMAND} init", f"{COMMAND} init --example", f"{COMMAND} init --agent"],
-                )
+                raise _no_spec(o)
             spec = read_spec.__wrapped__(
                 DEFAULT_SPEC if typed_spec is None else typed_spec, _notes=_notes
             )
@@ -3942,7 +4042,7 @@ def _planned(
         verdict="plan",
         sentence=sentence,
         payload=payload,
-        next=(),
+        next=_after_dry_run(o, idx),
         lines=lines,
         order_line=ONE_AT_A_TIME if backend == "local" and len(p.pairs) > 1 else None,
         design_line=design_line,

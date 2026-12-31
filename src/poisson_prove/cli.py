@@ -2723,6 +2723,9 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
     if state.dry_run:
         if ns.json:
             _print_result(io, "sweep", planned)
+        else:
+            for command in planned.next:
+                io.next(command)
         return 0
     if not ns.yes and not io.inp.isatty():
         raise _Refusal(
@@ -3680,6 +3683,8 @@ def _inspect_episode(io: _IO, row: Mapping[str, Any], result: Any, *, one_line: 
 
 
 def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
+    from poisson_prove.core._ops import RECORD_STEPS
+
     result = core.inspect(
         store,
         ns.run,
@@ -3737,6 +3742,11 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
         total = sum(k for _, k in hidden)
         kinds = _look.counted(len(hidden), "other error")
         io.line(f"{_look.counted(total, 'episode')} with {kinds}, not shown")
+        io.line()
+    bare = sum(row["trace"] is None or not row["trace"].spans for row in rows)
+    if bare and result.replay is None:
+        of = "" if bare == len(rows) else f" for {_look.fmt_count(bare)} of these {len(rows)}"
+        io.detail("steps", f"none recorded{of}; {RECORD_STEPS}")
         io.line()
     if result.replay is not None:
         for label, value in result.replay:

@@ -26,6 +26,12 @@ All notable changes to Poisson Prove are written here. The format follows
   default), `"compare"` or `"off"`. One `rehearsed` line on stderr says what the first rollout gave,
   before the nodes start, and a run's manifest records the setting, `rehearsal` under
   `environment.cloud`.
+- `inspect --json` gives each episode's `meta`, all that the rollout kept there, its trace with it. The
+  document grows with what your agent keeps, and can hold what your customers wrote, as the screen's
+  `meta:` line can.
+- `inspect` says how to record an agent's steps, on a `steps` line, when an episode it prints has none.
+- A `sweep --dry-run` that passes ends with a `next:` line, the sweep to run as you typed it. Its
+  document has the command in `next`, which was empty.
 - A cloud plan has an `Environment:` line: the variables Prove sends to a worker, and the ones your
   agent's own code reads that Prove will not send.
 - A cloud plan's `Bundle:` line names each file of a listed package that is sent and is not Python.
@@ -82,6 +88,14 @@ All notable changes to Poisson Prove are written here. The format follows
   functions' own names, `(aalen_johansen + mcnemar_bh, …)`. `headline` in `--json` is as it was.
 - `--max-cost` refused on this machine for an agent with no declared price now gives the two lines to
   add to the sweep file: `[cost]` and `usd_per_rollout`.
+- `inspect` leaves out the lines `declared steps: none`, `gates never reached: none` and the like for a
+  kind the run declared none of. `inspect --json` has the command of the `next:` line in `next`, which
+  was empty.
+- `inspect --where request=cancel` works without quotes inside it, as `report --fix` does. A value that
+  reads as text and as a number, or as `true` or `false`, matches each that the run holds: `size="1"`
+  found nothing where `size` is the number 1.
+- `sweep` with no spec named, in a folder without a `prove.toml`, names the sweep specs of other names
+  that are there, and its `next:` lines are your command on each. It offered only `init`.
 - A cloud sweep and `poisson-prove where` no longer take an unrelated program for an earlier sweep
   because it has that sweep's process number. Before, both refused, with `another sweep is running`,
   until that program ended, and what the earlier sweep left was not stopped.
