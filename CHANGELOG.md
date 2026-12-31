@@ -134,6 +134,22 @@ All notable changes to Poisson Prove are written here. The format follows
   `next:` line is the sweep that can be compared with it. Two runs of such a tool still pair in `diff`.
 - An agent whose decorator takes one argument, over a function that takes two, is refused by the sweep
   and its `--dry-run`, exit 1. The dry run passed, and the sweep stored a run of `TypeError` alone.
+- `check` and `diff` say on their first line how many episodes ended in an outcome declared neither a
+  failure nor a success, in each run: `ended in neither a failure nor a success: 0 of 600, then 577 of
+  600 (api_error)`. A gate on wrong answers passed, and read as good news, when the provider had
+  refused nearly every call of the second run. The verdict's word and the exit code are what they
+  were. It is said when the runs differ in it or it is more than half of one, where both declare a
+  failure and a success; `report` and `serve` say it too, and the end of a sweep says its own run's.
+- `diff`, `report` and `serve` name first a condition that has no outcome in a run, every episode of it
+  having errored, as `check` does. `diff` said it lower down.
+- The picture of one axis in `report` and `serve` has a key of its colours, `better` and `worse`.
+- The cells `serve` shows and the `cells:` lines of `diff --full` give the rise and the fall, `rise
+  0.105, fall: none detectable`, as the tables of `report` do. They said `none detectable` alone where
+  only one of the two was.
+- The page of `serve` names the test in words, as `diff` and `report` do. `serve --json` is unchanged.
+- In the terminal app, a condition whose every episode errored opens those episodes, each with its
+  error. It opened an empty list of an outcome called `None`.
+- `core.episodes` takes `event=None`, for the episodes that errored.
 
 ## 0.7.7 — 2026-12-30
 

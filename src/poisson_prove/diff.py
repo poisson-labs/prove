@@ -1276,6 +1276,10 @@ class MultiDiffResult:
     #: The successes, declared by a run or given with ``--event``, that no episode of either run
     #: ended in. The verdict says that nothing got worse; these say that nothing worked.
     never_succeeded: tuple[str, ...] = ()
+    #: How many episodes of each run ended in an outcome neither run declares a failure or a
+    #: success, and in which (``poisson_prove._answers.neither``), the first run's then the
+    #: second's; empty unless both runs declare a failure and a success.
+    ended_neither: tuple[Mapping[str, Any], ...] = ()
     #: The fragility search, run the first time the fragility is read, so a caller that
     #: reads only the word never pays for it.
     fragility_search: Callable[[], _verdict.Fragility] | None = field(default=None, repr=False)
@@ -2756,6 +2760,9 @@ def multi_diff(
         ]
         return _verdict.fragility(candidates, q=q, threshold=threshold, events=len(event_set))
 
+    unanswered = _no_answers(
+        event_set, (a, manifest_a), (b, manifest_b), paired=method == "mcnemar_bh"
+    )
     return MultiDiffResult(
         events=event_set,
         by_event=by_event,
@@ -2792,10 +2799,9 @@ def multi_diff(
         horizon_a=float(horizon_a) if reached else None,
         horizon_b=float(horizon_b) if reached else None,
         partial_a=manifest_a is not None and manifest_a.status == "partial",
-        no_answers=_no_answers(
-            event_set, (a, manifest_a), (b, manifest_b), paired=method == "mcnemar_bh"
-        ),
+        no_answers=unanswered,
         never_succeeded=_never_succeeded(event_kinds, (manifest_a, manifest_b), (a, b)),
+        ended_neither=_ended_neither(event_kinds, (manifest_a, manifest_b), (a, b), unanswered),
         fragility_search=search,
     )
 
@@ -2850,6 +2856,28 @@ def _never_succeeded(
             names += manifest.declared.successes
     held = {str(name) for frame in frames for name in frame["outcome"].dropna().unique()}
     return tuple(sorted({str(name) for name in names} - held))
+
+
+def _ended_neither(
+    kinds: Mapping[str, str | None],
+    manifests: Sequence[RunManifest | None],
+    frames: Sequence[pd.DataFrame],
+    unanswered: Sequence[Mapping[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    """How each run's episodes ended in an outcome neither run declares a failure or a success, nor
+    the command line gave a kind. Nothing where a run does not declare both, as nothing then says
+    which other endings are answers."""
+    declared = [_answers.answers_of(manifest) for manifest in manifests]
+    if not all(declared):
+        return ()
+    answers = {name for name, kind in kinds.items() if kind is not None}.union(*declared)
+    dead: dict[str, set[str]] = {"a": set(), "b": set()}
+    for row in unanswered:
+        if "pairs" not in row:
+            dead[str(row["run"])].add(str(row["config_hash"]))
+    return tuple(
+        _answers.neither(frame, answers, dead[run]) for run, frame in zip("ab", frames, strict=True)
+    )
 
 
 def outcomes_left_out(

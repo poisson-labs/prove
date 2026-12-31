@@ -1159,6 +1159,11 @@ A gate over that run fails, so look at what the episodes kept first, with the fi
 `poisson-prove inspect latest --event api_error --limit 3`. Where such a condition's episodes ended
 mostly in an error, that line names the error, and it is not given twice.
 
+When more than half of a run's episodes ended in an outcome it declares neither a failure nor a
+success, a note says how many: `note: ended in neither a failure nor a success: 577 of 600
+(api_error)`. The sweep still exits 0, and the note above stands for it where every such episode is in
+a condition with no answers.
+
 ## When the first batch has no outcome
 
 A Modal or cloud sweep whose first batch has no outcome in any rollout stops there. Every rollout

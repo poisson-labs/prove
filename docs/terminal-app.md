@@ -80,6 +80,7 @@ task_id --y tool_fail_rate
   interval, the test, the rise and fall it would catch 4 times in 5, and its episodes.
 - **episodes**: the episodes behind an event in one condition, with the snippet that reproduces
   one, for a run that names a rollout to import; `e` moves to the condition's next event.
+  For a condition whose every episode errored it lists those episodes, each with its error.
 - **could not detect** (`d`): the question the nothing-moved words answer, and each unchanged
   condition's limits against the threshold.
 - **where** (`w`): where sweeps of the folder's spec run, and whether that is ready on this

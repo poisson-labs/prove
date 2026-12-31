@@ -103,6 +103,52 @@ def counts(row: Mapping[str, Any]) -> str:
     return f"0 of {n(episodes)} answers; {words}"
 
 
+def neither(
+    frame: pd.DataFrame, answers: Collection[str], unanswered: Collection[str] = ()
+) -> dict[str, Any]:
+    """How a run's episodes ended in an outcome that is neither a failure nor a success: its
+    ``episodes``, the errored ones included, and each such outcome, the commonest first, with how
+    many ended in it. ``said`` is whether every one of them is in a condition of ``unanswered``, by
+    hash, which is already named for having no answers."""
+    held = frame.loc[frame["outcome"].notna()]
+    held = held.loc[~held["outcome"].isin(list(answers))]
+    found = held["outcome"].astype(str).value_counts()
+    ended = sorted(((str(k), int(n)) for k, n in found.items()), key=lambda e: (-e[1], e[0]))
+    return {
+        "episodes": int(len(frame)),
+        "outcomes": dict(ended),
+        "said": bool(held["config_hash"].astype(str).isin(set(unanswered)).all()),
+    }
+
+
+def neither_clause(runs: Sequence[Mapping[str, Any]]) -> str | None:
+    """``ended in neither a failure nor a success: 0 of 600, then 577 of 600 (api_error)``, of the
+    one run or the two that ``neither`` gave. None where that is no news: no more than half of a
+    run ended so, and the two runs' shares of each outcome are the same; or where it is said."""
+    totals = [sum(run["outcomes"].values()) for run in runs]
+    names = list(dict.fromkeys(name for run in runs for name in run["outcomes"]))
+    most = any(2 * n > run["episodes"] for n, run in zip(totals, runs, strict=True))
+    first, last = runs[0], runs[-1]
+    moved = any(
+        first["outcomes"].get(name, 0) * last["episodes"]
+        != last["outcomes"].get(name, 0) * first["episodes"]
+        for name in names
+    )
+    if not (most or moved) or all(run["said"] for run in runs):
+        return None
+    counts = [
+        f"{_look.fmt_count(n)} of {_look.fmt_count(run['episodes'])}"
+        for n, run in zip(totals, runs, strict=True)
+    ]
+    if len(names) == 1:
+        counts[-1] += f" ({_look.visible(names[0])})"
+    else:
+        for i, run in enumerate(runs):
+            ended = [f"{_look.visible(k)} {_look.fmt_count(n)}" for k, n in run["outcomes"].items()]
+            counts[i] += f" ({', '.join(ended)})" if ended else ""
+    return f"ended in neither a failure nor a success: {', then '.join(counts)}"
+
+
 def by_run(rows: Sequence[Mapping[str, Any]]) -> list[tuple[str, list[Mapping[str, Any]]]]:
     """A comparison's rows under the words for the run each is in: the first, the second, and
     ``either`` for a condition whose episodes ended the same in both, which is then said once."""

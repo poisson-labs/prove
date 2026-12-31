@@ -1621,7 +1621,11 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
     new = _facts.new_clauses(multi, answered=True)
     if new:
         tail += f"; not compared, which does not fail the gate: {'; '.join(new)}"
-    parts = [*_facts.never_succeeded_clauses(multi), *parts]
+    parts = [
+        *_facts.never_succeeded_clauses(multi),
+        *_facts.ended_neither_clauses(multi),
+        *parts,
+    ]
     return f"{'; '.join(parts)}; fail on {fail_on}{tail}"
 
 
@@ -1981,19 +1985,25 @@ def episodes(
     store: Any,
     ref: str = "latest",
     *,
-    event: str,
+    event: str | None,
     condition: str | None = None,
     offset: int = 0,
     limit: int | None = None,
     _notes: list[str],
 ) -> EpisodePage:
     """The episodes behind ``event`` in a run (in one condition, by its hash, when given), in the
-    store's order, ``limit`` of them from ``offset``."""
+    store's order, ``limit`` of them from ``offset``. With ``event`` ``None``, those that errored,
+    which ended in no outcome."""
     store = _opened(store)
     idx = _index(store)
     run_id = _run_of(idx, ref, _notes)
     st = Store(store.root)
-    rows = _selected(st, run_id, event, {})
+    if event is None:
+        rows = _errored(st.read(run_id, meta=False)).sort_values(
+            ["config_hash", "replicate_index"], kind="stable"
+        )
+    else:
+        rows = _selected(st, run_id, event, {})
     if condition is not None:
         rows = rows[rows["config_hash"].astype(str) == condition]
     total = len(rows)
@@ -2008,9 +2018,9 @@ def episodes(
         "total": total,
         "episodes": [_episode_json(row) for row in rows.itertuples(index=False)],
     }
+    which = "that errored" if event is None else f'with outcome or error "{_look.visible(event)}"'
     sentence = (
-        f"{_look.fmt_count(len(rows))} of {_look.counted(total, 'episode')} with outcome or "
-        f'error "{_look.visible(event)}" in run "{name}"'
+        f'{_look.fmt_count(len(rows))} of {_look.counted(total, "episode")} {which} in run "{name}"'
     )
     return EpisodePage(verdict="ok", sentence=sentence, payload=payload)
 
@@ -5363,13 +5373,20 @@ def _local_run(
 
 
 def _unanswered(st: Store, run_id: str) -> list[str]:
-    """The note of a sweep that ended with a condition in which no episode was an answer: what
-    ``check`` would fail on, said before a second run is swept to compare with it."""
+    """The notes of a sweep that ended with a condition in which no episode was an answer, what
+    ``check`` would fail on, or with most episodes in an outcome declared neither a failure nor a
+    success: said before a second run is swept to compare with it."""
     try:
-        rows = _answers.without(st.read(run_id, meta=False), st.manifest(run_id))
+        frame, manifest = st.read(run_id, meta=False), st.manifest(run_id)
     except StoreError:
         return []
-    return [_answers.clause(rows)] if rows else []
+    answers = _answers.answers_of(manifest)
+    if not answers:
+        return []
+    rows = _answers.without(frame, manifest)
+    ended = _answers.neither(frame, answers, [row["config_hash"] for row in rows])
+    clause = _answers.neither_clause([ended])
+    return [*([_answers.clause(rows)] if rows else []), *([] if clause is None else [clause])]
 
 
 def _unanswered_end(st: Store, run_id: str) -> str | None:

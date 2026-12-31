@@ -175,6 +175,11 @@ When a success the runs declare, or one given as `--event NAME:success`, happene
 line says that there too: `no significant change  no episode of either run ended in ok, which is a
 success; …`. No condition got worse, and none worked before or after.
 
+A condition whose every episode errored in a run is named there first, `1 condition with no outcome in
+the second run: case sum`, since the word says nothing of it. And the line gives how many episodes of
+each run ended in an outcome declared neither a failure nor a success, `ended in neither a failure nor
+a success: 0 of 600, then 577 of 600 (api_error)`, when [`check`](check.md) does.
+
 ## Reading the table
 
 One row per condition and event, the conditions in the order of their axis values (numbers as
