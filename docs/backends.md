@@ -430,12 +430,12 @@ digest. A listed package is sent whole, but for caches and `.env` files. The pla
 names the `.env` files it left out and every other file that is not Python, so look there for one
 that holds a key. A `.env` file is one named `.env` or starting `.env.`; a link that leads to one,
 and a whole folder so named, are left out too. A link to any other file is sent as the file it leads
-to, and a linked folder is not sent. The cluster software pins every distribution your environment installed from an
-index and installs those pins on each node from the index: a Prove installed from PyPI is
-reinstalled there at the same version, so a version that is not on PyPI cannot be installed on the
-workers. An editable checkout of Prove is shipped in the bundle, not installed. Either way the
-bundle goes first on each worker's path, so the code that runs your rollouts is the Prove on this
-machine.
+to, and a linked folder is not sent. The cluster software pins every distribution your environment
+installed from an index and installs those pins on each node from the index: a Prove installed from
+PyPI is reinstalled there at the same version, so a version that is not on PyPI cannot be installed
+on the workers. An editable checkout of Prove is shipped in the bundle, not installed. Either way
+the bundle goes first on each worker's path, so the code that runs your rollouts is the Prove on
+this machine.
 
 Some names cannot be passed, because they change how the worker itself runs: `PATH`, `HOME`,
 `TMPDIR`, `TEMP`, `TMP`, `VIRTUAL_ENV`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`,
