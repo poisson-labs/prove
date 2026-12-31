@@ -1098,7 +1098,7 @@ class Screens:
             details: list[Detail | None] = [
                 Detail("condition", place),
                 Detail("run", f"{doc.get('run', doc.get('run_name'))} ({doc.get('run_id')})"),
-                Detail("event", str(doc.get("event"))),
+                Detail("event", _look.visible(str(doc.get("event")))),
             ]
             comparisons = doc.get("comparisons")
             if isinstance(comparisons, list):
@@ -1127,7 +1127,7 @@ class Screens:
                 [
                     count(e["replicate_index"]),
                     str(e["seed"]),
-                    str(e.get("outcome") or "none"),
+                    _look.visible(str(e.get("outcome") or "none")),
                     num(e.get("t")),
                 ]
                 for e in episodes
@@ -1142,7 +1142,7 @@ class Screens:
             for line, e in zip(page.rows, episodes, strict=True):
                 line.data = e
                 if e.get("error"):
-                    line.text += f"  error: {e['error']}"
+                    line.text += f"  error: {_look.visible(e['error'])}"
             follow()
             page.bottom = []
             if doc.get("empty") and not episodes:

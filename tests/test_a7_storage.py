@@ -714,14 +714,17 @@ def check_report_table(header: list[str], rows: list[list[str]], data: Mapping[s
         return "fault lines"
     if header[:2] == ["cell", "event"]:
         leaves = {c["config_hash"]: c for family in data["tree"]["leaves"]["families"] for c in family["cells"]}
-        names = {"delta": "delta", "q": "q_within", "MDE": "mde"}
-        assert set(names) <= set(header), header
+        names = {"delta": "delta", "q": "q_within"}
+        assert {*names, "MDE"} <= set(header), header
         for row in rows:
             printed = dict(zip(header, row, strict=True))
             leaf = cell_by_config(leaves, config_of(printed["cell"]))
             assert printed["event"] == lattice.EVENT, printed
             for column, key in names.items():
                 assert printed_as(printed[column], leaf[key]), (column, printed[column], leaf[key])
+            # The limit each way, as in the table of the event's cells.
+            limits = cell_by_config(cells, config_of(printed["cell"]))
+            assert limit_printed_as(printed["MDE"], limits), (printed["MDE"], limits)
         return "cells"
     if lattice.X in header and lattice.Y in header:
         shared = [column for column in header if column.lower() in event_diff["cells"][0]]

@@ -77,6 +77,12 @@ or a success: a gate on `api_error`, declared neither, is not failed by it. The 
 `verdict`, shares, p-values and limits are unchanged; its `sentence` opens with those conditions,
 and its document and the check's list them as `no_answers`.
 
+From 0.8.0, under the paired test, a check also fails with `no_answers` when a condition's matched
+pairs, the replicates with an outcome in both runs, hold no answer in one of the runs, where 0.7.7's
+could pass because the run had an answer on another replicate. Such an item of `no_answers` has
+`pairs`, and its counts are of the pairs. And the `sentence` of a comparison or a check says so when
+a success happened in neither run; the `verdict`, `passed` and the exit code are unchanged by that.
+
 From 0.7.7 four endings exit 1 where 0.7.6 exited 3, since nothing ran in any of them: a store you
 may not enter, or one under such a folder, a store whose files you may not list, a `sweep --resume`
 on Modal or a cloud account that is refused at its start, and a sweep on this machine with a fault
@@ -162,8 +168,9 @@ A command interrupted under `--json` before it wrote anything prints its schema 
 `stopped` and no key but `schema`, `verdict`, `sentence`, `next` and, for `sweep`, `stopped_by`,
 `signal` when a signal caused it, and `cluster` when nodes had been started, and exits 130. A
 sweep interrupted after its run was written prints the keys of a stopped sweep. "Always" does not
-reach the first of those documents. One stopped while Prove was still loading exits 130 with nothing
-on stdout; its one line, `stopped  interrupted; nothing was written`, is on stderr.
+reach the first of those documents. One stopped while Prove was still starting exits 130 with nothing
+on stdout; its one line, `stopped  interrupted; nothing was written`, is on stderr. One stopped once
+its document is printed can add the line `stopped  interrupted` on stderr, and exits 130.
 
 ### `poisson-prove.diff/1`
 
@@ -188,7 +195,8 @@ Printed by `poisson-prove diff --json`.
 | `no_answers` | list of objects: each condition, compared or only in the second run, in which no episode of a run ended in an outcome that run declares a failure or a success | only when there is one, and only for a run that declares at least one of each; from 0.7.7 |
 | `no_answers[].run` | one of `a`, `b` | always, but in `report --json` of one run, whose items have no `run` |
 | `no_answers[].config_hash`, `.config` | string, object | always |
-| `no_answers[].episodes`, `.answers`, `.no_outcome` | whole number: the condition's episodes in that run, 0, and how many of them had no outcome | always |
+| `no_answers[].episodes`, `.answers`, `.no_outcome` | whole number: the condition's episodes in that run, 0, and how many of them had no outcome; where the item has `pairs`, of its matched pairs alone | always |
+| `no_answers[].pairs` | whole number: how many matched pairs the condition has | only under the paired test, for a condition whose run has an answer and whose matched pairs hold none; from 0.8.0 |
 | `no_answers[].outcomes` | object: each outcome the episodes ended in to its count, the commonest first | always |
 | `by_event` | object: one key per name in `events`, in that order | always |
 | `by_event.<event>.kind` | one of `failure`, `success`, or null | always |
@@ -249,7 +257,7 @@ Printed by `poisson-prove check --json`.
 | `sentence` | string | always |
 | `passed` | true or false | always |
 | `fail_on` | one of `worse`, `any`, `higher`, `lower` | always |
-| `failed_for` | list of strings: why the gate failed, `change` for a condition that counted as a change `fail_on` names and `no_outcome` for a condition whose episodes all errored in one of the runs or in both, that only the first run has, or that only the second run has while the first is partial, `no_pairs` for a condition in which the paired test found no replicate with an outcome in both runs, and, from 0.7.7, `no_answers` for a condition with no answers in a run; empty when it passed. The list may gain a word within `/1` | always; from 0.7.5 |
+| `failed_for` | list of strings: why the gate failed, `change` for a condition that counted as a change `fail_on` names and `no_outcome` for a condition whose episodes all errored in one of the runs or in both, that only the first run has, or that only the second run has while the first is partial, `no_pairs` for a condition in which the paired test found no replicate with an outcome in both runs, and, from 0.7.7, `no_answers` for a condition with no answers in a run or, from 0.8.0, in its matched pairs; empty when it passed. The list may gain a word within `/1` | always; from 0.7.5 |
 | every `poisson-prove.diff/1` key above but `left_out` and `conversations` | as in `poisson-prove.diff/1` | as in `poisson-prove.diff/1` |
 
 ### `poisson-prove.sweep/1`
@@ -457,6 +465,7 @@ key before it.
 | `summary.events[].worse[].where` | string |
 | `summary.events[].worse[].config_hash` | string |
 | `summary.events[].worse[].confidence` | string or null: the label of how sure, null below the level the labels start at |
+| `summary.events[].better` | list, its items as those of `.worse`: the conditions that changed the other way; from 0.8.0 |
 | `summary.events[].limit` | object |
 | `summary.events[].limit.label` | string or null |
 | `summary.events[].limit.line` | string |
@@ -977,7 +986,8 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
 - `inspect --json`'s `reproduce` gives the four values, `module`, `function`, `config` and
   `seed`, for the first listed episode, and each item of its `episodes` gives a listed episode's
   keys below. These keys keep within `/1`, though `inspect/1` is otherwise not one of the four
-  documents. `inspect` prints the two Python lines, and the command as its `next:` line.
+  documents. `inspect` prints the two Python lines, and the command as its `next:` line; from 0.8.0
+  the document's `next` holds that command too.
 - The same four values are in a `poisson-prove.runs/1` entry's `target` and a `Store.read` row's
   `config` and `seed`. From 0.7.2 the `config` is the condition as the sweep passed it, a whole
   number an `int`; 0.6.0 to 0.7.1 gave every number as a float.
@@ -1009,6 +1019,7 @@ sweep. A rollout is a function `rollout(cfg, seed) -> Episode`, and these hold w
 | `episodes[].outcome` | string or null: null for an episode that ended in an error | always |
 | `episodes[].t` | number or null | always |
 | `episodes[].error` | string or null | always |
+| `episodes[].meta` | object: what the rollout kept in `meta`, whole, its trace under `trace`; `{}` where it kept nothing. It can hold what your customers wrote | always; from 0.8.0 |
 
 What is not promised, and why:
 

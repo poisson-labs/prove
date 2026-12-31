@@ -6,8 +6,9 @@ provider's, declared neither: the episodes all have an outcome, none is an answe
 do not differ. The rule is read only where a run declares at least one failure and at least one
 success, since with one of the two nothing says which other endings are answers.
 
-``without`` finds the conditions and ``clause`` words them. Every face that says a run was not
-answered prints ``clause``, so it is said in one way.
+``without`` finds the conditions and ``clause`` words them. The paired test reads only the
+replicates that have an outcome in both runs, so ``without_among_pairs`` asks the same of those
+alone. Every face that says a run was not answered prints ``clause``, so it is said in one way.
 """
 
 from __future__ import annotations
@@ -62,6 +63,28 @@ def without(
     return sorted(found, key=lambda r: (_look.axis_order(r["config"]), str(r["config_hash"])))
 
 
+def without_among_pairs(
+    frame: pd.DataFrame,
+    other: pd.DataFrame,
+    manifest: RunManifest | None,
+    among: Collection[str],
+) -> list[dict[str, Any]]:
+    """``without`` over a run's matched pairs alone, its replicates with an outcome in both runs:
+    every number of a row is of the pairs, and ``pairs``, which no other row has, is how many. A
+    condition with no pair has no row."""
+
+    def held(rows: pd.DataFrame) -> pd.MultiIndex:
+        import pandas as pd
+
+        return pd.MultiIndex.from_arrays(
+            [rows["config_hash"].astype(str), rows["replicate_index"].astype("int64")]
+        )
+
+    ended = frame.loc[frame["outcome"].notna()]
+    matched = ended.loc[held(ended).isin(held(other.loc[other["outcome"].notna()]))]
+    return [{**row, "pairs": row["episodes"]} for row in without(matched, manifest, among)]
+
+
 def counts(row: Mapping[str, Any]) -> str:
     """``0 of 200 answers; all 200 ended in api_error``: what a condition's episodes ended in."""
     n = _look.fmt_count
@@ -83,10 +106,10 @@ def counts(row: Mapping[str, Any]) -> str:
 def by_run(rows: Sequence[Mapping[str, Any]]) -> list[tuple[str, list[Mapping[str, Any]]]]:
     """A comparison's rows under the words for the run each is in: the first, the second, and
     ``either`` for a condition whose episodes ended the same in both, which is then said once."""
-    said = {(row["run"], str(row["config_hash"]), counts(row)) for row in rows}
+    said = {(row["run"], str(row["config_hash"]), counts(row), "pairs" in row) for row in rows}
     groups: dict[str, list[Mapping[str, Any]]] = {"first": [], "second": [], "either": []}
     for row in rows:
-        key = (str(row["config_hash"]), counts(row))
+        key = (str(row["config_hash"]), counts(row), "pairs" in row)
         if ("a", *key) in said and ("b", *key) in said:
             if row["run"] == "a":
                 groups["either"].append(row)
@@ -96,21 +119,28 @@ def by_run(rows: Sequence[Mapping[str, Any]]) -> list[tuple[str, list[Mapping[st
 
 
 def how_many(rows: Sequence[Mapping[str, Any]]) -> str:
-    """``6 conditions with no answers``, a condition counted once whichever runs it is in."""
+    """``6 conditions with no answers``, a condition counted once whichever runs it is in. Those
+    whose matched pairs alone hold none are said to be that."""
     k = len({str(row["config_hash"]) for row in rows})
-    return f"{_look.counted(k, 'condition')} with no answers"
+    words = f"{_look.counted(k, 'condition')} with no answers"
+    paired = k - len({str(row["config_hash"]) for row in rows if "pairs" not in row})
+    if paired == 0:
+        return words
+    if paired == k:
+        return f"{words} among {'its' if k == 1 else 'their'} matched pairs"
+    return f"{words}, {_look.fmt_count(paired)} of them among the matched pairs only"
 
 
 def clause(rows: Sequence[Mapping[str, Any]], where: str = "") -> str:
     """The conditions of ``rows`` named under what their episodes ended in; ``where`` says which run
     of a comparison they are in. Conditions that ended alike are named together."""
-    alike: dict[str, list[Mapping[str, Any]]] = {}
+    alike: dict[tuple[str, bool], list[Mapping[str, Any]]] = {}
     for row in rows:
-        alike.setdefault(counts(row), []).append(row)
+        alike.setdefault((counts(row), "pairs" in row), []).append(row)
     return "; ".join(
         f"{how_many(group)}{where} ({'in each, ' if len(group) > 1 else ''}{words}): "
         + ", ".join(_look.condition_words(row["config"]) for row in group)
-        for words, group in alike.items()
+        for (words, _), group in alike.items()
     )
 
 
@@ -123,7 +153,9 @@ def in_condition(rows: Sequence[Mapping[str, Any]], config_hash: str) -> str:
     """What one condition of a comparison says of its own answers; empty when each run had one."""
     mine = [row for row in rows if str(row["config_hash"]) == config_hash]
     return "; ".join(
-        f"no answers{where} ({counts(row)})" for where, group in by_run(mine) for row in group
+        f"no answers{' among its matched pairs' if 'pairs' in row else ''}{where} ({counts(row)})"
+        for where, group in by_run(mine)
+        for row in group
     )
 
 

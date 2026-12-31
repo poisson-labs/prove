@@ -180,6 +180,7 @@ from poisson_prove.store import EpisodeRecord, RunManifest, Store
 from poisson_prove.tree import tree as grow_tree
 from conftest import quickstart_design, shared
 from pf12_support import copy_fixture
+from wording_support import limits_both_ways
 
 import lattice
 
@@ -1549,10 +1550,7 @@ def test_w4_excising_the_three_regions_and_the_bound_line_gives_the_2_page_on_th
             for row, h in zip(rows, panel["worst_hashes"], strict=True):
                 record = records[h]
                 assert row[verdict] == record["direction"] == DIRECTION_OF[str(record["verdict"])], (name, row)
-                if isinstance(record["mde_note"], str):
-                    assert not re.search(r"\d+pp|(?i:nan)", row[mde]), (name, row)
-                else:
-                    assert row[mde] == f"{m7_form(record['mde'], 'pp0')}pp", (name, row)
+                assert row[mde] == limits_both_ways(record, lambda x: f"{m7_form(x, 'pp0')}pp"), (name, row)
 
 
 def test_w4_the_excised_page_and_the_tree_less_keys_do_not_read_the_tree(every_pair: list[Pair], synth_root: Path) -> None:
@@ -2256,10 +2254,7 @@ def assert_e14_facts(multi: Any, ma: RunManifest, mb: RunManifest) -> None:
         assert row[2] == f"{r['n_a']}/{r['n_b']}", row
         assert row[3:8] == [m7_form(r["rate_a"], "pp1"), m7_form(r["rate_b"], "pp1"), m7_form(r["delta"], "pp1"), m7_form(r["p"], "sig3"), m7_form(r["q"], "sig3")], row
         assert row[8] == DIRECTION_OF[str(r["verdict"])], row
-        if isinstance(r["mde_note"], str):
-            assert not re.search(r"\d+pp|(?i:nan)", row[9]), row
-        else:
-            assert row[9] == f"{m7_form(r['mde'], 'pp0')}pp", row
+        assert row[9] == limits_both_ways(r, lambda x: f"{m7_form(x, 'pp0')}pp"), row
     deltas = [float(row[5]) for row in body]
     assert deltas == sorted(deltas, reverse=True), deltas
     assert set(re.findall(r'data-cell="([0-9a-f]{16})"', svg)) == set(ev.cells["config_hash"])

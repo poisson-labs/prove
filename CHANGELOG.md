@@ -6,6 +6,16 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ## 0.8.0 — Unreleased
 
+### What can turn a build red
+
+- **`check` now fails, exit 4, when the matched pairs of a condition hold no answers in one of the
+  runs.** The paired test reads only the replicates that have an outcome in both runs. Where each
+  run's few answers fell on replicates that errored in the other run, it compared pairs that all
+  ended in an outcome such as `api_error`, and `check` passed. `failed_for` holds `no_answers`, and
+  the line counts the pairs: `1 condition with no answers among its matched pairs in either run (0 of
+  98 answers; all 98 ended in api_error)`. In `--json` such an item of `no_answers` has a new key,
+  `pairs`. It is rare: both runs must be nearly without answers.
+
 ### Added
 
 - An agent that calls a live model can run on a cloud account. `[cloud] pass_env` lists the
@@ -16,6 +26,12 @@ All notable changes to Poisson Prove are written here. The format follows
   default), `"compare"` or `"off"`. One `rehearsed` line on stderr says what the first rollout gave,
   before the nodes start, and a run's manifest records the setting, `rehearsal` under
   `environment.cloud`.
+- `inspect --json` gives each episode's `meta`, all that the rollout kept there, its trace with it. The
+  document grows with what your agent keeps, and can hold what your customers wrote, as the screen's
+  `meta:` line can.
+- `inspect` says how to record an agent's steps, on a `steps` line, when an episode it prints has none.
+- A `sweep --dry-run` that passes ends with a `next:` line, the sweep to run as you typed it. Its
+  document has the command in `next`, which was empty.
 - A cloud plan has an `Environment:` line: the variables Prove sends to a worker, and the ones your
   agent's own code reads that Prove will not send.
 - A cloud plan's `Bundle:` line names each file of a listed package that is sent and is not Python.
@@ -23,6 +39,11 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ### Changed
 
+- The figures of `report` and `serve` paint an outcome declared neither a failure nor a success
+  orange where it rose and blue where it fell, the dashboard's own colours. It was red where it rose
+  and green where it fell, though every word beside it says only `higher` and `lower`. The figures of
+  runs that declare nothing all change colour. In a report of one run the share of such an outcome
+  now runs from neutral to blue, where it ran to red.
 - Before a node starts, a cloud sweep now runs the first rollout once, as a worker would run it, and
   goes on when that gives an Episode. It runs it a second time, as this machine would, only when the
   first gave an error or passed its episode timeout. Before, it always ran both and refused any
@@ -44,6 +65,37 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ### Fixed
 
+- `diff`, `check`, `report` and `serve` say so beside the verdict when a declared success happened in
+  neither run: `no episode of either run ended in ok, which is a success`. The verdict's word and the
+  exit code are what they were. `no significant change` alone read as if all were well.
+- A report of one run keeps the kind given with `--event NAME:success` or `--event NAME:failure`. It
+  dropped the kind and painted a success toward red. A kind the run declares the other way is
+  refused, as in a comparison.
+- The legend of `report` and `serve` shows each colour a condition is painted in. Under `--method
+  logrank_bh` a condition can be worse, and red, though its share fell, and the legend had no red.
+- The `MDE` column of `report.md`, `receipt.html` and `serve` gives the rise and the fall: `rise
+  0.105, fall: none detectable`. It said `none detectable` where only the fall had no limit.
+- The first screen of `serve` names each condition that got better, as it names each that got worse,
+  so a `trade` gives both sides; `serve --json` has them as `summary.events[].better`. A fall is
+  `a fall of 32.0 percentage points` and no longer `a fall of -32.0`. When no `--event` was given,
+  the page says that the events are the failures and successes the runs declared; it said they were
+  given. The method is said once, under the title.
+- `report` with its axes and one complete run in the store says what `diff` and plain `report` say, and
+  its `next:` line is the sweep to pair with that run. It said that `previous` is the second newest
+  run, and pointed at `runs`.
+- `diff --full`, `report.md`, `heatmap.svg` and `receipt.html` name the test as `diff` does, `(paired
+  test on shared seeds (McNemar); flags by Benjamini-Hochberg, q 0.05 over 18 tests)`. They held the
+  functions' own names, `(aalen_johansen + mcnemar_bh, …)`. `headline` in `--json` is as it was.
+- `--max-cost` refused on this machine for an agent with no declared price now gives the two lines to
+  add to the sweep file: `[cost]` and `usd_per_rollout`.
+- `inspect` leaves out the lines `declared steps: none`, `gates never reached: none` and the like for a
+  kind the run declared none of. `inspect --json` has the command of the `next:` line in `next`, which
+  was empty.
+- `inspect --where request=cancel` works without quotes inside it, as `report --fix` does. A value that
+  reads as text and as a number, or as `true` or `false`, matches each that the run holds: `size="1"`
+  found nothing where `size` is the number 1.
+- `sweep` with no spec named, in a folder without a `prove.toml`, names the sweep specs of other names
+  that are there, and its `next:` lines are your command on each. It offered only `init`.
 - A cloud sweep and `poisson-prove where` no longer take an unrelated program for an earlier sweep
   because it has that sweep's process number. Before, both refused, with `another sweep is running`,
   until that program ended, and what the earlier sweep left was not stopped.
@@ -56,6 +108,16 @@ All notable changes to Poisson Prove are written here. The format follows
   stopped its nodes and closed its line in the spend ledger.
 - A process's number is printed as digits alone, `process 91625`. From 1,000 up it was printed with
   a separator, `process 91,625`, which `kill` and `ps` do not take.
+- What an agent wrote stays on its line in five more places: the outcomes the `inferred:` line leaves
+  out, the ones a refusal lists after `Present:`, the plan's `outcomes` line, what the agent's file
+  raised as it was imported, and the terminal app's list of episodes. A line break or a terminal code
+  there is written as its escape. `--json` keeps the text as it is.
+- Ctrl-C as `poisson-prove` starts gives the one line and exit 130 at the moments that still printed a
+  traceback, and `--version` ends quietly. Once a command has written something, the line no longer
+  says that nothing was written. `import poisson_prove` now loads its modules when a name is first
+  asked for.
+- A `sweep --resume` on this machine whose run another process completed in the meantime is refused,
+  exit 1, and leaves the run as it was. It ended exit 3 and added lines to the finished run's log.
 
 ## 0.7.7 — 2026-12-30
 

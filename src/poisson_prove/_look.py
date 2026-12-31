@@ -20,7 +20,7 @@ import json
 import math
 import re
 import shlex
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import ROUND_HALF_EVEN, Decimal
@@ -396,6 +396,11 @@ def visible(text: str) -> str:
     if text.isprintable():
         return text
     return "".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in text)
+
+
+def listed(names: Iterable[str]) -> str:
+    """Names an agent wrote, each :func:`visible`, in one line with commas."""
+    return ", ".join(visible(name) for name in names)
 
 
 def cut(text: str) -> str:

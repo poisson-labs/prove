@@ -101,7 +101,7 @@ from poisson_prove import stats
 from poisson_prove.sampler import SweepSpec
 from poisson_prove.store import Store, config_hash
 from poisson_prove.trace import Declaration
-from wording_support import ended_since, plan_since
+from wording_support import ended_since, plan_since, without_next
 
 T = TypeVar("T")
 
@@ -524,7 +524,8 @@ def test_f10_runs_and_a_sweeps_plan_and_done_block_print_the_text_0_5_0_printed(
     bytes, and a sweep's plan, its done block and its stopped block are 0.5.0's lines, with no
     line added for the salt, the file, the price or the figure. The design's limit is the one number
     that differs (``LIMITS_SINCE_0_5_0``). After 0.7.6 the plan has the line that says its rollouts run
-    one at a time (``plan_since``), and a done block the one that counts how they ended (``ended_since``)."""
+    one at a time (``plan_since``), and a done block the one that counts how they ended (``ended_since``).
+    After 0.7.7 a dry run ends with the sweep to run (``without_next``)."""
     (wanted,) = [entry for entry in TEXT_INDEX["commands"] if entry["name"] == name]
     code, out = reprinted[name]
     assert code == wanted["exit"], (code, out[-400:])
@@ -535,6 +536,8 @@ def test_f10_runs_and_a_sweeps_plan_and_done_block_print_the_text_0_5_0_printed(
         kept = plan_since(with_the_limits_of_today(as_0_5_0_timed_it(printed)))
         if name.startswith("done-"):
             kept = ended_since(kept, out.decode("utf-8"), ("timeout", "violated", "completed"))
+        if name.startswith("plan-"):
+            out = without_next(out.decode("utf-8")).encode("utf-8")
         assert as_0_5_0_timed_it(out) == kept, out.decode()[-800:]
 
 

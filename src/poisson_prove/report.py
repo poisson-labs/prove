@@ -15,7 +15,8 @@ no ``-0.0`` rule.
 Sign convention: ``delta = rate_b - rate_a``; negative is *safer* only when ``event`` names
 a failure. The event is printed in the provenance and the legend so a reader can check.
 The colours follow the verdict and not the sign: safer is green and worse is red, for a declared
-success as for a failure.
+success as for a failure. An event declared neither has no better way, so its rise and its fall have
+the two colours the dashboard gives them, which judge nothing.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 from xml.sax.saxutils import escape as _xml_escape
 
-from poisson_prove import __version__, _facts, _look
+from poisson_prove import __version__, _facts, _look, _render_charts
 from poisson_prove._compat import RETIRED_NAME
 from poisson_prove.diff import (
     _CENSORED,
@@ -36,7 +37,7 @@ from poisson_prove.diff import (
     DiffResult,
     EventDiff,
     MultiDiffResult,
-    _declared_kinds,
+    _resolve_kinds,
     _unchanged_mde,
 )
 from poisson_prove.stats import WILSON_LEVEL
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from poisson_prove.steps import DeclarationCheck
-    from poisson_prove.tree import Bound, Leaves, RootResult, TreeResult
+    from poisson_prove.tree import Bound, CellResult, Leaves, RootResult, TreeResult
 
 Theme = Literal["dark", "light"]
 
@@ -239,15 +240,24 @@ def _mix(a: str, b: str, t: float) -> str:
     )
 
 
-def _ramp_stops(theme: Theme) -> list[str]:
-    """Nine stops, neutral at the centre, piecewise-linear in sRGB toward the two extremes.
+#: The dashboard's colours of a share that fell and of one that rose, for an event declared neither.
+_FELL_ROSE: dict[Theme, tuple[str, str]] = {
+    "dark": (_render_charts.DARK["fall"], _render_charts.DARK["rise"]),
+    "light": (_render_charts.LIGHT["fall"], _render_charts.LIGHT["rise"]),
+}
 
-    Not perceptually uniform: the stops are straight lines in sRGB from NEUTRAL_FILL to the
-    survived and failed colours, so RGB distance from neutral grows linearly with |delta|.
+
+def _ramp_stops(theme: Theme, kind: str | None) -> list[str]:
+    """Nine stops, neutral at the centre, piecewise-linear in sRGB toward the two extremes: the
+    survived and the failed colour, or, for an event declared neither, a fall's and a rise's.
+
+    Not perceptually uniform: the stops are straight lines in sRGB from NEUTRAL_FILL to the two
+    colours, so RGB distance from neutral grows linearly with |delta|.
     """
     neutral = NEUTRAL_FILL[theme]
-    left = [_mix(neutral, _SURVIVED, t) for t in (1.0, 0.75, 0.5, 0.25)]
-    right = [_mix(neutral, _FAILED, t) for t in (0.25, 0.5, 0.75, 1.0)]
+    low, high = _FELL_ROSE[theme] if kind is None else (_SURVIVED, _FAILED)
+    left = [_mix(neutral, low, t) for t in (1.0, 0.75, 0.5, 0.25)]
+    right = [_mix(neutral, high, t) for t in (0.25, 0.5, 0.75, 1.0)]
     return [*left, neutral, *right]
 
 
@@ -268,22 +278,25 @@ def _along(stops: Sequence[str], pos: float) -> str:
     return _mix(stops[lo], stops[lo + 1], pos - lo)
 
 
-def _fill(ratio: float, significant: bool, theme: Theme, success: bool = False) -> str:
-    """Pure function of (delta / bound, significance, theme, whether the event is a success). A
-    rise is painted toward the failed colour, and a success's rise toward the survived one."""
-    r = max(-1.0, min(1.0, -ratio if success else ratio))
+def _fill(ratio: float, significant: bool, theme: Theme, kind: str | None = "failure") -> str:
+    """Pure function of (delta / bound, significance, theme, the event's kind). A failure's rise is
+    painted toward the failed colour, a success's toward the survived one, and the rise of an event
+    declared neither (None) toward the colour of a rise."""
+    r = max(-1.0, min(1.0, -ratio if kind == "success" else ratio))
     if not significant:
         r *= _NONSIG_SCALE
     if r == 0.0:
         return NEUTRAL_FILL[theme]
-    return _along(_ramp_stops(theme), (r + 1.0) * 4.0)
+    return _along(_ramp_stops(theme, kind), (r + 1.0) * 4.0)
 
 
-def _rate_fill(rate: float, theme: Theme, success: bool = False) -> str:
-    """One run's rate, from neutral at 0 to the failed colour at 1, or to the survived colour for a
-    success."""
-    if success:
-        return _fill(rate, True, theme, success)
+def _rate_fill(rate: float, theme: Theme, kind: str | None = "failure") -> str:
+    """One run's rate, from neutral at 0 to the failed colour at 1, to the survived colour for a
+    success, or to the blue of the two that judge nothing for an event declared neither."""
+    if kind == "success":
+        return _fill(rate, True, theme, kind)
+    if kind is None:
+        return _fill(-rate, True, theme, kind)
     r = max(0.0, min(1.0, rate))
     return _along(SEQUENTIAL_RAMP[theme], r * 8.0)
 
@@ -299,19 +312,26 @@ def _is_saturated(c: Cell) -> bool:
     return level and c.verdict not in _VERDICT_SIDE
 
 
-def _cell_fill(c: Cell, bound: float, theme: Theme, mode: Mode, success: bool) -> str:
+def _painted(c: Cell, bound: float, kind: str | None) -> float:
+    """How far along the scale a compared cell is painted, and which way: above 0 the side of a
+    rise, below it the side of a fall. A verdict that says better or worse gives the side and the
+    change the strength: a test that reads when each episode ended can find a cell worse whose
+    share fell, or did not move."""
+    side = _VERDICT_SIDE.get(c.verdict)
+    if side is None:
+        return c.delta / bound
+    strength = abs(c.delta / bound) or _PALEST
+    return side * (-strength if kind == "success" else strength)
+
+
+def _cell_fill(c: Cell, bound: float, theme: Theme, mode: Mode, kind: str | None) -> str:
     if not c.present:
         return ABSENT_FILL[theme]
     if mode == "rate":
-        return _rate_fill(c.rate_a, theme, success)
+        return _rate_fill(c.rate_a, theme, kind)
     if _is_saturated(c):
         return SATURATED_FILL[theme]
-    side = _VERDICT_SIDE.get(c.verdict)
-    if side is not None:
-        # The verdict gives the side and the change the strength: a test that reads when each
-        # episode ended can find a cell worse whose share fell, or did not move.
-        return _fill(side * (abs(c.delta / bound) or _PALEST), True, theme)
-    return _fill(c.delta / bound, c.verdict != "unchanged", theme, success)
+    return _fill(_painted(c, bound, kind), c.verdict != "unchanged", theme, kind)
 
 
 # ---------- data ----------
@@ -346,6 +366,9 @@ class Cell:
     #: single-event report.
     mde_rise: float | None = None
     mde_fall: float | None = None
+    #: Why a direction has no limit, None where it has one; both None on a single-event report.
+    mde_rise_note: str | None = None
+    mde_fall_note: str | None = None
     #: The matched pairs' two shares when the paired test's are not the rates
     #: (``EventDiff.tested_shares``), each None where the condition has no matched pair; None
     #: when the rates are the ones the test compared.
@@ -402,8 +425,9 @@ class Report:
     #: ``n_worse``: ``safer`` and ``worse`` for an event whose kind is known (and for every
     #: single-event report), ``lower`` and ``higher`` for one whose kind is not.
     _words: tuple[str, str] = field(default=("safer", "worse"), repr=False, compare=False)
-    #: Whether the event is declared a success, so that its rise is the better way.
-    _success: bool = field(default=False, repr=False, compare=False)
+    #: What the event is, ``failure``, ``success`` or None for one declared neither, which says
+    #: how its rise is painted. A single-event report judges its event as a failure.
+    _kind: str | None = field(default="failure", repr=False, compare=False)
 
     def to_markdown(self) -> str:
         return _render_markdown(self)
@@ -579,7 +603,13 @@ def _diff_cell(coords: tuple[object, ...], r: dict[str, Any]) -> Cell:
         mde_way=_way_of(r),
         mde_rise=_number(r.get("mde_rise")),
         mde_fall=_number(r.get("mde_fall")),
+        mde_rise_note=_words_or_none(r.get("mde_rise_note")),
+        mde_fall_note=_words_or_none(r.get("mde_fall_note")),
     )
+
+
+def _words_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def _number(value: Any) -> float | None:
@@ -857,7 +887,7 @@ def _build_panel(
     intervals: bool = False,
     words: tuple[str, str] = ("safer", "worse"),
     counted_of: Callable[[Sequence[Cell]], tuple[int, int]] | None = None,
-    success: bool = False,
+    kind: str | None = "failure",
 ) -> Report:
     """The one grid -> Report path. ``bound`` and ``reach`` are injected (shared across a multi
     report) or derived from this panel's own cells; ``mode`` picks the diverging or the sequential
@@ -865,8 +895,9 @@ def _build_panel(
     ``words`` are the panel's two verdicts for a significant change, counted into ``n_safer`` and
     ``n_worse`` in that order (``lower`` and ``higher`` when the event's kind is not
     known). ``counted_of`` counts the same two over the conditions that count for the verdict;
-    where the second is fewer, the honesty block's claim calls its number flagged. ``success``
-    says the event is declared a success, whose rise is painted as the better way."""
+    where the second is fewer, the honesty block's claim calls its number flagged. ``kind``
+    says how the event's rise is painted: as the worse way for a failure, as the better one for a
+    success, and as neither for an event declared neither (None)."""
     if grid is None:
         grid = _grid(rows, spec, _diff_cell if mode == "diff" else _rate_cell)
     cells_t, x_values, y_values = grid
@@ -923,7 +954,7 @@ def _build_panel(
         _horizon=horizon,
         _intervals=intervals,
         _words=words,
-        _success=success,
+        _kind=kind,
     )
 
 
@@ -1522,7 +1553,7 @@ def build_multi_report(
             intervals=multi.intervals is not None,
             words=words,
             counted_of=counted,
-            success=ev.kind == "success",
+            kind=ev.kind,
         )
     return MultiReport(
         power=_facts.power_of(multi),
@@ -1677,6 +1708,7 @@ def build_survival_report(
     shares: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     design_mde: Mapping[str, Any] | None = None,
     no_answers: str | None = None,
+    kinds: Mapping[str, str] | None = None,
 ) -> SurvivalReport:
     """cells = survival.cell_table output; one rate panel per event, F_k(horizon) from its curve.
 
@@ -1684,7 +1716,9 @@ def build_survival_report(
     ``observations`` -- ``(spans, spans stamped as cut)``, counted by the caller -- the counts.
     ``declarations``, the run's ``DeclarationCheck``, adds the eight declared-expectation lines
     when the run declared, and nothing when it did not. ``no_answers`` is what the run says of its
-    conditions with no answers, which the page then opens with.
+    conditions with no answers, which the page then opens with. ``kinds`` says which events are a
+    ``failure`` and which a ``success`` where the run does not declare it, and colours them so; one
+    the run declares the other way is refused with ``KindConflict``, as a comparison refuses it.
     """
     _validate_spec(spec)
     event_list = tuple(dict.fromkeys(str(e) for e in events))
@@ -1709,7 +1743,7 @@ def build_survival_report(
     if spec.generated_at is not None:
         provenance["generated_at"] = spec.generated_at
 
-    kinds = _declared_kinds(manifest)
+    event_kinds = _resolve_kinds(event_list, kinds, manifest, None)
     panels: dict[str, Report] = {}
     for e in event_list:
         rows = [dict(r, _rate=_cif_at(r["curve"], e, horizon)) for r in base_rows]
@@ -1729,7 +1763,7 @@ def build_survival_report(
             honesty_of=lambda present, n_worse: _coverage(present),
             provenance=provenance,
             horizon=float(horizon),
-            success=kinds.get(e) == "success",
+            kind=event_kinds.get(e),
         )
     return SurvivalReport(
         spec=spec,
@@ -2023,7 +2057,7 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
                 markers += ' data-trade="1"'
             out.append(
                 f'<rect x="{x}" y="{y}" width="{cell_w}" height="{cell_h}" '
-                f'fill="{_cell_fill(c, rep._bound, theme, rep._mode, rep._success)}" '
+                f'fill="{_cell_fill(c, rep._bound, theme, rep._mode, rep._kind)}" '
                 f'data-cell="{_attr(data_cell)}"{markers}/>'
             )
     out.append("</g>")
@@ -2104,21 +2138,23 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
         for k, ratio in enumerate((0.0, 0.25, 0.5, 0.75, 1.0)):
             # The ends are named as the cells print their rates.
             label = _fmt(ratio, "pp1") if k in (0, 4) else ""
-            swatches.append((_rate_fill(ratio, theme, rep._success), label))
+            swatches.append((_rate_fill(ratio, theme, rep._kind), label))
     else:
-        # Legend: data-driven, so a side with no cells on it draws no swatch.
-        has_neg = any(c.delta < 0 for c in present)
-        has_pos = any(c.delta > 0 for c in present)
+        # Legend: data-driven. A side is drawn when a cell is painted in it, which its verdict
+        # can decide against its change.
+        sides = [_painted(c, rep._bound, rep._kind) for c in present if not _is_saturated(c)]
+        has_neg = any(side < 0 for side in sides)
+        has_pos = any(side > 0 for side in sides)
         if has_neg:
             swatches += [
-                (_fill(-1.0, True, theme, rep._success), f"-{_fmt(rep._bound, 'pp1')}"),
-                (_fill(-0.5, True, theme, rep._success), ""),
+                (_fill(-1.0, True, theme, rep._kind), f"-{_fmt(rep._bound, 'pp1')}"),
+                (_fill(-0.5, True, theme, rep._kind), ""),
             ]
         swatches.append((_fill(0.0, True, theme), _fmt(0.0, "pp1")))
         if has_pos:
             swatches += [
-                (_fill(0.5, True, theme, rep._success), ""),
-                (_fill(1.0, True, theme, rep._success), f"+{_fmt(rep._bound, 'pp1')}"),
+                (_fill(0.5, True, theme, rep._kind), ""),
+                (_fill(1.0, True, theme, rep._kind), f"+{_fmt(rep._bound, 'pp1')}"),
             ]
         if any(_is_saturated(c) for c in present):
             swatches.append((SATURATED_FILL[theme], _SATURATION_LEGEND))
@@ -2213,7 +2249,7 @@ def _forest_body(rep: Report) -> tuple[list[str], int, int]:
             )
         out.append(
             f'<circle cx="{_fmt(px, "num")}" cy="{_fmt(cy, "num")}" r="4" '
-            f'fill="{_cell_fill(c, rep._bound, theme, rep._mode, rep._success)}" data-point="1"/>'
+            f'fill="{_cell_fill(c, rep._bound, theme, rep._mode, rep._kind)}" data-point="1"/>'
         )
         if c.verdict not in ("unchanged", ""):
             out.append(
@@ -2322,6 +2358,19 @@ def _render_stacked_svg(
 # ---------- Markdown ----------
 
 
+def _limits_shown(c: Cell | CellResult) -> str:
+    """A condition's limits as the Shares table has them, in this table's numbers. A single-event
+    report has the one limit, or why there is none."""
+
+    def shown(value: float) -> str:
+        return f"{_fmt(value, 'pp0')}{_pp()}"
+
+    rise, fall = (c.mde_rise, c.mde_rise_note), (c.mde_fall, c.mde_fall_note)
+    if (None, None) in (rise, fall):
+        return c.mde_note if c.mde_note is not None else shown(c.mde)
+    return _facts.both_limits(rise, fall, shown)
+
+
 def _worst_table_rows(rep: Report) -> list[list[str]]:
     present = [c for c in rep.cells if c.present]
     rows = []
@@ -2340,7 +2389,7 @@ def _worst_table_rows(rep: Report) -> list[list[str]]:
                 _fmt(c.p, "sig3"),
                 _fmt(c.q, "sig3"),
                 c.verdict,
-                c.mde_note if c.mde_note is not None else f"{_fmt(c.mde, 'pp0')}{_pp()}",
+                _limits_shown(c),
             ]
         )
         if rep._intervals:
@@ -2786,7 +2835,7 @@ def _cells_items(leaves: Leaves, bound: Bound) -> list[_TreeItem]:
                 leaf.event,
                 _fmt(leaf.delta, "pp1"),
                 _fmt(leaf.q_within, "sig3"),
-                leaf.mde_note if math.isnan(leaf.mde) and leaf.mde_note else _limit_pp(leaf.mde),
+                _limits_shown(leaf),
             ]
             for leaf in family.cells
             if leaf.rejects

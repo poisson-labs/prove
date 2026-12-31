@@ -1446,6 +1446,7 @@ EPISODE_ROWS = [
     ("`episodes[].outcome`", "string or null", "always"),
     ("`episodes[].t`", "number or null", "always"),
     ("`episodes[].error`", "string or null", "always"),
+    ("`episodes[].meta`", "object", "always"),
 ]
 
 

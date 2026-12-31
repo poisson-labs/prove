@@ -3,17 +3,17 @@
 <rect x="0" y="0" width="795" height="800" fill="#0E0E10"/>
 <text x="24" y="20" fill="#E6E6E6" font-size="13">before vs after</text>
 <text x="24" y="38" fill="#E6E6E6">handed_off: 2 lower, 2 higher · resolved: 2 safer, 2 worse · unresolved: 2 safer, 2 worse</text>
-<text x="24" y="54" fill="#E6E6E6">(aalen_johansen + fisher_bh, BH q&lt;0.05 over 27 tests, unpaired)</text>
+<text x="24" y="54" fill="#E6E6E6">(two separate samples (Fisher); flags by Benjamini-Hochberg, q 0.05 over 27 tests)</text>
 <g data-panel="handed_off" transform="translate(0 68)">
 <rect x="0" y="0" width="795" height="244" fill="#0E0E10"/>
 <text x="96" y="20" fill="#E6E6E6" font-size="13">handed_off</text>
 <text x="96" y="38" fill="#8A8A90">handed_off: 2 lower, 2 higher</text>
 <g stroke="#0E0E10" stroke-width="1">
 <rect x="96" y="52" width="75" height="28" fill="#141416" data-cell="absent"/>
-<rect x="171" y="52" width="75" height="28" fill="#328D66" data-cell="de657ed6f0920228"/>
-<rect x="246" y="52" width="75" height="28" fill="#285040" data-cell="359acf45d7803b5e"/>
+<rect x="171" y="52" width="75" height="28" fill="#3D689E" data-cell="de657ed6f0920228"/>
+<rect x="246" y="52" width="75" height="28" fill="#2C405A" data-cell="359acf45d7803b5e"/>
 <rect x="321" y="52" width="75" height="28" fill="#141416" data-cell="absent"/>
-<rect x="396" y="52" width="75" height="28" fill="#3ECF8E" data-cell="73adab2ae967a386"/>
+<rect x="396" y="52" width="75" height="28" fill="#4F94E8" data-cell="73adab2ae967a386"/>
 <rect x="471" y="52" width="75" height="28" fill="#141416" data-cell="absent"/>
 <rect x="546" y="52" width="75" height="28" fill="#141416" data-cell="absent"/>
 <rect x="621" y="52" width="75" height="28" fill="#141416" data-cell="absent"/>
@@ -21,12 +21,12 @@
 <rect x="96" y="80" width="75" height="28" fill="#2A2A2E" data-cell="9e89ad25c48e4dfd" data-sat="1"/>
 <rect x="171" y="80" width="75" height="28" fill="#141416" data-cell="absent"/>
 <rect x="246" y="80" width="75" height="28" fill="#141416" data-cell="absent"/>
-<rect x="321" y="80" width="75" height="28" fill="#5E2C2E" data-cell="6e9165fc419689d4"/>
+<rect x="321" y="80" width="75" height="28" fill="#55362A" data-cell="6e9165fc419689d4"/>
 <rect x="396" y="80" width="75" height="28" fill="#141416" data-cell="absent"/>
-<rect x="471" y="80" width="75" height="28" fill="#FF4D4D" data-cell="1aa8054b5cfdc7ad"/>
+<rect x="471" y="80" width="75" height="28" fill="#E0703F" data-cell="1aa8054b5cfdc7ad"/>
 <rect x="546" y="80" width="75" height="28" fill="#2A2A2E" data-cell="bda46b9c48ecf337" data-sat="1"/>
 <rect x="621" y="80" width="75" height="28" fill="#1F1F22" data-cell="f622369c4cf85b75"/>
-<rect x="696" y="80" width="75" height="28" fill="#AB3C3D" data-cell="5d16f204da66ccc0"/>
+<rect x="696" y="80" width="75" height="28" fill="#985234" data-cell="5d16f204da66ccc0"/>
 </g>
 <g fill="#FFFFFF">
 <rect x="241" y="53" width="4" height="4" data-sig="1"/>
@@ -60,13 +60,13 @@
 <text x="96" y="138">task (rows: model)</text>
 </g>
 <g font-size="9">
-<rect x="96" y="152" width="40" height="10" fill="#3ECF8E"/>
+<rect x="96" y="152" width="40" height="10" fill="#4F94E8"/>
 <text x="96" y="174" fill="#8A8A90">-0.400</text>
-<rect x="142" y="152" width="40" height="10" fill="#2E7758"/>
+<rect x="142" y="152" width="40" height="10" fill="#375A85"/>
 <rect x="188" y="152" width="40" height="10" fill="#1F1F22"/>
 <text x="188" y="174" fill="#8A8A90">0.000</text>
-<rect x="234" y="152" width="40" height="10" fill="#8F3638"/>
-<rect x="280" y="152" width="40" height="10" fill="#FF4D4D"/>
+<rect x="234" y="152" width="40" height="10" fill="#804830"/>
+<rect x="280" y="152" width="40" height="10" fill="#E0703F"/>
 <text x="280" y="174" fill="#8A8A90">+0.400</text>
 <rect x="326" y="152" width="40" height="10" fill="#2A2A2E"/>
 <text x="326" y="174" fill="#8A8A90">both 0% / both 100%</text>

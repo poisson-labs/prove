@@ -3,11 +3,12 @@
 Prints the episodes of one run that ended in an outcome, or in an error of a kind: each with its
 condition, its seed and, when the run stored one, its trace, step by step. It ends with a snippet
 that reproduces the first of them: the rollout, called with that condition and that seed, as two
-lines of Python and as the command that makes the same call. It is
-the one verb that prints what a rollout put in `meta`, on a `meta:` line of JSON: the answer an agent
-kept, or the name of the error behind an `api_error`. A long one is cut and says its length; the
-run's stored episodes have it whole. Identical errors print as one traceback with a count of the
-episodes that have it, each of them on a line of its own under it, with no `meta:` line.
+lines of Python and as the command that makes the same call. It is the one verb that prints what a
+rollout put in `meta`, on a `meta:` line of JSON: the answer an agent kept, or the name of the error
+behind an `api_error`. A long one is cut and says its length; `--json` and the run's stored episodes
+have it whole, with the episode's trace. What an agent kept there can be a customer's own words, on
+the screen and in the document. Identical errors print as one traceback with a count of the episodes
+that have it, each of them on a line of its own under it, with no `meta:` line.
 
 <!-- docs-check: setup quickstart -->
 
@@ -47,6 +48,12 @@ examples:
   poisson-prove inspect latest --event timeout --limit 5
 ```
 
+An episode whose rollout recorded no steps has none to show. A `steps` line above the snippet then says
+how to record them: `poisson_prove.step`, or a `[capture]` table for an agent on OpenTelemetry
+([Traces](../concepts/traces.md)). For a run that declared steps, outcomes or gates, lines at the top
+hold them [against what it did](../what-a-declaration-checks.md); a kind the run declared none of has
+no line there, unless the run did something the declaration would have named.
+
 ## Options
 
 - `RUN` is the run to read, `latest` when none is named; a name, an id or `#N` from `runs` works.
@@ -55,7 +62,10 @@ examples:
   stored with neither an outcome nor an error is under `unknown`. Without it the refusal lists the
   outcomes the run carries and the errors its episodes stored, the commonest first.
 - `--where KEY=VALUE` keeps only the episodes whose condition has that value; repeat it to narrow
-  further. The value is read as TOML, so a word is quoted: `--where 'task_id="refund"'`.
+  further. Quotes around the value change nothing, as with `report --fix`: `--where task_id=refund`
+  and `--where 'task_id="refund"'` are the same. A value that reads both as text and as a number, or
+  as `true` or `false`, keeps the episodes of each reading the run holds: `--where size=1` keeps a
+  `size` of the number 1 and one of the text `1`.
 - `--limit N` prints at most `N` episodes; `N` is 1 or more. Without it, a terminal shows the first
   three, then one line with how many more there are and the command that prints them all; a pipe,
   `--plain` and `--json` print every one. The first line counts them all either way. A count under a
@@ -63,7 +73,9 @@ examples:
   every episode with that error, listed or not; an error none of the listed episodes has is
   counted in one line.
 - `--json` prints the episodes and the snippet's parts as one JSON document,
-  `poisson-prove.inspect/1`.
+  `poisson-prove.inspect/1`. From 0.8.0 each episode has its `meta`, all that the rollout kept there,
+  so the document grows with it (`--limit N` holds it small) and can hold what your customers wrote.
+  Its `next` is the command of the `next:` line.
 
 A run swept with `--note` has its note on a `note` line directly under the first line, and as
 `note` in the JSON document.
@@ -206,7 +218,7 @@ error: inspect requires --event NAME, which was not given. …
 ## Exit codes
 
 - `0`: the episodes were printed; none matching is a result too, said on the first line.
-- `1`: refused: no `--event`, a run the store does not have, or a `--where` value that is not TOML.
+- `1`: refused: no `--event`, a run the store does not have, or a `--where` that is not `KEY=VALUE`.
 - `2`: the command line is wrong.
 - `3`: an unexpected failure; `--debug` prints its traceback.
 - `130`: interrupted with Ctrl-C.

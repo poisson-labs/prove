@@ -56,7 +56,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, TextIO
 if TYPE_CHECKING:
     from _typeshed import SupportsWrite
 
-from poisson_prove import _facts, _look, _passed, _reason, _stop, _where_checks, core
+from poisson_prove import _facts, _look, _passed, _reason, _start, _stop, _where_checks, core
 from poisson_prove._render_term import Terminal, is_table_line
 from poisson_prove.core import (
     CAUSES,
@@ -460,6 +460,45 @@ class _State:
     #: The plan's keys of a sweep's document, once the sweep's plan is made: a sweep that then
     #: fails with no run written still carries them.
     plan_keys: dict[str, Any] = field(default_factory=dict)
+    #: The places the verb writes to, each as it was before it could: a Ctrl-C between a write and
+    #: the line that says it finds one of them changed, and does not say nothing was written.
+    watched: dict[Path, Any] = field(default_factory=dict)
+
+    def watch(self, *places: Path) -> None:
+        self.watched.update({place: _as_it_is(place) for place in places})
+
+    def changed(self) -> bool:
+        return any(_as_it_is(place) != before for place, before in self.watched.items())
+
+
+def _as_it_is(place: Path) -> Any:
+    """A folder by the names in it, a file by which one it is; None where there is neither."""
+    try:
+        if place.is_dir():
+            return sorted(os.listdir(place))
+        at = place.stat()
+        return at.st_ino, at.st_size, at.st_mtime_ns
+    except OSError:
+        return None
+
+
+def _watch(state: _State, ns: argparse.Namespace, store: Any) -> None:
+    """The places a verb other than a sweep, which says what it kept itself, writes to."""
+    if ns.verb == "sweep":
+        return
+    own = Path(store.root) / ".poisson"
+    saved = own / "artifacts"
+    state.watch(own, saved, saved / "comparison", saved / "check", own / "ui")
+    if ns.verb in ("init", "where"):
+        spec = Path(getattr(ns, "out", None) or getattr(ns, "spec", None) or _DEFAULT_SPEC)
+        state.watch(Path(), spec.parent, spec)
+        if ns.verb == "init":
+            repo = Path(ns.repo or ".")
+            skills = [repo / tool / "skills" for tool in (".agents", ".claude")]
+            state.watch(repo, *skills, *(folder.parent for folder in skills))
+    elif ns.verb in ("report", "paired"):
+        out = Path(ns.out or ".")
+        state.watch(out.parent, out)
 
 
 class _Exit(Exception):
@@ -1467,6 +1506,18 @@ def main(
     process's stdout and file descriptor 1 is pointed at stderr until the process ends (see
     ``_document_stream``), so a caller in the same process that prints afterwards prints to stderr.
     """
+    try:
+        _start.no_verb_yet()
+        return _main(argv, stdout, stderr, stdin)
+    except KeyboardInterrupt:
+        # Before a verb began, as the streams are set up, or after it ended, as they are settled.
+        words = list(sys.argv[1:] if argv is None else argv)
+        return _start.interrupted(words, stdout, stderr)
+
+
+def _main(
+    argv: Sequence[str] | None, stdout: TextIO | None, stderr: TextIO | None, stdin: TextIO | None
+) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     # Before anything is imported or opened: whatever writes from here on finds stdout moved.
     document = _document_stream(args) if stdout is None else None
@@ -1545,6 +1596,7 @@ def _open_app(io: _IO, store: str | None) -> int:
     except KeyboardInterrupt:
         return _interrupted_first(io, [])
     app = ProveApp(store=store)
+    _start.verb_begins()
     # Textual draws on stderr; the app belongs on the terminal stdout is, so a piped stderr takes
     # stdout's terminal for as long as the app runs.
     saved = None
@@ -1653,6 +1705,7 @@ def _run(args: list[str], io: _IO) -> int:
     if ns.verb is None:
         _write_error(io, "no verb given", [f"{_COMMAND} --help"])
         return 2
+    _start.verb_begins()
     if ns.verb != "sweep":
         return _dispatch(ns, io, args)
     # For the whole of a sweep, a dry run and a trial call included, SIGTERM and SIGHUP are
@@ -1736,6 +1789,7 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
                 store = core.open_store(getattr(ns, "store", None), verb=opens_as)
             for note in store.notes:
                 io.note(note)
+            _watch(state, ns, store)
             return _VERBS[ns.verb](ns, io, store, state)
     except _Usage as exc:
         _write_error(io, str(exc), exc.nexts)
@@ -1789,8 +1843,12 @@ def _dispatch(ns: argparse.Namespace, io: _IO, argv: list[str]) -> int:
         io.flush()
         return 130
     except KeyboardInterrupt:
-        kept = "nothing" if state.wrote is None else state.wrote
-        sentence = "interrupted" if state.saved else f"interrupted; {kept} was written"
+        if state.wrote is not None:
+            sentence = f"interrupted; {state.wrote} was written"
+        elif state.saved or state.changed():
+            sentence = "interrupted"
+        else:
+            sentence = "interrupted; nothing was written"
         # A sweep says what stopped it, and which signal when one did; the other verbs print
         # the four keys they always have.
         payload = _signalled({"stopped_by": "interrupt"}) if state.verb == "sweep" else {}
@@ -2030,20 +2088,11 @@ def _method_markdown(markdown: str, line: str, pair: Sequence[str] = ()) -> str:
     return f"{markdown[: at + 2]}{block}\n{markdown[at + 2 :]}"
 
 
-def _method_html(page: str, line: str, *, summary: bool = False, pair: Sequence[str] = ()) -> str:
-    """A page with the method's line as a paragraph of its own under its ``<h1>`` (and, with
-    ``summary``, under its Summary heading), the two runs by name and id before it."""
-    words = html.escape(line)
+def _method_html(page: str, line: str, *, pair: Sequence[str] = ()) -> str:
+    """A page with the method's line as a paragraph of its own under its ``<h1>``, the two runs by
+    name and id before it."""
     runs = "".join(f"\n<p>{html.escape(entry)}</p>" for entry in pair)
-    page = page.replace("</h1>", f"</h1>{runs}\n<p>method: {words}</p>", 1)
-    if summary:
-        page = re.sub(
-            r"(<h2\b[^>]*>\s*Summary\s*</h2>)",
-            lambda m: f"{m.group(1)}\n<p>Method: {words}.</p>",
-            page,
-            count=1,
-        )
-    return page
+    return page.replace("</h1>", f"</h1>{runs}\n<p>method: {html.escape(line)}</p>", 1)
 
 
 def _noted(markdown: str, page: str, line: str) -> tuple[str, str]:
@@ -2295,11 +2344,8 @@ def _write_summary(io: _IO, result: core.Comparison) -> None:
         io.line(inferred)
     counts, _, _ = multi.headline().partition("\n")
     io.line(counts)
-    hazard = "; it tests the cause-specific hazard" if multi.method == "logrank_bh" else ""
-    io.line(
-        f"method: {_method_of(result)}{hazard}; flags by Benjamini-Hochberg, q "
-        f"{multi.q:g} over {_look.counted(multi.n_tests, 'test')}"
-    )
+    flags = _facts.flags_words(multi.method, multi.q, multi.n_tests)
+    io.line(f"method: {_method_of(result)}{flags}")
     trade = multi.trade_line()
     if trade is not None:
         io.line(trade)
@@ -2735,6 +2781,9 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
     if state.dry_run:
         if ns.json:
             _print_result(io, "sweep", planned)
+        else:
+            for command in planned.next:
+                io.next(command)
         return 0
     if not ns.yes and not io.inp.isatty():
         raise _Refusal(
@@ -2751,6 +2800,7 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
 
     state.plan_keys = _plan_keys(as_run(planned).payload)
     progress = _Progress(io, time_left(planned))
+    state.watch(store.root)
     try:
         result = core.start(planned, on_event=progress)
     finally:
@@ -3273,8 +3323,12 @@ def _report_pair(
             f"{', '.join(stray)}: single-run flag{'s' if len(stray) > 1 else ''}; a diff report "
             f"takes its horizon from the two runs ({_REPORT_FORMS})"
         )
-    first = core.resolve(store, "previous" if a is None else a)
-    second = core.resolve(store, "latest" if b is None else b)
+    if a is None or b is None:
+        from poisson_prove.core._ops import two_newest
+
+        first, second = two_newest(store, "report", state.argv)
+    else:
+        first, second = core.resolve(store, a), core.resolve(store, b)
     named = core.runs(store, counted=False)
     names = {run.run_id: run.run_name for run in named}
     out_dir = _prepare_out_dir(
@@ -3423,6 +3477,7 @@ def _report_run(ns: argparse.Namespace, io: _IO, store: Any, word: str, state: _
         shares=detail.shares,
         design_mde=detail.design,
         no_answers=detail.no_answers,
+        kinds=detail.kinds,
     )
     with _look.rule10():
         report = build_survival_report(detail.cells, spec, **kwargs)
@@ -3606,7 +3661,7 @@ def _cmd_serve(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         structure = _add_names(structure, result.names)
         _write_json(io, "serve", "ok", sentence, structure, None)
         return 0
-    page = _method_html(render_html(structure), _method_of(result), summary=True)
+    page = _method_html(render_html(structure), _method_of(result))
 
     def announce(srv: Any) -> None:
         io.verdict(
@@ -3687,6 +3742,8 @@ def _inspect_episode(io: _IO, row: Mapping[str, Any], result: Any, *, one_line: 
 
 
 def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> int:
+    from poisson_prove.core._ops import RECORD_STEPS
+
     result = core.inspect(
         store,
         ns.run,
@@ -3744,6 +3801,11 @@ def _cmd_inspect(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> 
         total = sum(k for _, k in hidden)
         kinds = _look.counted(len(hidden), "other error")
         io.line(f"{_look.counted(total, 'episode')} with {kinds}, not shown")
+        io.line()
+    bare = sum(row["trace"] is None or not row["trace"].spans for row in rows)
+    if bare and result.replay is None:
+        of = "" if bare == len(rows) else f" for {_look.fmt_count(bare)} of these {len(rows)}"
+        io.detail("steps", f"none recorded{of}; {RECORD_STEPS}")
         io.line()
     if result.replay is not None:
         for label, value in result.replay:

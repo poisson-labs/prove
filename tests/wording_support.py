@@ -13,6 +13,10 @@ one. ``block_since`` reads such a text with those lines as they are now.
 A grouping that is refused under the default limit said "you accepted" it to a person who had typed
 none; ``group_limit_since`` reads a text of a comparison that was given no ``--max-group-mde``.
 
+Up to 0.7.7 a dry run that passed ended with its plan; since then a ``next:`` line gives the sweep to
+run. ``without_next`` takes it out of such a text, and holds that there was one, last. A condition's
+limit was one number, or why there was none; ``limits_both_ways`` is how a rise and a fall are printed.
+
 Up to 0.7.6 the plan of a sweep on this machine did not say that its rollouts run one at a time, and
 the end of a sweep did not say how its episodes ended. ``plan_since`` and ``ended_since`` read a kept
 text with the one line each has gained, at the one place it stands.
@@ -21,6 +25,8 @@ text with the one line each has gained, at the one place it stands.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from typing import Any
 
 #: What was printed after a count of one, and what is printed now; the longer phrase first.
 ONE = {
@@ -43,6 +49,11 @@ VERDICT_WORDS = frozenset({
 _TURNED = re.compile(r'outcomes? would change the word to "([^"]+)"((?:, (?:as many|[\d,]+) would leave no change for the worse)?)')
 _ACCEPTED = re.compile(r", and you accepted ([\d.]+(?: points)?) \(--max-group-mde ")
 _RUNS = re.compile(r"(\d+) runs? of ([AB]) in ")
+_PLAIN = {
+    "mcnemar_bh": "paired test on shared seeds (McNemar)",
+    "fisher_bh": "two separate samples (Fisher)",
+    "logrank_bh": "time to the event (log-rank); it tests the cause-specific hazard",
+}
 _ESTIMATORS = re.compile(r"^\(aalen_johansen \+ (\w+).*, BH q<([\d.]+) over ([\d,]+ tests?), \w+\)$", re.M)
 
 
@@ -68,6 +79,35 @@ def plan_since(before: str) -> str:
         return before.replace(_LIMIT, f"{ORDER}\n{_LIMIT}")
     assert before.splitlines()[-1].startswith("  Cost: "), before
     return f"{before}{'' if before.endswith(chr(10)) else chr(10)}{ORDER}"
+
+
+def without_next(now: str) -> str:
+    """``now``, what a dry run that passed printed, without its last line: the sweep to run."""
+    kept, last = now.rstrip("\n").rsplit("\n", 1)
+    assert re.match(r"  next: \S*poisson-prove .*\bsweep\b", last) and "--dry-run" not in last, last
+    assert "\n  next: " not in kept, now
+    return kept + "\n"
+
+
+def limits_both_ways(record: Any, shown: Callable[[float], str]) -> str:
+    """The limits of a condition, a mapping with ``mde_rise``, ``mde_fall`` and why either is missing:
+    the rise and the fall, or the one number where the two are printed alike."""
+    ways = {}
+    for way in ("rise", "fall"):
+        value = record[f"mde_{way}"]
+        ways[way] = None if value is None or value != value else shown(value)
+    if ways["rise"] is not None and ways["rise"] == ways["fall"]:
+        return ways["rise"]
+    return ", ".join(f"{way}: {record[f'mde_{way}_note']}" if text is None else f"{way} {text}" for way, text in ways.items())
+
+
+def each_limit(text: str) -> dict[str, str]:
+    """What such a text gives for a rise and for a fall: a number, or why there is none after a colon."""
+    if not text.startswith("rise"):
+        return {"rise": text, "fall": text}
+    found = re.fullmatch(r"rise(:?) (.+), fall(:?) (.+)", text)
+    assert found and found[2] != found[4], text
+    return {"rise": found[1] + found[2], "fall": found[3] + found[4]}
 
 
 def ended_since(before: str, now: str, names: tuple[str, ...]) -> str:
@@ -103,6 +143,9 @@ def block_since(before: str, now: str, verb: str, *, full: bool = False) -> str:
         assert not cleared or word in ("worse", "trade"), said
         before = before.replace("would change the word", f'would change the word to "{word}"{cleared}')
     before = _RUNS.sub(lambda m: f"{m[1]} episode{'' if m[1] == '1' else 's'} of the {'before' if m[2] == 'A' else 'after'} run in ", before)
+    if full:
+        # The line under the counts names the test as every other line does.
+        before = _ESTIMATORS.sub(lambda m: f"({_PLAIN[m[1]]}; flags by Benjamini-Hochberg, q {m[2]} over {m[3]})", before)
     if verb == "check":
         (method,) = re.findall(r"^  method  (.*)$", before, re.M)
         hazard = "; it tests the cause-specific hazard" if "logrank_bh" in before else ""

@@ -171,6 +171,10 @@ run (in each, 0 of 200 answers; all 200 ended in api_error): …`. The word stay
 found, and with no answers it says nothing of the agent: a run whose every call was refused has
 fewer failures than a good one, and reads `safer`.
 
+When a success the runs declare, or one given as `--event NAME:success`, happened in neither run, the
+line says that there too: `no significant change  no episode of either run ended in ok, which is a
+success; …`. No condition got worse, and none worked before or after.
+
 ## Reading the table
 
 One row per condition and event, the conditions in the order of their axis values (numbers as

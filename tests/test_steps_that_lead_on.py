@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import product
@@ -159,7 +160,9 @@ def test_with_one_run_the_next_step_is_the_sweep_its_own_sweep_printed(folder: P
         change(folder / "mine.toml", 'target = "prove_rollout:rollout"\n', "")
     printed = ok(prove(folder, "sweep", *sweep, "--yes")).nexts
     store = sweep if sweep[:1] == ["--store"] else []
-    for verb in (["diff"], ["check"], ["check", "--event", "unresolved"], ["diff", "--json"]):
+    axes = [name for name, axis in tomllib.loads((folder / ("mine.toml" if "mine.toml" in sweep else "prove.toml")).read_text(encoding="utf-8"))["axes"].items()][:2]
+    reports = [["report"], ["report", "--x", axes[0]], ["report", "--x", axes[0], "--y", axes[1]]]
+    for verb in (["diff"], ["check"], ["check", "--event", "unresolved"], ["diff", "--json"], *reports):
         refused = prove(folder, *verb, *store)
         assert refused.code == 1 and refused.out == "", refused
         assert "the store holds one" in refused.err and refused.nexts == printed, (verb, refused)

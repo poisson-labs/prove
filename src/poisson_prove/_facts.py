@@ -39,6 +39,26 @@ def is_nothing_moved(word: str) -> bool:
     return word in _NOTHING_MOVED
 
 
+#: Each test of a comparison in plain words, and its own name.
+METHOD_WORDS = {
+    "mcnemar_bh": ("paired test on shared seeds", "McNemar"),
+    "fisher_bh": ("two separate samples", "Fisher"),
+    "logrank_bh": ("time to the event", "log-rank"),
+}
+
+
+def method_words(method: str) -> str:
+    plain, own = METHOD_WORDS[method]
+    return f"{plain} ({own})"
+
+
+def flags_words(method: str, q: float, n_tests: int) -> str:
+    """What a line that names the test says after it: what the log-rank test is of, and what decides
+    a flag."""
+    hazard = "; it tests the cause-specific hazard" if method == "logrank_bh" else ""
+    return f"{hazard}; flags by Benjamini-Hochberg, q {q:g} over {_look.counted(n_tests, 'test')}"
+
+
 def test_name(method: str) -> str:
     return _TEST_NAMES[method]
 
@@ -111,6 +131,20 @@ def no_answers_clauses(multi: MultiDiffResult) -> list[str]:
     return _answers.compared_clauses(multi.no_answers)
 
 
+def never_succeeded_clauses(multi: MultiDiffResult) -> list[str]:
+    """That no episode of either run ended in a success, where none did: a verdict that nothing got
+    worse is then true of runs in which nothing worked. A comparison in which no run had any answer
+    says that already."""
+    names = multi.never_succeeded
+    dead = {(r["run"], str(r["config_hash"])) for r in multi.no_answers if "pairs" not in r}
+    compared = {str(r["config_hash"]) for ev in multi.by_event.values() for r in ev.records()}
+    if not names or {(run, h) for run in "ab" for h in compared} <= dead:
+        return []
+    said = " or ".join(map(_look.visible, names))
+    which = "which is a success" if len(names) == 1 else "which are successes"
+    return [f"no episode of either run ended in {said}, {which}"]
+
+
 def new_clauses(multi: MultiDiffResult, *, answered: bool = False) -> list[str]:
     """The conditions the second run adds, named; with ``answered``, only those a gate passes: the
     others have no answers, which it fails on."""
@@ -137,15 +171,25 @@ def limit_text(record: Mapping[str, Any]) -> str:
     """A condition's limits as a cell table prints them: each direction's number or, when it has
     none, the reason in words (``rise 0.568, fall: none detectable``); the one number when both
     print as it, to three decimals, which the table's caption says."""
-    rise, fall = _number(record.get("mde_rise")), _number(record.get("mde_fall"))
-    if rise is not None and fall is not None and f"{rise:.3f}" == f"{fall:.3f}":
-        return f"{rise:.3f}"
-    parts = []
-    for way, value in (("rise", rise), ("fall", fall)):
-        parts.append(
-            f"{way} {value:.3f}" if value is not None else f"{way}: {record.get(f'mde_{way}_note')}"
-        )
-    return ", ".join(parts)
+    return both_limits(
+        (_number(record.get("mde_rise")), record.get("mde_rise_note")),
+        (_number(record.get("mde_fall")), record.get("mde_fall_note")),
+        "{:.3f}".format,
+    )
+
+
+def both_limits(
+    rise: tuple[float | None, Any], fall: tuple[float | None, Any], shown: Callable[[float], str]
+) -> str:
+    """The limits on a rise and on a fall, each a number, printed by ``shown``, or why there is
+    none."""
+    numbers = [None if value is None else shown(value) for value, _ in (rise, fall)]
+    if numbers[0] is not None and numbers[0] == numbers[1]:
+        return numbers[0]
+    return ", ".join(
+        f"{way}: {note}" if number is None else f"{way} {number}"
+        for way, number, (_, note) in zip(("rise", "fall"), numbers, (rise, fall), strict=True)
+    )
 
 
 def limits_caption(power: float | None = None) -> str:
@@ -224,7 +268,8 @@ def limit_clause(multi: MultiDiffResult) -> str | None:
 def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
     """The verdict line's sentence: the counts, then, when they differ from the flags', the
     counts that decided the word; under ``no significant change`` the limit first. The
-    conditions with no answers come before everything, since the word says nothing of them."""
+    conditions with no answers come before everything, since the word says nothing of them, and a
+    success neither run had comes next, for the same reason."""
     sentence = base
     decided = []
     for event in sorted(multi.events):
@@ -237,7 +282,7 @@ def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
         clause = limit_clause(multi)
         if clause is not None:
             sentence = f"{clause}; {sentence}"
-    return "; ".join([*no_answers_clauses(multi), sentence])
+    return "; ".join([*no_answers_clauses(multi), *never_succeeded_clauses(multi), sentence])
 
 
 def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> list[tuple[str, str]]:

@@ -93,6 +93,7 @@ from poisson_prove.diff import (
     MixedCases,
     MultiDiffResult,
     UnknownEvent,
+    _resolve_kinds,
     baseline_figure,
     declared_events,
     infer_events,
@@ -154,14 +155,11 @@ COMMAND = "poisson-prove"
 ENV_STORE = "POISSON_PROVE_STORE"
 DEFAULT_STORE = "./prove-runs"
 DEFAULT_SPEC = "prove.toml"
+#: The most specs of a folder a refusal names, each with its command.
+SPECS_NAMED = 3
 DEFAULT_Q = stats.DEFAULT_Q
 DEFAULT_BATCH_SIZE = 64
 METHODS: tuple[str, ...] = ("fisher_bh", "mcnemar_bh", "logrank_bh")
-METHOD_WORDS = {
-    "mcnemar_bh": ("paired test on shared seeds", "McNemar"),
-    "fisher_bh": ("two separate samples", "Fisher"),
-    "logrank_bh": ("time to the event", "log-rank"),
-}
 MOCK_ROLLOUT = "poisson_prove.examples.mock_agent:rollout"
 #: Why a plan needs no earlier run to size itself, said in the paired line of a first sweep's plan.
 NO_PILOT = (
@@ -171,6 +169,11 @@ MOCK_PATCHED = "poisson_prove.examples.mock_agent:rollout_patched"
 SWEEP_NEXT = "sweep SPEC.toml --target pkg.module:rollout"
 #: The page a refusal sends its reader to. ``pip`` installs no docs, so it is the site's.
 YOUR_AGENT_PAGE = f"{_look.DOCS}/your-own-agent/"
+#: How a rollout's steps come to be stored, for a run whose episodes hold none.
+RECORD_STEPS = (
+    "to see what the agent did, record each step with poisson_prove.step, or with a [capture] "
+    f"table for an agent on OpenTelemetry, and sweep again: {_look.DOCS}/concepts/traces/"
+)
 FAULT_PAGE = f"{_look.DOCS}/fault-injection/"
 LATEST_PARTIAL = "\0latest-partial"
 EXTRA_HINTS = {
@@ -671,6 +674,16 @@ def resolve(store: Any, text: str, *, _notes: list[str]) -> str:
     return _run_of(_index(_opened(store)), text, _notes)
 
 
+@_operation
+def two_newest(
+    store: Any, verb: str, typed: Sequence[str] = (), *, _notes: list[str]
+) -> tuple[str, str]:
+    """The ids of the two runs ``verb`` compares when none is named, or its refusal: with one
+    complete run in the store, the sweep that makes the second."""
+    store = _opened(store)
+    return _pair_of(store, _index(store), verb, None, None, typed, _notes)
+
+
 # ---------- comparisons ----------
 
 
@@ -681,18 +694,17 @@ def condition_text(config: Any) -> str:
 
 
 def method_line(method: str, chosen: str) -> str:
-    plain, own = METHOD_WORDS[method]
     if chosen == "named":
         how = "named with --method"
     elif method == "mcnemar_bh":
         how = "the default for runs paired at sweep time"
     else:
         how = "the default for runs not paired at sweep time"
-    return f"{plain} ({own}), {how}"
+    return f"{_facts.method_words(method)}, {how}"
 
 
 def _with_method(sentence: str, method: str) -> str:
-    return f"{sentence} ({METHOD_WORDS[method][0]})"
+    return f"{sentence} ({_facts.METHOD_WORDS[method][0]})"
 
 
 def _method_first(payload: Mapping[str, Any], method: str, chosen: str) -> dict[str, Any]:
@@ -832,6 +844,74 @@ def _parse_pairs(items: Sequence[str], flag: str) -> dict[str, Any]:
     return out
 
 
+def _typed_where(items: Sequence[str]) -> dict[str, tuple[Any, ...]]:
+    """Each ``--where``'s value in every way it can be read: as the text typed, and as the TOML
+    value that text is (``100``, ``0.5``, ``true``). Quotes around it change nothing, as with
+    ``--fix``: a shell takes one pair off, and which one was meant is not to be guessed."""
+    out: dict[str, tuple[Any, ...]] = {}
+    for item in items:
+        key, sep, text = item.partition("=")
+        key, text = key.strip(), text.strip()
+        if not sep or not key:
+            raise refusal(f'--where expects KEY=VALUE, got "{item}"')
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+            text = str(_parse_pairs([f"{key}={text}"], "--where")[key])
+        readings: list[Any] = [text]
+        with contextlib.suppress(tomllib.TOMLDecodeError):
+            readings.append(tomllib.loads(f"v = {text}")["v"])
+        out[key] = tuple(readings)
+    return out
+
+
+def _is_reading(value: Any, readings: Sequence[Any]) -> bool:
+    """Whether a condition's value is one of the ways a typed one reads. ``true`` is no number."""
+    return any(
+        value == reading and isinstance(value, bool) == isinstance(reading, bool)
+        for reading in readings
+    )
+
+
+def _specs_here() -> list[str]:
+    """The files of this folder that are sweep specs by what they hold, by name."""
+    found = []
+    for path in sorted(Path().glob("*.toml")):
+        try:
+            held = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            continue
+        if isinstance(held.get("axes"), Mapping) and "t_unit" in held:
+            found.append(path.name)
+    return found
+
+
+def _no_spec(o: Mapping[str, Any]) -> Refusal:
+    """The refusal of a sweep with no spec named in a folder without the default one: the specs
+    of other names that are there, each with the command as typed on it, else how to begin."""
+    here = _specs_here()
+    said = f"no sweep spec here: no ./{DEFAULT_SPEC} in this folder, and none was given"
+    if not here:
+        return refusal(
+            f"{said} (a spec of another name is given by its path: {COMMAND} sweep my.toml)",
+            [f"{COMMAND} init", f"{COMMAND} init --example", f"{COMMAND} init --agent"],
+        )
+    typed = list(o.get("typed") or ["sweep"])
+    if o.get("ladder"):
+        typed = ["--ladder" if word == "--dry-run" else word for word in typed]
+    at = typed.index("sweep") + 1
+    nexts = [
+        join([COMMAND, *typed[:at], *_look.with_file(name, typed[at:])])
+        for name in here[:SPECS_NAMED]
+    ]
+    some = here if len(here) <= SPECS_NAMED else [*here[:SPECS_NAMED], "others"]
+    words = some[0] if len(some) == 1 else f"{', '.join(some[:-1])} and {some[-1]}"
+    is_are = "is a sweep spec" if len(some) == 1 else "are sweep specs"
+    return refusal(
+        f"no sweep spec was given, and there is no ./{DEFAULT_SPEC} in this folder; "
+        f"{words} here {is_are}",
+        nexts,
+    )
+
+
 def _typed_fix(items: Sequence[str], manifests: Sequence[RunManifest]) -> dict[str, Any]:
     types: dict[str, str] = {}
     held: dict[str, list[Any]] = {}
@@ -961,8 +1041,8 @@ def _require_known_events(
     if missing:
         where = "either run" if len(frames) > 1 else "the run"
         raise UnknownEvent(
-            f'{verb}: event "{missing[0]}" does not appear in {where}. '
-            f"Present: {', '.join(present)}."
+            f'{verb}: event "{_look.visible(missing[0])}" does not appear in {where}. '
+            f"Present: {_look.listed(present)}."
         )
 
 
@@ -1492,7 +1572,8 @@ def set_option(typed: Sequence[str], option: str, value: str) -> list[str]:
 
 
 def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
-    """The gate's line: the counts it read, then why it failed, then what it did not count. The
+    """The gate's line: a success neither run had, since a pass says nothing of it, then the counts
+    it read, then why it failed, then what it did not count. The
     counts are the rows that count for the verdict, the ones ``failed_for`` reads; how many more
     were flagged only is said after them, never in their place."""
     parts, flagged = [], []
@@ -1537,6 +1618,7 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
     new = _facts.new_clauses(multi, answered=True)
     if new:
         tail += f"; not compared, which does not fail the gate: {'; '.join(new)}"
+    parts = [*_facts.never_succeeded_clauses(multi), *parts]
     return f"{'; '.join(parts)}; fail on {fail_on}{tail}"
 
 
@@ -1666,7 +1748,8 @@ def run(
 ) -> RunDetail:
     """One run: its manifest's facts and, per event, each condition's share with its interval
     at the run's horizon (or ``horizon``), the cumulative incidence beside it, and the design's
-    limit."""
+    limit. An event may say what it is, ``NAME:failure`` or ``NAME:success``, as a comparison's
+    may; one the run declares the other way is refused."""
     store = _opened(store)
     idx = _index(store)
     run_id = _run_of(idx, ref, _notes)
@@ -1681,7 +1764,7 @@ def run(
     manifest = st.manifest(run_id)
     fixed = _typed_fix(fix, (manifest,)) if fix else {}
     df = st.read(run_id, meta=False)
-    named, _ = _split_events(events)
+    named, given = _split_events(events)
     _require_known_events("report", named, (manifest,), df)
     inferred = named is None
     left_out: tuple[str, ...] = ()
@@ -1699,6 +1782,7 @@ def run(
             ) from exc
     else:
         found, non_event = tuple(dict.fromkeys(named)), None
+    kinds = _resolve_kinds(found, given, manifest, None)
     valid_t = df["t"].dropna()
     if valid_t.empty:
         raise refusal(f"run {run_id} has no rows with a time; nothing to report")
@@ -1745,6 +1829,7 @@ def run(
         declarations=_declaration_check(st, run_id),
         fixed=fixed,
         no_answers=_answers.clause(unanswered) or None,
+        kinds=kinds,
     )
 
 
@@ -1829,6 +1914,19 @@ def _kept_meta(meta: Any) -> dict[str, Any]:
     return {k: v for k, v in meta.items() if k != "trace"} if isinstance(meta, Mapping) else {}
 
 
+def _declared_of(checked: Any) -> dict[str, list[str]]:
+    """What a run declared, against what its spans show, without the lines of a kind it declared
+    nothing of: ``declared steps: none`` is no finding on a run that declares only its outcomes."""
+    declared = checked.provenance()
+    of_kind = {
+        "declared_steps": ("declared_steps", "never_reached", "undeclared_steps"),
+        "declared_outcomes": ("declared_outcomes", "undeclared_outcomes"),
+        "declared_gates": ("declared_gates", "gates_never_reached", "emitted_gates_not_declared"),
+    }
+    silent = {key for kind, keys in of_kind.items() if not declared[kind] for key in keys}
+    return {key: names for key, names in declared.items() if names or key not in silent}
+
+
 def _stored_trace(meta: Any) -> Trace | None:
     if not isinstance(meta, Mapping):
         return None
@@ -1841,7 +1939,9 @@ def _stored_trace(meta: Any) -> Trace | None:
         return None
 
 
-def _selected(st: Store, run_id: str, event: str, where: Mapping[str, Any]) -> pd.DataFrame:
+def _selected(
+    st: Store, run_id: str, event: str, where: Mapping[str, Sequence[Any]]
+) -> pd.DataFrame:
     df = st.read(run_id, meta=False)
     errored = _errored(df)
     by_kind = df.index.isin(errored.index[errored["kind"] == event])
@@ -1851,11 +1951,11 @@ def _selected(st: Store, run_id: str, event: str, where: Mapping[str, Any]) -> p
     if event == "timeout" and (df["outcome"] == event).any():
         by_error = by_error & False
     rows = df[(df["outcome"] == event) | by_error | by_kind]
-    for key, value in where.items():
+    for key, readings in where.items():
         keep = [
             label
             for label, cfg in zip(rows.index, rows["config"], strict=True)
-            if isinstance(cfg, Mapping) and cfg.get(key) == value
+            if isinstance(cfg, Mapping) and _is_reading(cfg.get(key), readings)
         ]
         rows = rows.loc[keep]
     return rows.sort_values(["config_hash", "replicate_index"], kind="stable")
@@ -1941,8 +2041,8 @@ def inspect(
             f"--limit must be 1 or more, got {limit}", [f"{COMMAND} inspect --help"], usage=True
         )
     checked = _declaration_check(st, run_id)
-    provenance = () if checked is None else tuple(_provenance_lines(checked.provenance()))
-    rows = _selected(st, run_id, event, _parse_pairs(where, "--where"))
+    provenance = () if checked is None else tuple(_provenance_lines(_declared_of(checked)))
+    rows = _selected(st, run_id, event, _typed_where(where))
     if condition is not None:
         rows = rows[rows["config_hash"].astype(str) == condition]
     total = len(rows)
@@ -1992,7 +2092,10 @@ def inspect(
         "run_name": name,
         **_note_key(manifest),
         "event": event,
-        "episodes": [_episode_json(row) for row in full.itertuples(index=False)],
+        "episodes": [
+            {**_episode_json(row), "meta": dict(row.meta) if isinstance(row.meta, Mapping) else {}}
+            for row in full.itertuples(index=False)
+        ],
         "reproduce": {
             "module": module,
             "function": fn,
@@ -2010,6 +2113,7 @@ def inspect(
         verdict="ok",
         sentence=sentence,
         payload=payload,
+        next=() if try_line is None else (try_line,),
         rows=tuple(shown),
         provenance=provenance,
         reproduce=cast("Mapping[str, Any]", payload["reproduce"]),
@@ -2713,7 +2817,7 @@ def _import_raised(
     """The refusal of a target whose import raised, in the check's process or in the sweep's own;
     the traceback goes to the errors log."""
     _log_traceback(trace, typed, passed)
-    said = _python_words(passed.mask(kind), passed.mask(words))
+    said = _look.visible(_python_words(passed.mask(kind), passed.mask(words)))
     return refusal(
         f'the target "{target}" could not be imported ({said})',
         [f"the traceback is in {_ERRORS_LOG}"],
@@ -2970,10 +3074,10 @@ def _outcomes_line(spec: SweepSpec) -> str:
     failures = tuple(declared.failures) if declared is not None else ()
     successes = tuple(declared.successes) if declared is not None else ()
     if not failures and not successes:
-        named = f"{', '.join(outcomes)}; " if outcomes else ""
+        named = f"{_look.listed(outcomes)}; " if outcomes else ""
         return f"outcomes  {named}none declared a failure or a success"
     parts = [
-        f"{label}: {', '.join(names)}"
+        f"{label}: {_look.listed(names)}"
         for label, names in (
             ("failures", failures),
             ("successes", successes),
@@ -3373,6 +3477,15 @@ def plan(
         return _planned(spec, store=store, overrides=overrides, on_path=on_path, _notes=_notes)
 
 
+def _after_dry_run(o: Mapping[str, Any], idx: Index) -> tuple[str, ...]:
+    """The sweep a dry run that passed was of, as it was typed. A ladder prints a command for each
+    size it can be run at instead, and a trial's comes from the call it makes."""
+    typed = list(o.get("typed") or ())
+    if not typed or not o.get("dry_run") or o.get("ladder") or o.get("try"):
+        return ()
+    return (join([COMMAND, *_named_argv(drop_flags(typed, "--dry-run"), idx)]),)
+
+
 def _spec_backend(spec: Any, o: Mapping[str, Any]) -> str:
     """Where the spec says it runs, when the command line does not: the table it holds. A spec
     that holds a cloud table and ``[modal]`` together does not say, and is refused."""
@@ -3517,10 +3630,7 @@ def _planned(
         typed_spec = o.get("spec_typed")
         with _reason.about("spec"):
             if typed_spec is None and not Path(DEFAULT_SPEC).is_file():
-                raise refusal(
-                    f"no sweep spec here: no ./{DEFAULT_SPEC} in this folder, and none was given",
-                    [f"{COMMAND} init", f"{COMMAND} init --example", f"{COMMAND} init --agent"],
-                )
+                raise _no_spec(o)
             spec = read_spec.__wrapped__(
                 DEFAULT_SPEC if typed_spec is None else typed_spec, _notes=_notes
             )
@@ -3591,7 +3701,11 @@ def _planned(
             raise _reason.tagged(
                 refusal(
                     f"--max-cost has nothing to hold on this machine: {_cost.spec_name(spec)} "
-                    f"declares no [cost], so {_cost.CALLS} are not priced"
+                    f"declares no [cost], so {_cost.CALLS} are not priced",
+                    [
+                        f"add two lines at the end of {_cost.spec_name(spec)}, with what one "
+                        "rollout costs in dollars: [cost] and then usd_per_rollout = 0.01"
+                    ],
                 ),
                 "option",
             )
@@ -3928,7 +4042,7 @@ def _planned(
         verdict="plan",
         sentence=sentence,
         payload=payload,
-        next=(),
+        next=_after_dry_run(o, idx),
         lines=lines,
         order_line=ONE_AT_A_TIME if backend == "local" and len(p.pairs) > 1 else None,
         design_line=design_line,
@@ -4822,6 +4936,10 @@ def start(
     if p.backend == "modal" and p.resumed:
         _modal_can_start(p, plan)
     if p.backend == "local":
+        if p.resumed and st.manifest(p.run_id).status == "complete":
+            # Another process completed the run since this resume was planned: refused in the
+            # plan's own words, before anything of the resume is written.
+            raise refusal(_with_names(f"run {p.run_id!r} is already complete", _index(store)))
         _fault_has_a_client(p)
     try:
         if p.resumed:

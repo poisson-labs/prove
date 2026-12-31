@@ -42,7 +42,7 @@ from conftest import shared
 from poisson_prove import _look, cli, executor
 from rb_cloud_support import CloudWorld, Pool, cloud_table, world
 from test_frs_m6_cost import MODAL_IMAGE, SPEC, cost_table, modal_plan
-from wording_support import plan_since
+from wording_support import plan_since, without_next
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "tests" / "fixtures" / "price-ladder" / "plans.json"
@@ -486,12 +486,18 @@ def test_the_rest_of_the_text_the_streams_and_the_exit_code_are_the_dry_runs(nam
     assert (ladder.code, ladder.err) == (plain.code, plain.err)
     lines = ladder.out.splitlines()
     block = block_lines(ladder.out)
-    assert lines[:1] + lines[1 + len(block) :] == plain.out.splitlines()
+    # A ladder gives a command for each size in place of the one the dry run ends with.
+    dry = without_next(plain.out) if plain.code == 0 else plain.out
+    assert lines[:1] + lines[1 + len(block) :] == dry.splitlines()
 
     ladder, plain = (pf11.run(folders / folder, *typed, option, "--json") for option in ("--ladder", "--dry-run"))
     assert (ladder.code, ladder.err) == (plain.code, plain.err)
     one, other = strict(ladder.out), strict(plain.out)
     assert "ladder" in one and "ladder" not in other
+    if plain.code == 0:
+        # The dry run's ``next`` is the sweep to run; the ladder's rows each give their own.
+        (_,) = other["next"]
+        other["next"] = []
     of_one_run = {"ladder", "run_id", "run_name", "run_salt"}
     assert {k: v for k, v in one.items() if k not in of_one_run} == {k: v for k, v in other.items() if k not in of_one_run}
     assert list(without(list(one), ["ladder"])) == list(other)
@@ -547,11 +553,25 @@ def near(value: Any) -> Any:
 @pytest.mark.parametrize("name", PLANS)
 def test_without_the_option_a_plan_and_a_refusal_print_what_they_printed_before_it(name: str, folders: Path) -> None:
     """What each printed at 0.7.5, but for the line a plan that can run has since (``plan_since``); a
-    refused one has none."""
+    refused one has none. A cap refused for want of a price now says what to add to the sweep file."""
     before = json.loads(MAIN.read_text(encoding="utf-8"))[name]
     if before["code"] == 0:
         before["out"] = plan_since(before["out"])
+    if name == "a cap with nothing to hold":
+        said = (
+            "add two lines at the end of unpriced.toml, with what one rollout costs in dollars: "
+            "[cost] and then usd_per_rollout = 0.01"
+        )
+        before["err"] += f"  next: {said}\n"
+        before["json"]["err"] += f"  next: {said}\n"
+        before["json"]["document"]["next"] = [said]
     now = printed(folders, name)
+    if now["code"] == 0:
+        # The sweep to run, last of the text and in the document.
+        (said,) = [line.removeprefix("  next: ") for line in now["out"].splitlines() if line.startswith("  next: ")]
+        now["out"] = without_next(now["out"])
+        assert before["json"]["document"]["next"] == [] and now["json"]["document"]["next"] == [f"{said} --json"]
+        now["json"]["document"]["next"] = []
     assert now == near(before)
     assert "ladder" not in json.dumps(now)
 

@@ -408,11 +408,11 @@ def test_every_verb_has_a_command_line_here() -> None:
 
 
 @pytest.fixture
-def stand_in(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
+def stand_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[dict[str, Any]]:
     """Every verb replaced by one that writes a body line, a verdict line, a ``next:`` line and an
     ``error:`` line, flushes, and then does what ``how["end"]`` says: return a code, or raise."""
     how: dict[str, Any] = {"end": 0, "ran": []}
-    monkeypatch.setattr(core, "open_store", lambda *a, **k: types.SimpleNamespace(notes=[]))
+    monkeypatch.setattr(core, "open_store", lambda *a, **k: types.SimpleNamespace(notes=[], root=tmp_path / "runs"))
 
     def verb(ns: Any, io_: Any, store: Any, state: Any) -> int:
         how["ran"].append(ns.verb)

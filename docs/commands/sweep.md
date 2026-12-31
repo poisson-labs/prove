@@ -192,7 +192,8 @@ examples:
   run planned at such a number by an earlier version is refused on `--resume` the same way;
   resume it with the `--max-mde` the refusal offers. See
   [the power gate](../concepts/what-the-statistics-claim.md).
-- `--dry-run` prints the plan and stops. It checks the spec, imports the rollout in a process of
+- `--dry-run` prints the plan and stops. When the plan passes, its last line is the sweep to run, as
+  you typed it (`next` under `--json`). It checks the spec, imports the rollout in a process of
   its own with the network blocked, and checks that a call with `(cfg, seed)` fits it, without
   making the call. The two are passed by position, so the parameters can have any names, but a
   first parameter named `seed` is refused: it would be given the config. On
@@ -268,6 +269,7 @@ plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on local, $0
 …
   smallest rise one condition alone would be flagged for  0.199 at its worst base rate, 0.385 (Fisher, q 0.05 over 18 tests, 4 times in 5; the most accepted by default is 0.200)
   and in a sweep paired with this one  0.200 at its worst base rate, 0.395 (paired test on shared seeds, McNemar, q 0.05 over 18 tests, 4 times in 5; planned for the worst base rate and with no credit for pairing, so it needs no pilot run)
+  next: poisson-prove sweep
 ```
 
 The worst base rate is the one with the largest limit, so the number holds from every other: it is
@@ -615,7 +617,7 @@ cases:
 | where | `[cost]` | what `--max-cost` holds |
 |---|---|---|
 | this machine | declared | your agent's declared calls |
-| this machine | not declared | nothing, so the cap is refused: `--max-cost has nothing to hold on this machine` |
+| this machine | not declared | nothing, so the cap is refused: `--max-cost has nothing to hold on this machine`, with the two lines to add as its `next:` |
 | Modal, a cloud account | declared | the compute estimate plus your agent's declared calls (on a cloud account, plus the ledger so far); the refusal names each part |
 | Modal, a cloud account | not declared | the compute estimate alone, as before, and the cost line says `compute only` beside the cap |
 
@@ -1181,8 +1183,8 @@ put in it; it is printed there and is not in the `--json` document.
   `--pair-with` names was imported from another tool, the design is underpowered, the backend's
   extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost` was given
   and the spec declares no `[cost]`), a faulted sweep's agent on this machine has loaded no client
-  library, a resume on Modal or a cloud account is refused at its start, which leaves the run as it
-  was, or the question cannot be asked (piped, without `--yes`). Declining the question also writes
+  library, a resume on Modal or a cloud account is refused at its start, or on this machine because
+  another process completed its run meanwhile, which leaves the run as it was, or the question cannot be asked (piped, without `--yes`). Declining the question also writes
   nothing. On a cloud account one refusal comes after one or two calls of the rollout: once the
   sweep is confirmed, and before a node starts, the first rollout is run on this machine as a worker
   would run it, and again as this machine would when that gave an error or passed its episode

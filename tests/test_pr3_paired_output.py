@@ -123,6 +123,7 @@ from poisson_prove.trace import Span, Trace
 
 import lattice
 from conftest import without_method_lines, without_run_lines
+from wording_support import each_limit
 
 REPO = Path(__file__).resolve().parents[1]
 PAIR_ROOT = lattice.root()
@@ -1199,13 +1200,15 @@ def test_pr53_a_report_without_paired_writes_the_library_rendering_and_the_latti
         assert event == lattice.EVENT, line
         printed, half = rendered_value(delta_pp)
         assert abs(printed - 100 * row.delta) <= half + 1e-9, line
-        # PF4.27: a 100% baseline has a fall limit; a condition whose limit
-        # is null (a direction with room that detects nothing) prints no number.
-        if row.mde is None or np.isnan(row.mde):
-            assert not re.search(r"\d", mde_pp), line
-        else:
-            printed, half = rendered_value(mde_pp)
-            assert abs(printed - 100 * row.mde) <= half + 1e-9, line
+        # PF4.27: a 100% baseline has a fall limit; a way whose limit is null (room, and nothing it
+        # detects) prints no number.
+        for way, said in each_limit(mde_pp).items():
+            value = getattr(row, f"mde_{way}")
+            if value is None or np.isnan(value):
+                assert not re.search(r"\d", said), line
+            else:
+                printed, half = rendered_value(said)
+                assert abs(printed - 100 * value) <= half + 1e-9, line
     assert listed > 0
     # The honesty line names the worst-powered unchanged condition and its limit.
     # PF4.22, PF4.27: the limits are Fisher's exact limits at q / M in both

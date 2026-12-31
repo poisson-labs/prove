@@ -53,6 +53,8 @@ def quickstart_design(replicates: int = 100) -> Path:
 
 #: PF3: each statistical test's own name, which every surface prints on a line of its own.
 METHOD_OWN_NAMES = ("Fisher", "McNemar", "log-rank")
+#: The same line as the library's own headline has it, by the names of the estimators.
+LIBRARY_METHOD_LINE = "(aalen_johansen + "
 #: A step row of ``inspect``'s text output: the step's index, then eight more tab-separated
 #: columns.
 STEP_LINE_RE = re.compile(r"^\s*\d+(?:\t[^\t]*){8}$")
@@ -90,7 +92,7 @@ def without_method_lines(text: str) -> str:
     out: list[str] = []
     removed = False
     for line in text.splitlines(keepends=True):
-        if any(name in line for name in METHOD_OWN_NAMES):
+        if any(name in line for name in (*METHOD_OWN_NAMES, LIBRARY_METHOD_LINE)):
             removed = True
             continue
         if removed and not line.strip() and out and not out[-1].strip():

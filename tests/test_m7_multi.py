@@ -1743,11 +1743,13 @@ def _survival_inputs(more_timeouts: int = 0) -> tuple[pd.DataFrame, pd.DataFrame
     return df, table
 
 
-def _survival_report(theme: str = "dark", more_timeouts: int = 0) -> tuple[pd.DataFrame, SurvivalReport]:
+def _survival_report(
+    theme: str = "dark", more_timeouts: int = 0, kinds: dict[str, str] | None = None
+) -> tuple[pd.DataFrame, SurvivalReport]:
     _, table = _survival_inputs(more_timeouts)
     rep = build_survival_report(
         table, ReportSpec(title="first sweep", x_axis="rate", y_axis="task", theme=theme),
-        events=["timeout", "violated"], horizon=H,
+        events=["timeout", "violated"], horizon=H, kinds=kinds,
     )
     return table, rep
 
@@ -1779,7 +1781,8 @@ def test_b16_one_panel_per_event_with_cif_at_horizon_as_rate_a_and_nothing_else(
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_b16_fill_is_the_sequential_ramp_in_rate_a(theme: str) -> None:
-    _, rep = _survival_report(theme)
+    # Both events are failures; one declared neither runs to another colour (test_report_colours).
+    _, rep = _survival_report(theme, kinds={"timeout": "failure", "violated": "failure"})
     stops = SEQUENTIAL_RAMP[theme]
     for e in rep.events:
         panel = rep.panels[e]

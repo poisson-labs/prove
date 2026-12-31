@@ -18,7 +18,9 @@ catches the error ends each episode in an outcome such as `api_error`, declared 
 moved between two such runs, and nothing was measured either. The gate asks this only of a run whose
 `[declare]` table names at least one failure and at least one success, since with one of the two
 nothing says which other endings are answers, and only when it reads an outcome that run declares a
-failure or a success: `check --event api_error --fail-on higher` is not failed by it.
+failure or a success: `check --event api_error --fail-on higher` is not failed by it. The paired test
+reads only the replicates that have an outcome in both runs, so under it a condition whose matched
+pairs hold no answer in a run fails too, though the run had one elsewhere.
 
 <!-- docs-check: setup quickstart -->
 
@@ -116,7 +118,8 @@ examples:
   in a condition, whose cell has `pairs` 0; `no_answers`, a condition has no answers in a run. It is
   empty when the gate passed. With `no_answers` the document has a list of that name, one item for
   each such condition and run: `run` (`a` or `b`), `config_hash`, `config`, `episodes`, `answers`
-  (0), `outcomes` (how many episodes ended in each outcome) and `no_outcome` (how many had none).
+  (0), `outcomes` (how many episodes ended in each outcome) and `no_outcome` (how many had none). An
+  item with `pairs` counts the condition's matched pairs alone, and `pairs` is how many there are.
   Like `diff --json` it names the two runs it compared, `runs` by id and `run_names` by name, each
   with `a` for the baseline and `b` for the candidate, and gives what each was priced at, `cost`:
   each side is the `cost` that run's entry in `runs --json` gives, or null for a run that recorded
@@ -194,6 +197,14 @@ failed  wrong: 0 worse, 0 safer in 2 conditions; fail on worse; failed for 2 con
 condition is meant to end this way, as when a guardrail rightly blocks every request of a case,
 declare that outcome a success: each block is then an answer. A run keeps the `[declare]` table it
 was swept with, so sweep both runs again.
+
+Where each run has an answer and no matched pair holds one, the line counts the pairs: `1 condition
+with no answers among its matched pairs in either run (0 of 98 answers; all 98 ended in api_error)`.
+`--method fisher_bh` reads every episode of both runs.
+
+When a success the runs declare, or one given as `--event NAME:success`, happened in neither run, the
+first line opens with that: `passed  no episode of either run ended in ok, which is a success; …`.
+The word and the exit code are the comparison's: nothing got worse, and nothing worked either.
 
 A condition the second run adds is named at the end of the line, after `not compared, which does not
 fail the gate`, whether the gate passed or failed. It is compared once a first run has it too. One

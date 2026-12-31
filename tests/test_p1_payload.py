@@ -127,6 +127,11 @@ WARNING = (
 # 0 higher, over the design's 72), which Y8 asserts beside the literal.
 LATTICE_LOWER, LATTICE_HIGHER, LATTICE_TESTS = 22, 0, 72
 LATTICE_HEADLINE = "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)\n(aalen_johansen + fisher_bh, BH q<0.05 over 72 tests, unpaired)"
+#: The same as ``diff --full`` and the report's files print it, the test in words.
+LATTICE_IN_WORDS = (
+    "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)\n"
+    "(two separate samples (Fisher); flags by Benjamini-Hochberg, q 0.05 over 72 tests)"
+)
 #: What ``report`` and ``check`` print of it: the counts, and the method in ``diff``'s words.
 LATTICE_PRINTED = (
     "tripped: 22 lower, 0 higher flagged (9 lower, 0 higher counted)\n"
@@ -788,12 +793,12 @@ def test_y8_the_headline_states_the_requested_methods_pairing_on_every_surface_a
     assert lattice_built.multi.headline() == LATTICE_HEADLINE
     # PF2: diff's verdict block comes first; the report after its blank line
     # starts with the headline.
-    assert lattice_cli["diff"].partition("\n\n")[2].startswith(LATTICE_HEADLINE.splitlines()[0]) and said in lattice_cli["diff"].splitlines()[0] and LATTICE_HEADLINE in lattice_cli["diff"]
+    assert lattice_cli["diff"].partition("\n\n")[2].startswith(LATTICE_HEADLINE.splitlines()[0]) and said in lattice_cli["diff"].splitlines()[0] and LATTICE_IN_WORDS in lattice_cli["diff"]
     # check's verdict is its first stdout line, passed or failed.
     assert lattice_cli["check"].startswith("passed  ") and LATTICE_PRINTED in lattice_cli["check"], lattice_cli["check"]
     assert LATTICE_PRINTED in lattice_cli["report"], lattice_cli["report"]
-    assert LATTICE_HEADLINE in lattice_cli["report.md"] and LATTICE_HEADLINE in lattice_built.md
-    assert html_mod.escape(LATTICE_HEADLINE.splitlines()[1]) in lattice_cli["receipt.html"]
+    assert LATTICE_IN_WORDS in lattice_cli["report.md"] and LATTICE_HEADLINE in lattice_built.md
+    assert html_mod.escape(LATTICE_IN_WORDS.splitlines()[1]) in lattice_cli["receipt.html"]
     assert lattice_cli["serve json"]["headline"] == LATTICE_HEADLINE == lattice_built.structure["headline"]
     a, b, ma, mb = read_pair(LATTICE_ROOT, LATTICE_A, LATTICE_B)
     single = quiet(lambda: diff(censor(a, EVENT), censor(b, EVENT), event=EVENT, method="fisher_bh", manifest_a=ma, manifest_b=mb))

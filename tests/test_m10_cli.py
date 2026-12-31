@@ -1407,13 +1407,12 @@ def test_i20_quickstart_three_commands_under_thirty_seconds(tmp_path: Path, monk
     panel = violated_counts(md, "## ")
     assert panel == headline, (panel, headline)
     assert all(higher == 0 for higher in panel[1::2]) and all(lower >= 1 for lower in panel[::2]), panel
-    tail = re.search(r"over (\d+) tests, (paired|unpaired)\)", md)
+    tail = re.search(r"^\((.+); flags by Benjamini-Hochberg, q 0\.05 over (\d+) tests\)$", md, re.M)
     assert tail, md
-    assert int(tail.group(1)) == QUICKSTART_CELLS
+    assert int(tail.group(2)) == QUICKSTART_CELLS
     # The second sweep is --pair-with the first, so the two share a salt and the default
-    # method is mcnemar_bh; the token states that request.
-    assert tail.group(2) == "paired"
-    assert "mcnemar_bh" in md, md
+    # method is mcnemar_bh; the line states that request in words.
+    assert tail.group(1) == "paired test on shared seeds (McNemar)"
     assert Store(tmp_path / "prove-runs").runs() == sorted([run_a, run_b])
 
 

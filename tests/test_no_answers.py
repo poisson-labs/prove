@@ -632,3 +632,93 @@ def test_a_sweep_the_warning_is_not_read_for_goes_on_as_it_did(
 ) -> None:
     (only,) = _nexts(_sweep(tmp_path, monkeypatch, target, successes).out)
     assert only.startswith("poisson-prove sweep "), only
+
+
+# ---------- the matched pairs of the paired test ----------
+
+Outcomes = list[str | None]
+#: Two runs that each had one answer, on a replicate the other run errored on: of 98 matched pairs
+#: none holds an answer, and each run as a whole has one.
+CROSSED: tuple[Outcomes, Outcomes] = (["ok", None] + ["api_error"] * 98, [None, "ok"] + ["api_error"] * 98)
+PAIRS_DEAD = "0 of 98 answers; all 98 ended in api_error"
+
+
+def _by_replicate(root: Path, first: Mapping[str, Outcomes], second: Mapping[str, Outcomes]) -> Path:
+    """Two runs on the same seeds whose outcomes are given replicate by replicate."""
+    from poisson_prove.store import EpisodeRecord, Store, config_hash
+
+    for run_id, cases in ((A, first), (B, second)):
+        _write(root, run_id, {}, DECLARED, partial=True)
+        records = []
+        for case, outcomes in cases.items():
+            config = {"case": case}
+            for i, outcome in enumerate(outcomes):
+                over = {"error": "ValueError: raised", "t": None, "horizon": None} if outcome is None else {
+                    "error": None, "t": 5.0, "horizon": 10.0}
+                records.append(EpisodeRecord(
+                    run_id=run_id, config_hash=config_hash(config), config=config, seed=1000 + i, replicate_index=i,
+                    outcome=outcome, confidence=None, meta={}, wall_time=0.01, backend_meta={}, **over,
+                ))
+        Store(root).append(run_id, records)
+        Store(root).mark_complete(run_id)
+    return root
+
+
+def _answered(n: int = 100) -> Outcomes:
+    return ["fail" if i % 10 == 0 else "ok" for i in range(n)]
+
+
+def test_matched_pairs_with_no_answer_fail_the_gate_with_the_pairs_counts(tmp_path: Path) -> None:
+    """The paired test reads the replicates that have an outcome in both runs, and nothing else."""
+    _by_replicate(tmp_path, {"x": CROSSED[0], "y": _answered()}, {"x": CROSSED[1], "y": _answered()})
+    for more in ((), ("--fail-on", "any")):
+        text, document = _check(tmp_path, *more)
+        assert (text.code, document["failed_for"]) == (4, ["no_answers"]), document["sentence"]
+        clause = f"1 condition with no answers among its matched pairs in either run ({PAIRS_DEAD}): case x"
+        assert f"; failed for {clause}" in document["sentence"], document["sentence"]
+        assert document["no_answers"] == [
+            {**entry(run, "x", {"api_error": 98}), "pairs": 98} for run in ("a", "b")
+        ]
+    said = prove(tmp_path, "diff", A, B)
+    assert said.code == 0 and clause in said.out.splitlines()[0], said.out
+
+
+def test_a_run_whose_pairs_hold_no_answer_is_named_and_one_answered_pair_is_enough(tmp_path: Path) -> None:
+    dead: Outcomes = ["api_error"] * 98
+    one: Outcomes = ["ok", *dead[1:]]
+    _by_replicate(tmp_path / "second", {"x": [None, *one]}, {"x": ["ok", *dead]})
+    text, document = _check(tmp_path / "second")
+    assert text.code == 4 and [row["run"] for row in document["no_answers"]] == ["b"], document["sentence"]
+    assert f"no answers among its matched pairs in the second run ({PAIRS_DEAD}): case x" in document["sentence"]
+    _by_replicate(tmp_path / "enough", {"x": [None, *one]}, {"x": ["ok", *one]})
+    text, document = _check(tmp_path / "enough")
+    assert (text.code, document["failed_for"]) == (0, []), document["sentence"]
+
+
+def test_only_the_paired_test_asks_its_pairs_and_a_dead_run_is_still_said_of_the_whole_run(tmp_path: Path) -> None:
+    """The unpaired tests read every episode, so the one answer each run had is enough for them. A
+    condition with no answer in a whole run is said with that run's counts, as it was."""
+    _by_replicate(tmp_path / "crossed", {"x": CROSSED[0]}, {"x": CROSSED[1]})
+    for method in ("fisher_bh", "logrank_bh"):
+        text, document = _check(tmp_path / "crossed", "--method", method)
+        assert (text.code, document["failed_for"]) == (0, []), document["sentence"]
+    whole: Outcomes = ["api_error"] * 100
+    _by_replicate(tmp_path / "whole", {"x": whole}, {"x": [None, None, *whole[2:]]})
+    _, document = _check(tmp_path / "whole")
+    assert document["no_answers"] == [entry("a", "x", {"api_error": 100}), entry("b", "x", {"api_error": 98}, 2)]
+    # With no matched pair at all the gate says that, and nothing of answers.
+    _by_replicate(tmp_path / "none", {"x": [None, "ok"], "y": _answered()}, {"x": ["ok", None], "y": _answered()})
+    _, document = _check(tmp_path / "none")
+    assert document["failed_for"] == ["no_pairs"], document["sentence"]
+
+
+def test_the_list_and_the_condition_page_say_that_it_is_the_pairs() -> None:
+    from poisson_prove import _answers
+
+    pairs = [{**entry(run, "x", {"api_error": 98}), "pairs": 98} for run in ("a", "b")]
+    whole = [entry("b", case, {"api_error": 100}) for case in ("y", "z")]
+    assert _answers.how_many(pairs) == "1 condition with no answers among its matched pairs"
+    assert _answers.how_many(whole) == "2 conditions with no answers"
+    assert _answers.how_many([*pairs, *whole]) == "3 conditions with no answers, 1 of them among the matched pairs only"
+    h = str(pairs[0]["config_hash"])
+    assert _answers.in_condition(pairs, h) == f"no answers among its matched pairs in either run ({PAIRS_DEAD})"

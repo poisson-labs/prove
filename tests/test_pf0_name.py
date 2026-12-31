@@ -62,6 +62,7 @@ import pyarrow.parquet as pq
 import pytest
 from test_pf4_stats import ref_fisher_limits, ref_limit, ref_paired_power
 from conftest import writable_copy
+from wording_support import each_limit
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "stores-0.0.1"
@@ -887,13 +888,15 @@ def mde_cells(markdown: str) -> list[tuple[str, int, tuple[str, ...]]]:
     return out
 
 
-def limits_of(comparison: dict[str, Any]) -> dict[tuple[str, ...], float | None]:
-    """Every limit a report prints, from the same comparison's JSON."""
-    out: dict[tuple[str, ...], float | None] = {
-        ("group", g["label"]): g["mde"] for g in comparison["tree"]["fault_lines"]["groups"]}
+def limits_of(comparison: dict[str, Any]) -> dict[tuple[str, ...], dict[str, float | None]]:
+    """Every limit a report prints, from the same comparison's JSON: a condition's on a rise and on a
+    fall, and a group's one."""
+    out: dict[tuple[str, ...], dict[str, float | None]] = {
+        ("group", g["label"]): dict.fromkeys(("rise", "fall"), g["mde"]) for g in comparison["tree"]["fault_lines"]["groups"]}
     for event, block in comparison["by_event"].items():
         for c in block["cells"]:
-            out[("cell", event, c["config"]["task_id"], str(float(c["config"]["tool_fail_rate"])))] = c["mde"]
+            out[("cell", event, c["config"]["task_id"], str(float(c["config"]["tool_fail_rate"])))] = {
+                way: c[f"mde_{way}"] for way in ("rise", "fall")}
     return out
 
 
@@ -939,12 +942,13 @@ def test_pf0_7_report_on_the_0_0_1_pair_gives_0_0_1s_tables_and_bound(method: st
         if printed_limits and g == printed_limits[0][0]:
             _, at, about = printed_limits.pop(0)
             g_cells, w_cells = g.strip("|").split(" | "), w.strip("|").split(" | ")
-            value, token = limits[about], g_cells[at].strip()
-            if value is None:
-                assert PRINTED_NUMBER.search(token) is None and token.startswith("none"), (g, value)
-            else:
-                printed, half = printed_value(token)
-                assert abs(printed - value) <= half + 1e-12, (g, value)
+            for way, token in each_limit(g_cells[at].strip()).items():
+                value = limits[about][way]
+                if value is None:
+                    assert PRINTED_NUMBER.search(token) is None and token.lstrip(":").startswith(("none", "no room")), (g, value)
+                else:
+                    printed, half = printed_value(token)
+                    assert abs(printed - value) <= half + 1e-12, (g, value)
             g_cells[at], w_cells[at] = " ", " "
             g, w = "|" + " | ".join(g_cells) + "|", "|" + " | ".join(w_cells) + "|"
         if is_fault_row:

@@ -129,6 +129,7 @@ from poisson_prove import diff as diff_mod
 from poisson_prove.diff import multi_diff
 from poisson_prove.episode import Episode
 from poisson_prove.store import EpisodeRecord, RunManifest, Store
+from wording_support import limits_both_ways
 
 PACKAGE = Path(poisson_prove.__file__).resolve().parent
 REPO = PACKAGE.parents[1]
@@ -196,7 +197,7 @@ SUMMARY_KEYS = (
     "partial", "complement", "pairing", "events", "pointer",
 )
 PAIRING_KEYS = ("line",)
-EVENT_ENTRY_KEYS = ("event", "line", "worse", "limit")
+EVENT_ENTRY_KEYS = ("event", "line", "worse", "better", "limit")
 WORSE_ROW_KEYS = ("where", "config_hash", "before", "after", "change", "confidence", "q", "line")
 LIMIT_KEYS = ("label", "mde", "where", "line")
 #: LS5. Fourteen ``<h2>``, ``Summary`` first, ``Run pair`` thirteenth.
@@ -647,7 +648,7 @@ def summary_sentences(structure: Mapping[str, Any]) -> list[str]:
         out.append(s["complement"]["line"])
     for entry in s["events"]:
         out.append(entry["line"])
-        out.extend(row["line"] for row in entry["worse"])
+        out.extend(row["line"] for way in ("worse", "better") for row in entry[way])
         out.append(entry["limit"]["line"])
     out.extend(verdict_block_lines(structure))
     out.append(s["pointer"])
@@ -1196,10 +1197,11 @@ BUILDER_PAIRS = ("axes", "identical", "bh", "gate", "multi-event", "one-value", 
 #: margin on the right, 52 px of top band and 112 px of bottom band before anything wraps, and the
 #: significance glyph is a 4 px square 1 px inside the cell's top right corner.
 GRID_LEFT_WITH_Y, GRID_RIGHT, GRID_TOP, GRID_BOTTOM, GLYPH = 96, 24, 52, 112, 4
-#: The dark theme's colour rule, restated (the report's cell colouring): a nine-stop ramp from
-#: the survived colour through neutral to the failed colour, linear in sRGB, a non-significant
-#: change drawn 0.45 of the way toward neutral, both arms at 0% or both at 100% drawn saturated.
-DARK_NEUTRAL, DARK_SATURATED, SURVIVED, FAILED, NONSIG_SCALE = "#1F1F22", "#2A2A2E", "#3ECF8E", "#FF4D4D", 0.45
+#: The dark theme's colour rule, restated (the report's cell colouring) for these runs, which declare
+#: no outcome a failure or a success: a nine-stop ramp from the colour of a fall through neutral to
+#: that of a rise, linear in sRGB, a non-significant change drawn 0.45 of the way toward neutral, both
+#: arms at 0% or both at 100% drawn saturated.
+DARK_NEUTRAL, DARK_SATURATED, FELL, ROSE, NONSIG_SCALE = "#1F1F22", "#2A2A2E", "#4F94E8", "#E0703F", 0.45
 #: A grid position no condition is on is drawn in the dark theme's no-data colour, its
 #: ``data-cell`` the word ``absent``.
 DARK_ABSENT = "#141416"
@@ -1233,7 +1235,7 @@ def _mix(a: str, b: str, t: float) -> str:
 
 
 def dark_fill(ratio: float, significant: bool) -> str:
-    stops = [*(_mix(DARK_NEUTRAL, SURVIVED, t) for t in (1.0, 0.75, 0.5, 0.25)), DARK_NEUTRAL, *(_mix(DARK_NEUTRAL, FAILED, t) for t in (0.25, 0.5, 0.75, 1.0))]
+    stops = [*(_mix(DARK_NEUTRAL, FELL, t) for t in (1.0, 0.75, 0.5, 0.25)), DARK_NEUTRAL, *(_mix(DARK_NEUTRAL, ROSE, t) for t in (0.25, 0.5, 0.75, 1.0))]
     r = max(-1.0, min(1.0, ratio)) * (1.0 if significant else NONSIG_SCALE)
     if r == 0.0:
         return DARK_NEUTRAL
@@ -1752,8 +1754,8 @@ def test_ls7_the_summary_object_has_its_keys_in_order(all_pairs: list[Pair]) -> 
         assert [e["event"] for e in s["events"]] == [panel["event"] for panel in p.structure["panels"]]
         for entry in s["events"]:
             assert tuple(entry) == EVENT_ENTRY_KEYS, tuple(entry)
-            assert len(entry["worse"]) <= p.structure["view"]["top_n"]
-            for row in entry["worse"]:
+            assert max(len(entry["worse"]), len(entry["better"])) <= p.structure["view"]["top_n"]
+            for row in (*entry["worse"], *entry["better"]):
                 assert tuple(row) == WORSE_ROW_KEYS, tuple(row)
             assert tuple(entry["limit"]) == LIMIT_KEYS
         assert s["pointer"] == POINTER_LINE
@@ -2375,10 +2377,7 @@ def assert_region_facts(p: Pair, heading: str) -> None:
                 record = records[(panel["event"], h)]
                 # PF4.20, kindless events: the library's verdict is the direction word too.
                 assert row[verdict] == str(record["verdict"]), (p.name, row)
-                if isinstance(record["mde_note"], str):
-                    assert not re.search(r"\d+pp", row[mde]), (p.name, row)
-                else:
-                    assert row[mde] == f"{m7_form(record['mde'], 'pp0')}pp", (p.name, row)
+                assert row[mde] == limits_both_ways(record, lambda x: f"{m7_form(x, 'pp0')}pp"), (p.name, row)
         return
     raise AssertionError((p.name, heading))
 
