@@ -28,7 +28,10 @@ your own that writes two runs of the same jobs through Prove's
 
 For the same reason `sweep --pair-with` refuses an imported run, before anything is spent: the new
 run could only be compared with it as two separate samples, so the plan would promise a paired test
-that never runs. Sweep without `--pair-with` instead, and compare the two with `diff`.
+that never runs. Sweep without `--pair-with` instead, and compare the two with `diff`. A run that a
+tool of your own wrote is refused the same way when it holds other seeds than its salt gives, as when
+the tool stored its own jobs' numbers: a sweep works its seeds out from the salt, the condition and
+the replicate, so the two would share none.
 
 ## Why the paired test is stronger
 

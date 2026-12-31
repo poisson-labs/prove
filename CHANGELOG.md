@@ -126,6 +126,12 @@ All notable changes to Poisson Prove are written here. The format follows
 - `sweep --resume`, on Modal or a cloud account, of a run that holds every rollout and was only not
   marked complete, marks it complete on this machine, exit 0, as it does for a local run. It called the
   first rollout again, started machines and charged the ledger for them, with nothing left to run.
+- A sweep paired with a run that a resume grew reads what that run holds. The power gate, `--ladder`
+  and the run's page read the number it was started with, so a baseline of 120 replicates started as 3
+  was refused as too small, and the ladder priced a new baseline you already had.
+- `--pair-with` refuses, before anything is spent, a run that holds other seeds than its salt gives, as
+  one another tool wrote can. Every rollout ran, and the `diff` it named next then refused the pair. The
+  `next:` line is the sweep that can be compared with it. Two runs of such a tool still pair in `diff`.
 
 ## 0.7.7 — 2026-12-30
 

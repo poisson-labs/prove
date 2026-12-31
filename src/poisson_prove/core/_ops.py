@@ -104,6 +104,7 @@ from poisson_prove.diff import (
 from poisson_prove.executor import (
     DEFAULT_MAX_MDE,
     ExecutorError,
+    PairMismatch,
     RunSummary,
     UnderpoweredDesign,
     _plan_design,
@@ -114,6 +115,8 @@ from poisson_prove.executor import (
     check_local_options,
     check_power,
     derive_seed,
+    held_replicates,
+    other_seeds,
     preflight,
     run_local,
 )
@@ -490,7 +493,7 @@ def _second_sweep(
     if spec.t_unit != manifest.t_unit:
         return [], None
     asked_for: dict[str, str] = {}
-    replicates = _recorded_replicates(manifest)
+    replicates = held_replicates(st, manifest)
     if replicates is not None and replicates != spec.replicates:
         asked_for["--replicates"] = str(replicates)
     max_mde = _recorded_max_mde(st, run_id)
@@ -3817,7 +3820,7 @@ def _planned(
         # cannot pair with.
         message, nexts = _with_names(_look.plain_words(str(exc)), idx), []
         partner = None if pair_with is None else idx.by_id(pair_with)
-        if partner is not None and partner.imported:
+        if partner is not None and isinstance(exc, PairMismatch) and not _pairs(st, partner, spec):
             word = str(o["pair_with"]).strip()
             if reserved(word):
                 message = f"--pair-with {word}: {message}"
@@ -4582,20 +4585,26 @@ def _carried(o: Mapping[str, Any], typed_target: str | None) -> tuple[str | None
     return spec, [*options, *_typed_store(o)]
 
 
+def _pairs(st: Store, run: Named, spec: SweepSpec) -> bool:
+    """Whether a sweep of ``spec`` on the run's salt would give its rollouts the run's own seeds: an
+    imported run holds none, and one another tool wrote may hold others."""
+    return not run.imported and not other_seeds(st, st.manifest(run.run_id), spec)[0]
+
+
 def _pair_instead(
     st: Store, idx: Index, spec: SweepSpec, typed: Sequence[str], word: str
 ) -> list[str]:
-    """The sweeps to type in place of one paired with an imported run. ``latest`` and the other
-    words that count may have been meant for the last sweep, so the newest complete run of the same
-    target that was not imported comes first, where there is one; then the sweep paired with
-    nothing."""
+    """The sweeps to type in place of one paired with a run that holds none of its seeds. ``latest``
+    and the other words that count may have been meant for the last sweep, so the newest complete
+    run of the same target that can be paired comes first, where there is one; then the sweep
+    paired with nothing."""
     alone = join([COMMAND, *drop_option(typed, "--pair-with")])
     if not reserved(word):
         return [alone]
     for run in idx.complete:
-        if run.imported or run.target_id != spec.target_id:
+        if run.target_id != spec.target_id:
             continue
-        if st.manifest(run.run_id).t_unit == spec.t_unit:
+        if st.manifest(run.run_id).t_unit == spec.t_unit and _pairs(st, run, spec):
             pair = set_option(typed, "--pair-with", idx.word_for(run.run_id))
             return [join([COMMAND, *pair]), alone]
     return [alone]

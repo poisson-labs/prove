@@ -148,9 +148,11 @@ examples:
 - `--salt HEX` sets the run salt every seed is derived from; two runs with one salt share their
   seeds. `--pair-with RUN` takes another run's salt, which is how you pair a run with an earlier
   one: `--pair-with latest`. A run [imported from another tool](../concepts/pairing.md) holds no
-  seeds, so a sweep paired with one is refused before anything runs. `latest` is the newest complete
-  run, an import included: when it is one, the sweep is refused rather than paired with an older run,
-  and the `next:` line names the last sweep of the same target. `--resume [RUN]` continues a partial
+  seeds, and a run another tool wrote can hold seeds that are not the ones its salt gives: a sweep
+  paired with either is refused before anything runs. `latest` is the newest complete run, those
+  included: when it is one, the sweep is refused rather than paired with an older run, and the
+  `next:` line names the last sweep of the same target. An earlier run that a resume grew counts
+  with the replicates the resume added. `--resume [RUN]` continues a partial
   run where it stopped, with its salt and its replicates; alone, the latest partial run. A resume
   runs no fewer replicates than the run was asked for, whatever the spec gives: a spec or a
   `--replicates` that gives more grows the run, and a `--replicates` that gives fewer is refused.
@@ -1182,8 +1184,8 @@ put in it; it is printed there and is not in the `--json` document.
   one, cannot be opened or cannot be written, the spec or the rollout is wrong, the target's import
   raised an error (on Modal, the import of the package the target sits in: the target's own module
   is imported only in the container), an option is out of range (but for the two under `2`), the run
-  `--pair-with` names was imported from another tool, the design is underpowered, the backend's
-  extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost` was given
+  `--pair-with` names was imported from another tool or holds seeds of its own, the design is
+  underpowered, the backend's extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost` was given
   and the spec declares no `[cost]`), a faulted sweep's agent on this machine has loaded no client
   library, a resume on Modal or a cloud account is refused at its start, or on this machine because
   another process completed its run meanwhile, which leaves the run as it was, or the question cannot be asked (piped, without `--yes`). Declining the question also writes

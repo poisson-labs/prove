@@ -37,9 +37,9 @@ from poisson_prove import core
 from poisson_prove.core import _ops
 from poisson_prove.diff import NotPairable, UnpairedAnalysis, diff, multi_diff
 from poisson_prove.episode import Episode
-from poisson_prove.executor import PairMismatch, plan
+from poisson_prove.executor import PairMismatch, derive_seed, plan
 from poisson_prove.sampler import SweepSpec
-from poisson_prove.store import EpisodeRecord, RunManifest, Store
+from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 from poisson_prove.survival import censor
 
 CASES = ("a", "b", "c", "d")
@@ -62,11 +62,12 @@ def _table(misses: dict[str, int], order: str = "sorted") -> list[tuple[str, str
 
 def _write(
     store: Store, run_id: str, rows: Sequence[tuple[str, str]], *, day: int,
-    backend: str = "import:table", salt: str = "import", seed: int | None = 0, year: int = 2026,
+    backend: str = "import:table", salt: str = "import", seed: int | str | None = 0, year: int = 2026,
     target_id: str = "import/table",
 ) -> None:
     """``rows`` as one stored run: a condition's rows are numbered in the order given. ``seed`` is
-    every row's seed, as an import writes it, or None for a seed of its own on each."""
+    every row's seed, as an import writes it, None for a seed of its own on each, or "salt" for the
+    seed a sweep on the salt gives."""
     store.create_run(
         RunManifest(
             run_id=run_id, target_id=target_id, t_unit="steps", run_salt=salt,
@@ -78,10 +79,12 @@ def _write(
     records = []
     for case, outcome in rows:
         k, seen[case] = seen[case], seen[case] + 1
+        its_own = 1000 * CASES.index(case) + k
+        given = {None: its_own, "salt": derive_seed(salt, config_hash({"case": case}), k)}.get(seed, seed)
         records.append(
             EpisodeRecord.from_episode(
                 Episode(outcome=outcome, t=1.0, horizon=1.0), run_id=run_id, config={"case": case},
-                seed=1000 * CASES.index(case) + k if seed is None else seed,
+                seed=given,
                 replicate_index=k, wall_time=0.0,
             )
         )
@@ -419,10 +422,10 @@ def test_latest_offers_no_sweep_that_counts_time_in_another_unit(agent: Path) ->
 
 def test_the_executors_own_plan_refuses_an_imported_partner_and_no_other(tmp_path: Path) -> None:
     """The rule is the plan's, so a caller of ``executor.plan`` meets it too; a run written on the
-    same salt by anything but an import is still a partner."""
+    same salt by anything but an import, with the seeds that salt gives, is still a partner."""
     store = Store(tmp_path / "store")
     _write(store, "table", _table(BEFORE), day=1)
-    _write(store, "own", _table(BEFORE), day=2, backend="local")
+    _write(store, "own", _table(BEFORE), day=2, backend="local", seed="salt")
     spec = SweepSpec.build([{"case": "a"}], target_id="agent", t_unit="steps", replicates=5)
     with pytest.raises(PairMismatch, match="was imported"):
         plan(spec, store, pair_with="table")
