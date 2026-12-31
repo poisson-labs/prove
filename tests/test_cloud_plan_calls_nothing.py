@@ -101,6 +101,20 @@ def rollout(seed: int, cfg: dict[str, Any]) -> Episode:
     return Episode(outcome="survived", t=1.0, horizon=10.0)
 """
 
+SHORT_WRAPPER = """
+import functools
+
+
+def _agent(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    return Episode(outcome="survived", t=1.0, horizon=10.0)
+
+
+@functools.wraps(_agent)
+def rollout(cfg: dict[str, Any]) -> Episode:
+    return _agent(cfg, 0)
+"""
+
 # 192.0.2.1 is TEST-NET-1 (RFC 5737), which routes nowhere; the plan refuses before a packet is sent.
 CONNECTS = """
 import socket
@@ -437,7 +451,7 @@ def test_n8_a_target_that_does_not_take_cfg_and_seed_in_the_workers_view_is_refu
     assert calls(markers) == 0
 
 
-@pytest.mark.parametrize(("body", "refused"), [(OTHER_NAMES, None), (SEED_FIRST, r"takes \(seed, cfg\)")], ids=["other-names", "seed-first"])
+@pytest.mark.parametrize(("body", "refused"), [(OTHER_NAMES, None), (SEED_FIRST, r"takes \(seed, cfg\)"), (SHORT_WRAPPER, r"takes \(cfg\)")], ids=["other-names", "seed-first", "short-wrapper"])
 def test_a_target_is_called_by_position_so_only_the_order_matters_in_the_workers_view(
     w: CloudWorld, body: str, refused: str | None
 ) -> None:

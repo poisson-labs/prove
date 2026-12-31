@@ -132,6 +132,8 @@ All notable changes to Poisson Prove are written here. The format follows
 - `--pair-with` refuses, before anything is spent, a run that holds other seeds than its salt gives, as
   one another tool wrote can. Every rollout ran, and the `diff` it named next then refused the pair. The
   `next:` line is the sweep that can be compared with it. Two runs of such a tool still pair in `diff`.
+- An agent whose decorator takes one argument, over a function that takes two, is refused by the sweep
+  and its `--dry-run`, exit 1. The dry run passed, and the sweep stored a run of `TypeError` alone.
 
 ## 0.7.7 — 2026-12-30
 

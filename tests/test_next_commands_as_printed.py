@@ -129,6 +129,16 @@ def needs_a_keyword(cfg, seed, *, model):
 
 def seed_first(seed, cfg):
     return _ended("ok")
+
+
+@functools.wraps(config_seed)
+def wrapped_in_one_argument(cfg):
+    return config_seed(cfg, 0)
+
+
+@functools.wraps(config_seed)
+def wrapped_with_seed_by_name(cfg, *, seed):
+    return config_seed(cfg, seed)
 """
 
 SPEC = """\
@@ -504,6 +514,9 @@ REFUSED = {
     "seed_by_name": "(cfg, *, seed)",
     "needs_a_keyword": "(cfg, seed, *, model)",
     "seed_first": "(seed, cfg)",
+    # The wrapper is what is called, whatever the function it wraps takes.
+    "wrapped_in_one_argument": "(cfg)",
+    "wrapped_with_seed_by_name": "(cfg, *, seed)",
 }
 
 

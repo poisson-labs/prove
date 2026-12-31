@@ -31,10 +31,12 @@ def of(fn: Any, *, follow_wrapped: bool = True) -> list[Param] | None:
 
 
 def seen(wrapped: Sequence[Param] | None, called: Sequence[Param] | None) -> list[Param] | None:
-    """The parameters to go by, of the two a decorated function has: those of the function the
-    decorator wraps (``wrapped``), which are the ones its author wrote, when a rollout's call fits
-    them; else those of the function that is called (``called``), which decides. A decorator may
-    fill in what the call does not give."""
+    """The parameters to go by, of the two a decorated function has: those of the function that is
+    called (``called``), which decides, unless a rollout's call fits both. Then they are those of
+    the function the decorator wraps (``wrapped``), which are the ones its author wrote. A
+    decorator may fill in what the call does not give, and may take less than what it wraps."""
+    if called is not None and not takes_two(called):
+        return list(called)
     if wrapped is None or called is None or takes_two(wrapped):
         return None if wrapped is None else list(wrapped)
     return list(called)
