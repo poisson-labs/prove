@@ -112,6 +112,10 @@ All notable changes to Poisson Prove are written here. The format follows
   out, the ones a refusal lists after `Present:`, the plan's `outcomes` line, what the agent's file
   raised as it was imported, and the terminal app's list of episodes. A line break or a terminal code
   there is written as its escape. `--json` keeps the text as it is.
+- Ctrl-C as `poisson-prove` starts gives the one line and exit 130 at the moments that still printed a
+  traceback, and `--version` ends quietly. Once a command has written something, the line no longer
+  says that nothing was written. `import poisson_prove` now loads its modules when a name is first
+  asked for.
 
 ## 0.7.7 — 2026-12-30
 

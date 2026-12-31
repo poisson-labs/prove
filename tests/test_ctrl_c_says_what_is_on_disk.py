@@ -7,6 +7,9 @@
 - **At a question ``init`` asks after it wrote the sweep file.** The line said that nothing was
   written. It names the file, and a Ctrl-C before the file is written still says nothing was.
 - **While ``where`` checks the place it has just written into the sweep file.** The same.
+- **As the streams are set up, during ``--version``, and once the verb is over.** Each printed a
+  traceback. The first gives the plain line, the second ends quietly, and the last says only that the
+  command was interrupted: it may have written what it had to by then.
 
 The first kind runs in an interpreter of its own, which sends itself the signal at the moment a
 module is asked for. The others run in this process.
@@ -24,7 +27,7 @@ from typing import Any
 
 import pytest
 
-from poisson_prove import _where, cli, core
+from poisson_prove import _start, _where, cli, core
 
 NOTHING = "stopped  interrupted; nothing was written"
 
@@ -222,3 +225,81 @@ def test_ctrl_c_in_where_says_whether_the_sweep_file_was_changed(
     said = json.loads(out.getvalue())["sentence"] if as_json else out.getvalue().splitlines()[-1]
     assert ("prove.toml was written" in said) is changed, said
     assert ("nothing was written" in said) is not changed, said
+
+
+# ---------- at the other moments of a start, and at the end ----------
+
+def test_ctrl_c_ends_version_quietly(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(sys.stdout, "write", interrupts)
+    try:
+        code = _start.main(["--version"])
+    except KeyboardInterrupt:
+        pytest.fail("the Ctrl-C left the command as a KeyboardInterrupt")
+    monkeypatch.undo()
+    said = capsys.readouterr()
+    assert (code, said.out, said.err) == (130, "", "")
+
+
+def test_the_package_loads_none_of_its_modules_before_the_command_can_answer() -> None:
+    """The command's entry is a module of the package, so what the package loads by itself loads
+    before a Ctrl-C can be answered. The public names are there when they are asked for."""
+    said = subprocess.run(
+        [sys.executable, "-c", "import sys, poisson_prove._start; print(sorted(m for m in sys.modules if 'poisson_prove' in m));"
+         "import poisson_prove as p; print([getattr(p, n).__name__ for n in p.__all__ if n != '__version__'], p.trace.__name__)"],
+        env={**os.environ, "PYTHONPATH": str(Path(cli.__file__).resolve().parents[1])},
+        capture_output=True, text=True, timeout=120, check=True,
+    ).stdout.splitlines()
+    assert said == [
+        "['poisson_prove', 'poisson_prove._start']",
+        "['Episode', 'EpisodeValidationError', 'Rollout', 'record', 'step'] poisson_prove.trace",
+    ], said
+
+
+@pytest.mark.parametrize("name", ["_document_stream", "_settle_streams_last", "_app_store"])
+@pytest.mark.parametrize("words", [["runs"], ["runs", "--json"]], ids=["text", "json"])
+def test_ctrl_c_as_the_streams_are_set_up_gives_the_plain_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str, words: list[str]
+) -> None:
+    monkeypatch.setattr(cli, name, interrupts)
+    try:
+        code = cli.main(words)
+    except KeyboardInterrupt:
+        pytest.fail("the Ctrl-C left the command as a KeyboardInterrupt")
+    said = capsys.readouterr()
+    assert code == 130
+    assert (said.out, said.err) == (("", NOTHING + "\n") if "--json" in words else (NOTHING + "\n", ""))
+
+
+def test_ctrl_c_after_the_command_wrote_its_file_never_says_nothing_was_written(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As its last line is flushed: the file is there, and the line for the Ctrl-C claims nothing."""
+    ran = cli._run
+
+    def then_pressed(args: list[str], io: Any) -> int:
+        code = ran(args, io)
+        monkeypatch.setattr(type(io), "flush", interrupts)
+        return code
+
+    monkeypatch.setattr(cli, "_run", then_pressed)
+    out, err = io.StringIO(), io.StringIO()
+    assert ended(["init", "--example"], out, err, io.StringIO()) == 130
+    assert (folder / "prove.toml").is_file()
+    assert err.getvalue().splitlines()[-1] == "stopped  interrupted", (out.getvalue(), err.getvalue())
+    assert "nothing was written" not in out.getvalue() + err.getvalue()
+
+
+def test_ctrl_c_between_the_file_and_the_note_of_it_never_says_nothing_was_written(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file is written and the call that wrote it has not come back yet."""
+    wrote = core.init
+
+    def then_pressed(*args: Any, **options: Any) -> Any:
+        wrote(*args, **options)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(core, "init", then_pressed)
+    code, out, err = init("--example")
+    assert (folder / "prove.toml").is_file()
+    assert (code, out) == (130, "stopped  interrupted\n"), (out, err)

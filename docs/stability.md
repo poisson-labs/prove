@@ -168,8 +168,9 @@ A command interrupted under `--json` before it wrote anything prints its schema 
 `stopped` and no key but `schema`, `verdict`, `sentence`, `next` and, for `sweep`, `stopped_by`,
 `signal` when a signal caused it, and `cluster` when nodes had been started, and exits 130. A
 sweep interrupted after its run was written prints the keys of a stopped sweep. "Always" does not
-reach the first of those documents. One stopped while Prove was still loading exits 130 with nothing
-on stdout; its one line, `stopped  interrupted; nothing was written`, is on stderr.
+reach the first of those documents. One stopped while Prove was still starting exits 130 with nothing
+on stdout; its one line, `stopped  interrupted; nothing was written`, is on stderr. One stopped once
+its document is printed can add the line `stopped  interrupted` on stderr, and exits 130.
 
 ### `poisson-prove.diff/1`
 
