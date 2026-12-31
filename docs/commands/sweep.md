@@ -1183,8 +1183,8 @@ put in it; it is printed there and is not in the `--json` document.
   `--pair-with` names was imported from another tool, the design is underpowered, the backend's
   extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost` was given
   and the spec declares no `[cost]`), a faulted sweep's agent on this machine has loaded no client
-  library, a resume on Modal or a cloud account is refused at its start, which leaves the run as it
-  was, or the question cannot be asked (piped, without `--yes`). Declining the question also writes
+  library, a resume on Modal or a cloud account is refused at its start, or on this machine because
+  another process completed its run meanwhile, which leaves the run as it was, or the question cannot be asked (piped, without `--yes`). Declining the question also writes
   nothing. On a cloud account one refusal comes after one or two calls of the rollout: once the
   sweep is confirmed, and before a node starts, the first rollout is run on this machine as a worker
   would run it, and again as this machine would when that gave an error or passed its episode

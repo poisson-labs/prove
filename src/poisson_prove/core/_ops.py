@@ -4936,6 +4936,10 @@ def start(
     if p.backend == "modal" and p.resumed:
         _modal_can_start(p, plan)
     if p.backend == "local":
+        if p.resumed and st.manifest(p.run_id).status == "complete":
+            # Another process completed the run since this resume was planned: refused in the
+            # plan's own words, before anything of the resume is written.
+            raise refusal(_with_names(f"run {p.run_id!r} is already complete", _index(store)))
         _fault_has_a_client(p)
     try:
         if p.resumed:

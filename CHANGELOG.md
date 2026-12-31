@@ -116,6 +116,8 @@ All notable changes to Poisson Prove are written here. The format follows
   traceback, and `--version` ends quietly. Once a command has written something, the line no longer
   says that nothing was written. `import poisson_prove` now loads its modules when a name is first
   asked for.
+- A `sweep --resume` on this machine whose run another process completed in the meantime is refused,
+  exit 1, and leaves the run as it was. It ended exit 3 and added lines to the finished run's log.
 
 ## 0.7.7 — 2026-12-30
 

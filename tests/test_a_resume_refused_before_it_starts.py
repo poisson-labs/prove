@@ -2,7 +2,7 @@
 
 Some refusals are made when a sweep starts and not when it is planned: on a cloud account another
 sweep is running, or a coordinator Prove did not start is; on Modal the client cannot be imported, or
-the estimate is over the cap by then. A new sweep refused there ends exit 1 with nothing written. A
+the estimate is over the cap by then; on this machine another process has completed the run. A new sweep refused there ends exit 1 with nothing written. A
 resumed one ended exit 3 with a ``failed`` document, added lines to the run's log and wrote the larger
 size it had been asked for.
 
@@ -18,6 +18,7 @@ client is the stand-in of ``test_each_folder_runs_its_own_agent.py``.
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -28,7 +29,7 @@ from typing import Any
 
 import pytest
 
-from poisson_prove import core, executor_modal
+from poisson_prove import cli, core, executor_modal
 from poisson_prove.store import Store, StoreError
 from rb_cloud_support import ACCOUNT, CloudWorld, Pool, cloud_module, cloud_table, world
 from test_each_folder_runs_its_own_agent import AGENT, ANSWERS, ON_MODAL, Folder, make, modal
@@ -206,3 +207,38 @@ def test_a_modal_resume_refused_at_its_start_leaves_the_run_as_it_was(
     # The refused resume can be started once what refused it is gone.
     core.start(resume)
     assert Store(store.root).count(run.name) == 3 and kinds(run)[-1] == "finished"
+
+
+# ---------- this machine ----------
+
+
+@pytest.mark.parametrize("replicates", [2, 3], ids=["as many", "more"])
+def test_a_resume_on_this_machine_of_a_run_completed_meanwhile_leaves_the_run_as_it_was(
+    make: Callable[..., Folder], monkeypatch: pytest.MonkeyPatch, replicates: int
+) -> None:
+    """Another process completes the run between the resume's plan and its start. The words are those
+    of a resume planned after that."""
+    folder = make("one", {f"{AGENT}.py": ANSWERS.format(word="ok")})
+    monkeypatch.chdir(folder.path)
+
+    def sweep(*words: str) -> tuple[int, str, list[str]]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(["sweep", "--yes", "--max-mde", "1", *words], stdout=out, stderr=err, stdin=io.StringIO())
+        return code, out.getvalue(), [line for line in err.getvalue().splitlines() if line.startswith(("error:", "next:"))]
+
+    assert sweep("--max-rollouts", "1")[0] == 3
+    (run,) = (path.parent for path in (folder.path / "prove-runs").glob("*/manifest.json"))
+    planned, after = core.plan, []
+
+    def completed_once_planned(*args: Any, **options: Any) -> Any:
+        made = planned(*args, **options)
+        monkeypatch.setattr(core, "plan", planned)
+        assert sweep("--resume", run.name)[0] == 0
+        after.append(held(run))
+        return made
+
+    monkeypatch.setattr(core, "plan", completed_once_planned)
+    late = sweep("--resume", run.name, "--replicates", str(replicates), "--json")
+    assert after and held(run) == after[0]
+    assert late[:2] == (1, "") and "is already complete" in late[2][0], late
+    assert sweep("--resume", run.name, "--replicates", str(replicates), "--json") == late
