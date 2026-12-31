@@ -36,10 +36,18 @@ A folder with no ``__init__.py`` is a package too, and stays imported while what
 forgotten. It holds each of its modules under its name, which ``from agent import tools`` reads
 before it looks for a file, so a forgotten module is taken off the package that holds it.
 
-"Since Prove last saw it" is exact for a module Prove has seen: its file's bytes are compared by
-digest. A module first imported after the last sweep's check (a rollout that imports as it
-runs) has no digest yet; it is taken as changed when its file was modified after that check,
-which can forget once more than needed and never misses an edit.
+What the import then reads is the source. Python keeps a compiled copy of a module, and takes it
+for the source's own when the source has the size and the whole second it had when the copy was
+made, which an edit can leave as they were. So from a process's first sweep on
+(``run_from_source``), a module that is not installed is compiled from its source each time it is
+loaded, and no copy of it is written for a later process to find. An installed one is loaded as
+Python loads it, copy and all.
+
+"Since Prove last saw it" is exact for a module loaded so: the digest is of the bytes that ran, and
+the file's bytes are compared with it. A module the process had imported before its first sweep is
+taken as current then, and its digest noted. One that another program's loader brought in after the
+last sweep's check has no digest yet; it is taken as changed when its file was modified after that
+check, which can forget once more than needed.
 """
 
 from __future__ import annotations
@@ -55,8 +63,9 @@ import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
-__all__ = ["forget_edited", "forget_others", "remember"]
+__all__ = ["forget_edited", "forget_others", "remember", "run_from_source"]
 
 _OWN_PACKAGE = __name__.split(".", 1)[0]
 _INSTALLED_PARTS = frozenset({"site-packages", "dist-packages"})
@@ -248,6 +257,59 @@ def _forget(names: set[str]) -> None:
         if module is not None and held.get(last) is module:
             del held[last]
     importlib.invalidate_caches()
+
+
+class _FromSource(importlib.machinery.SourceFileLoader):
+    """Loads a module from its source, and notes the digest of the bytes it ran."""
+
+    def path_stats(self, path: Any) -> Any:
+        """No size and time to tell a compiled copy by: Python then neither reads nor writes one."""
+        raise OSError(f"{path} is compiled from its source")
+
+    def source_to_code(  # type: ignore[override]
+        self, data: Any, path: Any, *args: Any, **options: Any
+    ) -> Any:
+        directory, file = os.path.split(os.fspath(path))
+        _seen[self.name] = (os.path.join(_real(directory), file), hashlib.sha256(data).hexdigest())
+        return super().source_to_code(data, path, *args, **options)
+
+
+class _OwnModules:
+    """Finds what the finders after it on ``sys.meta_path`` find, as an import would ask them, and
+    has a module that is not installed loaded from its source. A module that something else than
+    Python's own loader of source files would load is left to it."""
+
+    def find_spec(
+        self, name: str, path: Sequence[str] | None = None, target: Any = None
+    ) -> importlib.machinery.ModuleSpec | None:
+        if name.split(".", 1)[0] == _OWN_PACKAGE:
+            return None
+        finders = list(sys.meta_path)
+        for finder in finders[finders.index(self) + 1 :] if self in finders else ():
+            find = getattr(finder, "find_spec", None)
+            spec: importlib.machinery.ModuleSpec | None = (
+                None if find is None else find(name, path, target)
+            )
+            if spec is None:
+                continue
+            places, _ = _places(spec)
+            if type(spec.loader) is importlib.machinery.SourceFileLoader and not any(
+                map(_is_installed, places)
+            ):
+                spec.loader = _FromSource(spec.loader.name, spec.loader.path)
+            return spec
+        return None
+
+
+_own_modules = _OwnModules()
+
+
+def run_from_source() -> None:
+    """From now on, load each module that is not installed from its source, whatever compiled copy
+    lies beside it, and leave none. For the life of the process: a rollout imports as it runs."""
+    with _lock:
+        if sys.meta_path[:1] != [_own_modules]:
+            sys.meta_path[:] = [_own_modules, *(f for f in sys.meta_path if f is not _own_modules)]
 
 
 def _digest(path: Path) -> str | None:

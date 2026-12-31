@@ -35,6 +35,7 @@ import io
 import itertools
 import json
 import os
+import py_compile
 import re
 import shutil
 import signal
@@ -691,6 +692,18 @@ def test_compare_runs_both_views_and_refuses_any_difference(w: CloudWorld, case:
         assert re.fullmatch(re.escape(words(DIFFERS)) + r"; here:   .+; worker: .+", refusal(done)), done
         assert words(HINT) not in refusal(done), done
     nothing_started(w)
+
+
+def test_this_machines_view_runs_the_file_on_disk_and_not_a_copy_python_kept(w: CloudWorld) -> None:
+    """The bundle holds the file as it is; Python's compiled copy of it may be of the one before."""
+    a = agent(w, 'return Episode(outcome="old", t=1.0, horizon=10.0)\n')
+    path = a.folder / "__init__.py"
+    os.utime(path, (1_781_000_000, 1_781_000_000))
+    py_compile.compile(str(path))
+    path.write_text(path.read_text(encoding="utf-8").replace('"old"', '"new"'), encoding="utf-8")
+    os.utime(path, (1_781_000_000, 1_781_000_000))
+    went_on(sweep(w, a, rehearsal="compare"))
+    assert set(rows(w)["outcome"]) == {"new"} and a.views()["here"] == 1, a.views()
 
 
 def test_off_makes_no_call_before_the_nodes(w: CloudWorld) -> None:

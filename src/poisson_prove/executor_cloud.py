@@ -863,6 +863,8 @@ root = request["root"]
 if root is None:
     sys.path[:] = request["paths"]
 else:
+    # The bundle's files are new; this machine's may lie beside an old compiled copy.
+    __import__("poisson_prove._fresh", fromlist=["run_from_source"]).run_from_source()
     with tarfile.open(fileobj=io.BytesIO(request["bundle"]), mode="r:gz") as tar:
         tar.extractall(root, filter="data")
     sys.path[:] = [root, *request["stdlib"], *request["site"]]

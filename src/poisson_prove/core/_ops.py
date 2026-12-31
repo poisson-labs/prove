@@ -2705,7 +2705,14 @@ def _hook(event, args):
 sys.addaudithook(_hook)
 sys.dont_write_bytecode = True
 _out, _folder, _module, _attr, _path, _find = json.loads(sys.argv[1])
-sys.path[:] = [_folder, *(p for p in _path if p != _folder)]
+_others = [p for p in _path if p != _folder]
+# Prove's own part first, with the spec's folder last on the path: a file in it named like a module
+# of the standard library is not taken for one.
+sys.path[:] = [*(p for p in _others if p), _folder]
+from poisson_prove import _fresh
+
+_fresh.run_from_source()
+sys.path[:] = [_folder, *_others]
 _result = {"attempts": _ATTEMPTS}
 
 
@@ -2973,7 +2980,8 @@ def _resolve_target(
         return None, params, origin
     # A process that has swept before holds the modules that sweep imported: another folder's are
     # forgotten, and the ones loaded from the spec's folder are imported again when one of them
-    # has changed on disk.
+    # has changed on disk. Python's compiled copies of them are not asked.
+    _fresh.run_from_source()
     _fresh.forget_others(folder)
     _fresh.forget_edited(folder)
     try:

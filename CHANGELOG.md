@@ -118,6 +118,11 @@ All notable changes to Poisson Prove are written here. The format follows
   asked for.
 - A `sweep --resume` on this machine whose run another process completed in the meantime is refused,
   exit 1, and leaves the run as it was. It ended exit 3 and added lines to the finished run's log.
+- A sweep runs your agent as its files are on disk. After an edit that kept a file's size, made in the
+  same second as the version before it, or an older file put back with its old time, a sweep, a
+  `--dry-run`, a `--try` or a cloud sweep's rehearsal could run the version before: Python took the
+  compiled copy it had kept for the new file. The change was then compared with itself. Prove no longer
+  reads or leaves a compiled copy of your own modules. Installed packages load as they did.
 
 ## 0.7.7 — 2026-12-30
 
