@@ -402,10 +402,12 @@ for i in range(100000):
 """
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="SIGKILL")
-def test_a4_a_writer_killed_part_way_keeps_every_row_whose_append_returned(tmp_path: Path) -> None:
+def killed_part_way(writer: str, folder: Path) -> int:
+    """Start ``writer``, kill it once 150 of its appends have returned, and give how many had by then.
+    It goes on until the signal lands, so the lines it left in the pipe count too; a last line with no
+    end was cut short and does not."""
     env = {**os.environ, "PYTHONPATH": str(SRC), "PYTHONUNBUFFERED": "1"}
-    child = subprocess.Popen([sys.executable, "-c", _WRITER, str(tmp_path)], env=env, stdout=subprocess.PIPE, text=True)
+    child = subprocess.Popen([sys.executable, "-c", writer, str(folder)], env=env, stdout=subprocess.PIPE, text=True)
     assert child.stdout is not None
     returned = 0
     deadline = time.monotonic() + 120
@@ -418,11 +420,26 @@ def test_a4_a_writer_killed_part_way_keeps_every_row_whose_append_returned(tmp_p
     finally:
         os.kill(child.pid, signal.SIGKILL)
         child.wait(timeout=30)
+        left = child.stdout.read()
+        child.stdout.close()
+    whole = [line for line in left.splitlines(keepends=True) if line.endswith("\n")]
+    returned = int(whole[-1]) if whole else returned
     assert returned >= 150, f"the writer stored {returned} rows before the deadline"
-    store = Store(tmp_path)
-    got = replicates(store, "r")
+    return returned
+
+
+def holds_what_returned(got: list[int], returned: int) -> None:
+    """Every row whose append returned, in order and once, and at most the one being written."""
     assert got[:returned] == list(range(returned)), "a row whose append returned is missing"
     assert got == list(range(len(got))) and len(got) in (returned, returned + 1)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGKILL")
+def test_a4_a_writer_killed_part_way_keeps_every_row_whose_append_returned(tmp_path: Path) -> None:
+    returned = killed_part_way(_WRITER, tmp_path)
+    store = Store(tmp_path)
+    got = replicates(store, "r")
+    holds_what_returned(got, returned)
     assert store.count("r") == len(got)
     assert store.missing("r", [(row("r", i).config_hash, i) for i in range(len(got) + 3)]) == [
         (row("r", i).config_hash, i) for i in range(len(got), len(got) + 3)
@@ -430,6 +447,26 @@ def test_a4_a_writer_killed_part_way_keeps_every_row_whose_append_returned(tmp_p
     for i in range(len(got), len(got) + 3):
         assert store.append("r", [row("r", i)]) == 1
     assert replicates(store, "r") == list(range(len(got) + 3))
+
+
+#: A writer that says it stored row 100 and did not, and one that stores it a second time.
+_LOSES = _WRITER.replace("    s.append(", "    if i != 100: s.append(")
+_REPEATS = _WRITER.replace(
+    "    print(", """    if i == 100:
+        import shutil
+        parts = sorted((s._root / "r" / "episodes").glob("part-*.parquet"))
+        shutil.copy(parts[-1], parts[-1].with_name("part-90000.parquet"))
+    print("""
+)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGKILL")
+@pytest.mark.parametrize("writer", [_LOSES, _REPEATS], ids=["loses a row", "stores a row twice"])
+def test_a4_the_check_on_a_killed_writer_sees_a_row_lost_or_stored_twice(writer: str, tmp_path: Path) -> None:
+    assert writer != _WRITER
+    returned = killed_part_way(writer, tmp_path)
+    with pytest.raises(AssertionError):
+        holds_what_returned(replicates(Store(tmp_path), "r"), returned)
 
 
 # ---------- A5: what does not change ----------
