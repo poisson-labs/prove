@@ -45,7 +45,6 @@ import stat
 import sys
 import tempfile
 import time
-import traceback
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -57,7 +56,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, TextIO
 if TYPE_CHECKING:
     from _typeshed import SupportsWrite
 
-from poisson_prove import _facts, _look, _reason, _stop, _where_checks, core
+from poisson_prove import _facts, _look, _passed, _reason, _stop, _where_checks, core
 from poisson_prove._render_term import Terminal, is_table_line
 from poisson_prove.core import (
     CAUSES,
@@ -1819,7 +1818,7 @@ def _unexpected(io: _IO, state: _State, exc: BaseException) -> int:
     only the plan was made."""
     sentence = _record_failure([_COMMAND, *state.argv], exc)
     if state.debug:
-        io.err_write("".join(traceback.format_exception(exc)))
+        io.err_write(_passed.reported(exc))
     failure = getattr(exc, "sweep_failure", None) if state.verb == "sweep" else None
     if not isinstance(failure, core.Failure):
         failure = None
@@ -1905,16 +1904,14 @@ def _record_failure(typed: Sequence[str], exc: BaseException) -> str:
         with path.open("a", encoding="utf-8") as fh:
             stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             fh.write(f"{stamp}  {_look.command(*typed)}\n")
-            fh.write("".join(traceback.format_exception(exc)))
+            fh.write(_passed.reported(exc))
             fh.write("\n")
         if not path.is_relative_to(home):
             where = str(path)
     except Exception:  # noqa: BLE001 - the log is best effort; the line below is not
         pass
-    return (
-        f"an unexpected failure inside {_COMMAND} ({type(exc).__name__}); the details "
-        f"are in {where}"
-    )
+    kind = _passed.carried(exc).mask(type(exc).__name__)
+    return f"an unexpected failure inside {_COMMAND} ({kind}); the details are in {where}"
 
 
 def _write_json(
@@ -2309,8 +2306,9 @@ def _write_summary(io: _IO, result: core.Comparison) -> None:
 
 
 def _cluster_words(detail: Mapping[str, Any]) -> str | None:
-    """One of the cluster's progress lines (``starting``, ``ready``, ``stopping``, ``stopped``)
-    as the command line and the terminal app both show it; ``None`` for any other phase."""
+    """One of the cluster's progress lines (``rehearsed``, before it is started, then
+    ``starting``, ``ready``, ``stopping``, ``stopped``) as the command line and the terminal app
+    both show it; ``None`` for any other phase."""
     phase = detail.get("phase")
     n = int(detail.get("nodes", 0) or 0)
     nodes = f"{_look.fmt_count(n)} node{'s' if n != 1 else ''}"
@@ -2327,6 +2325,8 @@ def _cluster_words(detail: Mapping[str, Any]) -> str | None:
         return "stopping  the cluster"
     if phase == "stopped":
         return f"stopped  {nodes}, up {seconds}"
+    if phase == "rehearsed":
+        return f"rehearsed  {detail['sentence']}"
     return None
 
 
@@ -2408,7 +2408,9 @@ class _Progress:
             self.io.err.flush()
 
     def cluster(self, detail: Mapping[str, Any]) -> None:
-        """The cluster's lines on stderr: a live line in a terminal, each once when piped."""
+        """The cluster's lines on stderr: a live line in a terminal, each once when piped. What a
+        rehearsal found stays on the screen: it is the one place a first rollout that failed
+        quietly shows before the nodes start."""
         phase = detail.get("phase")
         if phase == "note":
             self.io.note(str(detail["sentence"]))
@@ -2416,7 +2418,7 @@ class _Progress:
         text = _cluster_words(detail)
         if text is None:
             return
-        if self.live:
+        if self.live and phase != "rehearsed":
             self.io.progress(text)
             self.dirty = True
             return
@@ -2745,6 +2747,9 @@ def _cmd_sweep(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         answer = io.inp.readline().strip().lower()
         if answer not in ("y", "yes"):
             raise _Refusal("declined at the question; nothing was run")
+    from poisson_prove.core._ops import as_run
+
+    state.plan_keys = _plan_keys(as_run(planned).payload)
     progress = _Progress(io, time_left(planned))
     try:
         result = core.start(planned, on_event=progress)

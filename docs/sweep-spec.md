@@ -128,8 +128,10 @@ basis = "costliest conversation measured on Haiku 5.5, 2026-11-21"
   `declared in prove.toml`, with the `basis` when you gave one:
   `~$2.43 of your agent's own calls (1,520 rollouts at $0.0016 each, declared in prove.toml: …)`.
   The figure is yours; Prove multiplies and says whose it is. It is the same on this machine,
-  Modal and a cloud account, where it follows the compute estimate. `sweep --try` gives the figure
-  for its one rollout.
+  Modal and a cloud account, where it follows the compute estimate. On a cloud account the plan also
+  counts the rehearsal's calls, at most two, and says so:
+  `~$2.80 of your agent's own calls (1,746 rollouts and up to 2 rehearsal calls at $0.0016 each, declared in prove.toml: …)`.
+  A finished run's cost does not count them. `sweep --try` gives the figure for its one rollout.
 - **Declare the costliest condition.** One figure prices every rollout alike. When conditions
   differ in price (a model axis you asked for, a longer case), declare what the costliest one
   costs, so the product is an upper bound.
@@ -256,6 +258,8 @@ cap or a cluster. [Backends](backends.md#your-cloud-account) says what it needs.
 | `episode_timeout` | seconds, or none | no limit | the limit on one episode |
 | `infra_retries` | integer | `2` | retries of a batch that failed for an infrastructure reason |
 | `max_rollouts` | integer, or none | no limit | stop after this many and leave the run partial |
+| `pass_env` | list of variable names | none | environment variables sent from this machine to each worker, such as a provider's key. Prove records the names and writes the values nowhere itself; what your agent returns or puts in an error is kept in the run, and what it prints in the launcher's log beside the ledger and in the cluster software's own history on this machine. A name that is not set here is refused |
+| `rehearsal` | `"run"`, `"compare"` or `"off"` | `"run"` | what Prove does with the first rollout once the sweep is confirmed and before a node starts |
 
 `stop_cost` holds while the nodes start as it does while the job runs: a sweep whose spend reaches it
 then is stopped there, with no rollout run, and can be resumed once the stop is raised.

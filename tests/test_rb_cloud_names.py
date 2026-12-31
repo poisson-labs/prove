@@ -73,6 +73,7 @@ PLACEMENT_KEYS = {
     "provider", "region", "machine_type", "nodes", "slots_per_node", "image", "max_vcpus",
     "idle_minutes", "usd_per_node_hour", "price_asof", "estimate", "ledger", "ledger_total",
     "stop_cost", "max_cost", "func_cpu", "func_ram", "boot_minutes", "account", "engine",
+    "pass_env", "rehearsal",
 }
 N1_LINES = [
     "error: --backend burla is now --backend cloud, and Prove starts and stops the cluster itself",

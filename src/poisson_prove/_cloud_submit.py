@@ -49,6 +49,9 @@ from typing import IO, Any, cast
 
 BUNDLE = b""
 BUNDLE_SHA256 = ""
+#: The variables the sweep passes, shipped to a worker inside the batch function as the bundle is:
+#: a command's arguments and a file on this machine can be read by others.
+ENVIRONMENT: dict[str, str] = {}
 _BUSY_RETRY_S = 15.0
 _PREFIX = "poisson-prove-bundle-"
 _LOCK = ".held"
@@ -190,6 +193,10 @@ def _bootstrap(
     capture: dict[str, Any] | None,
     chaos: dict[str, Any] | None,
 ) -> tuple[int, list[Any] | None, str | None]:
+    # First, before the bundle is unpacked and the target imported: an agent may read its key as it
+    # is imported. An interpreter started for the batch and a process forked for an episode
+    # inherit them.
+    os.environ.update(ENVIRONMENT)
     root = _materialise(BUNDLE, BUNDLE_SHA256)
     item = (k, jobs, import_path, episode_timeout, capture, chaos)
     out: tuple[int, list[Any] | None, str | None]
@@ -251,8 +258,9 @@ def main() -> int:
     if burla.__version__ != request["pin"]:
         _send(out, ("done", "refused", "version", burla.__version__))
         return 3
-    global BUNDLE, BUNDLE_SHA256
+    global BUNDLE, BUNDLE_SHA256, ENVIRONMENT
     BUNDLE, BUNDLE_SHA256 = request["bundle"], request["bundle_sha256"]
+    ENVIRONMENT = request["environment"]
     fired = threading.Event()
     why: list[str] = []
     call = request["call"]

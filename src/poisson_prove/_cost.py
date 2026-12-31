@@ -3,9 +3,10 @@
 Prove prices two things. The compute a backend bills (nothing on this machine; an estimate on
 Modal and on a cloud account), which each backend words itself. And the agent's own calls at its
 own providers, which Prove cannot see: it prices them only by the figure the person declares
-under ``[cost]`` in the sweep spec, multiplied by the rollouts the command will run, and says
-whose figure it is. With nothing declared it says they are not priced. It reads ``$0`` only when
-the spec declares that a rollout costs nothing.
+under ``[cost]`` in the sweep spec, multiplied by the rollouts the command will run (and, in the
+plan of a cloud sweep, the calls its rehearsal can make), and says whose figure it is. With
+nothing declared it says they are not priced. It reads ``$0`` only when the spec declares that a
+rollout costs nothing.
 
 This module words the agent's part, the same way on every backend, and does the arithmetic. It
 holds no price of any provider, opens nothing and writes nothing. Every line it returns is
@@ -39,12 +40,30 @@ def priced_rollouts(left: int, max_rollouts: int | None) -> int:
 
 
 @dataclass(frozen=True)
+class Rehearsal:
+    """The calls a cloud sweep can make of its first rollout on this machine before a node starts,
+    beside its rollouts: the most there can be, and whether there can be fewer."""
+
+    calls: int = 0
+    fewer: bool = False
+
+    def __str__(self) -> str:
+        return f"{'up to ' if self.fewer else ''}{self.calls} rehearsal calls"
+
+
+#: No call is made: every sweep but a cloud account's, and a cloud sweep that is not rehearsed.
+NOT_REHEARSED = Rehearsal()
+
+
+@dataclass(frozen=True)
 class Agent:
-    """The agent's part of a plan's cost: what the spec declares, times the rollouts."""
+    """The agent's part of a plan's cost: what the spec declares, times the rollouts and the most
+    calls a rehearsal can make."""
 
     name: str
     cost: CostSpec | None
     rollouts: int
+    rehearsal: Rehearsal = NOT_REHEARSED
 
     @property
     def declared(self) -> bool:
@@ -60,7 +79,7 @@ class Agent:
         """The product, to the last digit of the rate as written; None with nothing declared."""
         if self.cost is None:
             return None
-        return Decimal(self.cost.written) * self.rollouts
+        return Decimal(self.cost.written) * (self.rollouts + self.rehearsal.calls)
 
     @property
     def usd(self) -> float | None:
@@ -69,13 +88,15 @@ class Agent:
 
     @property
     def count(self) -> str:
-        return f"{_look.fmt_count(self.rollouts)} {'rollout' if self.rollouts == 1 else 'rollouts'}"
+        said = f"{_look.fmt_count(self.rollouts)} {'rollout' if self.rollouts == 1 else 'rollouts'}"
+        return f"{said} and {self.rehearsal}" if self.rehearsal.calls else said
 
     @property
     def rate(self) -> str:
         """The rate as the spec writes it: ``$0.0274 each``."""
         assert self.cost is not None
-        return f"${self.cost.written}" + ("" if self.rollouts == 1 else " each")
+        once = self.rollouts + self.rehearsal.calls == 1
+        return f"${self.cost.written}" + ("" if once else " each")
 
     def figure(self) -> str:
         """``~$2.43 of your agent's own calls``."""
@@ -89,14 +110,20 @@ class Agent:
         return f"{self.figure()} ({self.count} at {self.rate}, declared in {self.name}{told})"
 
     def not_priced(self) -> str:
-        return f"{CALLS} are not priced ({self.name} declares no [cost])"
+        said = f"{CALLS} are not priced ({self.name} declares no [cost])"
+        return f"{said}: {self.count}" if self.rehearsal.calls else said
 
     def nothing(self) -> str:
         return f"{self.name} declares that a rollout costs nothing"
 
 
-def agent_of(spec: SweepSpec, left: int, max_rollouts: int | None = None) -> Agent:
-    return Agent(spec_name(spec), spec.cost, priced_rollouts(left, max_rollouts))
+def agent_of(
+    spec: SweepSpec,
+    left: int,
+    max_rollouts: int | None = None,
+    rehearsal: Rehearsal = NOT_REHEARSED,
+) -> Agent:
+    return Agent(spec_name(spec), spec.cost, priced_rollouts(left, max_rollouts), rehearsal)
 
 
 def cap_words(cap: float) -> str:

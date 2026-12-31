@@ -486,7 +486,10 @@ class ProveApp(App[int], Screens):
                     self.from_worker(self._note, page, str(d["detail"]["sentence"]))
                 else:
                     words = _cluster_words(d["detail"])
-                    if words is not None:
+                    if words is not None and d["detail"]["phase"] == "rehearsed":
+                        # Kept above the live line, which the next phase writes over.
+                        self.from_worker(page.bottom.insert, 1, Line(f"  {words}"))
+                    elif words is not None:
                         self.from_worker(self._set, progress, f"  {words}", [])
                 return
             if d["kind"] == "started" or d["kind"] == "resumed":

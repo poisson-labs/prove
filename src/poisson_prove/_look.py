@@ -227,6 +227,8 @@ def ceil3(value: Any) -> str:
 
 _RUN_ID = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{4}")
 _DATE = re.compile(r"\d{4}-\d{2}(?:-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?)?")
+#: A process's number is typed back into ``kill`` or ``ps``, neither of which takes a separator.
+_PROCESS = re.compile(r"\bprocess \d+\b")
 _VERSION = re.compile(r"\d+\.\d+\.\d+(?:[.\w-]*)")
 _HEX = re.compile(r"[0-9a-f]*[a-f][0-9a-f]*")
 _DOLLARS = re.compile(r"\$(\d[\d,]*(?:\.\d+)?)")
@@ -270,8 +272,8 @@ def _respell(text: str) -> str:
 
 def reprint(text: str) -> str:
     """``text`` with every number spelled the look's way, leaving alone what is not a number
-    to it: run ids, dates and times, versions, hex, seeds and salts, and anything inside double
-    quotes (a value the user typed is given back as typed)."""
+    to it: run ids, dates and times, processes, versions, hex, seeds and salts, and anything
+    inside double quotes (a value the user typed is given back as typed)."""
     protected: dict[str, str] = {}
 
     def keep(m: re.Match[str]) -> str:
@@ -286,11 +288,12 @@ def reprint(text: str) -> str:
     # So is the rate a sweep spec declares under [cost] ("800 rollouts at $0.0274 each"): it is
     # the person's figure, and the count times the rate as written gives the product beside it.
     text = re.sub(
-        r"(?<=\brollouts at )\$\d[\d,]*(?:\.\d+)?|(?<=\brollout at )\$\d[\d,]*(?:\.\d+)?",
+        r"(?:(?<=\brollouts at )|(?<=\brollout at )|(?<=\brehearsal calls at ))"
+        r"\$\d[\d,]*(?:\.\d+)?",
         keep,
         text,
     )
-    for pattern in (_RUN_ID, _DATE, _VERSION):
+    for pattern in (_RUN_ID, _DATE, _PROCESS, _VERSION):
         text = pattern.sub(keep, text)
     text = re.sub(r"(?<![\w.])" + _HEX.pattern + r"(?![\w.])", keep, text)
     text = _respell(text)
@@ -309,15 +312,17 @@ _PATHOBJ = re.compile(r"\b(?:Posix|Windows)?Path\('([^']*)'\)")
 
 
 def _plain_value(value: Any) -> str:
+    """``value`` without Python's spelling. Python had written a character a terminal acts on as
+    its escape, and it stays one."""
     if isinstance(value, Mapping):
-        return ", ".join(f"{k}={_plain_value(v)}" for k, v in value.items())
+        return ", ".join(f"{visible(str(k))}={_plain_value(v)}" for k, v in value.items())
     if isinstance(value, (list, tuple, set, frozenset)):
         return ", ".join(_plain_value(v) for v in value)
     if isinstance(value, bool):
         return "true" if value else "false"
     if value is None:
         return "none"
-    return str(value)
+    return visible(str(value))
 
 
 def _literal_spans(text: str) -> list[tuple[int, int, str]]:

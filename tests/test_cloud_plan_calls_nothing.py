@@ -63,6 +63,16 @@ def rollout(cfg: dict[str, Any], seed: int) -> Episode:
     return Episode(outcome="survived", t=1.0, horizon=10.0, meta={"seen": seen})
 """
 
+#: The same, and an error in every view for as long as the file ``fails`` is beside its marks.
+FAILS_THEN_DRIFTS = """
+def rollout(cfg: dict[str, Any], seed: int) -> Episode:
+    _mark()
+    if os.path.exists(os.path.join(os.path.dirname(MARKERS), "fails")):
+        raise RuntimeError("not yet")
+    seen = os.environ.get("NC_DRIFT_MARKER", "absent-in-the-worker-view")
+    return Episode(outcome="survived", t=1.0, horizon=10.0, meta={"seen": seen})
+"""
+
 HOST_ONLY = """
 if "NC_HOST_ONLY" not in os.environ:
     raise ImportError("imports only where NC_HOST_ONLY is set")
@@ -193,7 +203,7 @@ def test_n4_a_sweep_declined_at_the_question_calls_nothing(w: CloudWorld) -> Non
 
 def test_n5_a_confirmed_sweep_rehearses_job_0_and_then_runs(w: CloudWorld) -> None:
     markers, name = target(w, PLAIN)
-    w.write_spec(table=cloud_table(packages=[name]))
+    w.write_spec(table=cloud_table(packages=[name], rehearsal="compare"))
     done: Done = w.sweep(target=f"{name}:rollout")
     assert done.code == 0, done
     stored = sum(int(run["rows"]) for run in w.runs())
@@ -207,7 +217,7 @@ def test_n6_a_confirmed_sweep_whose_job_0_differs_is_refused_with_nothing_starte
 ) -> None:
     monkeypatch.setenv("NC_DRIFT_MARKER", "host-value-9d2a")
     markers, name = target(w, DRIFTS)
-    w.write_spec(table=cloud_table(packages=[name]))
+    w.write_spec(table=cloud_table(packages=[name], rehearsal="compare"))
     dry = w.sweep("--dry-run", target=f"{name}:rollout")
     assert dry.code == 0 and calls(markers) == 0, dry
     done = w.sweep(target=f"{name}:rollout")
@@ -222,13 +232,19 @@ def test_n6_a_resume_whose_job_0_differs_is_refused_with_nothing_of_the_resume_w
 ) -> None:
     """A resumed run is already in the store. The rehearsal still comes before anything of the
     resume is written, so a job 0 that differs is a refusal (exit 1, nothing on stdout) and not a
-    run that stopped (exit 3, a document, lines added to the run's log)."""
-    markers, name = target(w, DRIFTS)
-    w.write_spec(table=cloud_table(packages=[name]))
+    run that stopped (exit 3, a document, lines added to the run's log).
+
+    The first sweep's rollout stores an error: a run that holds a worker's outcome is resumed with
+    no rehearsal."""
+    markers, name = target(w, FAILS_THEN_DRIFTS)
+    fails = markers.parent / "fails"
+    fails.touch()
+    w.write_spec(table=cloud_table(packages=[name], rehearsal="compare"))
     first = w.sweep("--max-rollouts", "1", target=f"{name}:rollout")
     (run,) = w.runs()
     assert int(run["rows"]) >= 1 and run["status"] == "partial", (first, run)
     log = w.store / str(run["run_id"]) / "events.jsonl"
+    fails.unlink()
     before, called, started = log.read_bytes(), calls(markers), w.timeline()
     monkeypatch.setenv("NC_DRIFT_MARKER", "host-value-9d2a")
     done = w.sweep("--resume", "--json", target=f"{name}:rollout")
@@ -247,7 +263,7 @@ def test_n6_a_rehearsal_that_runs_past_its_limit_is_refused(
     """Job 0 that does not come back in a view within the limit is a refusal Prove names (exit 1),
     as an import that does not come back is, and not an unexpected failure (exit 3)."""
     markers, name = target(w, PLAIN)
-    w.write_spec(table=cloud_table(packages=[name]))
+    w.write_spec(table=cloud_table(packages=[name], rehearsal="compare"))
     real = ec._session.run
 
     def slow(argv: list[str], **kwargs: object) -> object:
@@ -292,7 +308,7 @@ def test_n6_each_way_the_first_rollout_ends_the_rehearsal_has_its_own_refusal(
     """How the ``error:`` line starts says what happened: a ``sys.exit`` in the first rollout is
     a call that raised out of the rollout; a process that ended without a reply failed to run."""
     markers, name = target(w, body)
-    w.write_spec(table=cloud_table(packages=[name]))
+    w.write_spec(table=cloud_table(packages=[name], rehearsal="compare"))
     done = w.sweep("--json", target=f"{name}:rollout")
     assert done.code == 1, done
     assert done.out == "", done.out
@@ -381,7 +397,7 @@ def test_n6_a_first_rollout_that_exits_in_the_workers_view_only_does_not_run_the
     refusal after two calls that names the view the call did not run in."""
     monkeypatch.setenv("NC_HOST_ONLY", "1")
     markers, name = target(w, EXITS_IN_THE_WORKERS_VIEW)
-    w.write_spec(table=cloud_table(packages=[name]))
+    w.write_spec(table=cloud_table(packages=[name], rehearsal="compare"))
     done = w.sweep("--json", target=f"{name}:rollout")
     assert done.code == 1, done
     assert done.out == "", done.out

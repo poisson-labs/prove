@@ -21,6 +21,7 @@ import contextlib
 import json
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -76,12 +77,14 @@ def a_foreign_coordinator(w: CloudWorld) -> Iterator[str]:
 
 @contextlib.contextmanager
 def another_sweep(w: CloudWorld) -> Iterator[str]:
-    """The account's record says a sweep is running, and the process it names is alive."""
+    """The account's record says a sweep is running, and the process it names is alive and is no
+    younger than the record."""
     path = w.xdg / "poisson-prove" / "cloud" / f"aws-{ACCOUNT}.json"
     record = json.loads(path.read_text(encoding="utf-8"))
     other = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
     try:
-        path.write_text(json.dumps({**record, "state": "running", "pid": other.pid}), encoding="utf-8")
+        held_by = {"state": "running", "pid": other.pid, "last_alive": time.time()}
+        path.write_text(json.dumps({**record, **held_by}), encoding="utf-8")
         yield f"(process {other.pid})"
     finally:
         other.communicate(b"\n")

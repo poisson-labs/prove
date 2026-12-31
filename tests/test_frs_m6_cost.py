@@ -429,8 +429,9 @@ def test_c5_on_the_cloud_the_compute_part_is_as_it_was_and_the_agents_part_follo
     more = line[len(compute):]
     cost = doc["cost"]
     assert cost["compute_usd"] == pytest.approx(doc["plan"]["cloud"]["estimate"]), cost
-    assert cost["agent_usd"] == pytest.approx(4 * 0.25) and cost["total_usd"] == pytest.approx(cost["compute_usd"] + 1.0), cost
-    assert approx(more, 1.0) and "4 rollouts" in more and "$0.25" in more and "declared in prove.toml" in more and BASIS in more, line
+    # Four rollouts, and the two calls the rehearsal may make before a node starts.
+    assert cost["agent_usd"] == pytest.approx(6 * 0.25) and cost["total_usd"] == pytest.approx(cost["compute_usd"] + 1.5), cost
+    assert approx(more, 1.5) and "4 rollouts and up to 2 rehearsal calls" in more and "$0.25" in more and "declared in prove.toml" in more and BASIS in more, line
     assert more.rstrip().endswith(f"= ~{_look.fmt_dollars(cost['total_usd'])}"), line
     assert "compute only" not in line and "not priced" not in line, line
 
@@ -521,20 +522,20 @@ def test_c6d_on_modal_the_cap_holds_the_compute_estimate_plus_the_declared_spend
 
 
 def test_c6d_on_the_cloud_the_cap_holds_compute_the_declared_spend_and_the_ledger_and_refuses_before_anything_starts(w: CloudWorld) -> None:
-    """C6 (d): compute here is about two cents, the declared calls $1.00, and the ledger holds
+    """C6 (d): compute here is about two cents, the declared calls $1.50, and the ledger holds
     $2.00 from an earlier run."""
     ledger = w.root / "ledger.jsonl"
     ledger.write_text(json.dumps({"event": "open", "run_id": "earlier", "stop_cost": 5.0}) + "\n"
                       + json.dumps({"event": "close", "run_id": "earlier", "charge": 2.0}) + "\n", encoding="utf-8")
     earlier = ledger.read_text(encoding="utf-8")
-    # Compute and the ledger pass a $2.50 cap; the declared dollar puts it over.
+    # Compute and the ledger pass a $2.50 cap; the declared calls put it over.
     w.write_spec(table=cloud_table(stop_cost=0.4, max_cost=2.5))
     assert w.sweep("--dry-run").code == 0
     w.write_spec(table=cloud_table(stop_cost=0.4, max_cost=2.5), extra=cost_table("0.25"))
     over = w.sweep()
     assert over.code == 1, over
     (error,) = over.errors
-    for fact in ("~$1.00", "4 rollouts", "$0.25", "declared in prove.toml", "$2.00", "$2.50"):
+    for fact in ("~$1.50", "4 rollouts", "$0.25", "declared in prove.toml", "$2.00", "$2.50"):
         assert fact in error, (fact, error)
     assert re.search(r"\$0\.0\d+", error), error  # the compute estimate, the third part
     assert w.management() == [] and w.heads() == [] and w.jobs() == [], "a sweep refused for its cap reached the cluster"
@@ -545,7 +546,7 @@ def test_c6d_on_the_cloud_the_cap_holds_compute_the_declared_spend_and_the_ledge
 def test_c6d_on_the_cloud_a_sweep_under_the_cap_runs_and_the_ledger_and_the_stop_stay_compute_only(w: CloudWorld) -> None:
     w.write_spec(table=cloud_table(stop_cost=3.0, max_cost=4.0), extra=cost_table("0.25"))
     plan = json.loads(w.sweep("--dry-run", "--json").out)
-    assert plan["cost"]["cap_usd"] == 4.0 and plan["cost"]["total_usd"] == pytest.approx(plan["cost"]["compute_usd"] + 1.0), plan["cost"]
+    assert plan["cost"]["cap_usd"] == 4.0 and plan["cost"]["total_usd"] == pytest.approx(plan["cost"]["compute_usd"] + 1.5), plan["cost"]
     done = w.sweep()
     assert done.code == 0, done
     (opened,) = [entry for entry in w.ledger() if entry["event"] == "open"]

@@ -37,6 +37,7 @@ from poisson_prove import (
     _fresh,
     _ladder,
     _look,
+    _passed,
     _reason,
     _session,
     _signature,
@@ -120,9 +121,11 @@ from poisson_prove.executor_cloud import (
     CloudCostGuard,
     CloudOptions,
     _Ledger,
+    agent_part,
     estimate_cloud_cost,
     plan_object,
-    preflight_cloud,
+    preflight_checks,
+    rehearsal_of,
     rehearse_cloud,
     run_cloud,
 )
@@ -2676,8 +2679,12 @@ def _python_words(kind: str, words: str) -> str:
     return f"{kind}: {words}" if words else kind
 
 
-def _log_traceback(text: str, typed: Sequence[str]) -> None:
-    """A traceback the person is not shown, appended to the errors log."""
+def _log_traceback(
+    text: str, typed: Sequence[str], passed: _passed.Passed = _passed.NOTHING
+) -> None:
+    """A traceback the person is not shown, appended to the errors log, without the values a cloud
+    sweep passes."""
+    text = passed.mask(text)
     try:
         path = _ERRORS_LOG.expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -2700,22 +2707,33 @@ def _end(proc: subprocess.Popen[bytes]) -> None:
     _session.reap(proc)
 
 
-def _import_raised(target: str, kind: str, words: str, trace: str, typed: Sequence[str]) -> Refusal:
+def _import_raised(
+    target: str, kind: str, words: str, trace: str, typed: Sequence[str], passed: _passed.Passed
+) -> Refusal:
     """The refusal of a target whose import raised, in the check's process or in the sweep's own;
     the traceback goes to the errors log."""
-    _log_traceback(trace, typed)
+    _log_traceback(trace, typed, passed)
+    said = _python_words(passed.mask(kind), passed.mask(words))
     return refusal(
-        f'the target "{target}" could not be imported ({_python_words(kind, words)})',
+        f'the target "{target}" could not be imported ({said})',
         [f"the traceback is in {_ERRORS_LOG}"],
     )
 
 
 def _run_check(
-    target: str, module_name: str, attr: str, folder: str, typed: Sequence[str], *, find: bool
+    target: str,
+    module_name: str,
+    attr: str,
+    folder: str,
+    typed: Sequence[str],
+    *,
+    find: bool,
+    passed: _passed.Passed = _passed.NOTHING,
 ) -> dict[str, Any]:
     """The check (``_CHECK_IMPORT``) run in a process of its own, its answer read back: a refusal
     for an import that took too long, ended the process, tried to connect or raised. This
-    process's import path and modules are untouched."""
+    process's import path and modules are untouched. The import has all of this machine's
+    variables, so what it says is shown without the values of ``passed``."""
     with tempfile.TemporaryDirectory(prefix="poisson-prove-check-") as scratch:
         out, err = Path(scratch) / "result.json", Path(scratch) / "stderr.txt"
         request = json.dumps([str(out), folder, module_name, attr, list(sys.path), find])
@@ -2737,7 +2755,7 @@ def _run_check(
             finally:
                 _end(proc)
         if not out.is_file():
-            _log_traceback(err.read_text(encoding="utf-8", errors="replace"), typed)
+            _log_traceback(err.read_text(encoding="utf-8", errors="replace"), typed, passed)
             raise refusal(
                 f'the target "{target}" could not be imported: its import ended the process '
                 f"(exit {proc.returncode})",
@@ -2746,8 +2764,8 @@ def _run_check(
         answer: dict[str, Any] = json.loads(out.read_text(encoding="utf-8"))
     if answer["attempts"]:
         raise refusal(
-            f"importing the target tried to connect to {answer['attempts'][0]}; the check does "
-            "not allow it",
+            f"importing the target tried to connect to {passed.mask(answer['attempts'][0])}; the "
+            "check does not allow it",
             [
                 f"move the client's creation into the rollout, so importing {module_name} "
                 "connects to nothing"
@@ -2755,19 +2773,24 @@ def _run_check(
         )
     if "error" in answer:
         kind, words, trace = answer["error"]
-        raise _import_raised(target, kind, words, trace, typed)
+        raise _import_raised(target, kind, words, trace, typed, passed)
     return answer
 
 
 def _checked_import(
-    target: str, module_name: str, attr: str, folder: str, typed: Sequence[str]
+    target: str,
+    module_name: str,
+    attr: str,
+    folder: str,
+    typed: Sequence[str],
+    passed: _passed.Passed,
 ) -> tuple[list[_signature.Param] | None, str | None]:
     """The check's import of the target, in a process of its own (``_run_check``): every way it
     fails is a refusal; when it passes, the target's parameters (None when they cannot be read)
     and the source its module was loaded from. The rollout is never called."""
-    answer = _run_check(target, module_name, attr, folder, typed, find=False)
+    answer = _run_check(target, module_name, attr, folder, typed, find=False, passed=passed)
     if not answer["callable"]:
-        has = ", ".join(answer["callables"]) or "none"
+        has = passed.mask(", ".join(answer["callables"])) or "none"
         raise refusal(
             f'"{module_name}" has no callable "{attr}"; it has {has}',
             [f"set target to one of them, as {module_name}:NAME, in the sweep spec"],
@@ -2791,7 +2814,12 @@ def _origin_here(module_name: str) -> str | None:
     return origin if isinstance(origin, str) else None
 
 
-def _target_line(target: str, params: Sequence[_signature.Param] | None, backend: str) -> str:
+def _target_line(
+    target: str,
+    params: Sequence[_signature.Param] | None,
+    backend: str,
+    passed: _passed.Passed = _passed.NOTHING,
+) -> str:
     """The plan's ``target`` line: the import path, and what was found where it was imported."""
     if backend == "modal":
         return f"target  {target}"
@@ -2799,7 +2827,7 @@ def _target_line(target: str, params: Sequence[_signature.Param] | None, backend
         return f"target  {target} (imports)"
     if _signature.named_so(params):
         return f"target  {target} (imports, takes cfg and seed)"
-    takes = _signature.shown(params)
+    takes = passed.mask(_signature.shown(params))
     return f"target  {target} (imports; takes {takes}, given cfg and seed in that order)"
 
 
@@ -2818,20 +2846,26 @@ def _folder_first(folder: str) -> Iterator[None]:
 
 
 def _resolve_target(
-    target: str, *, folder: str, checked: bool, typed: Sequence[str]
+    target: str,
+    *,
+    folder: str,
+    checked: bool,
+    typed: Sequence[str],
+    passed: _passed.Passed = _passed.NOTHING,
 ) -> tuple[Any, list[_signature.Param] | None, str | None]:
     """The rollout at ``target``, its parameters and the source its module was loaded from. A
     sweep imports it here (the spec's folder is first on the path while it plans and runs); the
     check (``sweep --dry-run``) imports it in a process of its own instead (``_checked_import``)
     and returns no rollout: it is never called. Both refuse a target that a rollout's call does
-    not fit."""
+    not fit. What either import says is shown and logged without the values of ``passed``, the
+    variables a cloud sweep sends."""
     try:
         module_name, attr = split_import_path(target)
     except ValueError as exc:
         raise refusal(f'cannot resolve --target "{target}": {exc}') from exc
     if checked:
-        params, origin = _checked_import(target, module_name, attr, folder, typed)
-        _fits_the_call(params)
+        params, origin = _checked_import(target, module_name, attr, folder, typed, passed)
+        _fits_the_call(params, passed)
         return None, params, origin
     # A process that has swept before holds the modules that sweep imported: another folder's are
     # forgotten, and the ones loaded from the spec's folder are imported again when one of them
@@ -2843,25 +2877,29 @@ def _resolve_target(
         try:
             fn = _resolve_import(target)
         except AttributeError as exc:
-            raise refusal(f'cannot resolve --target "{target}": {exc}') from exc
+            said = passed.mask(str(exc))
+            raise refusal(f'cannot resolve --target "{target}": {said}') from exc
     except (Refusal, KeyboardInterrupt, SystemExit):
         # A person's stop, and a target that ends the process: neither is the import failing.
         raise
     except BaseException as exc:  # noqa: BLE001 - whatever else it raises, as in the check
         trace = "".join(traceback.format_exception(exc))
-        raise _import_raised(target, type(exc).__name__, str(exc), trace, typed) from exc
+        raise _import_raised(target, type(exc).__name__, str(exc), trace, typed, passed) from exc
     finally:
         _fresh.remember(folder)
     params = _signature.seen(_signature.of(fn), _signature.of(fn, follow_wrapped=False))
-    _fits_the_call(params)
+    _fits_the_call(params, passed)
     return fn, params, _origin_here(module_name)
 
 
-def _fits_the_call(params: Sequence[_signature.Param] | None) -> None:
+def _fits_the_call(
+    params: Sequence[_signature.Param] | None, passed: _passed.Passed = _passed.NOTHING
+) -> None:
     """Refuse a target that ``rollout(cfg, seed)`` cannot call: every rollout would fail alike."""
     if params is not None and not _signature.takes_cfg_and_seed(params):
+        shown = passed.mask(_signature.shown(params))
         raise refusal(
-            f"the target takes {_signature.shown(params)}; a rollout takes (cfg, seed)",
+            f"the target takes {shown}; a rollout takes (cfg, seed)",
             [
                 "write it as def rollout(cfg, seed) -> Episode; the rollout contract: "
                 f"{YOUR_AGENT_PAGE}#the-rollout-contract"
@@ -3302,6 +3340,10 @@ def _ladder_of(
         command=functools.partial(_row_command, typed, before, p.spec.target),
         cap=cap,
         earlier=earlier,
+        # A row is a new sweep of its own, so it is rehearsed as one.
+        rehearsal=(
+            _cost.NOT_REHEARSED if cloud is None else rehearsal_of(cloud, p.spec.total_rollouts())
+        ),
     )
 
 
@@ -3578,6 +3620,8 @@ def _planned(
     rollout: Any = None
     params: list[_signature.Param] | None = None
     cloud_options: CloudOptions | None = None
+    rehearsal = _cost.NOT_REHEARSED
+    passed = _passed.NOTHING
     ready: _where_checks.CloudReady | None = None
     modal: tuple[Any, Any] | None = None
     if backend == "modal":
@@ -3589,9 +3633,11 @@ def _planned(
         with _reason.about("target"):
             origin = _find_modal_target(target, folder=folder, typed=typed)
     else:
-        with _reason.about("target"):
+        if backend == "cloud":
+            passed = _passed.listed(Path(spec_path or DEFAULT_SPEC))
+        with _reason.about("target"), _passed.around(passed):
             rollout, params, origin = _resolve_target(
-                target, folder=folder, checked=checked, typed=typed
+                target, folder=folder, checked=checked, typed=typed, passed=passed
             )
     if backend == "cloud":
         with _reason.about("spec"):
@@ -3655,12 +3701,18 @@ def _planned(
         block = _modal.preflight_modal(p, modal[0], modal[1])
     elif backend == "cloud":
         assert cloud_options is not None and ready is not None
-        agent = _cost.agent_of(spec, len(p.pairs), cloud_options.max_rollouts)
+        answered = p.resumed and _worker_answered(st, p.run_id)
+        rehearsal = rehearsal_of(cloud_options, len(p.pairs), answered=answered)
+        agent = agent_part(p, cloud_options, rehearsal)
         compute_usd = estimate_cloud_cost(p, cloud_options)
         cap_usd = cloud_options.max_cost
         as_is = _cost.remote_tail(agent, compute_usd=compute_usd, cap=cap_usd, cap_shown=True)
         try:
-            block = preflight_cloud(p, target, cloud_options, masked=ready.masked)
+            with _passed.around(passed):
+                found = preflight_checks(
+                    p, target, cloud_options, masked=ready.masked, rehearsal=rehearsal
+                )
+            block = found.block
         except ExecutorError as exc:
             kept = getattr(exc, "plan", None)
             shown_plan = None
@@ -3691,7 +3743,7 @@ def _planned(
         p, block, as_is, short=_cost.local_short(agent) if backend == "local" else None
     )
     lines = (
-        _target_line(target, params, backend),
+        _target_line(target, params, backend, passed),
         _outcomes_line(spec),
         *([_missing_line(missing, no_extra)] if missing or no_extra else []),
         *(_reprinted(line, as_is) for line in block.splitlines()),
@@ -3717,7 +3769,11 @@ def _planned(
     p = dataclasses.replace(p, cost=_cost.recorded(agent, compute_usd=compute_usd))
     if cloud_options is not None and ready is not None:
         payload["plan"]["cloud"] = plan_object(
-            cloud_options, masked=ready.masked, estimate=estimate_cloud_cost(p, cloud_options)
+            cloud_options,
+            found,
+            masked=ready.masked,
+            estimate=estimate_cloud_cost(p, cloud_options),
+            rehearsal=rehearsal,
         )
     shown = Plan(verdict="plan", sentence=sentence, payload=payload, lines=lines)
     try:
@@ -3887,6 +3943,7 @@ def _planned(
         modal=modal,
         cloud=cloud_options,
         cloud_account=None if ready is None else ready.account,
+        rehearsal=rehearsal,
         missing_instrumentors=missing,
         options={
             **o,
@@ -4586,8 +4643,43 @@ def _record_resume(store: Store, p: Any, before: Mapping[str, Any]) -> None:
     )
 
 
+def _worker_answered(store: Store, run_id: str) -> bool:
+    """Whether a cloud worker made one of the run's outcomes, which shows what a rehearsal asks.
+
+    A row a remote worker made is marked (``infra_attempt``), a Modal container's as a cloud
+    node's, so the row alone does not say which. The run does, by where each of its parts ran: its
+    manifest names the first, and a ``resumed`` line of its log each later one, written before
+    that part stores a row. A run with no log, or a line that does not say, may have had a part on
+    Modal, and is rehearsed."""
+    try:
+        made_on = [shown_backend(store.manifest(run_id).backend)]
+        log = (store._root / run_id / "events.jsonl").read_text(encoding="utf-8")  # noqa: SLF001
+        for event in map(json.loads, log.splitlines()):
+            if event["kind"] == "resumed":
+                made_on.append(shown_backend(event["detail"]["produced_by"]["backend"]))
+        if "cloud" not in made_on or not set(made_on) <= {"cloud", "local"}:
+            return False
+        rows = store.read(run_id, trace="none")
+    except (OSError, ValueError, LookupError, TypeError, StoreError):
+        return False
+    made = zip(rows["outcome"], rows["backend_meta"], strict=True)
+    return any(isinstance(outcome, str) and "infra_attempt" in meta for outcome, meta in made)
+
+
 class _Cancelled(Exception):
     pass
+
+
+def as_run(plan: Plan) -> Plan:
+    """``plan`` as its sweep's document carries it: priced by its rollouts alone. A plan's price
+    counts the calls its rehearsal can make, which no run holds, so a sweep that ran would
+    otherwise give another cost than its run does."""
+    if plan.cloud is None or not plan.rehearsal.calls:
+        return plan
+    agent = agent_part(plan.inner, plan.cloud, _cost.NOT_REHEARSED)
+    cost = plan.payload["cost"]
+    ran = _cost.document(agent, compute_usd=cost["compute_usd"], cap=cost["cap_usd"])
+    return dataclasses.replace(plan, payload={**plan.payload, "cost": ran})
 
 
 @_operation
@@ -4602,6 +4694,7 @@ def start(
     ``progress``, ``note``, then ``finished`` or ``interrupted``), which the run's
     ``events.jsonl`` also holds; when ``cancel`` is set the run stops at the next rollout,
     ``partial`` and resumable."""
+    plan = as_run(plan)
     p = plan.inner
     store = _opened(plan.store)
     st = Store(store.root)
@@ -4703,13 +4796,29 @@ def start(
         # imported is what the rollout's own imports, Modal's client and the cloud's bundle would
         # find.
         _fresh.forget_others(folder)
+
+    def told(detail: dict[str, Any]) -> None:
+        if on_event is not None:
+            on_event(Event("cluster", detail))
+
+    def rehearse() -> None:
+        assert plan.cloud is not None and plan.cloud_account is not None
+        with _passed.around(_passed.set_here(plan.cloud.pass_env)):
+            rehearse_cloud(
+                p,
+                plan.target,
+                plan.cloud,
+                account=plan.cloud_account,
+                rehearsal=plan.rehearsal,
+                on_cluster=told,
+            )
+
     if p.backend == "cloud" and p.resumed:
         # A resumed run is already in the store, so a refusal below would be told as a run that
         # stopped. The rehearsal comes before anything of the resume is written: a job 0 that
-        # differs is refused as it is on a new run, with the run and its log as they were.
-        assert plan.cloud is not None
+        # is refused is refused as on a new run, with the run and its log as they were.
         with _folder_first(folder):
-            rehearse_cloud(p, plan.target, plan.cloud)
+            rehearse()
     if p.backend == "modal" and p.resumed:
         _modal_can_start(p, plan)
     if p.backend == "local":
@@ -4749,24 +4858,25 @@ def start(
 
                     spec = str(o.get("spec_typed") or DEFAULT_SPEC)
                     detail = {**detail, "sentence": _where.on_spec(detail["sentence"], spec)}
-                if on_event is not None:
-                    on_event(Event("cluster", detail))
+                told(detail)
 
             with _folder_first(folder):
                 if not p.resumed:
-                    # The sweep is confirmed and nothing is started: job 0 in both views, compared.
-                    rehearse_cloud(p, plan.target, plan.cloud)
-                summary = run_cloud(
-                    p,
-                    plan.target,
-                    st,
-                    options=plan.cloud,
-                    account=plan.cloud_account,
-                    on_progress=_starting(begin, on_progress),
-                    on_cluster=on_cluster,
-                    name_of=name_of,
-                    cancel=cancel,
-                )
+                    # The sweep is confirmed and nothing is started.
+                    rehearse()
+                with _passed.around(_passed.set_here(plan.cloud.pass_env)):
+                    summary = run_cloud(
+                        p,
+                        plan.target,
+                        st,
+                        options=plan.cloud,
+                        account=plan.cloud_account,
+                        on_progress=_starting(begin, on_progress),
+                        on_cluster=on_cluster,
+                        name_of=name_of,
+                        cancel=cancel,
+                        rehearsal=plan.rehearsal,
+                    )
         else:
             with _folder_first(folder):
                 summary = _local_run(p, plan, st, o, on_progress, begin)
@@ -4867,7 +4977,8 @@ def start(
                     st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
                 )
                 kept = closing_progress()
-                error = _final(f'{type(exc).__name__}: {exc} (run "{p.run_id}")')
+                said = _passed.carried(exc).mask(f"{type(exc).__name__}: {exc}")
+                error = _final(f'{said} (run "{p.run_id}")')
                 events.emit("interrupted", {"kept": kept, "status": "partial", "error": error})
                 payload = stop_payload("error")
         with contextlib.suppress(AttributeError, TypeError):

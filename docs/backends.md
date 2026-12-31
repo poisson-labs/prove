@@ -256,13 +256,33 @@ CLI's own sign-in on this machine. An account's spend limit with its early contr
 "Stop new resource launches") can stop new launches after a heavy day of sweeps; Prove then says
 that a policy on the account, such as a spend limit, does not allow starting instances.
 
-The plan also builds the bundle a worker would get and imports your rollout from it the way a
-worker would: in an interpreter of its own, with the unpacked bundle and this environment's
-installed packages on its path, an empty environment, and connections that leave this machine
-refused. It checks a call with `(cfg, seed)` fits the rollout and does not call it, so a dry run,
-a refused sweep and a sweep declined at its question call nothing. A module the bundle lacks, an import
-that needs a variable only this machine sets, and an import that tries to connect are refused
-there (exit 1, reason `target`).
+A key your agent needs is named in the sweep spec: `pass_env = ["OPENAI_API_KEY"]` under `[cloud]`.
+Prove reads the value from this machine's environment and sends it to each worker with your code. It
+records the name in the run, and writes the value nowhere itself. On a worker, your agent, its
+packages and any program they start can read it. An agent that returns its key or puts it in an
+error's text puts it in the run. One that prints it puts it in the launcher's log beside the ledger
+and in the cluster software's own history on this machine. In what Prove prints of the plan's import
+and the rehearsal, a passed value of eight characters or more is replaced by its name; a variable
+you did not pass is not. Naming `AWS_SECRET_ACCESS_KEY` gives your agent, on every node, whatever
+that credential may do in your account.
+
+In a trial on AWS, no file on the disk of a worker's container held a passed value while the agent
+ran.
+
+The plan also builds the bundle a worker would get and imports your rollout from it the way a worker
+would: in an interpreter of its own, with the unpacked bundle and this environment's installed
+packages on its path, an environment that holds only the variables `pass_env` names, and connections
+that leave this machine refused. It checks a call with `(cfg, seed)` fits the rollout and does not
+call it, so a dry run, a refused sweep and a sweep declined at its question call nothing. A module
+the bundle lacks, an import that needs a variable `pass_env` does not name, and an import that tries
+to connect are refused there (exit 1, reason `target`).
+
+The plan also reads the code of your target's module and of the local modules it imports, without
+running it. A local package one of them imports and the bundle lacks is refused. A variable the code
+reads by name and `pass_env` does not list is named on the plan's `Environment:` line. The plan does
+not show a variable that an installed package reads, one your code reads through another name for
+`os.environ` or by a name built as it runs, or a module imported by a string. A block under
+`if TYPE_CHECKING:` never runs, so what it imports or reads does not count.
 
 The bundle carries package folders. An agent kept in a single `.py` file, or in a few beside each
 other, cannot go as it is: put the files in one folder with an `__init__.py`, import them by the
@@ -275,20 +295,32 @@ open. Code the module runs when it is imported has run there before the check in
 view, the cap, the power check and the question. Under `--dry-run` that first import has the
 network blocked too.
 
-Once the sweep is confirmed, and before a node is started or the ledger written, Prove runs the
-first rollout twice on this machine: once as this machine sees it, with this machine's
-environment, and once as a worker would. If the two results differ the sweep is refused (exit 1)
-and both are printed. An error the rollout raises counts as a result, so the same error in both
-views passes and an error in one view only is a difference. The sweep is refused the same way
-when the call cannot be made in one of the views or ends the code that makes it (a `sys.exit`
-without an episode timeout), when the process running it ends without a reply, and when the
-call runs past 600 seconds. A `sweep --resume` is rehearsed before anything of
-the resume is written, so its refusal leaves the run and its log as they were. Those are two real calls of your rollout: an agent that charges per call
-charges for them, they are not stored, and neither `max_cost` nor `[cost]` counts them. The
-comparison leaves out the wall time and, in a trace the rollout kept, span ids, times and the
-file the code was loaded from; anything else that differs between two calls of the same rollout,
-such as a live model's reply kept in `meta`, is a difference. A worker gets none of this
-machine's environment, so a rollout that reads a key from it differs too.
+Once the sweep is confirmed, and before a node is started or the ledger written, Prove rehearses it:
+it runs the first rollout on this machine as a worker would, with the bundle and the variables
+`pass_env` names. If that gives an Episode the sweep goes on, whatever the outcome is, and one line
+says what it was. If it raises an error or passes its episode timeout, Prove runs it once more as
+this machine would. The same kind of error in both, or a timeout in both, goes on; an Episode or
+another kind of error here is refused (exit 1), and both are printed. The sweep is refused the same
+way when a call cannot be made or ends the code that makes it (a `sys.exit` without an episode
+timeout), when the process running it ends without a reply, and when a call runs past 600 seconds.
+
+`rehearsal` under `[cloud]` changes this. `"run"` is the default, as above. `"compare"` always runs
+the first rollout in both views and refuses any difference between the two results but their times,
+so it suits an agent that gives the same result every time. `"off"` runs nothing first: a missing
+key or file then shows in the first batch, on nodes you pay for.
+
+`"run"` does not catch everything `"compare"` does. An agent that needs a key, a file or a module
+and carries on without it passes: one that turns the failure into an ordinary outcome, that uses a
+default, or whose installed packages do. So does one that fails here and there with the same kind of
+error for two different reasons. Read the outcome on the `rehearsed` line before you leave a long
+sweep.
+
+The rehearsal's calls are real calls of your rollout, and are not stored. The plan prices them at
+the most they can be, two, when `[cost]` declares a price, and `max_cost` holds them; without
+`[cost]` the `Cost:` line names them. A finished run's cost, in `runs` and in the sweep's own
+document, counts its rollouts and not these calls. A `sweep --resume` makes none once the run holds
+a rollout with an outcome that a cloud worker made; before that, and for a run with a part made on
+Modal, it is rehearsed again, before anything of the resume is written.
 
 ### What Prove starts and stops
 
@@ -390,17 +422,28 @@ the `NOTICE` file quotes Burla's terms. On a cloud sweep:
 - Prove registers your cloud account with Burla's service by a proof that you own the account.
   There is no sign-in to that service, no password and no key.
 - Your code, its inputs and its results go between this machine and the nodes through Burla's
-  relay. The plan's `Traffic` line says the same before every cloud sweep.
+  relay. So do the variables `pass_env` names, with their values. The plan's `Traffic` line says the
+  same before every cloud sweep.
 - The coordinator on this machine fetches a licence key from that service when it starts.
 - Prove turns the software's telemetry off, on this machine and on the nodes.
 
 The nodes fetch their container image from Docker Hub and your packages from PyPI. Prove ships its
 own code and your local packages to the workers as one bundle, and the plan names it with its
-digest. The cluster software pins every distribution your environment installed from an index and
-installs those pins on each node from the index: a Prove installed from PyPI is reinstalled there
-at the same version, so a version that is not on PyPI cannot be installed on the workers. An
-editable checkout of Prove is shipped in the bundle, not installed. Either way the bundle goes
-first on each worker's path, so the code that runs your rollouts is the Prove on this machine.
+digest. A listed package is sent whole, but for caches and `.env` files. The plan's `Bundle:` line
+names the `.env` files it left out and every other file that is not Python, so look there for one
+that holds a key. A `.env` file is one named `.env` or starting `.env.`; a link that leads to one,
+and a whole folder so named, are left out too. A link to any other file is sent as the file it leads
+to, and a linked folder is not sent. The cluster software pins every distribution your environment
+installed from an index and installs those pins on each node from the index: a Prove installed from
+PyPI is reinstalled there at the same version, so a version that is not on PyPI cannot be installed
+on the workers. An editable checkout of Prove is shipped in the bundle, not installed. Either way
+the bundle goes first on each worker's path, so the code that runs your rollouts is the Prove on
+this machine.
+
+Some names cannot be passed, because they change how the worker itself runs: `PATH`, `HOME`,
+`TMPDIR`, `TEMP`, `TMP`, `VIRTUAL_ENV`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`,
+`CURL_CA_BUNDLE`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` in either case, and any
+name starting `PYTHON`, `LD_`, `DYLD_`, `BURLA_`, `DISABLE_BURLA_` or `UV_`.
 
 The store stays on this machine. Prove itself sends nothing to Poisson Labs or anyone else.
 
@@ -422,6 +465,6 @@ other pair. The store is always on this machine.
 What leaves the machine is up to the backend you choose. Locally, nothing but your agent's own
 calls. On Modal, your rollout's code, the image you declare and each batch's conditions and seeds
 go to your Modal account, and the rows come back. On your cloud account, Prove's bundle of your
-code and the same inputs go to the nodes through the cluster software's relay:
-[What leaves this machine](#what-leaves-this-machine) says who carries them. Prove itself sends
-nothing to Poisson Labs or anyone else.
+code, the same inputs and the variables you pass go to the nodes through the cluster software's
+relay: [What leaves this machine](#what-leaves-this-machine) says who carries them. Prove itself
+sends nothing to Poisson Labs or anyone else.

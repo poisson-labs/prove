@@ -1314,6 +1314,9 @@ def _env_reads(path: Path) -> tuple[set[str], list[str]]:
                     problems.append(f"line {node.lineno}: getenv with no name")
             elif isinstance(func, ast.Attribute) and func.attr == "copy" and is_environ(func.value):
                 explained.add(id(func.value))
+            elif isinstance(func, ast.Attribute) and func.attr == "update" and is_environ(func.value) and path.stem == "_cloud_submit":
+                # A worker sets the variables the sweep passes, and reads none of them.
+                explained.add(id(func.value))
             elif isinstance(func, ast.Name) and func.id == "dict" and node.args and is_environ(node.args[0]):
                 explained.add(id(node.args[0]))
         elif isinstance(node, ast.Subscript) and is_environ(node.value):

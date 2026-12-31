@@ -124,6 +124,7 @@ OPTION_FIELDS = [
     ("image", None), ("idle_minutes", 5.0), ("boot_minutes", 5.0), ("usd_per_node_hour", None),
     ("price_asof", None), ("disk_gb", None), ("packages", ()), ("func_cpu", 1), ("func_ram", 4),
     ("batch_size", 256), ("episode_timeout", None), ("infra_retries", 2), ("max_rollouts", None),
+    ("pass_env", ()), ("rehearsal", "run"),
 ]
 #: The nodes' idle allowance: 0.2.1's tests ran with none; §4.1 makes 2 minutes the least (RB-20).
 IDLE = 2.0
@@ -2004,7 +2005,7 @@ def test_p3_a_venv_holding_a_local_install_a_worker_would_lack_is_refused(fake: 
 def test_p4_a_job_0_that_differs_in_the_workers_view_is_refused_and_printed(fake: Fake, tmp_path: Path,
                                                                             monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BU_DRIFT_MARKER", "host-value-4c7e")
-    spec = write_sweep(tmp_path / "drift", cloud=cloud_fields())
+    spec = write_sweep(tmp_path / "drift", cloud=cloud_fields(rehearsal="compare"))
     code, out, err = run_cli(sweep_argv(spec.parent, spec, DRIFTING))
     # A refusal exits 1.
     assert code == 1, (out, err)
@@ -2012,7 +2013,7 @@ def test_p4_a_job_0_that_differs_in_the_workers_view_is_refused_and_printed(fake
     assert fake.launchers() == [] and not (spec.parent / "ledgers").exists()
     assert Store(spec.parent / "store").runs() == []
     monkeypatch.delenv("BU_DRIFT_MARKER")
-    spec2 = write_sweep(tmp_path / "same", cloud=cloud_fields())
+    spec2 = write_sweep(tmp_path / "same", cloud=cloud_fields(rehearsal="compare"))
     code, out, err = run_cli(sweep_argv(spec2.parent, spec2, DRIFTING))
     assert code == 0, err
 
@@ -2119,7 +2120,7 @@ def test_p7_the_backends_refusals_exit_as_refusals(fake: Fake, tmp_path: Path) -
     # PF4.49: under --max-mde 1 this design, in which no lone condition can be flagged, gets the
     # gate's facts as a note: line first; the backend's refusal is the next. §9: the cluster's own
     # progress lines (starting, ready, stopping, stopped) are on stderr too, around the job.
-    progress = ("note: ", "starting  ", "ready  ", "stopping  ", "stopped  ")
+    progress = ("note: ", "rehearsed  ", "starting  ", "ready  ", "stopping  ", "stopped  ")
     rest = "".join(line for line in err.splitlines(keepends=True) if not line.startswith(progress))
     assert code == 3 and rest.startswith("error: "), err
 
