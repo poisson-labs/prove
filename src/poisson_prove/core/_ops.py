@@ -1492,7 +1492,8 @@ def set_option(typed: Sequence[str], option: str, value: str) -> list[str]:
 
 
 def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
-    """The gate's line: the counts it read, then why it failed, then what it did not count. The
+    """The gate's line: a success neither run had, since a pass says nothing of it, then the counts
+    it read, then why it failed, then what it did not count. The
     counts are the rows that count for the verdict, the ones ``failed_for`` reads; how many more
     were flagged only is said after them, never in their place."""
     parts, flagged = [], []
@@ -1537,6 +1538,7 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
     new = _facts.new_clauses(multi, answered=True)
     if new:
         tail += f"; not compared, which does not fail the gate: {'; '.join(new)}"
+    parts = [*_facts.never_succeeded_clauses(multi), *parts]
     return f"{'; '.join(parts)}; fail on {fail_on}{tail}"
 
 

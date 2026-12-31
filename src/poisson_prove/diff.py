@@ -1270,8 +1270,12 @@ class MultiDiffResult:
     partial_a: bool = False
     #: The conditions with no answer in a run, of those compared and those the second run adds,
     #: each with the ``run`` (``a`` or ``b``) and what its episodes ended in
-    #: (``poisson_prove._answers``).
+    #: (``poisson_prove._answers``). Under the paired test, one whose matched pairs hold none is
+    #: here too: its counts are of the pairs, and ``pairs`` is how many there are.
     no_answers: tuple[Mapping[str, Any], ...] = ()
+    #: The successes, declared by a run or given with ``--event``, that no episode of either run
+    #: ended in. The verdict says that nothing got worse; these say that nothing worked.
+    never_succeeded: tuple[str, ...] = ()
     #: The fragility search, run the first time the fragility is read, so a caller that
     #: reads only the word never pays for it.
     fragility_search: Callable[[], _verdict.Fragility] | None = field(default=None, repr=False)
@@ -2783,7 +2787,10 @@ def multi_diff(
         horizon_a=float(horizon_a) if reached else None,
         horizon_b=float(horizon_b) if reached else None,
         partial_a=manifest_a is not None and manifest_a.status == "partial",
-        no_answers=_no_answers(event_set, (a, manifest_a), (b, manifest_b)),
+        no_answers=_no_answers(
+            event_set, (a, manifest_a), (b, manifest_b), paired=method == "mcnemar_bh"
+        ),
+        never_succeeded=_never_succeeded(event_kinds, (manifest_a, manifest_b), (a, b)),
         fragility_search=search,
     )
 
@@ -2792,11 +2799,14 @@ def _no_answers(
     events: Sequence[str],
     first: tuple[pd.DataFrame, RunManifest | None],
     second: tuple[pd.DataFrame, RunManifest | None],
+    *,
+    paired: bool,
 ) -> tuple[Mapping[str, Any], ...]:
     """The conditions with no answer in a run, the first run's then the second's: of those compared,
     where each run has an outcome, and of those the second run adds to a complete first run. One
     that has no outcome in a run is lost, and is said to be. A run is asked only when it declares,
-    itself, one of the events the comparison reads."""
+    itself, one of the events the comparison reads. ``paired``: a compared condition that has an
+    answer is asked again of its matched pairs, which are all the paired test reads."""
     held = [
         set(frame.loc[frame["outcome"].notna(), "config_hash"].astype(str))
         for frame, _ in (first, second)
@@ -2804,15 +2814,37 @@ def _no_answers(
     compared = held[0] & held[1]
     partial_a = first[1] is not None and first[1].status == "partial"
     added = set() if partial_a else held[1] - set(first[0]["config_hash"].astype(str))
-    return tuple(
-        {"run": run, **row}
-        for run, (frame, manifest), among in (
-            ("a", first, compared),
-            ("b", second, compared | added),
-        )
-        if set(events) & _answers.answers_of(manifest)
-        for row in _answers.without(frame, manifest, among)
-    )
+    found: list[Mapping[str, Any]] = []
+    for run, (frame, manifest), (other, _), among in (
+        ("a", first, second, compared),
+        ("b", second, first, compared | added),
+    ):
+        if not set(events) & _answers.answers_of(manifest):
+            continue
+        rows = _answers.without(frame, manifest, among)
+        if paired:
+            left = compared - {str(row["config_hash"]) for row in rows}
+            rows = sorted(
+                [*rows, *_answers.without_among_pairs(frame, other, manifest, left)],
+                key=lambda r: (_look.axis_order(r["config"]), str(r["config_hash"])),
+            )
+        found += [{"run": run, **row} for row in rows]
+    return tuple(found)
+
+
+def _never_succeeded(
+    kinds: Mapping[str, str | None],
+    manifests: Sequence[RunManifest | None],
+    frames: Sequence[pd.DataFrame],
+) -> tuple[str, ...]:
+    """The successes of a comparison that neither run's rows hold, by name, whichever were compared:
+    a gate on a failure alone passes as well where nothing worked."""
+    names = [name for name, kind in kinds.items() if kind == "success"]
+    for manifest in manifests:
+        if manifest is not None and manifest.declared is not None:
+            names += manifest.declared.successes
+    held = {str(name) for frame in frames for name in frame["outcome"].dropna().unique()}
+    return tuple(sorted({str(name) for name in names} - held))
 
 
 def outcomes_left_out(

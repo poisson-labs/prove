@@ -77,6 +77,12 @@ or a success: a gate on `api_error`, declared neither, is not failed by it. The 
 `verdict`, shares, p-values and limits are unchanged; its `sentence` opens with those conditions,
 and its document and the check's list them as `no_answers`.
 
+From 0.8.0, under the paired test, a check also fails with `no_answers` when a condition's matched
+pairs, the replicates with an outcome in both runs, hold no answer in one of the runs, where 0.7.7's
+could pass because the run had an answer on another replicate. Such an item of `no_answers` has
+`pairs`, and its counts are of the pairs. And the `sentence` of a comparison or a check says so when
+a success happened in neither run; the `verdict`, `passed` and the exit code are unchanged by that.
+
 From 0.7.7 four endings exit 1 where 0.7.6 exited 3, since nothing ran in any of them: a store you
 may not enter, or one under such a folder, a store whose files you may not list, a `sweep --resume`
 on Modal or a cloud account that is refused at its start, and a sweep on this machine with a fault
@@ -188,7 +194,8 @@ Printed by `poisson-prove diff --json`.
 | `no_answers` | list of objects: each condition, compared or only in the second run, in which no episode of a run ended in an outcome that run declares a failure or a success | only when there is one, and only for a run that declares at least one of each; from 0.7.7 |
 | `no_answers[].run` | one of `a`, `b` | always, but in `report --json` of one run, whose items have no `run` |
 | `no_answers[].config_hash`, `.config` | string, object | always |
-| `no_answers[].episodes`, `.answers`, `.no_outcome` | whole number: the condition's episodes in that run, 0, and how many of them had no outcome | always |
+| `no_answers[].episodes`, `.answers`, `.no_outcome` | whole number: the condition's episodes in that run, 0, and how many of them had no outcome; where the item has `pairs`, of its matched pairs alone | always |
+| `no_answers[].pairs` | whole number: how many matched pairs the condition has | only under the paired test, for a condition whose run has an answer and whose matched pairs hold none; from 0.8.0 |
 | `no_answers[].outcomes` | object: each outcome the episodes ended in to its count, the commonest first | always |
 | `by_event` | object: one key per name in `events`, in that order | always |
 | `by_event.<event>.kind` | one of `failure`, `success`, or null | always |
@@ -249,7 +256,7 @@ Printed by `poisson-prove check --json`.
 | `sentence` | string | always |
 | `passed` | true or false | always |
 | `fail_on` | one of `worse`, `any`, `higher`, `lower` | always |
-| `failed_for` | list of strings: why the gate failed, `change` for a condition that counted as a change `fail_on` names and `no_outcome` for a condition whose episodes all errored in one of the runs or in both, that only the first run has, or that only the second run has while the first is partial, `no_pairs` for a condition in which the paired test found no replicate with an outcome in both runs, and, from 0.7.7, `no_answers` for a condition with no answers in a run; empty when it passed. The list may gain a word within `/1` | always; from 0.7.5 |
+| `failed_for` | list of strings: why the gate failed, `change` for a condition that counted as a change `fail_on` names and `no_outcome` for a condition whose episodes all errored in one of the runs or in both, that only the first run has, or that only the second run has while the first is partial, `no_pairs` for a condition in which the paired test found no replicate with an outcome in both runs, and, from 0.7.7, `no_answers` for a condition with no answers in a run or, from 0.8.0, in its matched pairs; empty when it passed. The list may gain a word within `/1` | always; from 0.7.5 |
 | every `poisson-prove.diff/1` key above but `left_out` and `conversations` | as in `poisson-prove.diff/1` | as in `poisson-prove.diff/1` |
 
 ### `poisson-prove.sweep/1`

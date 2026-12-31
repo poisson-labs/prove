@@ -6,6 +6,16 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ## 0.8.0 — Unreleased
 
+### What can turn a build red
+
+- **`check` now fails, exit 4, when the matched pairs of a condition hold no answers in one of the
+  runs.** The paired test reads only the replicates that have an outcome in both runs. Where each
+  run's few answers fell on replicates that errored in the other run, it compared pairs that all
+  ended in an outcome such as `api_error`, and `check` passed. `failed_for` holds `no_answers`, and
+  the line counts the pairs: `1 condition with no answers among its matched pairs in either run (0 of
+  98 answers; all 98 ended in api_error)`. In `--json` such an item of `no_answers` has a new key,
+  `pairs`. It is rare: both runs must be nearly without answers.
+
 ### Added
 
 - An agent that calls a live model can run on a cloud account. `[cloud] pass_env` lists the
@@ -44,6 +54,9 @@ All notable changes to Poisson Prove are written here. The format follows
 
 ### Fixed
 
+- `diff`, `check`, `report` and `serve` say so beside the verdict when a declared success happened in
+  neither run: `no episode of either run ended in ok, which is a success`. The verdict's word and the
+  exit code are what they were. `no significant change` alone read as if all were well.
 - A cloud sweep and `poisson-prove where` no longer take an unrelated program for an earlier sweep
   because it has that sweep's process number. Before, both refused, with `another sweep is running`,
   until that program ended, and what the earlier sweep left was not stopped.

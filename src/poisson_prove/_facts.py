@@ -111,6 +111,20 @@ def no_answers_clauses(multi: MultiDiffResult) -> list[str]:
     return _answers.compared_clauses(multi.no_answers)
 
 
+def never_succeeded_clauses(multi: MultiDiffResult) -> list[str]:
+    """That no episode of either run ended in a success, where none did: a verdict that nothing got
+    worse is then true of runs in which nothing worked. A comparison in which no run had any answer
+    says that already."""
+    names = multi.never_succeeded
+    dead = {(r["run"], str(r["config_hash"])) for r in multi.no_answers if "pairs" not in r}
+    compared = {str(r["config_hash"]) for ev in multi.by_event.values() for r in ev.records()}
+    if not names or {(run, h) for run in "ab" for h in compared} <= dead:
+        return []
+    said = " or ".join(map(_look.visible, names))
+    which = "which is a success" if len(names) == 1 else "which are successes"
+    return [f"no episode of either run ended in {said}, {which}"]
+
+
 def new_clauses(multi: MultiDiffResult, *, answered: bool = False) -> list[str]:
     """The conditions the second run adds, named; with ``answered``, only those a gate passes: the
     others have no answers, which it fails on."""
@@ -224,7 +238,8 @@ def limit_clause(multi: MultiDiffResult) -> str | None:
 def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
     """The verdict line's sentence: the counts, then, when they differ from the flags', the
     counts that decided the word; under ``no significant change`` the limit first. The
-    conditions with no answers come before everything, since the word says nothing of them."""
+    conditions with no answers come before everything, since the word says nothing of them, and a
+    success neither run had comes next, for the same reason."""
     sentence = base
     decided = []
     for event in sorted(multi.events):
@@ -237,7 +252,7 @@ def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
         clause = limit_clause(multi)
         if clause is not None:
             sentence = f"{clause}; {sentence}"
-    return "; ".join([*no_answers_clauses(multi), sentence])
+    return "; ".join([*no_answers_clauses(multi), *never_succeeded_clauses(multi), sentence])
 
 
 def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> list[tuple[str, str]]:
