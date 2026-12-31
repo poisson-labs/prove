@@ -1154,8 +1154,10 @@ def on_modal(w: CloudWorld) -> None:
                 yield k, modal.worker_batch([tuple(job) for job in jobs], self.import_path, None)
 
     def run_modal(p: Any, target: Any, store: Any, *, options: Any, on_progress: Any = None, on_start: Any = None) -> Any:
-        return modal.run_with_mapper(p, Here(target.import_path), store, options=options, image=target.image,
-                                     on_progress=on_progress, on_start=on_start)
+        mapper: Any = Here(target.import_path)
+        if on_start is not None:
+            mapper = modal._telling(mapper, on_start)
+        return modal.run_with_mapper(p, mapper, store, options=options, image=target.image, on_progress=on_progress)
 
     w.mp.setattr(modal, "run_modal", run_modal)
 

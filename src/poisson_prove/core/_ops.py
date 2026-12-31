@@ -5346,12 +5346,12 @@ def _modal_run(
     p: Any, plan: Plan, st: Store, on_progress: Callable[..., None], begin: Callable[[], None]
 ) -> RunSummary:
     target, options = plan.modal
+    # A resume begins with its first rollout: until then Modal can still refuse it.
+    waits = {"on_start": begin} if p.resumed else {}
     if not p.resumed:
         begin()
     try:
-        return _modal.run_modal(
-            p, target, st, options=options, on_progress=on_progress, on_start=begin
-        )
+        return _modal.run_modal(p, target, st, options=options, on_progress=on_progress, **waits)
     finally:
         # Modal's client imports the package of a module it sends, from the spec's folder: noted,
         # so that the next folder's sweep in this process does not find it.

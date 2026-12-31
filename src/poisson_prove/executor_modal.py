@@ -845,7 +845,6 @@ def run_with_mapper(
     options: ModalOptions,
     image: ImageSpec | None = None,
     on_progress: Callable[[int, int], None] | None = None,
-    on_start: Callable[[], None] | None = None,
     backend: str = _BACKEND,
     placement: Mapping[str, Any] | None = None,
     cost_check: Callable[[Plan], None] | None = None,
@@ -868,9 +867,6 @@ def run_with_mapper(
     and something asked for is still unrun, nothing more is taken from the mapper, its iterator
     is closed (the backend's cancel), every batch already returned stays stored, and the run is
     left partial with ``stopped_by="first_batch_errored"``.
-
-    ``on_start`` is called once, when nothing more can refuse the run and before the first batch
-    is handed to the mapper.
     """
     _validate_options(options)
     if backend != _BACKEND and (placement is None or cost_check is None):
@@ -941,8 +937,6 @@ def run_with_mapper(
         n_errored += len(records)
         store_batch(records)
 
-    if on_start is not None:
-        on_start()
     while pending and not first.stop:
         submitted, pending = pending, []
         for k in submitted:
@@ -1325,6 +1319,18 @@ class _ModalMapper:
                 yield k, exc
 
 
+def _telling(mapper: Mapper, on_start: Callable[[], None]) -> Mapper:
+    """The mapper, with ``on_start`` called as each round of batches is about to be sent."""
+
+    def call(
+        batches: Sequence[Sequence[Job]],
+    ) -> Iterator[tuple[int, list[Result] | BaseException]]:
+        on_start()
+        return mapper(batches)
+
+    return call
+
+
 def run_modal(
     p: Plan,
     target: ModalTarget,
@@ -1343,7 +1349,7 @@ def run_modal(
     cost guard fires before the app starts. A secret is looked up by name in the caller's Modal
     workspace: no value is read on this machine, and none is attached to the image. A resume with
     nothing left to run marks the run complete and opens no app. ``on_start`` is called when the
-    app is up, before its first batch is sent.
+    app is up, before each round of batches is sent.
     """
     stored = finish_stored(p, store)
     if stored is not None:
@@ -1380,12 +1386,11 @@ def run_modal(
         finished.append(
             run_with_mapper(
                 p,
-                mapper,
+                mapper if on_start is None else _telling(mapper, on_start),
                 store,
                 options=options,
                 image=target.image,
                 on_progress=on_progress,
-                on_start=on_start,
             )
         )
     if not finished:
