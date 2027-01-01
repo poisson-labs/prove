@@ -69,7 +69,7 @@ def test_the_key_has_each_side_a_condition_is_painted_in(after: Any, said: set[s
 
 def test_an_event_declared_neither_has_no_better_colour(tmp_path: Path) -> None:
     key = _report(tmp_path, {"x": EVEN, "y": EVEN}, {"x": MORE, "y": FEWER}, "--event", "fail", declared=(NO_KIND, NO_KIND))
-    assert set(key) == {"fell", "rose"} and not {BETTER, WORSE} & set(key.values())
+    assert set(key) == {"lower", "higher"} and not {BETTER, WORSE} & set(key.values())
 
 
 def test_the_key_stands_clear_of_the_words_under_the_picture(tmp_path: Path) -> None:
