@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from poisson_prove import core
+from poisson_prove import core, stats
 from poisson_prove.core import CheckResult, Comparison, Refusal, RunInfo
 from poisson_prove.store import Store
 
@@ -32,6 +32,11 @@ def _opened(store: str | Path | Store, verb: str) -> Store:
     return opened
 
 
+def _level(q: float | None) -> float:
+    """The level a comparison is read at: ``q``, or ``stats.DEFAULT_Q`` as it is now."""
+    return stats.DEFAULT_Q if q is None else q
+
+
 def diff(
     store: str | Path | Store,
     a: str | None = None,
@@ -39,17 +44,17 @@ def diff(
     *,
     events: Sequence[str] | None = None,
     method: str | None = None,
-    q: float = 0.05,
+    q: float | None = None,
 ) -> Comparison:
     """Compare run ``a`` with run ``b`` (``previous`` with ``latest`` when neither is given) over
     ``events`` (inferred when not given) by ``method`` (``fisher_bh``, ``mcnemar_bh`` or
     ``logrank_bh``; by default the paired test when the runs share their seeds, else Fisher's)
-    at the false discovery rate ``q``. Its ``to_json()`` is the document
-    ``poisson-prove diff --json`` prints, under the comparison's own schema: the ``verdict`` and
-    ``sentence``, the ``method`` and whether it was the default, every condition's row, the
-    limits, the intervals, the fragility and the caveats."""
+    at the false discovery rate ``q`` (``stats.DEFAULT_Q`` when not given). Its ``to_json()`` is
+    the document ``poisson-prove diff --json`` prints, under the comparison's own schema: the
+    ``verdict`` and ``sentence``, the ``method`` and whether it was the default, every condition's
+    row, the limits, the intervals, the fragility and the caveats."""
     result: Comparison = core.compare(
-        _opened(store, "diff"), a, b, events=events, method=method, q=q
+        _opened(store, "diff"), a, b, events=events, method=method, q=_level(q)
     )
     return result
 
@@ -62,7 +67,7 @@ def check(
     events: Sequence[str],
     fail_on: str = "worse",
     method: str | None = None,
-    q: float = 0.05,
+    q: float | None = None,
 ) -> CheckResult:
     """A gate over two runs: ``passed`` unless a condition counted as a change of the kind
     ``fail_on`` names (``worse``, ``any``, ``higher`` or ``lower``) in one of ``events``, or a
@@ -71,11 +76,12 @@ def check(
     or the first run is partial. Under the paired test it also fails on a condition with no
     replicate that has an outcome in both runs. Where a run declares a failure and a success, it
     fails too on a condition in which no episode of that run ended in either, also one only the
-    second run has. ``failed_for`` says which. Its ``to_json()`` is the document
+    second run has. ``failed_for`` says which. ``q`` is the level, ``stats.DEFAULT_Q`` when not
+    given. Its ``to_json()`` is the document
     ``poisson-prove check --json`` prints, under the check's own schema;
     ``passed`` says how it went."""
     result: CheckResult = core.check(
-        _opened(store, "check"), a, b, events=events, fail_on=fail_on, method=method, q=q
+        _opened(store, "check"), a, b, events=events, fail_on=fail_on, method=method, q=_level(q)
     )
     return result
 
