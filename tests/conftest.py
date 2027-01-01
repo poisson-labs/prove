@@ -405,7 +405,9 @@ def _a_home_of_its_own() -> None:
     under ``~/.cache/poisson-prove``) never reaches the user's own. The tools the slow tests run
     keep their folders: uv's cache and Pythons, pyenv's, and Playwright's browsers, and the opt-in
     backend tests still find the user's Modal credentials. A suite this one starts (the floors run)
-    keeps the folder it was given."""
+    keeps the folder it was given. Each test then gets a folder of its own inside it
+    (``home_of_its_own``). The variables that name a store, and the cache folder, are the
+    developer's and no test's: they are dropped here, before any fixture or worker reads them."""
     import os
     import shutil
     import subprocess
@@ -413,6 +415,7 @@ def _a_home_of_its_own() -> None:
     import tempfile
 
     if os.environ.get("PROVE_TESTS_HOME"):
+        _no_store_of_the_developers()
         return
     real = os.environ.get("HOME")
     if real:
@@ -426,12 +429,43 @@ def _a_home_of_its_own() -> None:
         for var, path in keep.items():
             if var not in os.environ and path.exists():
                 os.environ[var] = str(path)
+    _no_store_of_the_developers()
     os.environ["HOME"] = os.environ["PROVE_TESTS_HOME"] = tempfile.mkdtemp(prefix="prove-tests-home-")
     _MADE_HOME.append(os.environ["HOME"])
     # The opt-in backend tests read the user's Modal credentials from ``~/.modal.toml``.
     credentials = Path(real) / ".modal.toml" if real else None
     if credentials is not None and credentials.is_file():
         (Path(os.environ["HOME"]) / ".modal.toml").symlink_to(credentials)
+
+
+def _no_store_of_the_developers() -> None:
+    import os
+
+    for name in ("POISSON_PROVE_STORE", "PROOFLOAD_STORE", "XDG_CACHE_HOME"):
+        os.environ.pop(name, None)
+
+
+@pytest.fixture(autouse=True)
+def home_of_its_own(request: pytest.FixtureRequest) -> Iterator[Path]:
+    """Every test runs with ``HOME`` in a new empty folder, so the record of compared runs
+    (``~/.cache/poisson-prove/compared.jsonl``) and the errors log hold what this test did and
+    nothing another did, whatever the order. The folders go with the session's own ``HOME``. A
+    ``backend`` test, which calls a real account, still finds the user's Modal credentials."""
+    import os
+    import tempfile
+
+    session = Path(os.environ["PROVE_TESTS_HOME"])
+    home = Path(tempfile.mkdtemp(prefix="test-", dir=session))
+    credentials = session / ".modal.toml"
+    if credentials.exists() and request.node.get_closest_marker("backend") is not None:
+        (home / ".modal.toml").symlink_to(credentials.resolve())
+    before = os.environ.get("HOME")
+    os.environ["HOME"] = str(home)
+    yield home
+    if before is None:
+        os.environ.pop("HOME", None)
+    else:
+        os.environ["HOME"] = before
 
 
 #: The ``HOME`` this process made, which only it removes.

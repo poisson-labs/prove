@@ -43,13 +43,6 @@ ARMS = {"before": (12, 12), "worse": (24, 12), "safer": (0, 12), "trade": (24, 0
 QUIET = ("too small to tell", None)
 
 
-@pytest.fixture(autouse=True)
-def _a_read_record_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-
-
 def _cells(kind: str | None) -> list[tuple[dict[str, Any], list[str | None]]]:
     one, two = support.scenarios(2)
     first, second = ARMS[kind]

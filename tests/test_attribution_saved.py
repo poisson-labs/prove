@@ -38,14 +38,6 @@ NOTHING = ("no significant change", "too small to tell")
 HEX16 = re.compile(r"^[0-9a-f]{16}$")
 
 
-@pytest.fixture(autouse=True)
-def _a_read_record_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each test keeps its own record of which runs a comparison has read."""
-    home = tmp_path / "home"
-    home.mkdir()
-    monkeypatch.setenv("HOME", str(home))
-
-
 def root_of(store: Store) -> Path:
     return Path(store._root)
 

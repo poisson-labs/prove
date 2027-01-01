@@ -31,6 +31,7 @@ No test here makes a paid call or needs an account.
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import os
@@ -253,6 +254,9 @@ class Site:
     store: bool = True
     #: ``--max-mde 1`` is added, so the power gate refuses nothing.
     open_gate: bool = True
+    #: The package of the extra the sweep file's table asks for first: without it the refusal is
+    #: ``setup``, before the table is read.
+    needs: str = ""
     #: Modal's client: "" for the real one untouched, ``in`` for a stand-in that is signed in,
     #: ``out`` for one that is not.
     modal: str = ""
@@ -384,11 +388,11 @@ SITES: tuple[Site, ...] = (
     Site("spec-unknown-chaos-key", "spec", file=sweep_file("\n[chaos]\ncolour = 1\n")),
     Site("spec-unknown-declare-key", "spec", file=sweep_file(axes=AXES).replace("[declare]\n", "[declare]\ncolour = 1\n")),
     Site("spec-unknown-cost-key", "spec", file=sweep_file("\n[cost]\nusd_per_rolout = 0\n")),
-    Site("spec-unknown-cloud-key", "spec", file=sweep_file("\n[cloud]\ncolour = 1\n")),
-    Site("spec-unknown-modal-key", "spec", file=sweep_file("\n[modal]\ncolour = 1\n")),
+    Site("spec-unknown-cloud-key", "spec", file=sweep_file("\n[cloud]\ncolour = 1\n"), needs="burla"),
+    Site("spec-unknown-modal-key", "spec", file=sweep_file("\n[modal]\ncolour = 1\n"), needs="modal"),
     Site("spec-name-in-the-file", "spec", file=sweep_file(top='name = "mine"\n')),
     Site("spec-retired-burla-table", "spec", file=sweep_file('\n[burla]\nhead_url = "http://127.0.0.1:1"\n')),
-    Site("spec-retired-head-url", "spec", file=sweep_file('\n[cloud]\nhead_url = "http://127.0.0.1:1"\n')),
+    Site("spec-retired-head-url", "spec", file=sweep_file('\n[cloud]\nhead_url = "http://127.0.0.1:1"\n'), needs="burla"),
     Site("spec-number-not-finite", "spec", file=sweep_file('\n[[scenarios]]\ntask_id = "search"\ntool_fail_rate = nan\n')),
     Site("spec-value-a-condition-cannot-hold", "spec",
          file=sweep_file(axes='\n[axes.task_id]\ntype = "categorical"\nvalues = [1979-05-27]\n')),
@@ -612,6 +616,13 @@ def cases(sites: Any, keep: Callable[[Any], bool] = lambda site: True) -> list[A
     return [pytest.param(site, id=site.name) for site in sites if keep(site)]
 
 
+def skip_without_its_extra(site: Site) -> None:
+    """Skip, with the reason, a case whose word is reached only with an extra that is not installed.
+    Never in CI, which installs every extra: there a missing one fails the case."""
+    if site.needs and not os.environ.get("CI") and importlib.util.find_spec(site.needs) is None:
+        pytest.skip(f'needs {site.needs}, which pip install -e ".[all,dev]" installs')
+
+
 # ---------- one refusal of each word ----------
 
 ONE_OF_EACH = ("store-descriptor-not-json", "spec-unknown-key", "option-modal-only-on-this-machine", "run-unknown",
@@ -634,6 +645,7 @@ def test_sr32_a_refused_dry_run_prints_one_document_with_its_reason(site: Site, 
 
 @pytest.mark.parametrize("site", cases(SITES, lambda site: site.dry))
 def test_sr33_each_refusal_on_this_machine_prints_its_word(site: Site, scene: Scene, monkeypatch: pytest.MonkeyPatch) -> None:
+    skip_without_its_extra(site)
     r = dry_run(site, scene, monkeypatch)
     refused_document(r, site.word)
 
