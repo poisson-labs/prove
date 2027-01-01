@@ -1413,12 +1413,12 @@ _LAYOUT = (
 )
 
 
-def render_html(
-    structure: Mapping[str, Any], *, rows: Mapping[str, Sequence[Mapping[str, Any]]] | None = None
-) -> str:
-    """The whole document as one string, from the structure alone, but for the limits each way of a
-    cell the layered report rejected outside the slice shown: they are in ``rows``, the
-    comparison's own by event, and without it such a cell has its one limit.
+def render_html(structure: Mapping[str, Any]) -> str:
+    """The whole document as one string, from the structure alone.
+
+    A cell the layered report rejected outside the slice shown has its limits each way in
+    ``structure["rows"]``, the comparison's own rows by event, which ``serve`` adds for its page; in
+    a structure without them, as ``serve --json`` prints it, such a cell has its one limit.
 
     Never sees a ``MultiReport``, a ``DiffResult`` or a ``DataFrame``, and derives nothing: the
     ``created_at`` gap it prints was computed once during assembly, and every tree number it
@@ -1511,7 +1511,7 @@ def render_html(
     }
     compared = {
         _index_key(event, str(row["config_hash"])): row
-        for event, records in (rows or {}).items()
+        for event, records in structure.get("rows", {}).items()
         for row in records
     }
     parts.extend(_cells_html(tree["leaves"], tree["bound"], compared or index))

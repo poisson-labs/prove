@@ -15,7 +15,8 @@ none; ``group_limit_since`` reads a text of a comparison that was given no ``--m
 
 Up to 0.7.7 a dry run that passed ended with its plan; since then a ``next:`` line gives the sweep to
 run. ``without_next`` takes it out of such a text, and holds that there was one, last. A condition's
-limit was one number, or why there was none; ``limits_both_ways`` is how a rise and a fall are printed.
+limit was one number, or why there was none; ``limits_both_ways`` is how a rise and a fall are printed,
+and ``block_since`` reads the lines of ``diff --full`` that name a condition with both.
 
 Up to 0.7.6 the plan of a sweep on this machine did not say that its rollouts run one at a time, and
 the end of a sweep did not say how its episodes ended. ``plan_since`` and ``ended_since`` read a kept
@@ -54,6 +55,7 @@ _PLAIN = {
     "fisher_bh": "two separate samples (Fisher)",
     "logrank_bh": "time to the event (log-rank); it tests the cause-specific hazard",
 }
+_LEAF_LIMIT = re.compile(r"^    \S.*: delta \S+, q \S+, MDE (.+)$", re.M)
 _ESTIMATORS = re.compile(r"^\(aalen_johansen \+ (\w+).*, BH q<([\d.]+) over ([\d,]+ tests?), \w+\)$", re.M)
 
 
@@ -129,6 +131,27 @@ def group_limit_since(before: str) -> str:
     return _ACCEPTED.sub(r", and the most accepted by default is \1 (--max-group-mde ", before)
 
 
+def _limits_since(before: str, now: str) -> str:
+    """The lines of ``diff --full`` that name a condition gave one limit up to 0.7.7, and give the rise's
+    and the fall's since. They are read from ``now``, and held to the one there was: the larger of two
+    numbers, or why one way has none."""
+    said = iter(_LEAF_LIMIT.findall(now))
+
+    def since(found: re.Match[str]) -> str:
+        limits = next(said)
+        ways = each_limit(limits)
+        if re.fullmatch(r"[\d.]+", found[1]):
+            numbers = [float(way) for way in ways.values() if not way.startswith(":")]
+            assert max(numbers) == float(found[1]), (found[0], limits)
+        else:
+            assert f":{found[1]}" in ways.values() or set(ways.values()) == {found[1]}, (found[0], limits)
+        return found[0].replace(f"MDE {found[1]}", f"MDE {limits}")
+
+    before = _LEAF_LIMIT.sub(since, before)
+    assert next(said, None) is None, now
+    return before
+
+
 def block_since(before: str, now: str, verb: str, *, full: bool = False) -> str:
     """``before``, the text ``verb`` printed, with the lines under the verdict's as they read now.
     The word the fragility names, and how many outcomes it says would leave no change for the worse, are
@@ -146,6 +169,7 @@ def block_since(before: str, now: str, verb: str, *, full: bool = False) -> str:
     if full:
         # The line under the counts names the test as every other line does.
         before = _ESTIMATORS.sub(lambda m: f"({_PLAIN[m[1]]}; flags by Benjamini-Hochberg, q {m[2]} over {m[3]})", before)
+        before = _limits_since(before, now)
     if verb == "check":
         (method,) = re.findall(r"^  method  (.*)$", before, re.M)
         hazard = "; it tests the cause-specific hazard" if "logrank_bh" in before else ""

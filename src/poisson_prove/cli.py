@@ -3665,7 +3665,7 @@ def _cmd_serve(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         named = result.multi.headline()
     drawn = dataclasses.replace(report, headline=named).to_svg()
     rows = {event: ev.records() for event, ev in result.multi.by_event.items()}
-    page = render_html({**structure, "headline": named, "heatmap_svg": drawn}, rows=rows)
+    page = render_html({**structure, "headline": named, "heatmap_svg": drawn, "rows": rows})
     page = _method_html(page, _method_of(result))
 
     def announce(srv: Any) -> None:

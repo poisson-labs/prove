@@ -1020,7 +1020,13 @@ def expected_tokens(p: Pair) -> tuple[set[str], set[str]]:
             if leaf["rejects"]:
                 required.update({leaf["text"]["delta"], leaf["text"]["q_within"]})
                 # PF4 (PF4.15): a leaf whose baseline had the event in every run has no detection
-                # limit (mde null, no text) and its row prints no number for it.
+                # limit (mde null, no text) and its row prints no number for it. From 0.8.0 the row of
+                # a leaf in the slice prints its cell's limit each way, which the tree does not hold.
+                both = limits_in_slice(p, leaf)
+                if both is not None:
+                    limits = set(numeric_tokens(both))
+                    allowed.update(limits)
+                    required.update(limits)
                 if leaf["mde"] is not None:
                     required.add(leaf["text"]["mde"])
     required.update({str(bound["depth"]), str(bound["depth_configured"]), bound["text"]["bound"], bound["text"]["q"], bound["text"]["delta_star"]})
@@ -1819,6 +1825,14 @@ def test_w9_on_the_lattice_by_gain_the_row_for_1_1_is_the_eleventh_the_one_value
 # ---------- W10: the cells region ----------
 
 
+def limits_in_slice(p: Pair, leaf: Mapping[str, Any]) -> str | None:
+    """The rise and the fall of a leaf whose cell is in a panel, as the page prints them; None for one
+    outside the slice shown, of which the structure holds the one limit alone."""
+    found = [c for panel in p.structure["panels"] if panel["event"] == leaf["event"]
+             for c in panel["cells"] if c["config_hash"] == leaf["config_hash"]]
+    return limits_both_ways(found[0], lambda x: f"{m7_form(x, 'pp0')}pp") if found else None
+
+
 def assert_cells(p: Pair) -> None:
     t = p.structure["tree"]
     leaves, bound = t["leaves"], t["bound"]
@@ -1864,11 +1878,14 @@ def assert_cells(p: Pair) -> None:
         rejected = [c for c in family["cells"] if c["rejects"]]
         assert len(rows) == len(rejected) == family["n_rejected"], (p.name, family["label"], len(rows), family["n_rejected"])
         for row, leaf in zip(rows, rejected, strict=True):
-            # PF4 (PF4.15): a leaf with no detection limit (mde null) prints no number in the MDE
-            # column; it names the ceiling instead.
-            mde = f"{leaf['text']['mde']}pp" if leaf["mde"] is not None else row[-1]
+            # From 0.8.0 the MDE column has the limit on a rise and on a fall, from the leaf's own cell.
+            # A leaf outside the slice has its one limit, and with none (mde null) says why.
+            both = limits_in_slice(p, leaf)
+            mde = both or (f"{leaf['text']['mde']}pp" if leaf["mde"] is not None else row[-1])
             assert row == [config_cell(leaf), leaf["event"], leaf["text"]["delta"], leaf["text"]["q_within"], mde], (p.name, row, leaf["config"])
             if leaf["mde"] is None:
+                assert both is None or str(leaf["mde_note"]) in both, (p.name, row)
+            if leaf["mde"] is None and both is None:
                 # PF4.24: a 100% baseline has no "ceiling" note (the rise has no room and the fall
                 # is computed); a null limit is a direction with room where none is detectable or
                 # none can be flagged, and the row prints no number.
