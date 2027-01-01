@@ -8,10 +8,11 @@ constructor, after the child is running and before any caller holds its ``Popen`
 end that child, and Prove leaves it behind. On an idle machine the window is short; on a loaded
 one the child can be well into its own work before the parent is scheduled again.
 
-``start`` closes the window: on the main thread a stop signal (SIGINT, SIGTERM or SIGHUP) that
-arrives while the child is being started is held, the child's session is killed and reaped if
-one came, and the signal is then delivered as itself to the handler that was in place, as if it
-had arrived a moment later.
+``start`` closes the window: on the main thread the stop signals (SIGINT, SIGTERM and SIGHUP) that
+arrive while the child is being started are held until its ``Popen`` is in hand. Each is then
+delivered once, in the order they came, to the handler that was in place for it, as if it had
+arrived a moment later. When a handler raises, the handlers of the others still run, the child's
+session is killed and reaped, and the exception is passed on.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ def _end(proc: subprocess.Popen[Any]) -> None:
 
 def start(argv: Sequence[str], **kwargs: Any) -> subprocess.Popen[Any]:
     """``subprocess.Popen(argv, start_new_session=True, **kwargs)``, with a stop signal during
-    the start delivered only once the child is held and, then, after it has been ended."""
+    the start delivered only once the child is held; the child is ended when a handler raises."""
     held = _stop.Held()
     proc = None
     try:
@@ -48,7 +49,7 @@ def start(argv: Sequence[str], **kwargs: Any) -> subprocess.Popen[Any]:
         try:
             held.release()
         except BaseException:
-            # The signal that came is an interrupt: the child goes before it is passed on.
+            # A signal that came is an interrupt: the child goes before it is passed on.
             if proc is not None:
                 _end(proc)
             raise

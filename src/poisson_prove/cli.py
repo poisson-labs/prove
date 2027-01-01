@@ -24,15 +24,15 @@ strict JSON document whose first keys are ``schema``, ``verdict`` and ``sentence
 own options (``--store``, ``--plain``, ``--debug``) go before or after the verb, and an
 abbreviated option is refused. Numbers follow rule 10 (``_look``).
 
-``main`` owns the streams. Every write goes through the streams it was given (``sys.*`` by
-default), which is what makes the whole command line testable in-process. Exceptions map to
+``main`` writes through the streams it was given (``sys.*`` by default), which is what makes the
+whole command line testable in-process. It looks after the process's own only, and only those it
+writes to: one a caller passed is never settled, closed or moved. Exceptions map to
 exit codes in exactly one place, ``_dispatch``.
 """
 
 from __future__ import annotations
 
 import argparse
-import atexit
 import dataclasses
 import html
 import json
@@ -151,10 +151,14 @@ class _Pipe:
     it either, and from then on every write to it is dropped, Prove's and the target's alike.
     Nothing is said about it, and the command goes on to the end it would have had: what it does
     and the exit code it ends in never depend on whether its output was read. Everything else is
-    the stream's own."""
+    the stream's own.
 
-    def __init__(self, stream: TextIO) -> None:
+    ``standard`` names the standard descriptors that may be pointed there with it. ``None`` is for
+    a stream that is the caller's: writes to it are dropped the same way, and nothing is moved."""
+
+    def __init__(self, stream: TextIO, standard: tuple[int, ...] | None = (1, 2)) -> None:
         self._stream = stream
+        self._standard = standard
         #: True once the reader has gone.
         self.closed_pipe = False
 
@@ -181,7 +185,8 @@ class _Pipe:
 
     def _reader_gone(self) -> None:
         self.closed_pipe = True
-        _to_null_device(self._stream)
+        if self._standard is not None:
+            _to_null_device(self._stream, self._standard)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._stream, name)
@@ -218,18 +223,18 @@ def _reader_has_gone(stream: Any) -> bool:
     return any(event & (select.POLLERR | select.POLLHUP) for _, event in events)
 
 
-def _to_null_device(stream: Any) -> None:
+def _to_null_device(stream: Any, standard: tuple[int, ...] = (1, 2)) -> None:
     """Point ``stream``'s file descriptor at the null device, and with it standard output and
     standard error where they are on the same pipe: a reader that left one has left them all, and
-    whatever a target prints to either is dropped as Prove's own lines are. A stream with no
-    descriptor is left as it is."""
+    whatever a target prints to either is dropped as Prove's own lines are. ``standard`` is which
+    of the two may be moved. A stream with no descriptor is left as it is."""
     try:
         fd = stream.fileno()
     except (OSError, ValueError, AttributeError):
         return
     pipe = _pipe_of(fd)
     same = [
-        other for other in (1, 2) if other != fd and pipe is not None and _pipe_of(other) == pipe
+        other for other in standard if other != fd and pipe is not None and _pipe_of(other) == pipe
     ]
     try:
         devnull = os.open(os.devnull, os.O_WRONLY)
@@ -244,42 +249,67 @@ def _to_null_device(stream: Any) -> None:
         os.close(devnull)
 
 
-def _settle_at_exit(stream: Any) -> None:
+def _settle_at_exit(stream: Any, standard: tuple[int, ...] = (1, 2)) -> None:
     """Flush one of the process's own streams before the interpreter does. Text a target left
     in its buffer for a reader that has gone is dropped here; left there, the interpreter's last
-    flush would fail on it and end the process with a code of its own (120)."""
+    flush would fail on it and end the process with a code of its own (120). A reader that has
+    gone is found with the buffer empty too, for what is written after this. ``standard`` is as
+    ``_to_null_device`` takes it."""
+    if _reader_has_gone(stream):
+        _to_null_device(stream, standard)
     for _ in range(2):
         try:
             stream.flush()
             return
         except BrokenPipeError:
-            _to_null_device(stream)
+            _to_null_device(stream, standard)
         except (OSError, ValueError, AttributeError):
             return
 
 
-_SETTLED_LAST = {"registered": False}
+#: The process's own standard streams, by descriptor.
+_STANDARD = {1: "stdout", 2: "stderr"}
+#: Those a command of this process has written to.
+_WRITTEN_TO: set[int] = set()
 
 
-def _settle_streams_last() -> None:
-    """Have the process's own stdout and stderr settled after every exit hook the target
-    registers. Exit hooks run newest first, so this one is registered before the target is
-    imported: what a target's hook prints to a reader that has gone is dropped here, and leaves
-    nothing for the interpreter's own last flush to fail on.
+def _own_streams(stdout: TextIO | None, stderr: TextIO | None) -> tuple[int, ...]:
+    """Which of ``main``'s streams are the process's own, by descriptor: one left to it, or given
+    as ``sys.stdout`` or ``sys.stderr`` itself, and on its standard descriptor. Any other is the
+    caller's, one the caller has put in ``sys.stdout``'s place included."""
+    own = []
+    for (fd, name), given in zip(_STANDARD.items(), (stdout, stderr), strict=True):
+        stream = getattr(sys, name)
+        try:
+            if (given is None or given is stream) and stream.fileno() == fd:
+                own.append(fd)
+        except (OSError, ValueError, AttributeError):
+            continue
+    return tuple(own)
 
-    It is not the last hook to run. Those registered before ``main`` runs come after it:
-    ``logging.shutdown`` and ``multiprocessing``'s finalizers, whose modules this one imports, and
-    a caller's own. What one of them writes to a gone reader is met by that last flush, which can
-    end the process with exit 120."""
-    if _SETTLED_LAST["registered"]:
-        return
-    _SETTLED_LAST["registered"] = True
 
-    def settle() -> None:
-        _settle_at_exit(sys.stdout)
-        _settle_at_exit(sys.stderr)
+def _settle_streams(own: tuple[int, ...]) -> None:
+    for fd in own:
+        _settle_at_exit(getattr(sys, _STANDARD[fd]), own)
 
-    atexit.register(settle)
+
+def _settle_streams_last(own: tuple[int, ...] = ()) -> None:
+    """Have the process's own streams in ``own`` settled as the process ends, with those of every
+    earlier call, and no other.
+
+    The exit hook that does it is registered once, by the first command of the process, whatever
+    streams that one was given. Exit hooks run newest first, so it runs after every hook
+    registered later: a target's, and, under the ``poisson-prove`` command, which registers it
+    before any other module loads, ``logging.shutdown`` and ``multiprocessing``'s finalizers. What
+    one of those prints to a reader that has gone is dropped here, and leaves nothing for the
+    interpreter's own last flush to fail on.
+
+    Hooks registered before that come after it: those of a program that calls ``main`` itself and
+    of what it had imported, and of what Python loads as it starts. What one of them prints is
+    dropped when the reader had gone by the time this one ran; when the reader leaves later still,
+    that last flush meets it and can end the process with exit 120."""
+    _WRITTEN_TO.update(own)
+    _start.settle_last(lambda: _settle_streams(tuple(sorted(_WRITTEN_TO))))
 
 
 @dataclass
@@ -1505,6 +1535,9 @@ def main(
     With ``--json`` and no ``stdout`` given, the document is written to a private copy of the
     process's stdout and file descriptor 1 is pointed at stderr until the process ends (see
     ``_document_stream``), so a caller in the same process that prints afterwards prints to stderr.
+
+    A stream given here stays the caller's: when its reader has gone, what would have been written
+    to it is dropped, and the stream and its descriptor are left as they are.
     """
     try:
         _start.no_verb_yet()
@@ -1522,17 +1555,19 @@ def _main(
     # Before anything is imported or opened: whatever writes from here on finds stdout moved.
     document = _document_stream(args) if stdout is None else None
     out = stdout if stdout is not None else sys.stdout if document is None else document
+    own = _own_streams(stdout, stderr)
     io = _IO(
-        out=_Pipe(out),  # type: ignore[arg-type]
-        err=_Pipe(sys.stderr if stderr is None else stderr),  # type: ignore[arg-type]
+        out=_Pipe(out, own if 1 in own else None),  # type: ignore[arg-type]
+        err=_Pipe(  # type: ignore[arg-type]
+            sys.stderr if stderr is None else stderr, own if 2 in own else None
+        ),
         inp=sys.stdin if stdin is None else stdin,
     )
     io.ascii = not _look.can_encode(getattr(io.out, "encoding", None))
     # A reader that has already gone is found before the target is imported, so what the target
     # prints there is dropped from its first line.
     io.probe()
-    if stdout is None or stderr is None:
-        _settle_streams_last()
+    _settle_streams_last(own)
     store = _app_store(args)
     if store is not None and _app_wanted(io):
         return _open_app(io, store or None)
@@ -1545,10 +1580,7 @@ def _main(
     code = _run(args, io)
     io.flush()
     io.err.flush()
-    if stdout is None:
-        _settle_at_exit(sys.stdout)
-    if stderr is None:
-        _settle_at_exit(sys.stderr)
+    _settle_streams(own)
     return code
 
 

@@ -8,7 +8,7 @@ import sys
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from typing import TextIO
 
 INTERRUPTED = "stopped  interrupted; nothing was written"
@@ -17,12 +17,19 @@ INTERRUPTED = "stopped  interrupted; nothing was written"
 #: come after something was written, and the line for it claims nothing.
 _BEGUN = {"verb": False}
 
+#: What settles the process's own streams as the process ends: nothing until a command sets it.
+_SETTLE: list[Callable[[], None]] = []
+_SETTLED_LAST = {"registered": False}
+
 
 def main(argv: list[str] | None = None) -> int:
     try:
         no_verb_yet()
         if (sys.argv[1:] if argv is None else argv) == ["--version"]:
             return _version()
+        # Before the command's modules load: ``logging`` and ``multiprocessing`` register exit
+        # hooks as they are imported, and the last registered runs first.
+        settle_last()
         from poisson_prove.cli import main as full
 
         return full(argv)
@@ -43,6 +50,25 @@ def _version() -> int:
         # every other command.
         _quiet_closed_pipe()
     return 0
+
+
+def settle_last(settle: Callable[[], None] | None = None) -> None:
+    """Have ``settle`` run as the process ends, after every exit hook registered from the first
+    call on. That first call comes before the command's modules load, with nothing to settle yet:
+    exit hooks run newest first, so the place in the order is taken then, once."""
+    if settle is not None:
+        _SETTLE[:] = [settle]
+    if _SETTLED_LAST["registered"]:
+        return
+    _SETTLED_LAST["registered"] = True
+    import atexit
+
+    atexit.register(_settle)
+
+
+def _settle() -> None:
+    for settle in _SETTLE:
+        settle()
 
 
 def no_verb_yet() -> None:
@@ -68,17 +94,23 @@ def interrupted(
         stream.write(("stopped  interrupted" if begun else INTERRUPTED) + "\n")
         stream.flush()
     except BrokenPipeError:
-        _quiet_closed_pipe()
+        # Only the stream the line went to, and only the process's own: a caller's is the caller's.
+        if stream is (sys.stderr if on_stderr else sys.stdout):
+            _quiet_closed_pipe(stream)
     return 130
 
 
-def _quiet_closed_pipe() -> None:
-    """Point stdout and stderr at the null device, so the flush at exit has nowhere to fail.
-    The same as the command's own handling, kept here so the version line loads nothing more."""
-    for stream in (sys.stdout, sys.stderr):
+def _quiet_closed_pipe(*streams: TextIO) -> None:
+    """Point ``streams``, by default stdout and stderr, at the null device, so the flush at exit
+    has nowhere to fail. One that is not on a standard descriptor was put there by a caller, and is
+    left as it is. The same as the command's own handling, kept here so the version line loads
+    nothing more."""
+    for stream in streams or (sys.stdout, sys.stderr):
         try:
             fd = stream.fileno()
         except (OSError, ValueError, AttributeError):
+            continue
+        if fd not in (1, 2):
             continue
         try:
             devnull = os.open(os.devnull, os.O_WRONLY)

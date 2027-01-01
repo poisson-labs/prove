@@ -27,9 +27,10 @@ take every path Ctrl-C takes. Three things make that safe around rows that are b
 **While a child starts.** ``Held`` sets the three signals aside while a process is forked or
 started: Python never raises what a handler raises inside ``os.fork()``, and ``subprocess.Popen``
 waits on a pipe after its child exists, so an interrupt taken there is dropped or leaves a child
-nobody holds. ``release()`` puts the handlers back and delivers the first signal that came, as
-itself, from inside the caller's ``try`` whose ``finally`` ends the child. It works with or
-without the command line's handlers: any handler Python can call is set aside.
+nobody holds. ``release()`` puts the handlers back and delivers every signal that came, each once
+and in the order they came, to the handler that was in place for it, from inside the caller's
+``try`` whose ``finally`` ends the child. It works with or without the command line's handlers:
+any handler Python can call is set aside.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ import os
 import signal
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from types import FrameType
 from typing import Any
 
@@ -236,32 +237,71 @@ class Held:
         self.noted: list[int] = []
         if threading.current_thread() is not threading.main_thread():
             return
-        for sig in SIGNALS:
-            previous = signal.getsignal(sig)
-            if callable(previous):
-                self.previous[sig] = previous
-                signal.signal(sig, self._note)
+        try:
+            for sig in SIGNALS:
+                previous = signal.getsignal(sig)
+                if callable(previous):
+                    self.previous[sig] = previous
+                    signal.signal(sig, self._note)
+        except BaseException:
+            # The handler of a signal not yet set aside raised: nobody will hold this object, so
+            # what it has set aside goes back here.
+            self.release()
+            raise
 
     def _note(self, signum: int, frame: FrameType | None) -> None:
         self.noted.append(signum)
 
+    def _put_back(self) -> None:
+        """Every handler as it was. One already back can take a signal, and raise, while the rest
+        are still to go: they go back all the same."""
+        try:
+            for sig, handler in self.previous.items():
+                if signal.getsignal(sig) == self._note:
+                    signal.signal(sig, handler)
+        except BaseException:
+            self._put_back()
+            raise
+
     def release(self, *, deliver: bool = True) -> None:
-        """Put the handlers back. With ``deliver`` the first signal that came meanwhile is
-        raised again as itself, so the handler in place sees the signal that came; without, the
-        signals are recorded and nothing is raised."""
-        previous, self.previous = self.previous, {}
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
-        noted, self.noted = self.noted, []
-        if not noted:
-            return
-        if deliver:
-            for signum in noted[1:]:
-                note(signum)
-            signal.raise_signal(noted[0])
-        else:
-            for signum in noted:
-                note(signum)
+        """Put the handlers back. With ``deliver`` each distinct signal that came meanwhile goes
+        to the handler that was in place for it, once, in the order they came (``_deliver``). One
+        that came twice is delivered once, as Python does with a signal that comes again before
+        its handler has run.
+
+        Without ``deliver`` the sweep is already on its way out. A signal that is the command
+        line's or at Python's default asks for that stop and is only recorded; one with a handler
+        of somebody else's still goes to that handler, as what it asks for is not known here."""
+        try:
+            self._put_back()
+        finally:
+            noted, self.noted = self.noted, []
+            came = [(signum, self.previous[signum]) for signum in dict.fromkeys(noted)]
+            if not deliver:
+                stops = (_handler, signal.default_int_handler)
+                for signum, handler in came:
+                    if handler in stops:
+                        note(signum)
+                came = [(signum, handler) for signum, handler in came if handler not in stops]
+            _deliver(came)
+
+
+def _deliver(held: Sequence[tuple[int, Callable[[int, FrameType | None], Any]]]) -> None:
+    """Call each held signal's handler, in order. One that raises does not keep the next from its
+    signal: that handler runs while the exception is on its way, as it would had its signal come
+    a moment later. So the command line's handler only notes it, and when a later handler raises
+    too, its exception is the one that leaves, with the earlier one as its context.
+
+    The handlers are called, not reached by raising the signals again: a second raise is a second
+    byte on the descriptor of ``signal.set_wakeup_fd``, by which ``asyncio`` runs a handler, and
+    it would meet whatever an earlier handler has put in place since."""
+    if not held:
+        return
+    signum, handler = held[0]
+    try:
+        handler(signum, sys._getframe())
+    finally:
+        _deliver(held[1:])
 
 
 def in_child(*, own_session: bool) -> None:
