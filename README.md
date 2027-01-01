@@ -189,7 +189,7 @@ example end to end and says what each piece does.
 
 Each condition's change is tested on its own, and the flags are held to a false discovery rate
 (Benjamini-Hochberg, q 0.05 by default); the verdict word counts only the changes that also hold
-at the family-wise level (Holm). Every condition that did not move says how large a change it would
+at the family-wise level (Holm): `safer`, `worse` or `trade` (some of each), or `higher`, `lower` or `mixed` for an outcome declared neither a failure nor a success. Every condition that did not move says how large a change it would
 have caught 4 times in 5. `no significant change` means no change counted and every condition could
 have caught one of the size you accepted; `too small to tell` means at least one could not. Before
 a sweep runs, the plan refuses a design too small to detect the change you accept.

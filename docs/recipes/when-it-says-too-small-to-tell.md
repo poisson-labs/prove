@@ -73,7 +73,15 @@ Or fewer conditions: every condition and event is one more test in the family, a
 one gets is stricter for it, so dropping axis values you do not need lowers every condition's
 limit at the same replicates. Then sweep the design the plan accepts, paired with the baseline, and
 compare the two. Every condition can now catch a change of 0.20, so the word is
-`no significant change` when nothing counted, or names what did.
+`no significant change` when nothing counted and no errored episode took a pair away, or names
+what did.
+
+An episode that errored has no outcome, so the paired test leaves out its pair. The plan gives the
+fewest replicates that reach the change you accept and none to spare: one errored episode in a
+condition near its worst base rate can lift that condition's limit just over 0.20, and the word is
+`too small to tell` again though nothing counted. If your agent errors now and then, sweep both runs
+with a few more replicates than the plan asks for, here 200 in place of 194. The second run alone is
+not enough, since a pair needs its twin in the baseline.
 
 ## What this does not tell you
 
