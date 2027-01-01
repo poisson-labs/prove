@@ -60,6 +60,7 @@ from poisson_prove.executor import (
     _sweep_line,
     _with_capture_envelope,
     finish_stored,
+    refuse_if_complete,
 )
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, StoreError
 
@@ -1382,6 +1383,7 @@ def run_modal(
         _chaos_payload(p.spec.chaos),
     )
     finished: list[RunSummary] = []
+    refuse_if_complete(p, store)
     with app.run():
         finished.append(
             run_with_mapper(

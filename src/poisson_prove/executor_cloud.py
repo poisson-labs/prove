@@ -78,6 +78,7 @@ from poisson_prove.executor import (
     _capture_line,
     _sweep_line,
     finish_stored,
+    refuse_if_complete,
 )
 from poisson_prove.executor_modal import (
     FIRST_BATCH_ERRORED,
@@ -2783,6 +2784,7 @@ def run_cloud(
         p = dataclasses.replace(
             p, produced_by={**p.produced_by, "bundle": {"sha256": bundle.sha256}}
         )
+    refuse_if_complete(p, store)
 
     start = time.time()
     rate = options.nodes * resolved.usd_per_node_hour / 3600
@@ -2884,6 +2886,7 @@ def run_cloud(
                 # already none is asked for.
                 early: CloudSpendStop | None = None
                 answer: dict[str, Any] = {"ok": True}
+                refuse_if_complete(p, store)
                 try:
                     _hold_stop(p.run_id, options, deadline)
                     life.booted_at = time.time()
