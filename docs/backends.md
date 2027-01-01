@@ -285,7 +285,7 @@ $ poisson-prove sweep --dry-run
   Cluster: Prove starts 1 × m7i.2xlarge in us-east-2 (8 vCPU each, 8 in all, ceiling 8) running python:3.11, and stops them when the sweep ends · 8 slots each · 8 at once · if this machine stops first, the nodes stop themselves within 5 min · this machine is kept from idle sleep while they run
 …
   Environment: OPENAI_API_KEY · sent to each worker; Prove records the names, not the values · your agent's code also reads SUPPORT_MODEL, which Prove will not send
-  Traffic: your code, its inputs, the variables it is passed and its results go between this machine and the nodes through Burla's relay (the cluster software Prove uses); the store stays on this machine
+…
   Cost: ~$0.74 this run (1 × m7i.2xlarge at $0.4687/node-hour, Prove's AWS prices for us-east-2 of 2026-11-06, each node's disk priced at 52 GB) · ledger cloud-ledger.jsonl $0 so far · stop $2.00 · cap $3.00 + ~$0.80 of your agent's own calls (400 rollouts and up to 2 rehearsal calls at $0.002 each, declared in prove.toml: ten conversations, measured 2026-12-30) = ~$1.55
 …
   next: poisson-prove sweep
@@ -293,6 +293,9 @@ $ poisson-prove sweep --dry-run
 
 The `Cluster:` line says how many rollouts run at once. When that is more than your provider's rate
 limit takes, lower `nodes` or `slots_per_node`.
+
+The plan's `Traffic:` line is the one shown above with `the variables it is passed` added to what goes
+between this machine and the nodes.
 
 Once you confirm the sweep, and before a node starts, Prove calls your agent once on this machine, with
 the real key, and prints what it gave:

@@ -113,6 +113,9 @@ Read these before you upgrade a gate in CI or a script that runs `sweep`.
   that a cloud worker made, unless a part of the run was made on Modal. Before, every resume called
   the first rollout left twice more.
 - `import poisson_prove` loads its modules when a name is first asked for. The names are the same.
+- Saved comparison ids change at this minor: an id hashes the tool's major and minor version, so the
+  same comparison saved again under 0.8.0 gets a new id and stands beside the old one. Comparisons
+  saved by 0.7.x stay readable.
 
 ### Fixed
 
