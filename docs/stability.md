@@ -92,6 +92,14 @@ where it exited 4; none that passed fails. The cells' `verdict`, `direction`, `h
 limits follow, and `fragility` and `fragility_flips` can differ, since they are now worked out from
 the comparison's own p-values. Under Fisher's test the last digits of `p_min` can differ.
 
+From 0.8.0 the document of a `sweep --dry-run` that passes has one command in `next`, the sweep to
+run as it was typed; `next` was an empty list there. Under `--ladder` the commands are in
+`ladder.rows`, and `next` stays as it was. From Python, `poisson_prove.core.episodes` takes
+`event=None`, for the episodes that errored, which ended in no outcome. And the manifest of a run
+made on a cloud account has two more keys under `environment["cloud"]`: `pass_env`, the names of the
+variables sent to the workers, and `rehearsal`, one of `run`, `compare` and `off`. A run made before
+0.8.0 has neither.
+
 From 0.7.7 four endings exit 1 where 0.7.6 exited 3, since nothing ran in any of them: a store you
 may not enter, or one under such a folder, a store whose files you may not list, a `sweep --resume`
 on Modal or a cloud account that is refused at its start, and a sweep on this machine with a fault

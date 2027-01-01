@@ -204,10 +204,15 @@ plan  1,746 rollouts of mock-agent: 9 cells x 194 replicates on your AWS account
   Account: AWS 1234…9012, signed in with the AWS CLI
   Cluster: Prove starts 4 × m7i.2xlarge in us-east-2 (8 vCPU each, 32 in all, ceiling 32) running python:3.11, and stops them when the sweep ends · 8 slots each · 32 at once · if this machine stops first, the nodes stop themselves within 5 min · this machine is kept from idle sleep while they run
 …
+  Environment: none · a worker gets none of this machine's variables; name the ones your agent needs in [cloud] pass_env
   Traffic: your code, its inputs and its results go between this machine and the nodes through Burla's relay (the cluster software Prove uses); the store stays on this machine
   Cost: ~$0.45 this run (4 × m7i.2xlarge at $0.4687/node-hour, Prove's AWS prices for us-east-2 of 2026-11-06, each node's disk priced at 52 GB) · ledger cloud-ledger.jsonl $0 so far · stop $2.00 · cap $3.00 · your agent's own calls: $0 (prove.toml declares that a rollout costs nothing)
 …
+  next: poisson-prove sweep
 ```
+
+The mock agent calls no model. [An agent that calls a live model](#an-agent-that-calls-a-live-model)
+has what yours needs beside this.
 
 ### The table
 
@@ -242,6 +247,67 @@ stop_cost = 2.0
 max_cost = 3.0
 est_seconds_per_episode = 1.0
 ```
+
+### An agent that calls a live model
+
+From 0.8.0 an agent that calls a model can run here. Its sweep file says three things the mock
+agent's does not: the package folder your agent's code is in, the name of the variable that holds its
+key, and what one rollout costs at your provider.
+
+<!-- docs-check: run -->
+```toml
+[cloud]
+provider = "aws"
+region = "us-east-2"
+machine_type = "m7i.2xlarge"
+nodes = 1
+ledger = "cloud-ledger.jsonl"
+stop_cost = 2.0
+max_cost = 3.0
+est_seconds_per_episode = 20.0
+packages = ["my_agent"]
+pass_env = ["OPENAI_API_KEY"]
+
+[cost]
+usd_per_rollout = 0.002
+basis = "ten conversations, measured 2026-12-30"
+```
+
+`est_seconds_per_episode` is how long one of your conversations takes, and the compute estimate rests
+on it. Set the key in the shell you sweep from, then read the plan, which calls nothing. Its
+`Environment:` line names what is sent and what your code reads that is not, its `Bundle:` line the
+files that go, and its `Cost:` line both prices:
+
+<!-- docs-check: skip: needs your own AWS account -->
+```console
+$ poisson-prove sweep --dry-run
+…
+  Cluster: Prove starts 1 × m7i.2xlarge in us-east-2 (8 vCPU each, 8 in all, ceiling 8) running python:3.11, and stops them when the sweep ends · 8 slots each · 8 at once · if this machine stops first, the nodes stop themselves within 5 min · this machine is kept from idle sleep while they run
+…
+  Environment: OPENAI_API_KEY · sent to each worker; Prove records the names, not the values · your agent's code also reads SUPPORT_MODEL, which Prove will not send
+  Traffic: your code, its inputs, the variables it is passed and its results go between this machine and the nodes through Burla's relay (the cluster software Prove uses); the store stays on this machine
+  Cost: ~$0.74 this run (1 × m7i.2xlarge at $0.4687/node-hour, Prove's AWS prices for us-east-2 of 2026-11-06, each node's disk priced at 52 GB) · ledger cloud-ledger.jsonl $0 so far · stop $2.00 · cap $3.00 + ~$0.80 of your agent's own calls (400 rollouts and up to 2 rehearsal calls at $0.002 each, declared in prove.toml: ten conversations, measured 2026-12-30) = ~$1.55
+…
+  next: poisson-prove sweep
+```
+
+The `Cluster:` line says how many rollouts run at once. When that is more than your provider's rate
+limit takes, lower `nodes` or `slots_per_node`.
+
+Once you confirm the sweep, and before a node starts, Prove calls your agent once on this machine, with
+the real key, and prints what it gave:
+
+<!-- docs-check: skip: needs your own AWS account -->
+```console
+rehearsed  job 0 ran as a worker would run it: outcome resolved · 1 call, not stored
+```
+
+Read the outcome on that line. An agent that catches a failed call and returns an outcome such as
+`api_error` goes on, and so would every rollout after it. A call that raises the same error here and as
+a worker goes on too, and the sweep stops after its first batch when nothing in it had an outcome. A
+variable `pass_env` names that is not set here, or is set to nothing, is refused by the plan. What can
+read the key, and what else the rehearsal does not catch, is under the next heading; who carries the
+key is under [What leaves this machine](#what-leaves-this-machine).
 
 ### What is checked before anything starts
 
@@ -373,16 +439,17 @@ handler at that point, and a second in the same moment is only noted by Prove. A
 process was started ignoring stays ignored, as SIGINT is in a sweep a script starts in the
 background (`poisson-prove sweep --yes &`); `stop_cost` and a `kill` stop that sweep as any other.
 
-Prove never changes or stops a coordinator or nodes it did not start. When it finds either
-running for your account, the sweep is refused before anything starts, exit 1. A `sweep --resume`
-refused at its start, on a cloud account or on Modal, exits 1 too, and leaves the run and its log
-as they were. So does one stopped with Ctrl-C before it asked for a machine, or before Modal was
-sent its first rollout, exit 130. A sweep that ends before it asked for a machine is charged
-nothing: its line in the ledger closes at 0. Once one is asked for, the line keeps the boot and
-the idle allowance in full, though the cloud may have launched none, as when your account may not
-launch a node: the ledger reads high, never low. When the cloud shows a node launched for the
-sweep, work started, and it exits 3 with the `cluster` line, whether or not the cluster software
-listed it.
+Prove never changes or stops a coordinator or nodes it did not start. When it finds either running
+for your account, the sweep is refused before anything starts, exit 1. A `sweep --resume` refused at
+its start, on a cloud account or on Modal, exits 1 too, and leaves the run and its log as they were.
+So does one stopped with Ctrl-C before it asked for a machine, or before Modal was sent its first
+rollout, exit 130. A cloud resume whose spend stop comes before any machine is asked for is not such
+a refusal: it exits 3, as a new sweep does, and adds its lines to the run's log. A sweep that ends
+before it asked for a machine is charged nothing: its line in the ledger closes at 0. Once one is
+asked for, the line keeps the boot and the idle allowance in full, though the cloud may have
+launched none, as when your account may not launch a node: the ledger reads high, never low. When
+the cloud shows a node launched for the sweep, work started, and it exits 3 with the `cluster` line,
+whether or not the cluster software listed it.
 
 While the nodes run, this machine is kept from idle sleep. A closed lid still puts it to sleep.
 

@@ -4,10 +4,44 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.8.0 — Unreleased
+## 0.8.0 — 2026-12-31
 
 ### What can turn a build red
 
+Read these before you upgrade a gate in CI or a script that runs `sweep`.
+
+- **The first line of `check` and of `diff` can be longer.** It now opens with what the verdict alone
+  does not say: that a success happened in neither run, how many episodes ended in neither a failure
+  nor a success, and, for `diff`, which conditions have no outcome in a run. The `sentence` of `--json`
+  is the same line. A script that reads the words after `passed` or `failed` there can miss them; one
+  that reads the verdict's word, the exit code, or `verdict` and `passed` in `--json` is not affected.
+- **An agent that takes one argument through its decorator is refused, exit 1**, by the sweep and its
+  `--dry-run`, though the function under the decorator takes two. The dry run passed, and the sweep
+  stored a run of `TypeError` alone.
+- **`--pair-with` refuses, exit 1, before anything is spent, a run that holds other seeds than its salt
+  gives**, as one another tool wrote can. Every rollout ran, and the `diff` it named next then refused
+  the pair. The `next:` line is the sweep that can be compared with it. Two runs of such a tool still
+  pair in `diff`.
+- **Some input is now refused, or no longer is.** `report` of one run refuses, exit 1,
+  `--event NAME:failure` for an outcome the run declares a success, and the other way round, as a
+  comparison does. `inspect --where` with an unquoted word that no condition has ends exit 0 with
+  `no rows`, where it was refused, exit 1. And `poisson_prove.stats` and `poisson_prove.attribution`
+  refuse, with `ValueError`, a count or a p-value that is only a valid one once it is rounded, such as
+  `Decimal("1.99999999999999999")` as a count or a `Fraction` just above 1 as a p-value, and a complex
+  number.
+- **A `sweep --resume` refused at its start exits 1 where it exited 3**, and leaves the run and its log
+  as they were: on this machine when another process completed the run in the meantime, and on Modal
+  when the image or the app's start is refused. It had added lines to the log, and could write the
+  larger size it had been asked for.
+- A cloud plan refuses a local package that one of your agent's helper modules imports and the
+  bundle lacks. Before, only the target's own module was read. What is imported under
+  `if TYPE_CHECKING:` does not count, in the target's own module too, where it did.
+- The rehearsal's calls are counted by `[cost]` and held by `max_cost`, at the most they can be. A
+  sweep whose cap had no room for two more rollouts is now refused. Without `[cost]`, the plan's
+  `Cost:` line names the calls.
+- `.env` files in a listed package are left out of what is sent to the nodes, and the plan names
+  them. Before, they were sent. An agent that read its key from one names it in `pass_env`. A link
+  that leads to such a file, and a whole folder named `.env` or starting `.env.`, are left out too.
 - **`check` now fails, exit 4, when the matched pairs of a condition hold no answers in one of the
   runs.** The paired test reads only the replicates that have an outcome in both runs. Where each
   run's few answers fell on replicates that errored in the other run, it compared pairs that all
@@ -27,24 +61,43 @@ All notable changes to Poisson Prove are written here. The format follows
 - An agent that calls a live model can run on a cloud account. `[cloud] pass_env` lists the
   environment variables, such as a provider's key, that Prove sends to each worker. Prove records
   the names in the run and never writes the values. A listed name that is not set on this machine is
-  refused by the plan and the dry run.
+  refused by the plan and the dry run. So are one set to nothing and one that changes how the worker
+  itself runs, such as `PATH`. In what Prove prints of the import and the rehearsal, a passed value of
+  eight characters or more is replaced by its name.
 - `[cloud] rehearsal` says what Prove does with the first rollout before a node starts: `"run"` (the
   default), `"compare"` or `"off"`. One `rehearsed` line on stderr says what the first rollout gave,
   before the nodes start, and a run's manifest records the setting, `rehearsal` under
-  `environment.cloud`.
-- `inspect --json` gives each episode's `meta`, all that the rollout kept there, its trace with it. The
-  document grows with what your agent keeps, and can hold what your customers wrote, as the screen's
-  `meta:` line can.
-- `inspect` says how to record an agent's steps, on a `steps` line, when an episode it prints has none.
-- A `sweep --dry-run` that passes ends with a `next:` line, the sweep to run as you typed it. Its
-  document has the command in `next`, which was empty.
+  `environment.cloud`, beside the names in `pass_env`.
 - A cloud plan has an `Environment:` line: the variables Prove sends to a worker, and the ones your
   agent's own code reads that Prove will not send.
 - A cloud plan's `Bundle:` line names each file of a listed package that is sent and is not Python.
 - A cloud plan's `Traffic:` line says that the variables you pass go through Burla's relay too.
+- The `plan.cloud` object of `sweep --json` has what those lines say: `pass_env`, `env_not_passed`,
+  `rehearsal`, `rehearsal_calls` and `bundle_other_files`.
+- A `sweep --dry-run` that passes ends with a `next:` line, the sweep to run as you typed it. Its
+  document has the command in `next`, which was empty.
+- `inspect --json` gives each episode's `meta`, all that the rollout kept there, its trace with it. The
+  document grows with what your agent keeps, and can hold what your customers wrote, as the screen's
+  `meta:` line can. Its `next` has the command of the `next:` line; it was empty.
+- `inspect` says how to record an agent's steps, on a `steps` line, when an episode it prints has none.
+- `core.episodes` takes `event=None`, for the episodes that errored, and the terminal app opens them for
+  a condition whose every episode errored, each with its error. It opened an empty list of an outcome
+  called `None`.
 
 ### Changed
 
+- The first line of `check` and `diff` says what a comparison of failures leaves out. The verdict's word
+  and the exit code are what they were.
+  - How many episodes of each run ended in an outcome declared neither a failure nor a success: `ended
+    in neither a failure nor a success: 0 of 600, then 577 of 600 (api_error)`. A gate on wrong
+    answers passed, and read as good news, when the provider had refused nearly every call of the
+    second run. It is said when the runs differ in it or it is more than half of one, where both
+    declare a failure and a success. `report` and `serve` say it too, and the end of a sweep says its
+    own run's when it is more than half.
+  - That a declared success happened in neither run: `no episode of either run ended in ok, which is a
+    success`. `no significant change` alone read as if all were well. `report` and `serve` say it too.
+  - In `diff`, `report` and `serve`, which conditions have no outcome in a run, every episode having
+    errored, as `check` says. `diff` said it lower down.
 - The figures of `report` and `serve` paint an outcome declared neither a failure nor a success
   orange where it rose and blue where it fell, the dashboard's own colours. It was red where it rose
   and green where it fell, though every word beside it says only `higher` and `lower`. The figures of
@@ -59,49 +112,30 @@ All notable changes to Poisson Prove are written here. The format follows
 - A cloud sweep that is resumed is no longer rehearsed once its run holds a rollout with an outcome
   that a cloud worker made, unless a part of the run was made on Modal. Before, every resume called
   the first rollout left twice more.
-- The rehearsal's calls are counted by `[cost]` and held by `max_cost`, at the most they can be. A
-  sweep whose cap had no room for two more rollouts is now refused. Without `[cost]`, the plan's
-  `Cost:` line names the calls.
-- A cloud plan refuses a local package that one of your agent's helper modules imports and the
-  bundle lacks. Before, only the target's own module was read. What is imported under
-  `if TYPE_CHECKING:` does not count, in the target's own module too, where it did.
-- `.env` files in a listed package are left out of what is sent to the nodes, and the plan names
-  them. Before, they were sent. An agent that read its key from one names it in `pass_env`. A link
-  that leads to such a file, and a whole folder named `.env` or starting `.env.`, are left out too.
+- `import poisson_prove` loads its modules when a name is first asked for. The names are the same.
 
 ### Fixed
 
-- `diff`, `check`, `report` and `serve` say so beside the verdict when a declared success happened in
-  neither run: `no episode of either run ended in ok, which is a success`. The verdict's word and the
-  exit code are what they were. `no significant change` alone read as if all were well.
-- A report of one run keeps the kind given with `--event NAME:success` or `--event NAME:failure`. It
-  dropped the kind and painted a success toward red. A kind the run declares the other way is
-  refused, as in a comparison.
-- The legend of `report` and `serve` shows each colour a condition is painted in. Under `--method
-  logrank_bh` a condition can be worse, and red, though its share fell, and the legend had no red.
-- The `MDE` column of `report.md`, `receipt.html` and `serve` gives the rise and the fall: `rise
-  0.105, fall: none detectable`. It said `none detectable` where only the fall had no limit.
-- The first screen of `serve` names each condition that got better, as it names each that got worse,
-  so a `trade` gives both sides; `serve --json` has them as `summary.events[].better`. A fall is
-  `a fall of 32.0 percentage points` and no longer `a fall of -32.0`. When no `--event` was given,
-  the page says that the events are the failures and successes the runs declared; it said they were
-  given. The method is said once, under the title.
-- `report` with its axes and one complete run in the store says what `diff` and plain `report` say, and
-  its `next:` line is the sweep to pair with that run. It said that `previous` is the second newest
-  run, and pointed at `runs`.
-- `diff --full`, `report.md`, `heatmap.svg` and `receipt.html` name the test as `diff` does, `(paired
-  test on shared seeds (McNemar); flags by Benjamini-Hochberg, q 0.05 over 18 tests)`. They held the
-  functions' own names, `(aalen_johansen + mcnemar_bh, …)`. `headline` in `--json` is as it was.
-- `--max-cost` refused on this machine for an agent with no declared price now gives the two lines to
-  add to the sweep file: `[cost]` and `usd_per_rollout`.
-- `inspect` leaves out the lines `declared steps: none`, `gates never reached: none` and the like for a
-  kind the run declared none of. `inspect --json` has the command of the `next:` line in `next`, which
-  was empty.
-- `inspect --where request=cancel` works without quotes inside it, as `report --fix` does. A value that
-  reads as text and as a number, or as `true` or `false`, matches each that the run holds: `size="1"`
-  found nothing where `size` is the number 1.
-- `sweep` with no spec named, in a folder without a `prove.toml`, names the sweep specs of other names
-  that are there, and its `next:` lines are your command on each. It offered only `init`.
+What a sweep runs, and what it costs:
+
+- A sweep runs your agent as its files are on disk. After an edit that kept a file's size, made in the
+  same second as the version before it, or an older file put back with its old time, a sweep, a
+  `--dry-run`, a `--try` or a cloud sweep's rehearsal could run the version before: Python took the
+  compiled copy it had kept for the new file. The change was then compared with itself. Prove no longer
+  reads or leaves a compiled copy of your own modules. Installed packages load as they did.
+- A sweep paired with a run that a resume grew reads what that run holds. The power gate, `--ladder`
+  and the run's page read the number it was started with, so a baseline of 120 replicates started as 3
+  was refused as too small, and the ladder priced a new baseline you already had.
+- `sweep --resume`, on Modal or a cloud account, of a run that holds every rollout and was only not
+  marked complete, marks it complete on this machine, exit 0, as it does for a local run. It called the
+  first rollout again, started machines and charged the ledger for them, with nothing left to run.
+- Ctrl-C on a `sweep --resume`, on a cloud account before its first machine is asked for or on Modal
+  before its first rollout is sent, exits 130 and leaves the run and its log as they were. It wrote the
+  larger size the run had been asked for and three lines of log.
+- A cloud sweep that ends before it asked for a machine closes its line in the spend ledger at 0. It was
+  charged the boot and the idle allowance, which count against `max_cost`, though nothing was billed.
+  Once a machine is asked for, the charge is what it was. A sweep whose spend stop comes before any
+  machine says that none was asked for and nothing is charged.
 - A cloud sweep and `poisson-prove where` no longer take an unrelated program for an earlier sweep
   because it has that sweep's process number. Before, both refused, with `another sweep is running`,
   until that program ended, and what the earlier sweep left was not stopped.
@@ -112,68 +146,58 @@ All notable changes to Poisson Prove are written here. The format follows
   notebook or a server can, is refused, and so is `where` there: `another sweep is running on this
   AWS account in this same program`. Before, the second took the first for one that had ended,
   stopped its nodes and closed its line in the spend ledger.
-- A process's number is printed as digits alone, `process 91625`. From 1,000 up it was printed with
-  a separator, `process 91,625`, which `kill` and `ps` do not take.
+
+What a comparison says:
+
+- The flips the fragility names always change the word. The verdict and the fragility worked Fisher's
+  p-value out in two ways that could disagree at the level, so 2 failures of 2 against 5 of 23 named
+  one flip that changed nothing, then 17 where one was enough. Both now read one p-value, so the last
+  digits of `p_min` under Fisher's test can differ from 0.7.7's, in `--json` too.
+- A report of one run keeps the kind given with `--event NAME:success` or `--event NAME:failure`. It
+  dropped the kind and painted a success toward red.
+- Under `--method logrank_bh` a condition can be worse, and red, though its share fell, and the legend
+  of `report` and `serve` had no red. It now shows each colour a condition is painted in, and the
+  picture of one axis has a key, `better` and `worse`.
+- The `MDE` column of `report.md`, `receipt.html` and `serve`, the cells `serve` shows and the `cells:`
+  lines of `diff --full` give the rise and the fall: `rise 0.105, fall: none detectable`. They said
+  `none detectable` alone where only one of the two had no limit.
+- The first screen of `serve` names each condition that got better, as it names each that got worse,
+  so a `trade` gives both sides; `serve --json` has them as `summary.events[].better`. A fall is
+  `a fall of 32.0 percentage points` and no longer `a fall of -32.0`. When no `--event` was given,
+  the page says that the events are the failures and successes the runs declared; it said they were
+  given. The method is said once, under the title.
+- `diff --full`, `report.md`, `heatmap.svg`, `receipt.html` and the page of `serve` name the test as
+  `diff` does, `(paired test on shared seeds (McNemar); flags by Benjamini-Hochberg, q 0.05 over 18
+  tests)`. They held the functions' own names, `(aalen_johansen + mcnemar_bh, …)`. `headline` in
+  `--json` is as it was.
+- `poisson_prove.attribution.decide` takes counts in NumPy's unsigned types: a row's `delta` read
+  214748364.4 where it was -0.4. The word was right.
+
+What a command prints:
+
+- `report` with its axes and one complete run in the store says what `diff` and plain `report` say, and
+  its `next:` line is the sweep to pair with that run. It said that `previous` is the second newest
+  run, and pointed at `runs`.
+- `sweep` with no spec named, in a folder without a `prove.toml`, names the sweep specs of other names
+  that are there, and its `next:` lines are your command on each. It offered only `init`.
+- `--max-cost` refused on this machine for an agent with no declared price now gives the two lines to
+  add to the sweep file: `[cost]` and `usd_per_rollout`.
+- `inspect --where request=cancel` works without quotes inside it, as `report --fix` does. A value that
+  reads as text and as a number, or as `true` or `false`, matches each that the run holds: `size="1"`
+  found nothing where `size` is the number 1.
+- `inspect` leaves out the lines `declared steps: none`, `gates never reached: none` and the like for a
+  kind the run declared none of.
 - What an agent wrote stays on its line in five more places: the outcomes the `inferred:` line leaves
   out, the ones a refusal lists after `Present:`, the plan's `outcomes` line, what the agent's file
   raised as it was imported, and the terminal app's list of episodes. A line break or a terminal code
   there is written as its escape. `--json` keeps the text as it is.
 - Ctrl-C as `poisson-prove` starts gives the one line and exit 130 at the moments that still printed a
   traceback, and `--version` ends quietly. Once a command has written something, the line no longer
-  says that nothing was written. `import poisson_prove` now loads its modules when a name is first
-  asked for.
-- A `sweep --resume` on this machine whose run another process completed in the meantime is refused,
-  exit 1, and leaves the run as it was. It ended exit 3 and added lines to the finished run's log.
-- A sweep runs your agent as its files are on disk. After an edit that kept a file's size, made in the
-  same second as the version before it, or an older file put back with its old time, a sweep, a
-  `--dry-run`, a `--try` or a cloud sweep's rehearsal could run the version before: Python took the
-  compiled copy it had kept for the new file. The change was then compared with itself. Prove no longer
-  reads or leaves a compiled copy of your own modules. Installed packages load as they did.
-- `sweep --resume`, on Modal or a cloud account, of a run that holds every rollout and was only not
-  marked complete, marks it complete on this machine, exit 0, as it does for a local run. It called the
-  first rollout again, started machines and charged the ledger for them, with nothing left to run.
-- A sweep paired with a run that a resume grew reads what that run holds. The power gate, `--ladder`
-  and the run's page read the number it was started with, so a baseline of 120 replicates started as 3
-  was refused as too small, and the ladder priced a new baseline you already had.
-- `--pair-with` refuses, before anything is spent, a run that holds other seeds than its salt gives, as
-  one another tool wrote can. Every rollout ran, and the `diff` it named next then refused the pair. The
-  `next:` line is the sweep that can be compared with it. Two runs of such a tool still pair in `diff`.
-- An agent whose decorator takes one argument, over a function that takes two, is refused by the sweep
-  and its `--dry-run`, exit 1. The dry run passed, and the sweep stored a run of `TypeError` alone.
-- `check` and `diff` say on their first line how many episodes ended in an outcome declared neither a
-  failure nor a success, in each run: `ended in neither a failure nor a success: 0 of 600, then 577 of
-  600 (api_error)`. A gate on wrong answers passed, and read as good news, when the provider had
-  refused nearly every call of the second run. The verdict's word and the exit code are what they
-  were. It is said when the runs differ in it or it is more than half of one, where both declare a
-  failure and a success; `report` and `serve` say it too, and the end of a sweep says its own run's.
-- `diff`, `report` and `serve` name first a condition that has no outcome in a run, every episode of it
-  having errored, as `check` does. `diff` said it lower down.
-- The picture of one axis in `report` and `serve` has a key of its colours, `better` and `worse`.
-- The cells `serve` shows and the `cells:` lines of `diff --full` give the rise and the fall, `rise
-  0.105, fall: none detectable`, as the tables of `report` do. They said `none detectable` alone where
-  only one of the two was.
-- The page of `serve` names the test in words, as `diff` and `report` do. `serve --json` is unchanged.
-- In the terminal app, a condition whose every episode errored opens those episodes, each with its
-  error. It opened an empty list of an outcome called `None`.
-- `core.episodes` takes `event=None`, for the episodes that errored.
-- A cloud sweep that ends before it asked for a machine closes its line in the spend ledger at 0. It was
-  charged the boot and the idle allowance, which count against `max_cost`, though nothing was billed.
-  Once a machine is asked for, the charge is what it was. A sweep whose spend stop comes before any
-  machine says that none was asked for and nothing is charged.
-- A `sweep --resume` on a cloud account or on Modal that ends before its first machine is asked for, or
-  its first rollout is sent, leaves the run and its log as they were: with Ctrl-C, exit 130, and on Modal
-  when the image or the app's start is refused, which now exits 1 as a new sweep does, where it exited 3.
-  It wrote the larger size it had been asked for and three lines of log.
+  says that nothing was written.
+- A process's number is printed as digits alone, `process 91625`. From 1,000 up it was printed with
+  a separator, `process 91,625`, which `kill` and `ps` do not take.
 - The page on backends says what the cluster software sends of your AWS sign-in the first time an account
   is used, and the credentials file it keeps.
-- The flips the fragility names always change the word. The verdict and the fragility worked Fisher's
-  p-value out in two ways that could disagree at the level, so 2 failures of 2 against 5 of 23 named
-  one flip that changed nothing, then 17 where one was enough. Both now read one p-value.
-- `poisson_prove.attribution.decide` takes counts in NumPy's unsigned types: a row's `delta` read
-  214748364.4 where it was -0.4. The word was right.
-- `poisson_prove.stats` and `poisson_prove.attribution` refuse, with `ValueError`, a count or a p-value
-  that is only a valid one once it is rounded, such as `Decimal("1.99999999999999999")` as a count or a
-  `Fraction` just above 1 as a p-value, and a complex number.
 
 ## 0.7.7 — 2026-12-30
 
