@@ -850,18 +850,24 @@ def _parse_pairs(items: Sequence[str], flag: str) -> dict[str, Any]:
 def _typed_where(items: Sequence[str]) -> dict[str, tuple[Any, ...]]:
     """Each ``--where``'s value in every way it can be read: as the text typed, and as the TOML
     value that text is (``100``, ``0.5``, ``true``). Quotes around it change nothing, as with
-    ``--fix``: a shell takes one pair off, and which one was meant is not to be guessed."""
+    ``--fix``: a shell takes one pair off, and which one was meant is not to be guessed. Between
+    quotes it is the characters as they stand, and also what TOML makes of them where the two
+    differ: ``"C:\\new"`` is a path, and a line break to TOML."""
     out: dict[str, tuple[Any, ...]] = {}
     for item in items:
         key, sep, text = item.partition("=")
         key, text = key.strip(), text.strip()
         if not sep or not key:
             raise refusal(f'--where expects KEY=VALUE, got "{item}"')
+        texts = [text]
         if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
-            text = str(_parse_pairs([f"{key}={text}"], "--where")[key])
-        readings: list[Any] = [text]
-        with contextlib.suppress(tomllib.TOMLDecodeError):
-            readings.append(tomllib.loads(f"v = {text}")["v"])
+            texts = [text[1:-1]]
+            with contextlib.suppress(tomllib.TOMLDecodeError):
+                texts.append(str(tomllib.loads(f"v = {text}")["v"]))
+        readings: list[Any] = list(texts)
+        for each in texts:
+            with contextlib.suppress(tomllib.TOMLDecodeError):
+                readings.append(tomllib.loads(f"v = {each}")["v"])
         out[key] = tuple(readings)
     return out
 
@@ -900,7 +906,7 @@ def _no_spec(o: Mapping[str, Any]) -> Refusal:
     typed = list(o.get("typed") or ["sweep"])
     if o.get("ladder"):
         typed = ["--ladder" if word == "--dry-run" else word for word in typed]
-    at = typed.index("sweep") + 1
+    at = _look.verb_at(typed) + 1
     nexts = [
         join([COMMAND, *typed[:at], *_look.with_file(name, typed[at:])])
         for name in here[:SPECS_NAMED]

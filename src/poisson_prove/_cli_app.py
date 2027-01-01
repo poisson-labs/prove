@@ -222,6 +222,8 @@ class ProveApp(App[int], Screens):
     ) -> Page:
         """The episodes view at its address; for a run in no saved comparison, which has no page
         of its own, the core's ``episodes`` page."""
+        from poisson_prove.core._ops import _error_kind
+
         page = Page("episodes", keys=[BACK])
         try:
             if address:
@@ -232,9 +234,10 @@ class ProveApp(App[int], Screens):
                         self.store, run_id, event=event, condition=condition_hash
                     ).to_json()
                 )
-            # The errored episodes are asked for by an error of theirs: they have no outcome.
+            # The errored episodes have no outcome: they are asked for by the kind of the first
+            # one's error, as `inspect` names it. The error's own text can be an outcome too.
             listed = doc["episodes"]
-            behind = event if event is not None or not listed else str(listed[0]["error"])
+            behind = event if event is not None or not listed else _error_kind(listed[0]["error"])
             found = core.inspect(
                 self.store, run_id, event=behind, condition=condition_hash, limit=1
             )

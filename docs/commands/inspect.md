@@ -65,7 +65,9 @@ no line there, unless the run did something the declaration would have named.
   further. Quotes around the value change nothing, as with `report --fix`: `--where task_id=refund`
   and `--where 'task_id="refund"'` are the same. A value that reads both as text and as a number, or
   as `true` or `false`, keeps the episodes of each reading the run holds: `--where size=1` keeps a
-  `size` of the number 1 and one of the text `1`.
+  `size` of the number 1 and one of the text `1`. Between quotes the value is the characters as they
+  stand, and, where they are also a TOML string that reads otherwise, that too: `"C:\new"` is the path
+  and the text with a line break in it.
 - `--limit N` prints at most `N` episodes; `N` is 1 or more. Without it, a terminal shows the first
   three, then one line with how many more there are and the command that prints them all; a pipe,
   `--plain` and `--json` print every one. The first line counts them all either way. A count under a
