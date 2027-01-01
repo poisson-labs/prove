@@ -98,7 +98,8 @@ run as it was typed; `next` was an empty list there. Under `--ladder` the comman
 `event=None`, for the episodes that errored, which ended in no outcome. And the manifest of a run
 made on a cloud account has two more keys under `environment["cloud"]`: `pass_env`, the names of the
 variables sent to the workers, and `rehearsal`, one of `run`, `compare` and `off`. A run made before
-0.8.0 has neither.
+0.8.0 has neither. The plan of a sweep on a cloud account lists, in `plan.cloud.bundle_other_files`,
+the files it sends that are not Python; its `Bundle:` line names the first ten.
 
 From 0.7.7 four endings exit 1 where 0.7.6 exited 3, since nothing ran in any of them: a store you
 may not enter, or one under such a folder, a store whose files you may not list, a `sweep --resume`
@@ -302,6 +303,7 @@ started (exit 3).
 | `plan.target` | string: the target as `module:function` | always |
 | `plan.cost` | string: words, never to be parsed | always |
 | `plan.lines` | list of strings: words, never to be parsed | always |
+| `plan.cloud.bundle_other_files` | list of strings: every file of the spec's `[cloud] packages` that is sent to the nodes and is not Python, each as its package's name and its path in it | only when `plan.backend` is `cloud`; from 0.8.0 |
 | `cost` | object | when `verdict` is `plan` or `done`, and in a sweep refused after its plan was built (always when `reason` is `underpowered`), and in a sweep stopped or failed after its plan was made, but for the documents named under the table; from 0.5.0 |
 | `cost.compute_usd`, `.agent_usd_per_rollout`, `.agent_usd`, `.total_usd`, `.cap_usd` | number or null | always |
 | `cost.agent_basis` | string or null | always |

@@ -1305,7 +1305,7 @@ def _head_line(options: CloudOptions, bundle: _Bundle) -> str:
         line += f" · also sent, not .py: {', '.join(shown)}"
         more = len(bundle.other_files) - _FILES_SHOWN
         if more > 0:
-            line += f" and {_look.fmt_count(more)} more"
+            line += f" and {_look.fmt_count(more)} more, all named under --json"
     if bundle.left_out:
         shown = map(_look.visible, bundle.left_out)
         line += f" · left out: {', '.join(shown)} (name its variables in [cloud] pass_env)"

@@ -4,7 +4,7 @@ All notable changes to Poisson Prove are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.8.0 — 2026-12-31
+## 0.8.0 — 2027-01-01
 
 ### What can turn a build red
 
@@ -30,9 +30,9 @@ Read these before you upgrade a gate in CI or a script that runs `sweep`.
   `Decimal("1.99999999999999999")` as a count or a `Fraction` just above 1 as a p-value, and a complex
   number.
 - **A `sweep --resume` refused at its start exits 1 where it exited 3**, and leaves the run and its log
-  as they were: on this machine when another process completed the run in the meantime, and on Modal
-  when the image or the app's start is refused. It had added lines to the log, and could write the
-  larger size it had been asked for.
+  as they were: when another process completed the run in the meantime, and on Modal when the image or
+  the app's start is refused. It had added lines to the log, and could write the larger size it had
+  been asked for.
 - A cloud plan refuses a local package that one of your agent's helper modules imports and the
   bundle lacks. Before, only the target's own module was read. What is imported under
   `if TYPE_CHECKING:` does not count, in the target's own module too, where it did.
@@ -70,7 +70,9 @@ Read these before you upgrade a gate in CI or a script that runs `sweep`.
   `environment.cloud`, beside the names in `pass_env`.
 - A cloud plan has an `Environment:` line: the variables Prove sends to a worker, and the ones your
   agent's own code reads that Prove will not send.
-- A cloud plan's `Bundle:` line names each file of a listed package that is sent and is not Python.
+- A cloud plan's `Bundle:` line names the first ten files of your listed packages that are sent and
+  are not Python, and counts the rest; `plan.cloud.bundle_other_files` of `sweep --dry-run --json` has
+  them all.
 - A cloud plan's `Traffic:` line says that the variables you pass go through Burla's relay too.
 - The `plan.cloud` object of `sweep --json` has what those lines say: `pass_env`, `env_not_passed`,
   `rehearsal`, `rehearsal_calls` and `bundle_other_files`.
@@ -98,11 +100,12 @@ Read these before you upgrade a gate in CI or a script that runs `sweep`.
     success`. `no significant change` alone read as if all were well. `report` and `serve` say it too.
   - In `diff`, `report` and `serve`, which conditions have no outcome in a run, every episode having
     errored, as `check` says. `diff` said it lower down.
-- The figures of `report` and `serve` paint an outcome declared neither a failure nor a success
-  orange where it rose and blue where it fell, the dashboard's own colours. It was red where it rose
+- The figures of `report` and `serve` paint an outcome declared neither a failure nor a success orange
+  where it rose and blue where it fell, the dashboard's own colours, and a condition called `higher`
+  or `lower` in the colour of that word, whichever way its share went. It was red where the share rose
   and green where it fell, though every word beside it says only `higher` and `lower`. The figures of
-  runs that declare nothing all change colour. In a report of one run the share of such an outcome
-  now runs from neutral to blue, where it ran to red.
+  runs that declare nothing all change colour. In a report of one run the share of such an outcome now
+  runs from neutral to blue, where it ran to red.
 - Before a node starts, a cloud sweep now runs the first rollout once, as a worker would run it, and
   goes on when that gives an Episode. It runs it a second time, as this machine would, only when the
   first gave an error or passed its episode timeout. Before, it always ran both and refused any
@@ -132,6 +135,12 @@ What a sweep runs, and what it costs:
 - `sweep --resume`, on Modal or a cloud account, of a run that holds every rollout and was only not
   marked complete, marks it complete on this machine, exit 0, as it does for a local run. It called the
   first rollout again, started machines and charged the ledger for them, with nothing left to run.
+- A `sweep --resume`, on a cloud account or on Modal, of a run that another process has completed since
+  it was planned is refused, exit 1, before your agent is called, a machine or an app is started or
+  the ledger is written. On a cloud account it called the first rollout, started a machine and charged
+  the ledger for it. Where the run is completed later than that, the sweep stops its machines and ends
+  exit 3. In both cases the finished run's manifest and log stay as they were; the resume wrote its
+  larger size and its own lines into them.
 - Ctrl-C on a `sweep --resume`, on a cloud account before its first machine is asked for or on Modal
   before its first rollout is sent, exits 130 and leaves the run and its log as they were. It wrote the
   larger size the run had been asked for and three lines of log.
@@ -160,7 +169,8 @@ What a comparison says:
   dropped the kind and painted a success toward red.
 - Under `--method logrank_bh` a condition can be worse, and red, though its share fell, and the legend
   of `report` and `serve` had no red. It now shows each colour a condition is painted in, and the
-  picture of one axis has a key, `better` and `worse`.
+  picture of one axis has a key, `better` and `worse`, or `lower` and `higher` for an outcome declared
+  neither a failure nor a success.
 - The `MDE` column of `report.md`, `receipt.html` and `serve`, the cells `serve` shows and the `cells:`
   lines of `diff --full` give the rise and the fall: `rise 0.105, fall: none detectable`. They said
   `none detectable` alone where only one of the two had no limit.
@@ -173,6 +183,9 @@ What a comparison says:
   `diff` does, `(paired test on shared seeds (McNemar); flags by Benjamini-Hochberg, q 0.05 over 18
   tests)`. They held the functions' own names, `(aalen_johansen + mcnemar_bh, …)`. `headline` in
   `--json` is as it was.
+- In an attribution, a candidate's row whose pairs are too few for the gate's level, whatever the
+  change, has `naming_rise_note` and `naming_fall_note` `cannot be flagged`. They said `none
+  detectable`, which is said of a level that can be reached, and by no change often enough.
 - `poisson_prove.attribution.decide` takes counts in NumPy's unsigned types: a row's `delta` read
   214748364.4 where it was -0.4. The word was right.
 
