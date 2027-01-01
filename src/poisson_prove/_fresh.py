@@ -32,6 +32,10 @@ is not part of an installed environment (the running Python's own folders, ``sit
 ``dist-packages``). An installed module, one of the standard library, ``__main__`` and Prove's own
 are never forgotten, whatever the folder holds.
 
+A module imported from a zip archive has no file of its own: its source is a part of the archive, or
+only a compiled copy is. It is watched by the archive, so an edit to any part of the archive counts
+as an edit to every module loaded from it.
+
 A folder with no ``__init__.py`` is a package too, and stays imported while what is in it is
 forgotten. It holds each of its modules under its name, which ``from agent import tools`` reads
 before it looks for a file, so a forgotten module is taken off the package that holds it.
@@ -45,9 +49,9 @@ Python loads it, copy and all.
 
 "Since Prove last saw it" is exact for a module loaded so: the digest is of the bytes that ran, and
 the file's bytes are compared with it. A module the process had imported before its first sweep is
-taken as current then, and its digest noted. One that another program's loader brought in after the
-last sweep's check has no digest yet; it is taken as changed when its file was modified after that
-check, which can forget once more than needed.
+taken as current then, and its digest noted; an archive's is noted after the import too. One that
+another program's loader brought in after the last sweep's check has no digest yet; it is taken as
+changed when its file was modified after that check, which can forget once more than needed.
 """
 
 from __future__ import annotations
@@ -61,7 +65,8 @@ import sys
 import sysconfig
 import threading
 import time
-from collections.abc import Sequence
+import zipimport
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +76,8 @@ _OWN_PACKAGE = __name__.split(".", 1)[0]
 _INSTALLED_PARTS = frozenset({"site-packages", "dist-packages"})
 
 _lock = threading.Lock()
-#: Each module Prove has seen, by name: its source file and the digest of that file's bytes.
+#: Each module Prove has seen, by name: the file it is watched by (``_watched``) and the digest of
+#: that file's bytes.
 _seen: dict[str, tuple[str, str]] = {}
 #: When the modules of each folder were last looked at, in nanoseconds since the epoch: one entry
 #: for each folder a sweep in this process imported its target from.
@@ -112,24 +118,35 @@ def _under(path: Path, root: Path) -> bool:
     return root == path or root in path.parents
 
 
+def _watched(spec: Any) -> tuple[str, str] | None:
+    """The file whose bytes say whether a module has changed, and where in it the module is: its
+    source file and nothing, or the zip archive it was imported from and the folder inside it. None
+    for a module that came from neither."""
+    loader = getattr(spec, "loader", None)
+    if isinstance(loader, zipimport.zipimporter):
+        return loader.archive, loader.prefix
+    origin = getattr(spec, "origin", None)
+    return (origin, "") if isinstance(origin, str) and origin.endswith(".py") else None
+
+
 def _modules_of(folder: Path) -> dict[str, Path]:
-    """Every imported module whose source file is under ``folder`` and is the person's own."""
+    """Every imported module that is the person's own and whose source file, or the archive it was
+    imported from, is under ``folder``; with that file."""
     installed = [root for root in _installed_roots() if _under(root, folder) and root != folder]
     inside = str(folder)
     found: dict[str, Path] = {}
     for name, module in list(sys.modules.items()):
         if name == "__main__" or name.split(".", 1)[0] == _OWN_PACKAGE:
             continue
-        spec = getattr(module, "__spec__", None)
-        origin = getattr(spec, "origin", None)
-        if not isinstance(origin, str) or not origin.endswith(".py"):
+        watched = _watched(getattr(module, "__spec__", None))
+        if watched is None:
             continue
-        directory, file = os.path.split(origin)
+        directory, file = os.path.split(watched[0])
         real = _real(directory)
         if real != inside and not real.startswith(inside + os.sep):
             continue
         path = Path(real, file)
-        if _INSTALLED_PARTS.intersection(path.parts):
+        if _INSTALLED_PARTS.intersection((*path.parts, *Path(watched[1]).parts)):
             continue
         if any(_under(path, root) for root in installed):
             continue
@@ -322,10 +339,12 @@ def _digest(path: Path) -> str | None:
         return None
 
 
-def _edited(name: str, path: Path, looked: int | None) -> bool:
+def _edited(
+    name: str, path: Path, looked: int | None, digest: Callable[[Path], str | None]
+) -> bool:
     seen = _seen.get(name)
     if seen is not None and seen[0] == str(path):
-        return _digest(path) != seen[1]
+        return digest(path) != seen[1]
     if looked is None:
         # The first sweep of this folder in this process: what is imported is taken as current.
         return False
@@ -361,7 +380,8 @@ def forget_edited(folder: str | os.PathLike[str]) -> tuple[str, ...]:
     with _lock:
         modules = _modules_of(root)
         looked = _looked.get(str(root))
-        if not any(_edited(name, path, looked) for name, path in modules.items()):
+        digest = functools.cache(_digest)  # an archive is read once, however many modules it has
+        if not any(_edited(name, path, looked, digest) for name, path in modules.items()):
             return ()
         _forget(set(modules))
         return tuple(sorted(modules))
@@ -372,11 +392,12 @@ def remember(folder: str | os.PathLike[str]) -> None:
     root = Path(folder).resolve()
     with _lock:
         now = time.time_ns()
+        digest = functools.cache(_digest)
         for name, path in _modules_of(root).items():
             seen = _seen.get(name)
             if seen is not None and seen[0] == str(path):
                 continue
-            digest = _digest(path)
-            if digest is not None:
-                _seen[name] = (str(path), digest)
+            found = digest(path)
+            if found is not None:
+                _seen[name] = (str(path), found)
         _looked[str(root)] = now
