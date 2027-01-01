@@ -44,6 +44,7 @@ import tomllib
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -1541,14 +1542,16 @@ def _pooled(
     swing_estimate = float(rows["d"].sum() / total) if total else 0.0
     k = int(sum(1 for grp in groups_flip if grp.any()))
     if k < _FALLBACK_BELOW:
-        # The one-sided exact 95% upper bound on the item-level flip probability; the lower
-        # bound is zero by observation, not by estimation. A percentile bootstrap degenerating
-        # to [0, 0] would read as a precise zero and is not one. A signed quantity has no
-        # one-sided exact bound, so the net swing is not estimated here.
+        # The one-sided exact 95% upper bound on the share of items that flip, carried to the
+        # share of pairs the estimate is of (``_share_held``); the lower bound is zero by
+        # observation, not by estimation. A percentile bootstrap degenerating to [0, 0] would
+        # read as a precise zero and is not one. A signed quantity has no one-sided exact bound,
+        # so the net swing is not estimated here.
+        flipping = float(_beta.ppf(0.95, k + 1, g_count - k)) if g_count > k else 1.0
         flip_rate: dict[str, Any] = {
             "estimate": flip_estimate,
             "lo": 0.0,
-            "hi": float(_beta.ppf(0.95, k + 1, g_count - k)) if g_count > k else 1.0,
+            "hi": _share_held(flipping, [len(grp) for grp in groups_flip], largest=True),
             "basis": "exact_upper_one_sided",
             "lower_bound_by_observation": True,
         }
@@ -1580,6 +1583,26 @@ def _pooled(
         "net_swing": net_swing,
         "ineligibility_rate": _ineligibility_rate(counts, cut),
     }
+
+
+def _share_held(share: float, sizes: Sequence[int], *, largest: bool) -> float:
+    """The most (``largest``) or the least of all observations that ``share`` of the items can
+    hold, where ``sizes`` are the observations of each item.
+
+    The exact bound of the fallback is on the share of items, and the rate it stands beside is over
+    observations. The two are one number only when every item has as many observations. When they do
+    not, which items flip is not known to be unrelated to how many observations they have, so the
+    bound on the rate takes the items it allows to be the ones with the most (for agreement, the
+    fewest). It then holds whatever the relation, and is never on the wrong side of the estimate.
+    The sum is over whole numbers and fractions, so with equal sizes it is ``share`` itself, to the
+    last digit."""
+    ordered = sorted((int(size) for size in sizes), reverse=largest)
+    items = Fraction(share) * len(ordered)
+    whole = int(items)
+    held = Fraction(sum(ordered[:whole]))
+    if whole < len(ordered):
+        held += (items - whole) * ordered[whole]
+    return float(held / sum(ordered))
 
 
 def _clusters(rows: pd.DataFrame, column: str) -> list[NDArray[np.int64]]:
@@ -2071,9 +2094,9 @@ def _metric_block(
     """One k-metric at one prefix under one rule: the mean of the indicator, its interval and
     its design effect. The interval is the pooled estimator through the one ``_cluster_bootstrap``,
     drawn afresh from ``bootstrap_seed``; when fewer than five item clusters carry a
-    disagreement it is the one-sided exact 95% lower bound on the item-level agreement
-    probability, with the upper bound one by observation. ``m_bar`` is observations per
-    item for this metric."""
+    disagreement it is the one-sided exact 95% lower bound on the share of items that never
+    disagree, carried to the share of observations (``_share_held``), with the upper bound one by
+    observation. ``m_bar`` is observations per item for this metric."""
     import pandas as pd
     from scipy.stats import beta as _beta
 
@@ -2095,10 +2118,11 @@ def _metric_block(
     if k_dis < _FALLBACK_BELOW:
         # A percentile bootstrap degenerating to [1, 1] would read as a certainty and is not
         # one: the pooled fallback's reasoning, pointed the other way. At zero disagreeing items
-        # the bound is 0.05 ** (1 / G).
+        # the bound is 0.05 ** (1 / G) where every item has as many observations.
+        agreeing = float(_beta.ppf(0.05, g_count - k_dis, k_dis + 1)) if g_count > k_dis else 0.0
         block = {
             "estimate": estimate,
-            "lo": float(_beta.ppf(0.05, g_count - k_dis, k_dis + 1)) if g_count > k_dis else 0.0,
+            "lo": _share_held(agreeing, [len(grp) for grp in groups], largest=False),
             "hi": 1.0,
             "basis": "exact_lower_one_sided",
             "upper_bound_by_observation": True,
