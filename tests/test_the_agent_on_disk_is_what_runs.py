@@ -231,3 +231,26 @@ def test_an_installed_packages_copy_is_used(project: Project) -> None:
     project.edit(INSTALLED, "X = 1", "X = 2")
     assert project.by_command() == "1-old-old-old"
     assert copy.stat().st_mtime_ns == before
+
+
+def test_an_import_asks_python_for_no_path_once_the_finder_is_in_place(tmp_path: Path) -> None:
+    """``sysconfig`` imports a module as it first works out its paths, and from Python 3.13 a finder
+    that asks it for them during that import ends the sweep. So they are known by then: here the
+    first import of a fresh process is of the person's own module, and ``sysconfig`` answers
+    nothing from the moment the finder is in place."""
+    (tmp_path / "mine_alone.py").write_text("X = 1\n", encoding="utf-8")
+    code = (
+        "import sys, sysconfig\n"
+        "from poisson_prove import _fresh\n"
+        "_fresh.run_from_source()\n"
+        "def asked(*a, **k):\n"
+        "    raise AssertionError('sysconfig was asked for a path during an import')\n"
+        "sysconfig.get_path = sysconfig.get_paths = sysconfig.get_config_vars = asked\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import mine_alone\n"
+        "print(type(mine_alone.__loader__).__name__)\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, timeout=60
+    )
+    assert (done.returncode, done.stdout) == (0, "_FromSource\n"), done.stderr
