@@ -286,7 +286,8 @@ def _p_values(p: NDArray[Any]) -> NDArray[np.float64]:
     range is exact: no test a comparison runs gives a p-value outside it."""
     given = np.asarray(p)
     if given.dtype.kind == "c":
-        raise DiffError(f"every p-value must be a number from 0 to 1, got {given.flat[0]}")
+        what = given.flat[0] if given.size else "an empty array of complex numbers"
+        raise DiffError(f"every p-value must be a number from 0 to 1, got {what}")
     if given.dtype.kind == "O":
         bad = [value for value in given.flat if not _is_p_value(value)]
     else:

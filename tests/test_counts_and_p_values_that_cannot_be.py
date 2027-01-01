@@ -93,6 +93,14 @@ def test_a_p_value_out_of_range_as_given_is_refused(call: Callable[[Any], Any], 
             call(given)
 
 
+@pytest.mark.parametrize("call", [
+    stats.bh, stats.holm, lambda p: stats.holm_directional(p, []), lambda p: stats.holm_directional([], p),
+], ids=["bh", "holm", "rise", "fall"])
+def test_an_empty_array_of_complex_numbers_is_refused_as_a_full_one_is(call: Callable[[Any], Any]) -> None:
+    with pytest.raises(ValueError, match="from 0 to 1, got an empty array of complex numbers"):
+        call(np.array([], dtype=complex))
+
+
 def test_p_values_of_any_type_are_adjusted_as_floats() -> None:
     plain = [0.0, 0.25, 0.5, 1.0]
     for given in ([Decimal(str(p)) for p in plain], [Fraction(p) for p in plain], np.array(plain, dtype=np.float32), [0, 0.25, 0.5, 1]):

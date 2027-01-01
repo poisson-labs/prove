@@ -740,7 +740,8 @@ def naming_limits(
     """A condition's limits for a change to be named: the smallest change the row's test and the
     gate's both catch at the stated power, from A's ``events_a`` events over its ``pairs``
     matched pairs. With ``level_gate`` None there is no gate to pass and these are
-    ``paired_limits``."""
+    ``paired_limits``. A level that so few pairs can never get below, the row's or the gate's, is
+    ``cannot be flagged``."""
     if level_gate is None:
         return paired_limits(events_a, pairs, level_row, power)
     if pairs == 0:
@@ -752,7 +753,7 @@ def naming_limits(
     for start in (p_a, 1.0 - p_a):
         if _grid(1.0 - start).size == 0:
             found.append(Limit(None, NO_ROOM))
-        elif not below(p_min, level_row):
+        elif not (below(p_min, level_row) and below(p_min, level_gate)):
             found.append(Limit(None, CANNOT_BE_FLAGGED))
         else:
             found.append(_naming_search(start, pairs, level_row, level_gate, power))
