@@ -13,7 +13,8 @@ An event declared neither a failure nor a success, or compared between runs that
 in the grid and in the forest, in both themes; the legend's swatches are the cells' colours; the files
 ``report`` writes and the picture ``serve`` shows agree; and one run's share of a success runs from
 neutral to green. An event declared neither has the dashboard's own two colours, its rise's and its
-fall's, and one run's share of it runs from neutral to the blue. The legend has each side a condition
+fall's, and one run's share of it runs from neutral to the blue. Where the test calls it ``higher`` or
+``lower``, the word gives the side, whichever way the share went. The legend has each side a condition
 is painted in, whichever way its share moved. A kind given with ``--event NAME:success`` counts in a
 report of one run as it does in a comparison.
 
@@ -298,6 +299,38 @@ def test_a_condition_the_words_call_worse_is_never_the_colour_of_better(kind: st
     assert (fills["all"], fills["still"]) == (SATURATED[theme], NEUTRAL[theme])
 
 
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_condition_the_words_call_higher_is_never_the_colour_of_lower(shape: str, theme: str) -> None:
+    """An event declared neither has no better way, and its words are ``higher`` and ``lower``. A test
+    that reads when each episode ended can say either of a share that went the other way or stayed."""
+    words = {"worse": "higher", "safer": "lower", "unchanged": "unchanged"}
+    cells = [
+        make_cell({"task": name}, rate_a=rate, delta=change, verdict=words[verdict])
+        for name, (rate, change, verdict) in BY_WHEN.items()
+    ]
+    spec = ReportSpec(title="before vs after", x_axis="task", theme=theme, forest="always" if shape == "forest" else "never")
+    with _look.rule10():
+        svg = build_multi_report(make_multi([make_event(NEITHER, cells, kind=None)]), spec).to_svg()
+    fills = dict(zip(sorted(BY_WHEN), _fills(svg, NEITHER), strict=True))
+    hues = {name: _hue(fill, theme) for name, fill in fills.items() if BY_WHEN[name][2] != "unchanged"}
+    assert hues == {name: "orange" if BY_WHEN[name][2] == "worse" else "blue" for name in hues}
+    # The strength is the size of the change; with no change it is the palest step of its side.
+    assert fills["worse_and_still"] == fills["worse_and_all"] == _palest(ROSE[theme], theme)
+    assert fills["safer_and_none"] == _palest(FELL[theme], theme)
+    assert fills["far"] == ROSE[theme]
+    assert 0 < _from_neutral(fills["worse_and_fell"], theme) < _from_neutral(ROSE[theme], theme)
+    # With no change called, each keeps the colour of its share.
+    assert (fills["all"], fills["still"]) == (SATURATED[theme], NEUTRAL[theme])
+    legend = _swatches(svg, NEITHER)
+    if shape == "forest":
+        assert legend == [
+            (FELL[theme], "lower"), (ROSE[theme], "higher"), (NEUTRAL[theme], "same"), (SATURATED[theme], "both 0% / both 100%"),
+        ]
+    else:
+        assert [_hue(fill, theme) for fill, _ in legend[:5]] == ["blue", "blue", "neutral", "orange", "orange"]
+
+
 def _palest(side: str, theme: str) -> str:
     """A quarter of the way from neutral to the colour of ``side``."""
     ends = [(int(NEUTRAL[theme][i:i + 2], 16), int(side[i:i + 2], 16)) for i in (1, 3, 5)]
@@ -471,6 +504,38 @@ def test_a_failure_that_came_sooner_and_no_oftener_is_red_in_the_report_and_the_
         assert [_side(fill, "dark") for fill, _ in _swatches(svg, FAILURE)] == ["neutral", "red", "red"]
 
 
+@pytest.mark.parametrize("before, after", [
+    (((90, 10), (10, 10)), ((80, 1), (20, 1))),
+    (((100, 10), (0, 10)), ((100, 1), (0, 1))),
+], ids=["the share fell", "every episode, sooner"])
+def test_an_event_declared_neither_that_came_sooner_is_orange_in_the_report_and_the_page(
+    before: Any, after: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The log-rank test calls it higher, though no more episodes ended in it. Under the picture of one
+    axis the key says ``higher``, which is true of it, and not that it rose."""
+    declared = _manifest
+    monkeypatch.setitem(globals(), "_manifest", lambda run_id: replace(declared(run_id), declared=KINDLESS))
+    store = Store(tmp_path / "runs")
+    _timed(store, "before", *before)
+    _timed(store, "after", *after)
+    for forest in ("never", "always"):
+        pair = ("before", "after", "--x", "task", "--method", "logrank_bh", "--event", FAILURE, "--forest", forest)
+        _cli(tmp_path / "runs", "report", *pair, "--out", str(tmp_path / forest))
+        served = json.loads(_cli(tmp_path / "runs", "serve", *pair, "--json"))
+        assert [c["verdict"] for c in served["panels"][0]["cells"]] == ["higher", "unchanged"], served["panels"]
+        for svg, theme in (
+            ((tmp_path / forest / "heatmap.svg").read_text(encoding="utf-8"), "dark"),
+            (_figure((tmp_path / forest / "receipt.html").read_text(encoding="utf-8")), "light"),
+            (served["heatmap_svg"], "dark"),
+        ):
+            assert [_hue(fill, theme) for fill in _fills(svg, FAILURE)] == ["orange", "neutral"]
+            legend = _swatches(svg, FAILURE)
+            if forest == "always":
+                assert legend == [(ROSE[theme], "higher"), (NEUTRAL[theme], "same")]
+            else:
+                assert [_hue(fill, theme) for fill, _ in legend] == ["neutral", "orange", "orange"]
+
+
 # ---------- a report of one run ----------
 
 
@@ -570,7 +635,7 @@ def _kept(name: str) -> str:
 #: The key under the picture of one axis, which it has from 0.8.0: a swatch, and the word under it.
 FOREST_KEY = re.compile(
     r'<rect x="(\d+)" y="\d+" width="40" height="10" fill="[^"]*"/>\n'
-    r'<text x="\1" y="\d+" fill="[^"]*">(better|worse|fell|rose|same|both 0% / both 100%)</text>\n'
+    r'<text x="\1" y="\d+" fill="[^"]*">(better|worse|lower|higher|same|both 0% / both 100%)</text>\n'
 )
 
 

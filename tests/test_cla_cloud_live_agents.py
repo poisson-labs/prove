@@ -68,6 +68,7 @@ from rb_cloud_support import (
     wait_for,
     world,
 )
+from test_lr_m1_contract import SWEEP, page_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 _N = itertools.count()
@@ -1724,9 +1725,14 @@ def test_files_that_are_not_python_are_sent_and_named(w: CloudWorld) -> None:
     names = sorted(f"{a.name}/{rel}" for rel in ("keys.toml", "my.env", "prompts/system.md", *more))
     done = sweep(w, a, "--dry-run")
     assert set(names) <= set(sent(a.name))
-    assert plan_line(done, "Bundle:").endswith(f"… · also sent, not .py: {', '.join(names[:10])} and 2 more"), done
+    assert plan_line(done, "Bundle:").endswith(f"… · also sent, not .py: {', '.join(names[:10])} and 2 more, all named under --json"), done
     doc = document(w.sweep("--dry-run", "--json", target=a.target))
     assert doc["plan"]["cloud"]["bundle_other_files"] == names
+
+
+def test_the_list_of_every_file_sent_is_a_promised_key() -> None:
+    kind, when = page_rows(SWEEP)["plan", "cloud", "bundle_other_files"]
+    assert (kind.name, when.name) == ("strings", "only")
 
 
 def test_a_package_of_python_alone_has_the_bundle_line_it_had(w: CloudWorld) -> None:
@@ -1820,7 +1826,8 @@ SAYS = {
          "--resume` makes none once the run holds a rollout with an outcome that a cloud worker made; before that, and for a "
          "run with a part made on Modal, it is rehearsed again, before anything of the resume is written."),
         ("A listed package is sent whole, but for caches and `.env` files. The plan's `Bundle:` line names the `.env` files it "
-         "left out and every other file that is not Python, so look there for one that holds a key."),
+         "left out and the first ten of the other files that are not Python, and counts the rest. `sweep --dry-run --json` has "
+         "them all, as `plan.cloud.bundle_other_files`: look there for one that holds a key."),
         "Prove stores no cloud secret and asks for none",
         "an environment that holds only the variables `pass_env` names",
         "an import that needs a variable `pass_env` does not name",
@@ -1875,7 +1882,8 @@ SAYS = {
          '`"compare"` or `"off"`.'),
         ("- A cloud plan has an `Environment:` line: the variables Prove sends to a worker, and the ones your agent's own code "
          "reads that Prove will not send."),
-        "- A cloud plan's `Bundle:` line names each file of a listed package that is sent and is not Python.",
+        ("- A cloud plan's `Bundle:` line names the first ten files of your listed packages that are sent and are not Python, and "
+         "counts the rest; `plan.cloud.bundle_other_files` of `sweep --dry-run --json` has them all."),
         ("- Before a node starts, a cloud sweep now runs the first rollout once, as a worker would run it, and goes on when that"
          " gives an Episode. It runs it a second time, as this machine would, only when the first gave an error or passed its "
          "episode timeout. Before, it always ran both and refused any difference between the two results, a live model's reply "

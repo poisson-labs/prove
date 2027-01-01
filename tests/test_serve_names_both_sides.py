@@ -20,9 +20,14 @@ from typing import Any
 import pytest
 
 from lc_support import prove, strict
-from poisson_prove import cli
+from poisson_prove import _look, cli
+from poisson_prove.diff import multi_diff
 from poisson_prove.plain import build_summary
+from poisson_prove.report import ReportSpec, build_multi_report
+from poisson_prove.store import Store
 from poisson_prove.trace import Declaration
+from poisson_prove.tree import tree
+from poisson_prove.viewer import build_structure, render_html
 from test_check_gate import A, B, DECLARED, _pair
 
 Cases = Mapping[str, Mapping[str | None, int]]
@@ -116,6 +121,25 @@ def test_the_word_of_a_change_is_the_way_the_share_went_and_the_largest_comes_fi
     assert [line.split("%, ")[1].split(". How")[0] for line in lines] == [
         "a rise of 20.0 percentage points", "a fall of 1.0 percentage points", "the same share",
     ]
+
+
+def test_a_page_built_from_runs_that_declare_nothing_does_not_say_they_declared_its_events(tmp_path: Path) -> None:
+    """No command gets here: each asks for the events of such runs. A page built in Python can."""
+    _pair(tmp_path, BEFORE, AFTER["trade"], (None, None))
+    store = Store(tmp_path)
+    a, b = (store.read(run) for run in (A, B))
+    of = {"manifest_a": store.manifest(A), "manifest_b": store.manifest(B)}
+    multi = multi_diff(a, b, **of)
+    assert multi.inferred and multi.non_event is not None
+    with _look.rule10():
+        structure = build_structure(
+            build_multi_report(multi, ReportSpec(title="t", x_axis="case")), multi, tree=tree(a, b, multi, **of),
+            rows_a=len(a), rows_b=len(b), tally_a=store.tally(A), tally_b=store.tally(B), store_root=str(tmp_path), **of,
+        )
+        page = render_html(structure)
+    (line,) = re.findall(r"<p>(Events: .*?)</p>", page)
+    assert "declared" not in line and "--event, not inferred" not in line, line
+    assert line == f"Events: {', '.join(multi.events)} (every outcome but {multi.non_event}, the most frequent one; no --event was given)."
 
 
 def test_the_events_line_says_where_the_events_came_from(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

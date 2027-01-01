@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from poisson_prove.trace import record as record
     from poisson_prove.trace import step as step
 
-__version__ = "0.7.7"
+__version__ = "0.8.0"
 
 __all__ = ["Episode", "EpisodeValidationError", "Rollout", "__version__", "record", "step"]
 

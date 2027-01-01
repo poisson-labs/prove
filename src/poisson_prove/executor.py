@@ -1796,14 +1796,20 @@ def check_local_options(
         raise ExecutorError(f"episode_timeout must be > 0 when given, got {episode_timeout}")
 
 
+def refuse_if_complete(p: Plan, store: Store) -> None:
+    """Refuse a resume of a run that another process has completed since it was planned: asked
+    again by a remote backend just before it starts what costs money."""
+    if p.resumed and _manifest_or_raise(store, p.run_id, ExecutorError).status == "complete":
+        raise ExecutorError(f"run {p.run_id!r} is already complete")
+
+
 def finish_stored(p: Plan, store: Store) -> RunSummary | None:
     """A resume with nothing left to run: the run holds every rollout and was only not marked
     complete, as when that write failed. It is marked so here, whatever backend ran it, and the
     runner starts nothing. None when a rollout is left, or the plan is not a resume."""
     if not p.resumed or p.pairs:
         return None
-    if _manifest_or_raise(store, p.run_id, ExecutorError).status == "complete":
-        raise ExecutorError(f"run {p.run_id!r} is already complete")
+    refuse_if_complete(p, store)
     store.mark_complete(p.run_id)
     return RunSummary(
         run_id=p.run_id,

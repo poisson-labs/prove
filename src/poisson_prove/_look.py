@@ -641,6 +641,16 @@ def typed_option(argv: Sequence[str], name: str) -> list[str]:
     return option(name, typed[-1]) if typed else []
 
 
+def verb_at(argv: Sequence[str]) -> int:
+    """Where the verb of a command as typed stands: the first word that is neither an option nor the
+    value of ``--store``, the one option before the verb that takes one. The store can have a verb's
+    name."""
+    at = 0
+    while at < len(argv) and argv[at].startswith("-"):
+        at += 2 if argv[at] == "--store" else 1
+    return at
+
+
 def with_file(file: str | None, options: Sequence[str]) -> list[str]:
     """A command's options and the file it reads, as they are typed: the file and then the
     options, or, where its name begins with ``-`` and would be read as an option, the options and

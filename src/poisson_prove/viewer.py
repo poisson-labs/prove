@@ -117,6 +117,7 @@ _SIGN_CONVENTION = "delta = rate_b - rate_a"
 _SHARES_CONVENTION = "delta = share_b - share_a, over the matched pairs"
 _EVENT_LINE_TAIL = "given by --event, not inferred"
 _EVENT_LINE_DECLARED = "the failures and successes the runs declared; no --event was given"
+_EVENT_LINE_INFERRED = "every outcome but {non_event}, the most frequent one; no --event was given"
 _HOLE_MESSAGE = "No comparable data for this cell."
 _HOLES_HEADING = "Holes"
 _HOLES_OPTGROUP = "holes"
@@ -1472,7 +1473,10 @@ def render_html(structure: Mapping[str, Any]) -> str:
     events = ", ".join(str(name) for name in diff["events"])
     parts.append("<h2>Events</h2>")
     origin = _EVENT_LINE_DECLARED if diff["inferred"] else _EVENT_LINE_TAIL
-    parts.append(f"<p>Events: {_html.escape(events)} ({origin}).</p>")
+    if diff["inferred"] and diff["non_event"] is not None:
+        # Two runs that declare nothing, compared from Python: no command takes them this far.
+        origin = _EVENT_LINE_INFERRED.format(non_event=_look.visible(str(diff["non_event"])))
+    parts.append(f"<p>Events: {_html.escape(events)} ({_html.escape(origin)}).</p>")
 
     # The omnibus is the first result on the page: the ladder's rung three, above the flat
     # family's rung two, because it is the headline of the layered report.

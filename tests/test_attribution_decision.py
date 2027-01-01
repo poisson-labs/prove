@@ -818,14 +818,20 @@ def test_with_no_gate_level_the_naming_limits_are_the_paired_limits_field_for_fi
     assert (falls.fall.value, falls.rise.value, falls.rise.note) == (rises.rise.value, None, _limits.NO_ROOM)
 
 
-def test_a_change_the_row_can_flag_and_the_gate_cannot_is_none_detectable() -> None:
+def test_a_change_the_row_can_flag_and_the_gate_never_can_cannot_be_flagged() -> None:
     """Four gate rows and two candidate rows: the gate tests a row at ``q / 4`` and the candidates'
     family at ``q / 2``. Seven pairs give no p below 0.0156, which lies between the two. The row's
-    own test can flag a rise there and has a limit; the gate's never can, so no rise is named, and
-    the row says ``none detectable``. ``cannot be flagged`` is said only of the row's own test."""
+    own test can flag a rise there and has a limit; the gate's never can, whatever the change, so no
+    rise is named, and the naming note says ``cannot be flagged``, as where the row's level is the one
+    out of reach. ``none detectable`` is for a level that can be reached, and by no change often enough."""
     assert Q / 4 < _limits.paired_p_min(7) < Q / 2
     found = _limits.naming_limits(0, 7, Q / 2, Q / 4, POWER)
-    assert (found.rise.value, found.rise.note) == (None, _limits.NONE_DETECTABLE)
+    assert (found.rise.value, found.rise.note) == (None, _limits.CANNOT_BE_FLAGGED)
+    assert found.fall.note == _limits.NO_ROOM
+    both = _limits.naming_limits(3, 7, 0.025, 0.005, POWER)
+    assert both.rise == both.fall == _limits.Limit(None, _limits.CANNOT_BE_FLAGGED)
+    reached = _limits.naming_limits(4, 8, 0.025, 0.01, POWER)
+    assert reached.rise == reached.fall == _limits.Limit(None, _limits.NONE_DETECTABLE)
     turned = _limits.naming_limits(0, 7, Q / 4, Q / 2, POWER)
     assert (turned.rise.value, turned.rise.note) == (None, _limits.CANNOT_BE_FLAGGED)
     gate_rows = [row(21, 0, pairs=24, at=0)] + [row(0, 0, pairs=7, at=at) for at in (1, 2, 3)]
@@ -835,7 +841,7 @@ def test_a_change_the_row_can_flag_and_the_gate_cannot_is_none_detectable() -> N
     for entry in decision.candidates:
         (shown,) = entry["rows"]
         assert shown["mde_rise"] == _limits.paired_limits(0, 7, Q / 2, POWER).rise.value is not None
-        assert (shown["naming_rise"], shown["naming_rise_note"]) == (None, _limits.NONE_DETECTABLE)
+        assert (shown["naming_rise"], shown["naming_rise_note"]) == (None, _limits.CANNOT_BE_FLAGGED)
 
 
 def test_a_row_with_too_few_pairs_to_be_flagged_has_no_naming_limit_either_way() -> None:

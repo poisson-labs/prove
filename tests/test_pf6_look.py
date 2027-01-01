@@ -676,6 +676,8 @@ def test_pf6_6_tables_fit_the_terminal_and_no_command_to_copy_is_broken(
         run = run_pty(argv, home=home, cwd=folder, stdin="null", stdout="pty", stderr="own", cols=cols, rows=ROWS)
         days = _days(since, datetime.now(UTC))
         run.out, run.err = _own_day(call.argv, run.out, days), _own_day(call.argv, run.err, days)
+        if rendering == "plain":  # a ``next:`` line repeats the command as typed, ``--plain`` with it
+            run.out = "\n".join(line.replace(" --plain", "") if "next:" in line else line for line in run.out.split("\n"))
         assert run.code == call.code, (name, run.err[-500:])
         piped = corpus["pipe"][name]
         commands = _commands(piped)

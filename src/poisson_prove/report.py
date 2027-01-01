@@ -301,21 +301,22 @@ def _rate_fill(rate: float, theme: Theme, kind: str | None = "failure") -> str:
     return _along(SEQUENTIAL_RAMP[theme], r * 8.0)
 
 
-#: Which way a verdict that says better or worse is painted: toward the failed colour or away.
-_VERDICT_SIDE = {"worse": 1.0, "safer": -1.0}
+#: Which way a verdict that calls a change is painted: toward the failed colour or away, and, for an
+#: event declared neither, toward the colour of a rise or of a fall.
+_VERDICT_SIDE = {"worse": 1.0, "safer": -1.0, "higher": 1.0, "lower": -1.0}
 
 
 def _is_saturated(c: Cell) -> bool:
     """Saturation is detected on the rates, not on delta: both arms at 0% or both at 100%. A cell
-    the test calls better or worse all the same, on when each episode ended, is not one."""
+    the test calls changed all the same, on when each episode ended, is not one."""
     level = c.present and c.rate_a == c.rate_b and c.rate_a in (0.0, 1.0)
     return level and c.verdict not in _VERDICT_SIDE
 
 
 def _painted(c: Cell, bound: float, kind: str | None) -> float:
     """How far along the scale a compared cell is painted, and which way: above 0 the side of a
-    rise, below it the side of a fall. A verdict that says better or worse gives the side and the
-    change the strength: a test that reads when each episode ended can find a cell worse whose
+    rise, below it the side of a fall. A verdict that calls a change gives the side and the change
+    the strength: a test that reads when each episode ended can find a cell worse, or higher, whose
     share fell, or did not move."""
     side = _VERDICT_SIDE.get(c.verdict)
     if side is None:
@@ -2182,14 +2183,14 @@ def _swatch_lines(swatches: Sequence[tuple[str, str]], x: int, y: int, theme: Th
 
 def _forest_swatches(rep: Report) -> list[tuple[str, str]]:
     """What the colour of a point says: each side a condition is painted in, by its word, better or
-    worse, or which way it moved where the event is declared neither. How far it moved is the
-    point's place on the axis."""
+    worse, or lower or higher where the event is declared neither. How far it moved is the point's
+    place on the axis."""
     theme, kind = rep.spec.theme, rep._kind
     present = [c for c in rep.cells if c.present]
     sides = [_painted(c, rep._bound, kind) for c in present if not _is_saturated(c)]
     if kind == "success":
         sides = [-side for side in sides]
-    words = ("fell", "rose") if kind is None else ("better", "worse")
+    words = ("lower", "higher") if kind is None else ("better", "worse")
     ramp = None if kind is None else "failure"
     swatches = []
     if any(side < 0 for side in sides):

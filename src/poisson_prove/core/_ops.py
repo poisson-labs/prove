@@ -850,18 +850,24 @@ def _parse_pairs(items: Sequence[str], flag: str) -> dict[str, Any]:
 def _typed_where(items: Sequence[str]) -> dict[str, tuple[Any, ...]]:
     """Each ``--where``'s value in every way it can be read: as the text typed, and as the TOML
     value that text is (``100``, ``0.5``, ``true``). Quotes around it change nothing, as with
-    ``--fix``: a shell takes one pair off, and which one was meant is not to be guessed."""
+    ``--fix``: a shell takes one pair off, and which one was meant is not to be guessed. Between
+    quotes it is the characters as they stand, and also what TOML makes of them where the two
+    differ: ``"C:\\new"`` is a path, and a line break to TOML."""
     out: dict[str, tuple[Any, ...]] = {}
     for item in items:
         key, sep, text = item.partition("=")
         key, text = key.strip(), text.strip()
         if not sep or not key:
             raise refusal(f'--where expects KEY=VALUE, got "{item}"')
+        texts = [text]
         if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
-            text = str(_parse_pairs([f"{key}={text}"], "--where")[key])
-        readings: list[Any] = [text]
-        with contextlib.suppress(tomllib.TOMLDecodeError):
-            readings.append(tomllib.loads(f"v = {text}")["v"])
+            texts = [text[1:-1]]
+            with contextlib.suppress(tomllib.TOMLDecodeError):
+                texts.append(str(tomllib.loads(f"v = {text}")["v"]))
+        readings: list[Any] = list(texts)
+        for each in texts:
+            with contextlib.suppress(tomllib.TOMLDecodeError):
+                readings.append(tomllib.loads(f"v = {each}")["v"])
         out[key] = tuple(readings)
     return out
 
@@ -900,7 +906,7 @@ def _no_spec(o: Mapping[str, Any]) -> Refusal:
     typed = list(o.get("typed") or ["sweep"])
     if o.get("ladder"):
         typed = ["--ladder" if word == "--dry-run" else word for word in typed]
-    at = typed.index("sweep") + 1
+    at = _look.verb_at(typed) + 1
     nexts = [
         join([COMMAND, *typed[:at], *_look.with_file(name, typed[at:])])
         for name in here[:SPECS_NAMED]
@@ -4733,11 +4739,14 @@ class _Events:
         self.on_event = on_event
         self.last_progress: float | None = None
         self.unwritten: list[Event] = []
+        #: Off once the run is another sweep's: the face is still told, and the log is left.
+        self.writes = True
 
     def emit(self, kind: str, detail: Mapping[str, Any]) -> None:
         event = Event(kind, detail)
-        self.unwritten.append(event)
-        if self.path.parent.is_dir():
+        if self.writes:
+            self.unwritten.append(event)
+        if self.unwritten and self.path.parent.is_dir():
             with self.path.open("a", encoding="utf-8") as fh:
                 for held in self.unwritten:
                     fh.write(json.dumps(held.to_json(), allow_nan=False) + "\n")
@@ -4877,9 +4886,12 @@ def start(
     whole = total + p.already_stored
     began = time.monotonic()
 
+    added = {"rollouts": 0}
+
     def on_progress(done: int, total_: int) -> None:
         # Counted over the whole run, so a resumed run's progress ends where its last event does;
         # an errored rollout is told apart only once the run is read at the end.
+        added["rollouts"] = done
         shown = p.already_stored + done
         events.progress(shown, shown, 0, p.already_stored + total_)
         if cancel is not None and cancel.is_set() and done < total_:
@@ -4894,8 +4906,29 @@ def start(
 
     started_once = {"done": False}
 
+    def refuse_if_complete() -> None:
+        """Another process can complete the run once this resume is planned: refused in the plan's
+        own words, with nothing asked, started or written."""
+        if p.resumed and st.manifest(p.run_id).status == "complete":
+            raise refusal(_with_names(f"run {p.run_id!r} is already complete", _index(store)))
+
+    def completed_by_another() -> bool:
+        """Whether another process completed the run while this resume still had rollouts to add. A
+        finished run's manifest and log stay as they were: from here nothing is written to them."""
+        if p.resumed and added["rollouts"] < total:
+            with contextlib.suppress(StoreError):
+                if st.manifest(p.run_id).status == "complete":
+                    events.writes = False
+        return not events.writes
+
+    def completed_sentence() -> str:
+        return (
+            f'another sweep completed run "{_index(store).name_of(p.run_id)}" meanwhile; this one '
+            "adds nothing more to it"
+        )
+
     def begin() -> None:
-        if started_once["done"]:
+        if started_once["done"] or completed_by_another():
             return
         started_once["done"] = True
         if p.resumed and p.backend != "local":
@@ -4991,6 +5024,7 @@ def start(
                 on_cluster=told,
             )
 
+    refuse_if_complete()
     if p.backend == "cloud" and p.resumed:
         # A resumed run is already in the store, so a refusal below would be told as a run that
         # stopped. The rehearsal comes before anything of the resume is written: a job 0 that
@@ -4999,13 +5033,8 @@ def start(
             rehearse()
     if p.backend == "modal" and p.resumed:
         _modal_can_start(p, plan)
-    if p.backend == "local":
-        if p.resumed and st.manifest(p.run_id).status == "complete":
-            # Another process completed the run since this resume was planned: refused in the
-            # plan's own words, before anything of the resume is written.
-            raise refusal(_with_names(f"run {p.run_id!r} is already complete", _index(store)))
-        if p.pairs:
-            _fault_has_a_client(p)
+    if p.backend == "local" and p.pairs:
+        _fault_has_a_client(p)
     try:
         if p.resumed:
             before = _resume_before(st, p)
@@ -5033,7 +5062,7 @@ def start(
                     nodes_asked.set()
                 if detail.get("phase") == "ready":
                     nodes_ready.set()
-                    if p.resumed:
+                    if p.resumed and not completed_by_another():
                         _record_growth(st, p)
                 if detail.get("phase") == "summary":
                     cluster.update(detail)
@@ -5082,8 +5111,10 @@ def start(
         _stop.settle()
         if written() and not nothing_begun():
             begin()
-            sentence, nexts = _kept(
-                st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
+            sentence, nexts = (
+                (completed_sentence(), [])
+                if completed_by_another()
+                else _kept(st, store, p.run_id, whole, _resume_command(o, plan.typed_target))
             )
             if p.backend == "cloud" and cluster:
                 sentence += "; the cluster was stopped"
@@ -5112,6 +5143,7 @@ def start(
         # What ended the sweep: an error, or a limit the sweep file set that says so itself.
         stopped_by = str(getattr(exc, "stopped_by", "error"))
         if refused_at_its_start(exc, stopped_by):
+            refuse_if_complete()
             raise
         if not written() and getattr(exc, "spent", False):
             # Nodes were started and nothing was stored: work started, money spent.
@@ -5123,6 +5155,15 @@ def start(
                 _final(str(exc)),
                 stopped_by=stopped_by,
                 payload=with_cluster({**_plan_keys(plan), "stopped_by": stopped_by}),
+                details=cluster_details(),
+            ) from exc
+        if written() and completed_by_another():
+            raise Stopped(
+                completed_sentence(),
+                [],
+                _final(_with_names(str(exc), _index(store))),
+                stopped_by=stopped_by,
+                payload=stop_payload(stopped_by),
                 details=cluster_details(),
             ) from exc
         if written():
@@ -5157,8 +5198,10 @@ def start(
         with contextlib.suppress(Exception):
             if written() and not nothing_begun():
                 begin()
-                sentence_kept, nexts_kept = _kept(
-                    st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
+                sentence_kept, nexts_kept = (
+                    (completed_sentence(), [])
+                    if completed_by_another()
+                    else _kept(st, store, p.run_id, whole, _resume_command(o, plan.typed_target))
                 )
                 kept = closing_progress()
                 said = _passed.carried(exc).mask(f"{type(exc).__name__}: {exc}")
@@ -5173,7 +5216,7 @@ def start(
             )
         raise
     begin()
-    if before is not None:
+    if before is not None and not completed_by_another():
         _record_resume(st, p, before)
     result = _sweep_result(plan, store, st, p, summary)
     if result.verdict == "done":

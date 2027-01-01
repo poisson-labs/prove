@@ -1190,30 +1190,30 @@ put in it; it is printed there and is not in the `--json` document.
   raised an error (on Modal, the import of the package the target sits in: the target's own module
   is imported only in the container), an option is out of range (but for the two under `2`), the run
   `--pair-with` names was imported from another tool or holds seeds of its own, the design is
-  underpowered, the backend's extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost` was given
-  and the spec declares no `[cost]`), a faulted sweep's agent on this machine has loaded no client
-  library, a resume on Modal or a cloud account is refused at its start, or on this machine because
-  another process completed its run meanwhile, which leaves the run as it was, or the question cannot be asked (piped, without `--yes`). Declining the question also writes
-  nothing. On a cloud account one refusal comes after one or two calls of the rollout: once the
-  sweep is confirmed, and before a node starts, the first rollout is run on this machine as a worker
-  would run it, and again as this machine would when that gave an error or passed its episode
-  timeout. The sweep is refused when the second gives an Episode or another kind of error (`job 0
-  differs`), when a call cannot be made or ends the code that makes it, as `sys.exit` does without
-  an episode timeout (`job 0 does not run in`), and when the process running it ends without a reply
-  or the call runs past 600 seconds (`the rehearsal of job 0`). Nothing is written, and on
+  underpowered, the backend's extra is missing, the estimate is above `--max-cost` (or, on this
+  machine, `--max-cost` was given and the spec declares no `[cost]`), a faulted sweep's agent on
+  this machine has loaded no client library, a resume is refused at its start, as when another
+  process has completed its run since it was planned, which leaves the run as it was, or the question
+  cannot be asked (piped, without `--yes`). Declining the question also writes nothing. On a cloud account one refusal comes after one or two calls of the rollout:
+  once the sweep is confirmed, and before a node starts, the first rollout is run on this machine as
+  a worker would run it, and again as this machine would when that gave an error or passed its
+  episode timeout. The sweep is refused when the second gives an Episode or another kind of error
+  (`job 0 differs`), when a call cannot be made or ends the code that makes it, as `sys.exit` does
+  without an episode timeout (`job 0 does not run in`), and when the process running it ends without
+  a reply or the call runs past 600 seconds (`the rehearsal of job 0`). Nothing is written, and on
   `--resume` nothing is added to the run. `rehearsal` under `[cloud]` changes which calls are made.
   A cloud sweep refused later, once Prove has asked for a machine, as when no node could be
   launched, leaves its charge in the spend ledger, the boot and the idle allowance, though no
   machine ran; one refused before that is charged nothing. With `--try`, also a call that was made
   and did not end in an Episode the sweep could store: it raised, ran past its limit, returned
-  something else or an outcome `[declare]` does not list, or ended its own process. With `--json`,
-  a sweep the power gate refuses also prints its document on stdout, verdict `refused`, and a
-  trial's call that was made and failed prints one with verdict `failed`, which is how a program
-  tells the two meanings of 1 apart; the exit code is 1 as before. With `--json`, every
-  `--dry-run` that is refused prints a document, verdict `refused`, whose `reason` says what the
-  refusal is about: `store`, `spec`, `option`, `run`, `target`, `setup`, `cost`, or `underpowered`
-  for the power gate. The same refusal of a sweep that is not a dry run prints nothing on stdout,
-  the power gate's excepted.
+  something else or an outcome `[declare]` does not list, or ended its own process. With `--json`, a
+  sweep the power gate refuses also prints its document on stdout, verdict `refused`, and a trial's
+  call that was made and failed prints one with verdict `failed`, which is how a program tells the
+  two meanings of 1 apart; the exit code is 1 as before. With `--json`, every `--dry-run` that is
+  refused prints a document, verdict `refused`, whose `reason` says what the refusal is about:
+  `store`, `spec`, `option`, `run`, `target`, `setup`, `cost`, or `underpowered` for the power gate.
+  The same refusal of a sweep that is not a dry run prints nothing on stdout, the power gate's
+  excepted.
 - `2`: the command line is wrong, such as `--pair-with` and `--resume` together, `--replicates`
   below 1, or on this machine a `--max-cost` below 0 or not finite. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal

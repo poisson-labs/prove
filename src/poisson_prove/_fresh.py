@@ -307,6 +307,9 @@ _own_modules = _OwnModules()
 def run_from_source() -> None:
     """From now on, load each module that is not installed from its source, whatever compiled copy
     lies beside it, and leave none. For the life of the process: a rollout imports as it runs."""
+    # Found before the finder is in place. ``sysconfig`` imports a module as it first works out its
+    # paths, and from Python 3.13 a finder that asks it for them during that import is refused.
+    _library_roots()
     with _lock:
         if sys.meta_path[:1] != [_own_modules]:
             sys.meta_path[:] = [_own_modules, *(f for f in sys.meta_path if f is not _own_modules)]

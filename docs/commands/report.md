@@ -122,9 +122,12 @@ examples:
   refused.
 - The figure is green for the better way and red for the worse one, whichever way that is for the
   outcome. An outcome declared neither has no better way: orange where it rose and blue where it
-  fell. In a report of one run a success runs from neutral to green, a failure to red and an outcome
-  declared neither to blue. The legend has each side a condition is painted in; under the picture of one
-  axis it has the words, `better` and `worse`, or `fell` and `rose`.
+  fell. A condition the comparison calls changed has the colour of its word, `higher` orange and
+  `lower` blue, as `worse` is red: under `--method logrank_bh` it can be `higher`, its episodes
+  having ended sooner, though its share fell or stayed. In a report of one run a success runs from
+  neutral to green, a failure to red and an outcome declared neither to blue. The legend has each
+  side a condition is painted in; under the picture of one axis it has the words, `better` and
+  `worse`, or `lower` and `higher`.
 - The `MDE` column of a condition's row gives the smallest rise and the smallest fall it would have
   been flagged for, `rise 0.105, fall: none detectable`; one number is both.
 - `--permutations N`, `--seed N`, `--by KEY`, `--max-group-mde FRACTION` and `--depth N` set the

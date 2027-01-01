@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import json
 import shlex
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from lc_support import prove, strict
+from poisson_prove import cli
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, config_hash
 
 SPEC = """\
@@ -62,6 +64,27 @@ def test_the_spec_that_is_there_is_named_and_the_next_line_runs_on_it(argv: tupl
     (command,) = _nexts(refused.err)
     assert command == shlex.join(["poisson-prove", "--store", "runs", "sweep", "support.toml", *argv])
     assert _run(folder, command).code == 0
+
+
+VERBS = ("init", "sweep", "diff", "report", "paired", "check", "serve", "inspect", "runs", "ui", "where")
+
+
+@pytest.mark.parametrize("one_word", [False, True], ids=["--store NAME", "--store=NAME"])
+@pytest.mark.parametrize("store", VERBS)
+def test_the_next_line_runs_as_printed_on_a_store_with_a_verb_s_name(store: str, one_word: bool, folder: Path) -> None:
+    """The store is typed before the verb, and the first word with the verb's name can be its."""
+    (folder / "support.toml").write_text(SPEC, encoding="utf-8")
+    words = [f"--store={store}"] if one_word else ["--store", store]
+    refused = _as_typed(*words, "--plain", "sweep", "--dry-run", *SMALL)
+    assert refused[0] == 1, refused
+    (command,) = _nexts(refused[1])
+    assert command == shlex.join(["poisson-prove", *words, "--plain", "sweep", "support.toml", "--dry-run", *SMALL])
+    assert _as_typed(*shlex.split(command)[1:])[0] == 0
+
+
+def _as_typed(*words: str) -> tuple[int, str]:
+    out, err = StringIO(), StringIO()
+    return cli.main(list(words), stdout=out, stderr=err, stdin=StringIO()), err.getvalue()
 
 
 def test_each_spec_is_named_and_no_other_file(folder: Path) -> None:
@@ -138,7 +161,20 @@ def test_true_is_the_word_and_the_truth_value_and_never_the_number_one(tmp_path:
     assert [repr(v) for v in _kept(root, "flag=1")] == ["1"]
 
 
-@pytest.mark.parametrize("where", ["request", "=cancel", 'request="a"b"'])
+@pytest.mark.parametrize("where, kept", [
+    ('tag="a"b"', ['a"b']), ("tag='it's'", ["it's"]), ('tag=a"b', ['a"b']), ('tag=""', [""]),
+    # A path as it was typed, and the line break TOML reads in it.
+    (r'tag="C:\new"', ["C:\new", r"C:\new"]), (r"tag='C:\new'", [r"C:\new"]), (r"tag=C:\new", [r"C:\new"]),
+    (r'tag="\d+"', [r"\d+"]),
+])
+def test_a_quoted_value_is_the_characters_between_its_quotes(where: str, kept: list[str], tmp_path: Path) -> None:
+    """Text that is no TOML string between its quotes was refused, and one that is was read as TOML alone."""
+    held = ['a"b', "it's", "", "C:\new", r"C:\new", r"\d+", "d+"]
+    root = _store(tmp_path / "runs", [{"tag": value} for value in held], {"tag": "categorical"})
+    assert sorted(_kept(root, where)) == sorted(kept)
+
+
+@pytest.mark.parametrize("where", ["request", "=cancel"])
 def test_what_is_no_key_and_value_is_still_refused(where: str, tmp_path: Path) -> None:
     root = _store(tmp_path / "runs", [{"request": "cancel"}], {"request": "categorical"})
     refused = prove(root, "inspect", "latest", "--event", "fail", "--where", where)
