@@ -11,6 +11,7 @@ The cloud is the fakes of ``rb_cloud_support.py``.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -73,12 +74,18 @@ def test_the_line_closes_at_nothing(w: CloudWorld, arrange: Any, code: int, ende
     assert w.instances() == []
 
 
-def test_a_spend_stop_that_came_first_says_what_the_ledger_says(w: CloudWorld) -> None:
-    """The spend was at its stop before a machine could be asked for: none was."""
+def test_a_spend_stop_that_came_first_says_that_nothing_is_charged(w: CloudWorld) -> None:
+    """The allowances alone were over the stop, so no machine was asked for. The line says what
+    reached the stop, since $0 against a stop of $0.0010 says nothing."""
     w.write_spec(table=cloud_table(stop_cost=0.001))
     done = w.sweep()
     assert done.code == 3 and w.ledger()[-1]["charge"] == 0, (done, w.ledger())
-    assert "stopped at $0" in done.err and "against the stop" in done.err, done
+    (error,) = done.errors
+    reached = re.search(
+        r" stopped at \$([\d.]+) against the stop \$0\.0010 \(ledger \S+\) before it asked for a machine, "
+        r"so nothing is charged; the stored batches stay, ", error
+    )
+    assert reached and float(reached[1]) > 0.001, error
     assert w.instances() == []
 
 

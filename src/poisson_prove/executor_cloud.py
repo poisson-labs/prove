@@ -3043,10 +3043,13 @@ def run_cloud(
         raise failure
     if stop is not None:
         until = stopped_at or time.time()
-        charge = _charge(options, until - start, asked=life.booted_at is not None)
+        # What reached the stop holds both allowances, before a machine is asked for too.
+        reached = _charge(options, until - start, asked=True)
+        unasked = " before it asked for a machine, so nothing is charged"
+        where = f"(ledger {options.ledger}){unasked if life.booted_at is None else ''}"
         raise CloudSpendStop(
-            f"run {p.run_id!r} stopped at {_look.fmt_dollars(charge)} against the stop "
-            f"{_look.fmt_dollars(options.stop_cost)} (ledger {options.ledger}); the stored "
+            f"run {p.run_id!r} stopped at {_look.fmt_dollars(reached)} against the stop "
+            f"{_look.fmt_dollars(options.stop_cost)} {where}; the stored "
             f"batches stay, and --resume {p.run_id} continues it once the stop is raised in the "
             f"sweep file. {stop}"
         ) from stop

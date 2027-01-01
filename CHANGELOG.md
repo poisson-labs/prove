@@ -158,7 +158,8 @@ All notable changes to Poisson Prove are written here. The format follows
 - `core.episodes` takes `event=None`, for the episodes that errored.
 - A cloud sweep that ends before it asked for a machine closes its line in the spend ledger at 0. It was
   charged the boot and the idle allowance, which count against `max_cost`, though nothing was billed.
-  Once a machine is asked for, the charge is what it was.
+  Once a machine is asked for, the charge is what it was. A sweep whose spend stop comes before any
+  machine says that none was asked for and nothing is charged.
 - A `sweep --resume` on a cloud account or on Modal that ends before its first machine is asked for, or
   its first rollout is sent, leaves the run and its log as they were: with Ctrl-C, exit 130, and on Modal
   when the image or the app's start is refused, which now exits 1 as a new sweep does, where it exited 3.
