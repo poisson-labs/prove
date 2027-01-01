@@ -1595,7 +1595,9 @@ def _share_held(share: float, sizes: Sequence[int], *, largest: bool) -> float:
     bound on the rate takes the items it allows to be the ones with the most (for agreement, the
     fewest). It then holds whatever the relation, and is never on the wrong side of the estimate.
     The sum is over whole numbers and fractions, so with equal sizes it is ``share`` itself, to the
-    last digit."""
+    last digit. With no item at all there is nothing to hold, and it is ``share`` too."""
+    if not sizes:
+        return share
     ordered = sorted((int(size) for size in sizes), reverse=largest)
     items = Fraction(share) * len(ordered)
     whole = int(items)

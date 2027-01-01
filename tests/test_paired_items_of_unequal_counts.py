@@ -106,6 +106,15 @@ def test_agreement_of_three_arms_has_the_same_bound_from_below() -> None:
     assert steps["j2_to_j3"]["estimate"] == pytest.approx(-80 / 176)  # of the same pairs as ever
 
 
+def test_a_cut_with_no_pair_at_all_says_nothing_is_known() -> None:
+    """One cut of two lost every pair: its rate is anywhere from 0 to 1, as it was."""
+    rows = [two.Pair(f"i{i}", two.HI, two.HI) for i in range(6)]
+    declared = two.declaration(cuts=[(two.CUT, two.THRESHOLD), ("empty", "0.50")], floor="0.10")
+    empty = paired.analyse(two.assertion(rows, decl=declared)).cuts[1]
+    assert empty.pooled["n"]["items"] == 0 and empty.outcome == "C"
+    assert [empty.pooled["flip_rate"][key] for key in ("estimate", "lo", "hi")] == [0.0, 0.0, 1.0]
+
+
 def test_equal_counts_keep_every_number_to_the_last_digit() -> None:
     for size in (1, 3, 7, 20):
         for items in (1, 2, 5, 12, 40, 97, 300):
