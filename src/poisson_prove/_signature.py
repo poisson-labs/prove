@@ -32,14 +32,20 @@ def of(fn: Any, *, follow_wrapped: bool = True) -> list[Param] | None:
 
 def seen(wrapped: Sequence[Param] | None, called: Sequence[Param] | None) -> list[Param] | None:
     """The parameters to go by, of the two a decorated function has: those of the function that is
-    called (``called``), which decides, unless a rollout's call fits both. Then they are those of
-    the function the decorator wraps (``wrapped``), which are the ones its author wrote. A
+    called (``called``), when a rollout's call does not fit it or it names the two values itself. A
+    decorator may hand them on in another order, so what it names them is their order, whatever the
+    function it wraps calls them. One that takes them as ``*args`` names neither, and is gone by the
+    parameters of the function it wraps (``wrapped``), which are the ones its author wrote. A
     decorator may fill in what the call does not give, and may take less than what it wraps."""
-    if called is not None and not takes_two(called):
+    if called is not None and not (takes_two(called) and _names_fewer_than_two(called)):
         return list(called)
     if wrapped is None or called is None or takes_two(wrapped):
         return None if wrapped is None else list(wrapped)
     return list(called)
+
+
+def _names_fewer_than_two(params: Sequence[Param]) -> bool:
+    return sum(p.kind in _BY_POSITION for p in params) < 2
 
 
 def takes_two(params: Sequence[Param]) -> bool:
