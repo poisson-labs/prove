@@ -27,6 +27,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from poisson_prove._level import below, edge
+
 #: The step of every grid of changes in a share or an incidence.
 GRID_STEP = 1e-4
 #: The step of the log-rank search over the log of the hazard ratio.
@@ -42,10 +44,10 @@ NO_MATCHED_PAIRS = "no matched pairs"
 NOTES = (NO_ROOM, NONE_DETECTABLE, CANNOT_BE_FLAGGED, NO_MATCHED_PAIRS)
 
 #: scipy's ``fisher_exact`` counts a table as extreme as the observed one when its probability is
-#: within a factor ``1 + 1e-14`` of it, which reads exact ties between tables as ties. The table
-#: below computes probabilities from log-factorials, good to about 1e-13 relative, so it reads a
-#: tie within ``1 + 1e-9``: far above that error and far below any gap between unequal tables.
-_FISHER_GAMMA = 1.0 + 1e-9
+#: within a factor ``1 + 1e-14`` of it, which reads exact ties between tables as ties. The chances
+#: below are good to about 1e-14 of themselves, so a tie is read within ``1 + 1e-12``: far above
+#: that error and far below any gap between unequal tables.
+_FISHER_GAMMA = 1.0 + 1e-12
 #: Grid points per block when a power is evaluated over a grid, to bound the memory a large arm
 #: takes (5,000 runs a side over 10,000 grid points would be a 400 MB matrix at once).
 _BLOCK = 1 << 20
@@ -220,46 +222,62 @@ def _reaches(
 # ---------- Fisher's exact test ----------
 
 
+def _fisher_row(n_a: int, n_b: int, events: int) -> tuple[int, NDArray[np.float64]]:
+    """Fisher's two-sided p for every table of these arm sizes with ``events`` events in all, from
+    the fewest B can have, which is given first: under the hypergeometric of the margins, the sum
+    over every table no more probable than the observed one, scipy's own rule (``fisher_exact``).
+
+    Each table's chance is worked out from its neighbour's, as a share of the likeliest one's: the
+    ratio of the two is one of whole numbers, so nothing here is but sums, products and quotients.
+    They round alike on every machine, which a logarithm does not, and the p is within 1e-14 of
+    itself at 20,000 episodes an arm."""
+    fewest = max(0, events - n_a)
+    b = np.arange(fewest, min(events, n_b), dtype=np.float64)
+    # The chance of ``b + 1`` events in B is ``more / fewer`` times the chance of ``b``.
+    more = (n_b - b) * (events - b)
+    fewer = (b + 1.0) * (n_a - events + b + 1.0)
+    likeliest = int(np.count_nonzero(more > fewer))
+    chances = np.ones(b.size + 1, dtype=np.float64)
+    chances[likeliest + 1 :] = np.cumprod(more[likeliest:] / fewer[likeliest:])
+    chances[:likeliest] = np.cumprod((fewer[:likeliest] / more[:likeliest])[::-1])[::-1]
+    ordered = np.sort(chances)
+    cumulative = np.cumsum(ordered)
+    at_most = np.searchsorted(ordered, chances * _FISHER_GAMMA, side="right")
+    return fewest, cumulative[at_most - 1] / cumulative[-1]
+
+
 @lru_cache(maxsize=16)
 def _fisher_table(n_a: int, n_b: int) -> NDArray[np.float64]:
-    """Fisher's two-sided p for every table ``(x_a, x_b)`` of these arm sizes, by scipy's own
-    rule: under the hypergeometric of the margins, the sum over every table no more probable
-    than the observed one (``fisher_exact``, the test ``diff`` runs).
-
-    The hypergeometric is computed from log-factorials, one vector per total of events, rather
-    than through ``scipy.stats.hypergeom`` (15 ms a call at 5,000 a side, 10,001 calls). With equal
-    arms a table and its mirror sum the same two terms, so their probabilities are equal to the
-    bit and the tie rule reads them as scipy does."""
-    from scipy import special
-
+    """Fisher's two-sided p for every table ``(x_a, x_b)`` of these arm sizes: ``fisher_p``'s but
+    for rounding, which ``_level`` allows for, so the two are never on two sides of a level."""
     table = np.empty((n_a + 1, n_b + 1), dtype=np.float64)
-    total = n_a + n_b
-    log_factorial = special.gammaln(np.arange(total + 1) + 1.0)
-    for k in range(total + 1):
-        xb = np.arange(max(0, k - n_a), min(k, n_b) + 1)
-        xa = k - xb
-        log_pmf = (log_factorial[n_b] - log_factorial[xb] - log_factorial[n_b - xb]) + (
-            log_factorial[n_a] - log_factorial[xa] - log_factorial[n_a - xa]
-        )
-        log_pmf -= log_factorial[total] - log_factorial[k] - log_factorial[total - k]
-        pmf = np.exp(log_pmf)
-        ordered = np.sort(pmf)
-        cumulative = np.cumsum(ordered)
-        at_most = np.searchsorted(ordered, pmf * _FISHER_GAMMA, side="right")
-        table[k - xb, xb] = np.minimum(1.0, cumulative[at_most - 1])
+    for events in range(n_a + n_b + 1):
+        fewest, p = _fisher_row(n_a, n_b, events)
+        x_b = np.arange(fewest, fewest + p.size)
+        table[events - x_b, x_b] = p
     return table
 
 
+def fisher_exact(events_a: int, n_a: int, events_b: int, n_b: int) -> tuple[float, float]:
+    """scipy's exact test of one table, the odds ratio and the two-sided p: the one test the flags,
+    the verdict and the fragility's own reading of its flips are made with."""
+    from scipy import stats
+
+    table = [[events_a, n_a - events_a], [events_b, n_b - events_b]]
+    ratio, p = stats.fisher_exact(table, alternative="two-sided")
+    return float(ratio), float(p)
+
+
 def fisher_p(events_a: int, n_a: int, events_b: int, n_b: int) -> float:
-    """Fisher's two-sided p of one table, read from the table of its arm sizes."""
-    return float(_fisher_table(n_a, n_b)[events_a, events_b])
+    """Fisher's two-sided p of one table."""
+    return fisher_exact(events_a, n_a, events_b, n_b)[1]
 
 
 def fisher_p_min(n_a: int, n_b: int) -> float:
     """The smallest p Fisher's test can give these arm sizes: every run of one arm with the
     event and none of the other."""
-    table = _fisher_table(n_a, n_b)
-    return float(min(table[n_a, 0], table[0, n_b]))
+    # ``n_a`` events with none in B, the fewest B can have, and ``n_b`` with none in A, the most.
+    return float(min(_fisher_row(n_a, n_b, n_a)[1][0], _fisher_row(n_a, n_b, n_b)[1][-1]))
 
 
 @lru_cache(maxsize=32)
@@ -268,7 +286,7 @@ def _fisher_region(n_a: int, n_b: int, level: float, rise: bool) -> NDArray[np.b
     xa = np.arange(n_a + 1)[:, None]
     xb = np.arange(n_b + 1)[None, :]
     moved = (xb * n_a > xa * n_b) if rise else (xb * n_a < xa * n_b)
-    return (_fisher_table(n_a, n_b) < level) & moved
+    return (_fisher_table(n_a, n_b) < edge(level)) & moved
 
 
 def _fisher_weights(
@@ -390,7 +408,7 @@ def fisher_limits(events_a: int, n_a: int, n_b: int, level: float, power: float)
         grid = _grid(room)
         if grid.size == 0:
             found.append(Limit(None, NO_ROOM))
-        elif not p_min < level:
+        elif not below(p_min, level):
             found.append(Limit(None, CANNOT_BE_FLAGGED))
         else:
             found.append(_fisher_search(p_a, n_a, n_b, level, grid, rise, power))
@@ -423,11 +441,11 @@ def _paired_critical(pairs: int, level: float) -> NDArray[np.int64]:
     figure share it.
 
     The p of a smaller count ``j`` is ``2 (C(d, 0) + ... + C(d, j)) / 2**d``. The sums are whole
-    numbers and the level is the exact fraction its float stands for, so the comparison has no
-    rounding, at any count or level. The smaller counts whose p is below the level are the first
+    numbers and the level's edge is the exact fraction its float stands for, so the comparison has
+    no rounding, at any count or level. The smaller counts whose p is below the level are the first
     ``counts`` of them, from 0 up. One more discordant pair lowers the p of each and lets in one
     more at most, so a single walk over ``d`` finds them all."""
-    numerator, denominator = float(level).as_integer_ratio()
+    numerator, denominator = float(edge(level)).as_integer_ratio()
     critical = np.empty(pairs + 1, dtype=np.int64)
     # At each d: tail is C(d, 0) + ... + C(d, counts - 1), and following is C(d, counts).
     counts, tail, following = 0, 0, 1
@@ -599,7 +617,7 @@ def paired_limits(events_a: int, pairs: int, level: float, power: float) -> Limi
         grid = _grid(room)
         if grid.size == 0:
             found.append(Limit(None, NO_ROOM))
-        elif not p_min < level:
+        elif not below(p_min, level):
             found.append(Limit(None, CANNOT_BE_FLAGGED))
         else:
             reached = _paired_reaches(p_a, pairs, level, grid, rise, power)
@@ -623,7 +641,7 @@ def _rise_from(pairs: int, level: float) -> NDArray[np.int64]:
         n01 = np.arange(n10 + 1, pairs - n10 + 1)
         if n01.size == 0:
             break
-        below = np.nonzero(stats.binom.cdf(n10, n01 + n10, 0.5) < level / 2.0)[0]
+        below = np.nonzero(stats.binom.cdf(n10, n01 + n10, 0.5) < edge(level / 2.0))[0]
         if below.size:
             first[n10] = int(n01[below[0]])
     return first
@@ -734,7 +752,7 @@ def naming_limits(
     for start in (p_a, 1.0 - p_a):
         if _grid(1.0 - start).size == 0:
             found.append(Limit(None, NO_ROOM))
-        elif not p_min < level_row:
+        elif not below(p_min, level_row):
             found.append(Limit(None, CANNOT_BE_FLAGGED))
         else:
             found.append(_naming_search(start, pairs, level_row, level_gate, power))
@@ -893,7 +911,7 @@ def _zero_baseline_threshold(at_risk_a: int, at_risk_b: int, level: float) -> in
     t_a, o_a = np.full(at_risk_a, horizon), np.zeros(at_risk_a, bool)
     t_b = np.full(at_risk_b, horizon)
     for k in range(1, at_risk_b + 1):
-        if _logrank_p(t_a, o_a, t_b, np.arange(at_risk_b) < k) < level:
+        if below(_logrank_p(t_a, o_a, t_b, np.arange(at_risk_b) < k), level):
             return k
     return None
 
@@ -915,7 +933,7 @@ def logrank_limits(
     the limit uses log-rank's own threshold for events at the horizon."""
     n_a = int(t_a.size)
     p_min = logrank_p_min(n_a, n_b)
-    flaggable = p_min < level
+    flaggable = below(p_min, level)
     if not o_a.any():
         return _zero_baseline_limits(t_a, n_b, horizon, level, power, p_min, flaggable)
     template = _Template.of(t_a, o_a)
@@ -991,7 +1009,7 @@ def together_needed(p_mins: Sequence[float], q: float, family: int) -> int | Non
     """The fewest rows that, all at their extremes together, Benjamini-Hochberg would
     flag: the smallest ``k`` whose ``k``-th smallest ``p_min`` is below ``q k / M``."""
     for k, p in enumerate(sorted(p_mins), start=1):
-        if p < q * k / family:
+        if below(p, q * k / family):
             return k
     return None
 
@@ -1007,7 +1025,7 @@ def replicates_for_lone_flag(test: str, level: float) -> int | None:
         return fisher_p_min(n, n) if test == "fisher" else logrank_p_min(n, n)
 
     for n in range(1, 100_000):
-        if smallest(n) < level:
+        if below(smallest(n), level):
             return n
     return None
 
@@ -1294,7 +1312,7 @@ def design(
     family = max(1, conditions * events)
     level = q / family
     p_min = paired_p_min(min(n_a, n_b)) if test == "mcnemar" else fisher_p_min(n_a, n_b)
-    flaggable = bool(p_min < level)
+    flaggable = below(p_min, level)
     change = min(threshold, 1.0)
     worst_power = _worst(n_a, n_b, level, change, test, flaggable)[0]
     if abs(worst_power - power) <= _GUARD:

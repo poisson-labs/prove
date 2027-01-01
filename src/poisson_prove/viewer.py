@@ -578,11 +578,9 @@ def _pp_or_none(text: Mapping[str, Any], key: str) -> str:
     return f"{text[key]}pp" if key in text else "none"
 
 
-def _leaf_limit(leaf: Mapping[str, Any]) -> str:
-    """A named cell's limit, or the reason it has none."""
-    if leaf.get("mde") is None and leaf.get("mde_note"):
-        return str(leaf["mde_note"])
-    return _pp_or_none(leaf["text"], "mde")
+def _cell_limits(cell: Mapping[str, Any], kind: str, unit: str) -> str:
+    """A cell's limit on a rise and on a fall, each a number or why there is none."""
+    return _facts.limits_shown(cell, lambda value: f"{_fmt(value, kind)}{unit}")
 
 
 def _tree_text(raw: Any, kind: str) -> Any:
@@ -965,7 +963,7 @@ def _cell_rows(cell: Mapping[str, Any]) -> list[list[str]]:
         ["stat", text["stat"]],
         ["p", text["p"]],
         ["q", text["q"]],
-        ["MDE (pp)", str(cell["mde_note"]) if cell.get("mde_note") else text["mde"]],
+        ["MDE (pp)", _cell_limits(cell, _FLOAT_KINDS["mde"], "")],
         ["verdict", str(cell["verdict"])],
     ]
 
@@ -1229,10 +1227,13 @@ def _leaf_config(leaf: Mapping[str, Any]) -> str:
     )
 
 
-def _cells_html(leaves: Mapping[str, Any], bound: Mapping[str, Any]) -> list[str]:
+def _cells_html(
+    leaves: Mapping[str, Any], bound: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
     """Level 3: the null and what tested it, or the one reason nothing did and nothing else;
     what the MDE column means; then per family, in the tree's order, its line and under it one
-    row per rejected cell in the family's own order."""
+    row per rejected cell in the family's own order. ``rows`` holds the cells' own rows, which have
+    their limits each way."""
     parts = [f"<h2>{_CELLS_HEADING}</h2>"]
     if not leaves["tested"]:
         parts.append(_paragraph(f"not tested: {_not_tested_text(leaves['reason'], bound)}"))
@@ -1257,19 +1258,23 @@ def _cells_html(leaves: Mapping[str, Any], bound: Mapping[str, Any]) -> list[str
                 f"{_pp_or_none(family_text, 'mde_max')}"
             )
         )
-        rows = [
+        named = [
             [
                 _leaf_config(leaf),
                 str(leaf["event"]),
                 leaf["text"]["delta"],
                 leaf["text"]["q_within"],
-                _leaf_limit(leaf),
+                _cell_limits(
+                    rows.get(_index_key(str(leaf["event"]), str(leaf["config_hash"])), leaf),
+                    _TREE_KINDS["leaves.families.cells"]["mde"],
+                    "pp",
+                ),
             ]
             for leaf in family["cells"]
             if leaf["rejects"]
         ]
-        if rows:
-            parts.append(_html_table(_CELLS_HEADER, rows))
+        if named:
+            parts.append(_html_table(_CELLS_HEADER, named))
     return parts
 
 
@@ -1361,6 +1366,7 @@ _SCRIPT = """
       var name = order[i];
       if (name.indexOf("share_") === 0 && !(cell.text && name in cell.text)) { continue; }
       var shown = cell.text && name in cell.text ? cell.text[name] : cell[name];
+      if (name === "mde") { shown = cell.limits; }
       row(table, name, shown);
     }
     var config = cell.config || {};
@@ -1409,6 +1415,10 @@ _LAYOUT = (
 
 def render_html(structure: Mapping[str, Any]) -> str:
     """The whole document as one string, from the structure alone.
+
+    A cell the layered report rejected outside the slice shown has its limits each way in
+    ``structure["rows"]``, the comparison's own rows by event, which ``serve`` adds for its page; in
+    a structure without them, as ``serve --json`` prints it, such a cell has its one limit.
 
     Never sees a ``MultiReport``, a ``DiffResult`` or a ``DataFrame``, and derives nothing: the
     ``created_at`` gap it prints was computed once during assembly, and every tree number it
@@ -1491,7 +1501,20 @@ def render_html(structure: Mapping[str, Any]) -> str:
     parts.extend(_unverified_html(structure["unverified"]))
 
     parts.extend(_fault_lines_html(tree))
-    parts.extend(_cells_html(tree["leaves"], tree["bound"]))
+    index = {
+        _index_key(str(panel["event"]), str(cell["config_hash"])): {
+            **cell,
+            "limits": _cell_limits(cell, _FLOAT_KINDS["mde"], ""),
+        }
+        for panel in panels
+        for cell in panel["cells"]
+    }
+    compared = {
+        _index_key(event, str(row["config_hash"])): row
+        for event, records in structure.get("rows", {}).items()
+        for row in records
+    }
+    parts.extend(_cells_html(tree["leaves"], tree["bound"], compared or index))
 
     svg = str(structure["heatmap_svg"]).rstrip("\n")
     parts.append("<h2>Heatmap</h2>")
@@ -1502,10 +1525,6 @@ def render_html(structure: Mapping[str, Any]) -> str:
             label = f"{panel['event']}: {panel['share_label']}"
             parts.append(f"<p>{_html.escape(label)}</p>")
 
-    index = {}
-    for panel in panels:
-        for cell in panel["cells"]:
-            index[_index_key(str(panel["event"]), str(cell["config_hash"]))] = cell
     first = panels[0]
     selected = _index_key(str(first["event"]), str(first["worst_hashes"][0]))
     holes = structure["holes"]

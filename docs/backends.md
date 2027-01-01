@@ -162,7 +162,8 @@ your agent's own errors. When no rollout of the first batch to come back has an 
 stops there, with exit 3, and does not pay for the rest. A sweep stopped part way by
 `--max-rollouts` or Ctrl-C is resumed with `sweep --resume`, as a local one is. `--max-rollouts N`
 runs `N` rollouts and no more, here and on a cloud account: the last batch is cut to what is left
-of `N`, and the plan prices `N` rollouts.
+of `N`, and the plan prices `N` rollouts. When a run stopped with every rollout stored, a resume, here
+and on a cloud account, starts nothing there: this machine marks the run complete.
 
 A number in the `[modal]` table, or given for it on the command line, must be finite: `max_cost`,
 `est_seconds_per_episode` and `episode_timeout` set to `nan` or `inf` are refused when the sweep
@@ -375,9 +376,11 @@ background (`poisson-prove sweep --yes &`); `stop_cost` and a `kill` stop that s
 Prove never changes or stops a coordinator or nodes it did not start. When it finds either
 running for your account, the sweep is refused before anything starts, exit 1. A `sweep --resume`
 refused at its start, on a cloud account or on Modal, exits 1 too, and leaves the run and its log
-as they were. A sweep refused once Prove has asked for its coordinator, as when your account may not
-launch a node, leaves its charge in the ledger, the boot and the idle allowance in full, though no
-machine ran: the ledger reads high, never low. When the cloud shows a node launched for the
+as they were. So does one stopped with Ctrl-C before it asked for a machine, or before Modal was
+sent its first rollout, exit 130. A sweep that ends before it asked for a machine is charged
+nothing: its line in the ledger closes at 0. Once one is asked for, the line keeps the boot and
+the idle allowance in full, though the cloud may have launched none, as when your account may not
+launch a node: the ledger reads high, never low. When the cloud shows a node launched for the
 sweep, work started, and it exits 3 with the `cluster` line, whether or not the cluster software
 listed it.
 
@@ -421,6 +424,10 @@ the `NOTICE` file quotes Burla's terms. On a cloud sweep:
 
 - Prove registers your cloud account with Burla's service by a proof that you own the account.
   There is no sign-in to that service, no password and no key.
+- The first time an AWS account is used from this machine, or when another was used since, the
+  cluster software also sends that service the name at the end of your AWS sign-in, the last part of
+  its ARN, which can be your email address, and keeps what it gets back in a credentials file of its
+  own, `burla_credentials.json`.
 - Your code, its inputs and its results go between this machine and the nodes through Burla's
   relay. So do the variables `pass_env` names, with their values. The plan's `Traffic` line says the
   same before every cloud sweep.

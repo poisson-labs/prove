@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from poisson_prove import _facts, _look
+from poisson_prove._level import below
 
 # The two constants are public (docs/python.md); ``build_summary`` is what the serve page calls, and
 # private.
@@ -49,7 +50,7 @@ _NO_LIMIT = (
 
 def _confidence(q: float) -> str | None:
     for bound, label in CONFIDENCE_THRESHOLDS:
-        if q < bound:
+        if below(q, bound):
             return label
     return None
 

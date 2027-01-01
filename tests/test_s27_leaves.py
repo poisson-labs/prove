@@ -1441,7 +1441,7 @@ def test_l16_one_family_line_per_family_in_order_carrying_the_counts_and_the_mde
 
 def test_l16_one_line_per_rejected_leaf_carrying_the_config_the_event_and_three_numbers(synth_root: Path) -> None:
     """Under its family line, indented at least four spaces, in ``cells`` order: every
-    ``key=value`` of the config, the event, and ``delta``, ``q_within``, ``mde`` under rule 10 --
+    ``key=value`` of the config, the event, and ``delta``, ``q_within``, the two limits under rule 10 --
     and no other number, which is what keeps a flat ``q``, a ``p`` or an interval off the block.
     A leaf with ``rejects is False`` has no line: the axes pair prints none, the multi-event
     pair prints two ``fail`` lines and no ``crash`` line."""
@@ -1457,7 +1457,10 @@ def test_l16_one_line_per_rejected_leaf_carrying_the_config_the_event_and_three_
             assert leaf.event in line, (a, leaf.event, line)
             tokens = numeric_tokens(line)
             # delta and MDE print to three decimals and q under rule 10, not ``:g``.
-            printed = {"delta": fraction(leaf.delta), "q_within": rule_10_p(leaf.q_within), "mde": fraction(leaf.mde)}
+            # From 0.8.0 the MDE is the rise's and the fall's, and the leaf's one limit is the larger.
+            ways = {"mde_rise": fraction(leaf.mde_rise), "mde_fall": fraction(leaf.mde_fall)}
+            assert leaf.mde == max(leaf.mde_rise, leaf.mde_fall), (a, leaf)
+            printed = {"delta": fraction(leaf.delta), "q_within": rule_10_p(leaf.q_within), **ways}
             for field, rendered in printed.items():
                 assert rendered in tokens, (a, field, line)
             allowed = set(printed.values()) | config_tokens(leaf.config)

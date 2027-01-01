@@ -104,6 +104,7 @@ from poisson_prove.diff import (
 from poisson_prove.executor import (
     DEFAULT_MAX_MDE,
     ExecutorError,
+    PairMismatch,
     RunSummary,
     UnderpoweredDesign,
     _plan_design,
@@ -114,6 +115,8 @@ from poisson_prove.executor import (
     check_local_options,
     check_power,
     derive_seed,
+    held_replicates,
+    other_seeds,
     preflight,
     run_local,
 )
@@ -490,7 +493,7 @@ def _second_sweep(
     if spec.t_unit != manifest.t_unit:
         return [], None
     asked_for: dict[str, str] = {}
-    replicates = _recorded_replicates(manifest)
+    replicates = held_replicates(st, manifest)
     if replicates is not None and replicates != spec.replicates:
         asked_for["--replicates"] = str(replicates)
     max_mde = _recorded_max_mde(st, run_id)
@@ -1618,7 +1621,11 @@ def _check_sentence(multi: MultiDiffResult, fail_on: str) -> str:
     new = _facts.new_clauses(multi, answered=True)
     if new:
         tail += f"; not compared, which does not fail the gate: {'; '.join(new)}"
-    parts = [*_facts.never_succeeded_clauses(multi), *parts]
+    parts = [
+        *_facts.never_succeeded_clauses(multi),
+        *_facts.ended_neither_clauses(multi),
+        *parts,
+    ]
     return f"{'; '.join(parts)}; fail on {fail_on}{tail}"
 
 
@@ -1978,19 +1985,25 @@ def episodes(
     store: Any,
     ref: str = "latest",
     *,
-    event: str,
+    event: str | None,
     condition: str | None = None,
     offset: int = 0,
     limit: int | None = None,
     _notes: list[str],
 ) -> EpisodePage:
     """The episodes behind ``event`` in a run (in one condition, by its hash, when given), in the
-    store's order, ``limit`` of them from ``offset``."""
+    store's order, ``limit`` of them from ``offset``. With ``event`` ``None``, those that errored,
+    which ended in no outcome."""
     store = _opened(store)
     idx = _index(store)
     run_id = _run_of(idx, ref, _notes)
     st = Store(store.root)
-    rows = _selected(st, run_id, event, {})
+    if event is None:
+        rows = _errored(st.read(run_id, meta=False)).sort_values(
+            ["config_hash", "replicate_index"], kind="stable"
+        )
+    else:
+        rows = _selected(st, run_id, event, {})
     if condition is not None:
         rows = rows[rows["config_hash"].astype(str) == condition]
     total = len(rows)
@@ -2005,9 +2018,9 @@ def episodes(
         "total": total,
         "episodes": [_episode_json(row) for row in rows.itertuples(index=False)],
     }
+    which = "that errored" if event is None else f'with outcome or error "{_look.visible(event)}"'
     sentence = (
-        f"{_look.fmt_count(len(rows))} of {_look.counted(total, 'episode')} with outcome or "
-        f'error "{_look.visible(event)}" in run "{name}"'
+        f'{_look.fmt_count(len(rows))} of {_look.counted(total, "episode")} {which} in run "{name}"'
     )
     return EpisodePage(verdict="ok", sentence=sentence, payload=payload)
 
@@ -2705,7 +2718,14 @@ def _hook(event, args):
 sys.addaudithook(_hook)
 sys.dont_write_bytecode = True
 _out, _folder, _module, _attr, _path, _find = json.loads(sys.argv[1])
-sys.path[:] = [_folder, *(p for p in _path if p != _folder)]
+_others = [p for p in _path if p != _folder]
+# Prove's own part first, with the spec's folder last on the path: a file in it named like a module
+# of the standard library is not taken for one.
+sys.path[:] = [*(p for p in _others if p), _folder]
+from poisson_prove import _fresh
+
+_fresh.run_from_source()
+sys.path[:] = [_folder, *_others]
 _result = {"attempts": _ATTEMPTS}
 
 
@@ -2973,7 +2993,8 @@ def _resolve_target(
         return None, params, origin
     # A process that has swept before holds the modules that sweep imported: another folder's are
     # forgotten, and the ones loaded from the spec's folder are imported again when one of them
-    # has changed on disk.
+    # has changed on disk. Python's compiled copies of them are not asked.
+    _fresh.run_from_source()
     _fresh.forget_others(folder)
     _fresh.forget_edited(folder)
     try:
@@ -3477,6 +3498,20 @@ def plan(
         return _planned(spec, store=store, overrides=overrides, on_path=on_path, _notes=_notes)
 
 
+def _nothing_left(st: Store, run_id: str | None, spec: SweepSpec) -> bool:
+    """Whether a run that is not marked complete holds every rollout ``spec`` asks of it."""
+    if run_id is None:
+        return False
+    try:
+        if st.manifest(run_id).status == "complete":
+            return False
+        return not st.missing(
+            run_id, [(h, k) for h in spec.cells() for k in range(spec.replicates)]
+        )
+    except StoreError:
+        return False
+
+
 def _after_dry_run(o: Mapping[str, Any], idx: Index) -> tuple[str, ...]:
     """The sweep a dry run that passed was of, as it was typed. A ladder prints a command for each
     size it can be run at instead, and a trial's comes from the call it makes."""
@@ -3731,6 +3766,18 @@ def _planned(
     # The spec's folder is first on the path while the sweep plans (Burla's bundle reads it) and,
     # in ``start``, while it runs, as the rollout may import more of the person's code.
     on_path.enter_context(_folder_first(folder))
+    asked_backend = backend
+    # A run that holds every rollout has nothing for Modal or a cloud account to do: this machine
+    # marks it complete, and nothing of theirs is checked, imported, priced or started.
+    finishing = backend != "local" and _nothing_left(st, resume_id, spec)
+    if finishing:
+        assert resume_id is not None
+        _notes.append(
+            f'every rollout of the run "{idx.name_of(resume_id)}" is stored, so nothing is left to '
+            f"run on {'Modal' if backend == 'modal' else 'your cloud account'}; this machine marks "
+            "the run complete"
+        )
+        backend = "local"
     rollout: Any = None
     params: list[_signature.Param] | None = None
     cloud_options: CloudOptions | None = None
@@ -3738,7 +3785,9 @@ def _planned(
     passed = _passed.NOTHING
     ready: _where_checks.CloudReady | None = None
     modal: tuple[Any, Any] | None = None
-    if backend == "modal":
+    if finishing:
+        origin = None
+    elif backend == "modal":
         with _reason.about("setup"):
             _where_checks.check_modal()
         with _reason.about("spec"):
@@ -3781,7 +3830,7 @@ def _planned(
         # cannot pair with.
         message, nexts = _with_names(_look.plain_words(str(exc)), idx), []
         partner = None if pair_with is None else idx.by_id(pair_with)
-        if partner is not None and partner.imported:
+        if partner is not None and isinstance(exc, PairMismatch) and not _pairs(st, partner, spec):
             word = str(o["pair_with"]).strip()
             if reserved(word):
                 message = f"--pair-with {word}: {message}"
@@ -3857,7 +3906,7 @@ def _planned(
         p, block, as_is, short=_cost.local_short(agent) if backend == "local" else None
     )
     lines = (
-        _target_line(target, params, backend, passed),
+        f"target  {target}" if finishing else _target_line(target, params, backend, passed),
         _outcomes_line(spec),
         *([_missing_line(missing, no_extra)] if missing or no_extra else []),
         *(_reprinted(line, as_is) for line in block.splitlines()),
@@ -4063,7 +4112,7 @@ def _planned(
             **o,
             "pair_with": pair_with,
             "name": name,
-            "backend": backend,
+            "backend": asked_backend,
             "image": image,
             "typed_named": _named_argv(typed, idx),
             "asked_for": asked_for,
@@ -4546,20 +4595,26 @@ def _carried(o: Mapping[str, Any], typed_target: str | None) -> tuple[str | None
     return spec, [*options, *_typed_store(o)]
 
 
+def _pairs(st: Store, run: Named, spec: SweepSpec) -> bool:
+    """Whether a sweep of ``spec`` on the run's salt would give its rollouts the run's own seeds: an
+    imported run holds none, and one another tool wrote may hold others."""
+    return not run.imported and not other_seeds(st, st.manifest(run.run_id), spec)[0]
+
+
 def _pair_instead(
     st: Store, idx: Index, spec: SweepSpec, typed: Sequence[str], word: str
 ) -> list[str]:
-    """The sweeps to type in place of one paired with an imported run. ``latest`` and the other
-    words that count may have been meant for the last sweep, so the newest complete run of the same
-    target that was not imported comes first, where there is one; then the sweep paired with
-    nothing."""
+    """The sweeps to type in place of one paired with a run that holds none of its seeds. ``latest``
+    and the other words that count may have been meant for the last sweep, so the newest complete
+    run of the same target that can be paired comes first, where there is one; then the sweep
+    paired with nothing."""
     alone = join([COMMAND, *drop_option(typed, "--pair-with")])
     if not reserved(word):
         return [alone]
     for run in idx.complete:
-        if run.imported or run.target_id != spec.target_id:
+        if run.target_id != spec.target_id:
             continue
-        if st.manifest(run.run_id).t_unit == spec.t_unit:
+        if st.manifest(run.run_id).t_unit == spec.t_unit and _pairs(st, run, spec):
             pair = set_option(typed, "--pair-with", idx.word_for(run.run_id))
             return [join([COMMAND, *pair]), alone]
     return [alone]
@@ -4843,7 +4898,7 @@ def start(
         if started_once["done"]:
             return
         started_once["done"] = True
-        if p.resumed and p.backend == "cloud":
+        if p.resumed and p.backend != "local":
             _record_growth(st, p)
         try:
             _artifacts.ensure_descriptor(store.root)
@@ -4880,17 +4935,26 @@ def start(
             return False
 
     cluster: dict[str, Any] = {}
-    nodes_ready = threading.Event()
+    nodes_asked, nodes_ready = threading.Event(), threading.Event()
 
     def refused_at_its_start(exc: BaseException, stopped_by: str) -> bool:
-        """Whether a cloud account's resume was refused before anything of it ran: no node of its
-        own came up and nothing was added to the run. A new sweep is told apart by not being in
-        the store; a resumed one always is there."""
+        """Whether a resume on Modal or a cloud account was refused before anything of it ran: no
+        rollout was sent, no node of its own came up and nothing was added to the run. A new sweep
+        is told apart by not being in the store; a resumed one always is there."""
         return (
             p.resumed
-            and p.backend == "cloud"
+            and p.backend != "local"
             and stopped_by == "error"
             and not (started_once["done"] or nodes_ready.is_set() or getattr(exc, "spent", False))
+        )
+
+    def nothing_begun() -> bool:
+        """Whether a resume on Modal or a cloud account has sent no rollout and asked for no
+        machine: ended here, it leaves the run and its log as they were."""
+        return (
+            p.resumed
+            and p.backend != "local"
+            and not (started_once["done"] or nodes_asked.is_set())
         )
 
     def with_cluster(payload: dict[str, Any]) -> dict[str, Any]:
@@ -4940,18 +5004,18 @@ def start(
             # Another process completed the run since this resume was planned: refused in the
             # plan's own words, before anything of the resume is written.
             raise refusal(_with_names(f"run {p.run_id!r} is already complete", _index(store)))
-        _fault_has_a_client(p)
+        if p.pairs:
+            _fault_has_a_client(p)
     try:
         if p.resumed:
             before = _resume_before(st, p)
-            if p.backend != "cloud":
-                # A cloud account can still refuse the sweep: its run is told once the nodes are
-                # there, or once it is known to have stopped (``begin``).
+            if p.backend == "local":
+                # Modal and a cloud account can still refuse the sweep: its run is told once the
+                # first rollout is sent or the nodes are there, or once it is known to have
+                # stopped (``begin``).
                 _record_growth(st, p)
         if p.backend == "modal":
             assert plan.modal is not None
-            if p.resumed:
-                begin()
             # Modal's client asks this process's Python where each local package is.
             with _folder_first(folder):
                 summary = _modal_run(p, plan, st, on_progress, begin)
@@ -4965,6 +5029,8 @@ def start(
                     return run_id
 
             def on_cluster(detail: dict[str, Any]) -> None:
+                if detail.get("phase") == "starting":
+                    nodes_asked.set()
                 if detail.get("phase") == "ready":
                     nodes_ready.set()
                     if p.resumed:
@@ -5014,7 +5080,7 @@ def start(
         # The stop is under way: a further stop signal waits until it has been recorded and
         # said, and never ends the command before its rows and its line are written.
         _stop.settle()
-        if written():
+        if written() and not nothing_begun():
             begin()
             sentence, nexts = _kept(
                 st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
@@ -5089,7 +5155,7 @@ def start(
         nexts_kept: list[str] = []
         payload = with_cluster({**_plan_keys(plan), "stopped_by": "error"})
         with contextlib.suppress(Exception):
-            if written():
+            if written() and not nothing_begun():
                 begin()
                 sentence_kept, nexts_kept = _kept(
                     st, store, p.run_id, whole, _resume_command(o, plan.typed_target)
@@ -5280,11 +5346,12 @@ def _modal_run(
     p: Any, plan: Plan, st: Store, on_progress: Callable[..., None], begin: Callable[[], None]
 ) -> RunSummary:
     target, options = plan.modal
-    begin()
+    # A resume begins with its first rollout: until then Modal can still refuse it.
+    waits = {"on_start": begin} if p.resumed else {}
+    if not p.resumed:
+        begin()
     try:
-        return _modal.run_modal(
-            p, target, st, options=options, on_progress=_starting(begin, on_progress)
-        )
+        return _modal.run_modal(p, target, st, options=options, on_progress=on_progress, **waits)
     finally:
         # Modal's client imports the package of a module it sends, from the spec's folder: noted,
         # so that the next folder's sweep in this process does not find it.
@@ -5317,13 +5384,20 @@ def _local_run(
 
 
 def _unanswered(st: Store, run_id: str) -> list[str]:
-    """The note of a sweep that ended with a condition in which no episode was an answer: what
-    ``check`` would fail on, said before a second run is swept to compare with it."""
+    """The notes of a sweep that ended with a condition in which no episode was an answer, what
+    ``check`` would fail on, or with most episodes in an outcome declared neither a failure nor a
+    success: said before a second run is swept to compare with it."""
     try:
-        rows = _answers.without(st.read(run_id, meta=False), st.manifest(run_id))
+        frame, manifest = st.read(run_id, meta=False), st.manifest(run_id)
     except StoreError:
         return []
-    return [_answers.clause(rows)] if rows else []
+    answers = _answers.answers_of(manifest)
+    if not answers:
+        return []
+    rows = _answers.without(frame, manifest)
+    ended = _answers.neither(frame, answers, [row["config_hash"] for row in rows])
+    clause = _answers.neither_clause([ended])
+    return [*([_answers.clause(rows)] if rows else []), *([] if clause is None else [clause])]
 
 
 def _unanswered_end(st: Store, run_id: str) -> str | None:
@@ -5431,7 +5505,7 @@ def _sweep_result(
         nexts.extend(after)
         missing = ", ".join(f'"{m}"' for m in plan.missing_instrumentors)
         unrecorded = f"; no spans from {missing}, not installed" if missing else ""
-        if _capture_needs_extra(p.spec, p.backend):
+        if p.pairs and _capture_needs_extra(p.spec, p.backend):
             unrecorded = f'; no spans, the "agent" extra is not installed: {EXTRA_HINTS["agent"]}'
         sentence = (
             f'{_look.counted(kept, "rollout")} in run "{name}" ({status}) in '

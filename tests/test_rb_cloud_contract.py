@@ -136,6 +136,27 @@ def test_c3k_state_root_and_local_head_error_are_where_the_fake_puts_them() -> N
     assert "LocalHeadError" in {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
 
 
+def test_what_the_software_sends_of_an_aws_sign_in_is_what_the_page_says() -> None:
+    """docs/backends.md, "What leaves this machine": the last part of the caller's ARN goes to the
+    service, once for an account, and what comes back is kept in ``burla_credentials.json``."""
+    asked = functions(source("burla/_auth.py"))["ensure_user_authorized"]
+    body = ast.unparse(asked)
+    first, *_ = [n for n in asked.body if isinstance(n, ast.If)]
+    assert ast.unparse(first.test) == "CONFIG_PATH.exists()" and "auth_info['project_id'] == project_id" in ast.unparse(first)
+    aws = next(n for n in asked.body if isinstance(n, ast.If) and ast.unparse(n.test) == "cloud == 'aws'")
+    said = "\n".join(ast.unparse(n) for n in aws.body)
+    assert {"get-caller-identity", "Arn"} <= strings(ast.Module(aws.body, []))
+    assert "identity = result.stdout.strip().rsplit('/', 1)[-1]" in said, said
+    sent = [ast.unparse(k.value) for n in ast.walk(asked) if isinstance(n, ast.Call) and ast.unparse(n.func) == "requests.post"
+            for k in n.keywords if k.arg == "json"]
+    assert sent == ["{'new_user': identity}", "{'email': identity}"], sent
+    assert body.rstrip().endswith("_write_auth_config(response.json())"), body[-200:]
+    assert "burla_credentials.json" in ast.unparse(assigned(source("burla/__init__.py"), "CONFIG_PATH"))
+    # Prove leaves the software's private mode off, in which none of it is sent.
+    start = ast.unparse(functions(source("burla/_local_head.py"))["_run_local_head"])
+    assert "ensure_user_authorized(cloud, project_id, cluster_token)" in start
+
+
 # ---------- the CLI ----------
 
 

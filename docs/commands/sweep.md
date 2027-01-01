@@ -148,13 +148,17 @@ examples:
 - `--salt HEX` sets the run salt every seed is derived from; two runs with one salt share their
   seeds. `--pair-with RUN` takes another run's salt, which is how you pair a run with an earlier
   one: `--pair-with latest`. A run [imported from another tool](../concepts/pairing.md) holds no
-  seeds, so a sweep paired with one is refused before anything runs. `latest` is the newest complete
-  run, an import included: when it is one, the sweep is refused rather than paired with an older run,
-  and the `next:` line names the last sweep of the same target. `--resume [RUN]` continues a partial
+  seeds, and a run another tool wrote can hold seeds that are not the ones its salt gives: a sweep
+  paired with either is refused before anything runs. `latest` is the newest complete run, those
+  included: when it is one, the sweep is refused rather than paired with an older run, and the
+  `next:` line names the last sweep of the same target. An earlier run that a resume grew counts
+  with the replicates the resume added. `--resume [RUN]` continues a partial
   run where it stopped, with its salt and its replicates; alone, the latest partial run. A resume
   runs no fewer replicates than the run was asked for, whatever the spec gives: a spec or a
   `--replicates` that gives more grows the run, and a `--replicates` that gives fewer is refused.
-  Only one of the three may be given.
+  A partial run that already holds every rollout, as when a sweep was stopped between its last
+  rollout and its end, is marked complete on this machine, exit 0, whatever its backend: no rollout
+  runs, no machine starts and nothing is charged. Only one of the three may be given.
 - `--name TEXT` names the run. Without it the run is named by its target, the date and a letter,
   such as `mock-agent 2026-10-26 a`; every verb accepts the name in place of the run's id.
 - `--note TEXT` records what changed for this run, such as `--note "retry each tool call once"`,
@@ -1155,6 +1159,11 @@ A gate over that run fails, so look at what the episodes kept first, with the fi
 `poisson-prove inspect latest --event api_error --limit 3`. Where such a condition's episodes ended
 mostly in an error, that line names the error, and it is not given twice.
 
+When more than half of a run's episodes ended in an outcome it declares neither a failure nor a
+success, a note says how many: `note: ended in neither a failure nor a success: 577 of 600
+(api_error)`. The sweep still exits 0, and the note above stands for it where every such episode is in
+a condition with no answers.
+
 ## When the first batch has no outcome
 
 A Modal or cloud sweep whose first batch has no outcome in any rollout stops there. Every rollout
@@ -1180,8 +1189,8 @@ put in it; it is printed there and is not in the `--json` document.
   one, cannot be opened or cannot be written, the spec or the rollout is wrong, the target's import
   raised an error (on Modal, the import of the package the target sits in: the target's own module
   is imported only in the container), an option is out of range (but for the two under `2`), the run
-  `--pair-with` names was imported from another tool, the design is underpowered, the backend's
-  extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost` was given
+  `--pair-with` names was imported from another tool or holds seeds of its own, the design is
+  underpowered, the backend's extra is missing, the estimate is above `--max-cost` (or, on this machine, `--max-cost` was given
   and the spec declares no `[cost]`), a faulted sweep's agent on this machine has loaded no client
   library, a resume on Modal or a cloud account is refused at its start, or on this machine because
   another process completed its run meanwhile, which leaves the run as it was, or the question cannot be asked (piped, without `--yes`). Declining the question also writes
@@ -1193,17 +1202,18 @@ put in it; it is printed there and is not in the `--json` document.
   an episode timeout (`job 0 does not run in`), and when the process running it ends without a reply
   or the call runs past 600 seconds (`the rehearsal of job 0`). Nothing is written, and on
   `--resume` nothing is added to the run. `rehearsal` under `[cloud]` changes which calls are made.
-  A cloud sweep refused later, once Prove has asked for its coordinator, as when no node could be
+  A cloud sweep refused later, once Prove has asked for a machine, as when no node could be
   launched, leaves its charge in the spend ledger, the boot and the idle allowance, though no
-  machine ran. With `--try`, also a call that was made and did not end in an Episode the sweep
-  could store: it raised, ran past its limit, returned something else or an outcome `[declare]` does
-  not list, or ended its own process. With `--json`, a sweep the power gate refuses also prints its
-  document on stdout, verdict `refused`, and a trial's call that was made and failed prints one with
-  verdict `failed`, which is how a program tells the two meanings of 1 apart; the exit code is 1 as
-  before. With `--json`, every `--dry-run` that is refused prints a document, verdict `refused`,
-  whose `reason` says what the refusal is about: `store`, `spec`, `option`, `run`, `target`,
-  `setup`, `cost`, or `underpowered` for the power gate. The same refusal of a sweep that is not a
-  dry run prints nothing on stdout, the power gate's excepted.
+  machine ran; one refused before that is charged nothing. With `--try`, also a call that was made
+  and did not end in an Episode the sweep could store: it raised, ran past its limit, returned
+  something else or an outcome `[declare]` does not list, or ended its own process. With `--json`,
+  a sweep the power gate refuses also prints its document on stdout, verdict `refused`, and a
+  trial's call that was made and failed prints one with verdict `failed`, which is how a program
+  tells the two meanings of 1 apart; the exit code is 1 as before. With `--json`, every
+  `--dry-run` that is refused prints a document, verdict `refused`, whose `reason` says what the
+  refusal is about: `store`, `spec`, `option`, `run`, `target`, `setup`, `cost`, or `underpowered`
+  for the power gate. The same refusal of a sweep that is not a dry run prints nothing on stdout,
+  the power gate's excepted.
 - `2`: the command line is wrong, such as `--pair-with` and `--resume` together, `--replicates`
   below 1, or on this machine a `--max-cost` below 0 or not finite. With `--try`,
   also `--dry-run`, `--resume` or `--pair-with` beside it, and a stdin that is not a terminal

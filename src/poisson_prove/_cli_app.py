@@ -213,11 +213,13 @@ class ProveApp(App[int], Screens):
         self.push(self.run_page(doc))
 
     def open_episodes(
-        self, run_id: str, event: str, condition_hash: str, address: str | None
+        self, run_id: str, event: str | None, condition_hash: str, address: str | None
     ) -> None:
         self.push(self._episodes(run_id, event, condition_hash, address))
 
-    def _episodes(self, run_id: str, event: str, condition_hash: str, address: str | None) -> Page:
+    def _episodes(
+        self, run_id: str, event: str | None, condition_hash: str, address: str | None
+    ) -> Page:
         """The episodes view at its address; for a run in no saved comparison, which has no page
         of its own, the core's ``episodes`` page."""
         page = Page("episodes", keys=[BACK])
@@ -230,7 +232,12 @@ class ProveApp(App[int], Screens):
                         self.store, run_id, event=event, condition=condition_hash
                     ).to_json()
                 )
-            found = core.inspect(self.store, run_id, event=event, condition=condition_hash, limit=1)
+            # The errored episodes are asked for by an error of theirs: they have no outcome.
+            listed = doc["episodes"]
+            behind = event if event is not None or not listed else str(listed[0]["error"])
+            found = core.inspect(
+                self.store, run_id, event=behind, condition=condition_hash, limit=1
+            )
             reproduce = found.reproduce if found.rows and found.replay is None else None
         except core.Refusal as exc:
             return self.refused(page, exc)

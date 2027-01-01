@@ -61,7 +61,7 @@ from poisson_prove.core._results import (
     shown_status,
 )
 from poisson_prove.diff import one_salt
-from poisson_prove.executor import _recorded_design
+from poisson_prove.executor import _recorded_design, held_replicates
 from poisson_prove.store import Store
 from poisson_prove.survival import aalen_johansen, competing_set
 
@@ -896,7 +896,8 @@ def run_view(ctx: _Context, run: str) -> View:
     outcomes = sorted({str(o) for o in frame["outcome"].dropna()})
     environment = dict(m.environment or {})
     sweep = environment.get("sweep") if isinstance(environment.get("sweep"), Mapping) else {}
-    replicates = sweep.get("replicates") if sweep else None
+    # A run a resume grew holds more than it was started with.
+    replicates = held_replicates(ctx.store, m) if sweep else None
     configs = sweep.get("configs") if sweep else None
     total = (
         len(configs) * int(replicates)

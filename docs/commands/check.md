@@ -206,6 +206,14 @@ When a success the runs declare, or one given as `--event NAME:success`, happene
 first line opens with that: `passed  no episode of either run ended in ok, which is a success; …`.
 The word and the exit code are the comparison's: nothing got worse, and nothing worked either.
 
+Where both runs declare a failure and a success, the first line also says how many episodes of each run
+ended in an outcome declared neither, in case the agent did little: `passed  ended in neither a failure
+nor a success: 0 of 600, then 577 of 600 (api_error); wrong: 0 worse, …`. Each total is the run's
+episodes, those that errored included. It is said when an outcome's share differs between the runs or
+when more than half of one run ended so, and not where every such episode is in a condition the line
+already names for having no answers. The word and the exit code are the comparison's here too: such an
+outcome can be meant, and one given as `--event NAME:failure` or `NAME:success` is not counted.
+
 A condition the second run adds is named at the end of the line, after `not compared, which does not
 fail the gate`, whether the gate passed or failed. It is compared once a first run has it too. One
 with no answers is named with the others that have none, `in the second run`, and fails the gate.

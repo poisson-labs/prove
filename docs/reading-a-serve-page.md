@@ -34,7 +34,8 @@ is named. Its p is bounded by the number of permutations and says so.
 
 ## Result
 
-The headline count per outcome and the test that produced it. The count is of flagged conditions;
+The headline count per outcome and the test that produced it, named as `diff` names it; the
+`headline` of `serve --json` keeps the estimators' names. The count is of flagged conditions;
 where fewer count for the verdict it gives both numbers, `flagged` and `counted`. When the two runs share their seeds
 and the test treats them as separate samples, a line says so. When two outcomes are exact
 complements the line says so; when one outcome fell where another rose, the line counts where.
@@ -70,7 +71,8 @@ where it fell. Click a cell to open it below. Text inside the figure is not a cl
 
 One condition's own numbers, chosen from the picker or by clicking. Every value is a field. `rate_a`
 and `rate_b` are over every episode with an outcome; where the paired test compared other shares,
-those of the matched pairs, `share_a` and `share_b` are under them.
+those of the matched pairs, `share_a` and `share_b` are under them. `MDE` is the smallest rise and the
+smallest fall the condition would have been flagged for, or why there is none; one number is both.
 
 ## Holes
 

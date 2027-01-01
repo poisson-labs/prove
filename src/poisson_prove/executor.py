@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 import traceback
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -61,6 +62,7 @@ from poisson_prove.store import (
     StoreError,
     _case_id,
     _encode_json,
+    config_hash,
 )
 from poisson_prove.trace import (
     ALIAS_MAP_VERSION,
@@ -241,6 +243,35 @@ def _resume_replicates(store: Store, manifest: RunManifest) -> int | None:
     return max([recorded, *(k + 1 for _, k in stored)])
 
 
+def held_replicates(store: Store, manifest: RunManifest) -> int | None:
+    """The replicates a run has for another to be paired with, the ones a resume added among them:
+    the size it was started with, or more where every condition it was swept over holds more. So a
+    run a resume was growing when it stopped counts what it holds, and not what it was asked for.
+    None for a run that recorded no replicates."""
+    sweep = manifest.environment.get("sweep")
+    if not isinstance(sweep, Mapping) or sweep.get("replicates") is None:
+        return _recorded_replicates(manifest)
+    held = Counter(h for h, _ in store._keys_on_disk(manifest.run_id)[0])  # noqa: SLF001
+    conditions = {config_hash(config) for config in sweep.get("configs") or ()} | set(held)
+    return max(int(sweep["replicates"]), min((held[h] for h in conditions), default=0))
+
+
+def other_seeds(store: Store, manifest: RunManifest, spec: SweepSpec) -> tuple[int, int]:
+    """How many of the rows a run shares with a sweep of ``spec`` on its salt hold another seed than
+    that sweep would give the same condition and replicate, and how many it shares. A tool that
+    writes its own runs may store the seeds of its own jobs."""
+    names = ["config_hash", "replicate_index", "seed"]
+    rows = store._read_columns(manifest.run_id, names)  # noqa: SLF001
+    cells = set(spec.cells())
+    shared = [
+        (h, k, seed)
+        for h, k, seed in zip(*(rows[name].to_pylist() for name in names), strict=True)
+        if h in cells and k < spec.replicates
+    ]
+    others = sum(seed != derive_seed(manifest.run_salt, h, k) for h, k, seed in shared)
+    return others, len(shared)
+
+
 def _manifest_or_raise(store: Store, run_id: str, error: type[ExecutorError]) -> RunManifest:
     try:
         return store.manifest(run_id)
@@ -262,7 +293,8 @@ def plan(
     """Build the ordered list of (config, replicate, seed) pairs for a run.
 
     pair_with=<run_id>: inherit that run's salt; t_unit must match, and the run cannot be one read
-    in from another tool's results: it holds no seeds, so no comparison would pair the two.
+    in from another tool's results: it holds no seeds, so no comparison would pair the two. Nor can
+    it be one that stored other seeds than its salt gives, as a tool that writes its own runs may.
     resume=<run_id>: reuse that run's id + salt; pairs = store.missing(...). The spec may give
     more replicates than the run was asked for (the resume grows it) but not fewer.
     run_salt, pair_with, resume are mutually exclusive; none -> new salt.
@@ -329,9 +361,17 @@ def plan(
             )
         run_id = new_run_id(spec.target_id)
         salt = manifest.run_salt
-        recorded = (manifest.environment.get("sweep") or {}).get("replicates")
-        paired_replicates = int(recorded) if recorded is not None else spec.replicates
-        paired_with = pair_with if recorded is not None else None
+        others, shared = other_seeds(store, manifest, spec)
+        if others:
+            raise PairMismatch(
+                f"run {pair_with!r} holds seeds of its own: {others} of the {shared} "
+                f"{_look.noun(shared, 'rollout')} it shares with this sweep "
+                f"{'has' if others == 1 else 'have'} another seed than this sweep would give, so "
+                "no comparison could pair the two; a comparison with it takes two separate samples"
+            )
+        held = held_replicates(store, manifest)
+        paired_replicates = held if held is not None else spec.replicates
+        paired_with = pair_with if held is not None else None
     else:
         run_id = new_run_id(spec.target_id)
         salt = run_salt if run_salt is not None else new_run_salt()
@@ -1756,6 +1796,26 @@ def check_local_options(
         raise ExecutorError(f"episode_timeout must be > 0 when given, got {episode_timeout}")
 
 
+def finish_stored(p: Plan, store: Store) -> RunSummary | None:
+    """A resume with nothing left to run: the run holds every rollout and was only not marked
+    complete, as when that write failed. It is marked so here, whatever backend ran it, and the
+    runner starts nothing. None when a rollout is left, or the plan is not a resume."""
+    if not p.resumed or p.pairs:
+        return None
+    if _manifest_or_raise(store, p.run_id, ExecutorError).status == "complete":
+        raise ExecutorError(f"run {p.run_id!r} is already complete")
+    store.mark_complete(p.run_id)
+    return RunSummary(
+        run_id=p.run_id,
+        n_ok=0,
+        n_errored=0,
+        n_timeout=0,
+        wall_time=0.0,
+        stopped_by=None,
+        complete=True,
+    )
+
+
 def run_local(
     p: Plan,
     rollout: Rollout,
@@ -1786,6 +1846,9 @@ def run_local(
             raise ExecutorError(f"resumed run {p.run_id!r} is not in the store")
     elif existing is not None:
         raise ExecutorError(f"run {p.run_id!r} already exists; plan with resume= to continue it")
+    finished = finish_stored(p, store)
+    if finished is not None:
+        return finished
 
     # Capture, before the manifest is written and after the run is known to be startable. With
     # a timeout every episode runs in a forked child, so the provider must be installed there:

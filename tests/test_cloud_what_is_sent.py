@@ -57,6 +57,13 @@ def test_the_page_says_it_where_it_says_what_leaves_this_machine() -> None:
     assert "So do the variables `pass_env` names, with their values" in section, section
 
 
+def test_the_page_says_what_is_sent_of_an_aws_sign_in() -> None:
+    page = flat((ROOT / "docs" / "backends.md").read_text(encoding="utf-8"))
+    section = page.split("### What leaves this machine")[1].split("### ")[0]
+    (item,) = [part for part in section.split(" - ") if "sign-in, the last part of its ARN" in part]
+    assert item.startswith("The first time an AWS account is used from this machine") and "burla_credentials.json" in item
+
+
 # ---------- .env files ----------
 
 

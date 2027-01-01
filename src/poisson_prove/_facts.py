@@ -104,9 +104,10 @@ def _named_conditions(rows: Sequence[Mapping[str, Any]], words: str) -> str:
     return f"{_look.fmt_count(len(rows))} condition{'' if len(rows) == 1 else 's'} {words}: {named}"
 
 
-def lost_clauses(multi: MultiDiffResult) -> list[str]:
+def lost_clauses(multi: MultiDiffResult, *, errored: bool = False) -> list[str]:
     """Every condition a gate fails on for having nothing to compare, named under its cause.
-    One the second run adds and never finishes is named for that, not for being new."""
+    One the second run adds and never finishes is named for that, not for being new. With
+    ``errored``, only those with no outcome in a run."""
     by_cause: dict[str, list[Mapping[str, Any]]] = {}
     for row in multi.lost_conditions():
         crashed = row["cause"] == "only_b" and row["no_outcome_b"] == row["rows_b"]
@@ -114,7 +115,7 @@ def lost_clauses(multi: MultiDiffResult) -> list[str]:
     return [
         _named_conditions(by_cause[cause], words)
         for cause, words in _LOST.items()
-        if cause in by_cause
+        if cause in by_cause and (not errored or cause.startswith("no_outcome"))
     ]
 
 
@@ -145,6 +146,13 @@ def never_succeeded_clauses(multi: MultiDiffResult) -> list[str]:
     return [f"no episode of either run ended in {said}, {which}"]
 
 
+def ended_neither_clauses(multi: MultiDiffResult) -> list[str]:
+    """How many episodes of each run ended in an outcome declared neither a failure nor a success,
+    where that is news: a run that answers little has few failures too."""
+    clause = _answers.neither_clause(multi.ended_neither) if multi.ended_neither else None
+    return [] if clause is None else [clause]
+
+
 def new_clauses(multi: MultiDiffResult, *, answered: bool = False) -> list[str]:
     """The conditions the second run adds, named; with ``answered``, only those a gate passes: the
     others have no answers, which it fails on."""
@@ -171,11 +179,18 @@ def limit_text(record: Mapping[str, Any]) -> str:
     """A condition's limits as a cell table prints them: each direction's number or, when it has
     none, the reason in words (``rise 0.568, fall: none detectable``); the one number when both
     print as it, to three decimals, which the table's caption says."""
-    return both_limits(
-        (_number(record.get("mde_rise")), record.get("mde_rise_note")),
-        (_number(record.get("mde_fall")), record.get("mde_fall_note")),
-        "{:.3f}".format,
-    )
+    return limits_shown(record, "{:.3f}".format)
+
+
+def limits_shown(record: Mapping[str, Any], shown: Callable[[float], str]) -> str:
+    """The same words of a row's limits, its numbers printed by ``shown``. A row that says nothing
+    of one way, as a frame made by hand can be, has its one limit, or why there is none."""
+    rise = (_number(record.get("mde_rise")), record.get("mde_rise_note"))
+    fall = (_number(record.get("mde_fall")), record.get("mde_fall_note"))
+    if (None, None) in (rise, fall):
+        one, note = _number(record.get("mde")), record.get("mde_note")
+        return str(note or "none") if one is None or note is not None else shown(one)
+    return both_limits(rise, fall, shown)
 
 
 def both_limits(
@@ -267,9 +282,9 @@ def limit_clause(multi: MultiDiffResult) -> str | None:
 
 def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
     """The verdict line's sentence: the counts, then, when they differ from the flags', the
-    counts that decided the word; under ``no significant change`` the limit first. The
-    conditions with no answers come before everything, since the word says nothing of them, and a
-    success neither run had comes next, for the same reason."""
+    counts that decided the word; under ``no significant change`` the limit first. What the word
+    says nothing of comes before everything: the conditions with no outcome in a run, those with no
+    answers, a success neither run had, and the episodes that ended in neither kind of outcome."""
     sentence = base
     decided = []
     for event in sorted(multi.events):
@@ -282,7 +297,13 @@ def verdict_sentence(word: str, base: str, multi: MultiDiffResult) -> str:
         clause = limit_clause(multi)
         if clause is not None:
             sentence = f"{clause}; {sentence}"
-    return "; ".join([*no_answers_clauses(multi), *never_succeeded_clauses(multi), sentence])
+    unsaid = [
+        *lost_clauses(multi, errored=True),
+        *no_answers_clauses(multi),
+        *never_succeeded_clauses(multi),
+        *ended_neither_clauses(multi),
+    ]
+    return "; ".join([*unsaid, sentence])
 
 
 def lines(multi: MultiDiffResult, names: Mapping[str, str] | None = None) -> list[tuple[str, str]]:

@@ -2158,19 +2158,49 @@ def _grid_body(rep: Report) -> tuple[list[str], int, int]:
             ]
         if any(_is_saturated(c) for c in present):
             swatches.append((SATURATED_FILL[theme], _SATURATION_LEGEND))
-    for k, (fill, label) in enumerate(swatches):
-        sx = lx + k * _LEGEND_STEP
-        out.append(f'<rect x="{sx}" y="{ly}" width="40" height="10" fill="{fill}"/>')
-        if label:
-            out.append(
-                f'<text x="{sx}" y="{ly + 22}" fill="{_MUTED[theme]}">{_xml_escape(label)}</text>'
-            )
+    out += _swatch_lines(swatches, lx, ly, theme)
     y_next = _running_text(out, lx, ly + 36, caption_lines, 12, f' fill="{_MUTED[theme]}"')
     y_next = y_next + 4
     for lines in honesty_lines:
         y_next = _running_text(out, lx, y_next, lines, 12, f' fill="{_TEXT[theme]}"')
     out.append("</g>")
     return out, width, height
+
+
+def _swatch_lines(swatches: Sequence[tuple[str, str]], x: int, y: int, theme: Theme) -> list[str]:
+    """A legend's swatches in a row from ``x``, each with its label under it."""
+    out = []
+    for k, (fill, label) in enumerate(swatches):
+        sx = x + k * _LEGEND_STEP
+        out.append(f'<rect x="{sx}" y="{y}" width="40" height="10" fill="{fill}"/>')
+        if label:
+            out.append(
+                f'<text x="{sx}" y="{y + 22}" fill="{_MUTED[theme]}">{_xml_escape(label)}</text>'
+            )
+    return out
+
+
+def _forest_swatches(rep: Report) -> list[tuple[str, str]]:
+    """What the colour of a point says: each side a condition is painted in, by its word, better or
+    worse, or which way it moved where the event is declared neither. How far it moved is the
+    point's place on the axis."""
+    theme, kind = rep.spec.theme, rep._kind
+    present = [c for c in rep.cells if c.present]
+    sides = [_painted(c, rep._bound, kind) for c in present if not _is_saturated(c)]
+    if kind == "success":
+        sides = [-side for side in sides]
+    words = ("fell", "rose") if kind is None else ("better", "worse")
+    ramp = None if kind is None else "failure"
+    swatches = []
+    if any(side < 0 for side in sides):
+        swatches.append((_fill(-1.0, True, theme, ramp), words[0]))
+    if any(side > 0 for side in sides):
+        swatches.append((_fill(1.0, True, theme, ramp), words[1]))
+    if any(side == 0 for side in sides):
+        swatches.append((_fill(0.0, True, theme), "same"))
+    if any(_is_saturated(c) for c in present):
+        swatches.append((SATURATED_FILL[theme], _SATURATION_LEGEND))
+    return swatches
 
 
 def _forest_body(rep: Report) -> tuple[list[str], int, int]:
@@ -2281,6 +2311,7 @@ def _forest_body(rep: Report) -> tuple[list[str], int, int]:
 
     ly = top + n_rows * row_h + 44
     out.append(f'<g font-size="{font - 2}">')
+    out += _swatch_lines(_forest_swatches(rep), left, ly, theme)
     y_next = _running_text(out, left, ly + 36, caption_lines, 12, f' fill="{_MUTED[theme]}"')
     y_next = y_next + 4
     for lines in honesty_lines:
@@ -2365,10 +2396,7 @@ def _limits_shown(c: Cell | CellResult) -> str:
     def shown(value: float) -> str:
         return f"{_fmt(value, 'pp0')}{_pp()}"
 
-    rise, fall = (c.mde_rise, c.mde_rise_note), (c.mde_fall, c.mde_fall_note)
-    if (None, None) in (rise, fall):
-        return c.mde_note if c.mde_note is not None else shown(c.mde)
-    return _facts.both_limits(rise, fall, shown)
+    return _facts.limits_shown(vars(c), shown)
 
 
 def _worst_table_rows(rep: Report) -> list[list[str]]:

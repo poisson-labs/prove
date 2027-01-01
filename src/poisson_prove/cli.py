@@ -2307,8 +2307,7 @@ def _cells_leaf(leaf: Any) -> str:
     config = ", ".join(f"{key}={value}" for key, value in leaf.config.items())
     return (
         f"    {config}  {leaf.event}: delta {_look.fmt_rate(leaf.delta)}, "
-        f"q {_look.fmt_p(leaf.q_within)}, MDE "
-        f"{leaf.mde_note if math.isnan(leaf.mde) and leaf.mde_note else _rate_or_none(leaf.mde)}"
+        f"q {_look.fmt_p(leaf.q_within)}, MDE {_facts.limits_shown(vars(leaf), _look.fmt_rate)}"
     )
 
 
@@ -3661,7 +3660,13 @@ def _cmd_serve(ns: argparse.Namespace, io: _IO, store: Any, state: _State) -> in
         structure = _add_names(structure, result.names)
         _write_json(io, "serve", "ok", sentence, structure, None)
         return 0
-    page = _method_html(render_html(structure), _method_of(result))
+    # The page names the test as every other page does; the document keeps the estimators' names.
+    with _look.rule10():
+        named = result.multi.headline()
+    drawn = dataclasses.replace(report, headline=named).to_svg()
+    rows = {event: ev.records() for event, ev in result.multi.by_event.items()}
+    page = render_html({**structure, "headline": named, "heatmap_svg": drawn, "rows": rows})
+    page = _method_html(page, _method_of(result))
 
     def announce(srv: Any) -> None:
         io.verdict(

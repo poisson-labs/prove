@@ -2332,16 +2332,17 @@ def assert_region_facts(p: Pair, heading: str) -> None:
                     assert not re.search(rf"{which} \d", line), (p.name, line)
                 else:
                     assert f"{which} {family['text'][f'mde_{which}']}pp" in line, (p.name, line)
+        rows_of = {(panel["event"], str(c["config_hash"])): c for panel in p.structure["panels"] for c in panel["cells"]}
         for (_header, rows), family in zip(tables, rejecting, strict=True):
             leaves_here = [c for c in family["cells"] if c["rejects"]]
             assert len(rows) == len(leaves_here), (p.name, family["label"])
             for row, leaf in zip(rows, leaves_here, strict=True):
                 assert row[1:4] == [leaf["event"], leaf["text"]["delta"], leaf["text"]["q_within"]], (p.name, row)
-                if leaf["mde"] is None:
-                    # PF4.27: a null limit is printed as its reason in words.
-                    assert any(note in row[4] for note in NOTES) and not NUMBER_RE.search(row[4]), (p.name, row)
-                else:
-                    assert row[4] == f"{leaf['text']['mde']}pp", (p.name, row)
+                # The rise and the fall, each a number or why there is none, from the condition's own row;
+                # one outside the slice shown has no row in the structure, and prints its one limit.
+                own = rows_of.get((leaf["event"], leaf["config_hash"]))
+                one = leaf["mde_note"] if leaf["mde"] is None else f"{leaf['text']['mde']}pp"
+                assert row[4] == (one if own is None else limits_both_ways(own, lambda x: f"{m7_form(x, 'pp0')}pp")), (p.name, row)
         return
     records = {(e, str(r["config_hash"])): r for e in p.events for r in p.multi.by_event[e].cells.to_dict(orient="records")}
     if heading == "Cell":

@@ -15,6 +15,12 @@ All notable changes to Poisson Prove are written here. The format follows
   the line counts the pairs: `1 condition with no answers among its matched pairs in either run (0 of
   98 answers; all 98 ended in api_error)`. In `--json` such an item of `no_answers` has a new key,
   `pairs`. It is rare: both runs must be nearly without answers.
+- **A gate can turn green: a p-value that equals its level no longer counts as below it.** Rounding
+  put some of them below, so a comparison could read `worse` or `safer`, and `check` fail, on a
+  p-value of exactly 0.05: 2 failures of 4 against 0 of 12 read `safer`. Of the 28 tables of up to 40
+  episodes a run whose p-value is exactly 0.05, four did and 24 read `too small to tell`; now all 28
+  do. The flags, the verdict, the limits, the fault lines and an attribution all read a level this
+  way. No gate that passed fails by it.
 
 ### Added
 
@@ -118,6 +124,56 @@ All notable changes to Poisson Prove are written here. The format follows
   asked for.
 - A `sweep --resume` on this machine whose run another process completed in the meantime is refused,
   exit 1, and leaves the run as it was. It ended exit 3 and added lines to the finished run's log.
+- A sweep runs your agent as its files are on disk. After an edit that kept a file's size, made in the
+  same second as the version before it, or an older file put back with its old time, a sweep, a
+  `--dry-run`, a `--try` or a cloud sweep's rehearsal could run the version before: Python took the
+  compiled copy it had kept for the new file. The change was then compared with itself. Prove no longer
+  reads or leaves a compiled copy of your own modules. Installed packages load as they did.
+- `sweep --resume`, on Modal or a cloud account, of a run that holds every rollout and was only not
+  marked complete, marks it complete on this machine, exit 0, as it does for a local run. It called the
+  first rollout again, started machines and charged the ledger for them, with nothing left to run.
+- A sweep paired with a run that a resume grew reads what that run holds. The power gate, `--ladder`
+  and the run's page read the number it was started with, so a baseline of 120 replicates started as 3
+  was refused as too small, and the ladder priced a new baseline you already had.
+- `--pair-with` refuses, before anything is spent, a run that holds other seeds than its salt gives, as
+  one another tool wrote can. Every rollout ran, and the `diff` it named next then refused the pair. The
+  `next:` line is the sweep that can be compared with it. Two runs of such a tool still pair in `diff`.
+- An agent whose decorator takes one argument, over a function that takes two, is refused by the sweep
+  and its `--dry-run`, exit 1. The dry run passed, and the sweep stored a run of `TypeError` alone.
+- `check` and `diff` say on their first line how many episodes ended in an outcome declared neither a
+  failure nor a success, in each run: `ended in neither a failure nor a success: 0 of 600, then 577 of
+  600 (api_error)`. A gate on wrong answers passed, and read as good news, when the provider had
+  refused nearly every call of the second run. The verdict's word and the exit code are what they
+  were. It is said when the runs differ in it or it is more than half of one, where both declare a
+  failure and a success; `report` and `serve` say it too, and the end of a sweep says its own run's.
+- `diff`, `report` and `serve` name first a condition that has no outcome in a run, every episode of it
+  having errored, as `check` does. `diff` said it lower down.
+- The picture of one axis in `report` and `serve` has a key of its colours, `better` and `worse`.
+- The cells `serve` shows and the `cells:` lines of `diff --full` give the rise and the fall, `rise
+  0.105, fall: none detectable`, as the tables of `report` do. They said `none detectable` alone where
+  only one of the two was.
+- The page of `serve` names the test in words, as `diff` and `report` do. `serve --json` is unchanged.
+- In the terminal app, a condition whose every episode errored opens those episodes, each with its
+  error. It opened an empty list of an outcome called `None`.
+- `core.episodes` takes `event=None`, for the episodes that errored.
+- A cloud sweep that ends before it asked for a machine closes its line in the spend ledger at 0. It was
+  charged the boot and the idle allowance, which count against `max_cost`, though nothing was billed.
+  Once a machine is asked for, the charge is what it was. A sweep whose spend stop comes before any
+  machine says that none was asked for and nothing is charged.
+- A `sweep --resume` on a cloud account or on Modal that ends before its first machine is asked for, or
+  its first rollout is sent, leaves the run and its log as they were: with Ctrl-C, exit 130, and on Modal
+  when the image or the app's start is refused, which now exits 1 as a new sweep does, where it exited 3.
+  It wrote the larger size it had been asked for and three lines of log.
+- The page on backends says what the cluster software sends of your AWS sign-in the first time an account
+  is used, and the credentials file it keeps.
+- The flips the fragility names always change the word. The verdict and the fragility worked Fisher's
+  p-value out in two ways that could disagree at the level, so 2 failures of 2 against 5 of 23 named
+  one flip that changed nothing, then 17 where one was enough. Both now read one p-value.
+- `poisson_prove.attribution.decide` takes counts in NumPy's unsigned types: a row's `delta` read
+  214748364.4 where it was -0.4. The word was right.
+- `poisson_prove.stats` and `poisson_prove.attribution` refuse, with `ValueError`, a count or a p-value
+  that is only a valid one once it is rounded, such as `Decimal("1.99999999999999999")` as a count or a
+  `Fraction` just above 1 as a p-value, and a complex number.
 
 ## 0.7.7 — 2026-12-30
 

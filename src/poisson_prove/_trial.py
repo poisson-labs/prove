@@ -55,9 +55,11 @@ with open(sys.argv[1], encoding="utf-8") as _request:
     _scratch, _folder, _module, _attr, _path, _config, _seed, _capture = json.load(_request)
 _others = [p for p in _path if p != _folder]
 sys.path[:] = [*(p for p in _others if p), _folder]
+from poisson_prove import _fresh
 from poisson_prove.episode import Episode
 from poisson_prove.executor import _classify, _not_unicode, _plain, _unstorable
 
+_fresh.run_from_source()
 sys.path[:] = [_folder, *_others]
 open(os.path.join(_scratch, "ready"), "w").close()
 

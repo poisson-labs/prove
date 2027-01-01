@@ -507,7 +507,7 @@ class Screens:
         raise NotImplementedError
 
     def open_episodes(
-        self, run_id: str, event: str, condition_hash: str, address: str | None
+        self, run_id: str, event: str | None, condition_hash: str, address: str | None
     ) -> None:  # pragma: no cover
         raise NotImplementedError
 
@@ -1009,9 +1009,11 @@ class Screens:
                 cells, outcomes
             )
             for line, c in zip(page.rows, cells, strict=True):
-                share = c["shares"].get(first, {}) if first else {}
-                line.opens = lambda c=c, share=share: self.open_episodes(
-                    str(doc["run_id"]), str(first), str(c["condition_hash"]), share.get("address")
+                # A condition whose every episode errored has no outcome to open the episodes of.
+                event = None if c.get("errored") and not c["n"] else first
+                share = c["shares"].get(event, {}) if event else {}
+                line.opens = lambda c=c, event=event, share=share: self.open_episodes(
+                    str(doc["run_id"]), event, str(c["condition_hash"]), share.get("address")
                 )
             page.bottom = []
             if doc.get("shares_rule"):
@@ -1098,7 +1100,12 @@ class Screens:
             details: list[Detail | None] = [
                 Detail("condition", place),
                 Detail("run", f"{doc.get('run', doc.get('run_name'))} ({doc.get('run_id')})"),
-                Detail("event", _look.visible(str(doc.get("event")))),
+                Detail(
+                    "event",
+                    "none: they errored"
+                    if doc.get("event") is None
+                    else _look.visible(str(doc["event"])),
+                ),
             ]
             comparisons = doc.get("comparisons")
             if isinstance(comparisons, list):

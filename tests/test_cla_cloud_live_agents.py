@@ -35,6 +35,7 @@ import io
 import itertools
 import json
 import os
+import py_compile
 import re
 import shutil
 import signal
@@ -693,6 +694,18 @@ def test_compare_runs_both_views_and_refuses_any_difference(w: CloudWorld, case:
     nothing_started(w)
 
 
+def test_this_machines_view_runs_the_file_on_disk_and_not_a_copy_python_kept(w: CloudWorld) -> None:
+    """The bundle holds the file as it is; Python's compiled copy of it may be of the one before."""
+    a = agent(w, 'return Episode(outcome="old", t=1.0, horizon=10.0)\n')
+    path = a.folder / "__init__.py"
+    os.utime(path, (1_781_000_000, 1_781_000_000))
+    py_compile.compile(str(path))
+    path.write_text(path.read_text(encoding="utf-8").replace('"old"', '"new"'), encoding="utf-8")
+    os.utime(path, (1_781_000_000, 1_781_000_000))
+    went_on(sweep(w, a, rehearsal="compare"))
+    assert set(rows(w)["outcome"]) == {"new"} and a.views()["here"] == 1, a.views()
+
+
 def test_off_makes_no_call_before_the_nodes(w: CloudWorld) -> None:
     a = agent(w)
     went_on(sweep(w, a, rehearsal="off"))
@@ -1140,8 +1153,11 @@ def on_modal(w: CloudWorld) -> None:
             for k, jobs in enumerate(batches):
                 yield k, modal.worker_batch([tuple(job) for job in jobs], self.import_path, None)
 
-    def run_modal(p: Any, target: Any, store: Any, *, options: Any, on_progress: Any = None) -> Any:
-        return modal.run_with_mapper(p, Here(target.import_path), store, options=options, image=target.image, on_progress=on_progress)
+    def run_modal(p: Any, target: Any, store: Any, *, options: Any, on_progress: Any = None, on_start: Any = None) -> Any:
+        mapper: Any = Here(target.import_path)
+        if on_start is not None:
+            mapper = modal._telling(mapper, on_start)
+        return modal.run_with_mapper(p, mapper, store, options=options, image=target.image, on_progress=on_progress)
 
     w.mp.setattr(modal, "run_modal", run_modal)
 

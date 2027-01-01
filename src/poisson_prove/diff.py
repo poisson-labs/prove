@@ -21,6 +21,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from poisson_prove import _answers, _limits, _look, _verdict
+from poisson_prove._level import below
 from poisson_prove._names import imported
 from poisson_prove.store import RunManifest
 from poisson_prove.survival import aalen_johansen, competing_set
@@ -268,24 +269,57 @@ class UnknownEvent(DiffError):
 # ---------- multiple comparisons ----------
 
 
+_COMPLEX = (complex, np.complexfloating)
+
+
+def _is_p_value(value: Any) -> bool:
+    """Whether a number is from 0 to 1, read as it was given: ``Decimal`` and ``Fraction`` hold
+    more digits than a float does, and one just above 1 is 1 as a float."""
+    try:
+        return not isinstance(value, _COMPLEX) and bool(0 <= value <= 1)
+    except (TypeError, ArithmeticError):
+        return False
+
+
 def _p_values(p: NDArray[Any]) -> NDArray[np.float64]:
     """``p`` as an array of floats, refused when one of them is not a number from 0 to 1. The
     range is exact: no test a comparison runs gives a p-value outside it."""
-    arr = np.asarray(p, dtype=np.float64)
-    bad = arr[~((arr >= 0.0) & (arr <= 1.0))]
-    if bad.size:
-        raise DiffError(f"every p-value must be a number from 0 to 1, got {float(bad[0])}")
-    return arr
+    given = np.asarray(p)
+    if given.dtype.kind == "c":
+        raise DiffError(f"every p-value must be a number from 0 to 1, got {given.flat[0]}")
+    if given.dtype.kind == "O":
+        bad = [value for value in given.flat if not _is_p_value(value)]
+    else:
+        given = given if given.dtype.kind in "fiu" else given.astype(np.float64)
+        bad = given[~((given >= 0) & (given <= 1))].tolist()
+    if bad:
+        raise DiffError(f"every p-value must be a number from 0 to 1, got {bad[0]}")
+    return given.astype(np.float64)
+
+
+def _as_whole(count: Any) -> int | None:
+    """A count as a plain ``int``, or None when it is not a whole number, read as it was given: a
+    ``Decimal`` a little under 2 is 2 as a float."""
+    if isinstance(count, _COMPLEX):
+        return None
+    try:
+        whole = int(count)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return whole if whole == count else None
 
 
 def _whole(*counts: float) -> tuple[int, ...]:
     """The counts as plain ``int``, one that is not a whole number refused. ``2.0`` is one, and so
     is a NumPy number. What is worked out from them is worked out in Python's own numbers: in a
     NumPy type of few bits, or of none below 0, 2 less 3 is 255, and 100 and 90 make -66."""
+    whole = []
     for count in counts:
-        if not float(count).is_integer():
+        plain = _as_whole(count)
+        if plain is None:
             raise DiffError(f"every count must be a whole number, got {count}")
-    return tuple(int(count) for count in counts)
+        whole.append(plain)
+    return tuple(whole)
 
 
 def holm(p: NDArray[Any], q: float = 0.05) -> NDArray[np.float64]:
@@ -500,11 +534,11 @@ def _correct(rows: list[dict[str, Any]], q: float, method: str, kinds: Mapping[s
     for r, flag_q, two_sided_q, value, way in zip(
         rows, bh(p, q), holm(p, q), values, ways, strict=True
     ):
-        r["q"], r["q_holm"], r["holm"] = float(flag_q), float(two_sided_q), bool(two_sided_q < q)
+        r["q"], r["q_holm"], r["holm"] = float(flag_q), float(two_sided_q), below(two_sided_q, q)
         r["q_holm_one_sided"], r["holm_one_sided"] = value, way is not None
         r["holm_one_sided_direction"] = way
         r["holm_one_sided_note"] = _level_note(method, int(r["n_a"]), int(r["n_b"]))
-        r["direction"] = _direction(flag_q < q, r["_signed"])
+        r["direction"] = _direction(below(flag_q, q), r["_signed"])
         r["verdict"] = _verdict_word(r["direction"], kinds.get(r["event"]))
         timing = method == "logrank_bh" and r["direction"] != _verdict.UNCHANGED
         if timing and (r["delta"] == 0 or (r["delta"] > 0) != (r["_signed"] > 0)):
@@ -553,10 +587,8 @@ def _cells_frame(records: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
 
 
 def _fisher(ea: int, na: int, eb: int, nb: int) -> tuple[float, float]:
-    from scipy import stats
-
-    res = stats.fisher_exact([[ea, na - ea], [eb, nb - eb]], alternative="two-sided")
-    return float(res[0]), float(res[1])
+    """Fisher's exact test: the odds ratio and the two-sided p, the one the fragility reads too."""
+    return _limits.fisher_exact(ea, na, eb, nb)
 
 
 def _discordant(
@@ -1276,6 +1308,10 @@ class MultiDiffResult:
     #: The successes, declared by a run or given with ``--event``, that no episode of either run
     #: ended in. The verdict says that nothing got worse; these say that nothing worked.
     never_succeeded: tuple[str, ...] = ()
+    #: How many episodes of each run ended in an outcome neither run declares a failure or a
+    #: success, and in which (``poisson_prove._answers.neither``), the first run's then the
+    #: second's; empty unless both runs declare a failure and a success.
+    ended_neither: tuple[Mapping[str, Any], ...] = ()
     #: The fragility search, run the first time the fragility is read, so a caller that
     #: reads only the word never pays for it.
     fragility_search: Callable[[], _verdict.Fragility] | None = field(default=None, repr=False)
@@ -2204,7 +2240,7 @@ def _errors_differ(coverage: pd.DataFrame, q: float) -> list[dict[str, Any]]:
         if errored_a == errored_b == 0:
             continue
         p = _fisher(errored_a, rows_a, errored_b, rows_b)[1]
-        if p < q:
+        if below(p, q):
             out.append(
                 {
                     "config_hash": str(record["config_hash"]),
@@ -2319,7 +2355,7 @@ def _set_limits(
                 "mde_anchor": "observed baseline",
                 "mde_hr": limits.rise.hazard_ratio,
                 "p_min": float(limits.p_min),
-                "flaggable": bool(limits.p_min < level),
+                "flaggable": below(limits.p_min, level),
                 "mde_moves_with": partner,
                 "mde_rise_verdict": at_verdict.rise.value,
                 "mde_fall_verdict": at_verdict.fall.value,
@@ -2343,7 +2379,7 @@ def _set_competing_shift(rows: list[dict[str, Any]], q: float) -> None:
         for other in sorted(ended - {r["event"]}):
             count_a = int(np.sum(arms.outcomes[0] == other))
             count_b = int(np.sum(arms.outcomes[1] == other))
-            if _fisher(count_a, int(r["n_a"]), count_b, int(r["n_b"]))[1] < q:
+            if below(_fisher(count_a, int(r["n_a"]), count_b, int(r["n_b"]))[1], q):
                 shifted.append(other)
         r["competing_shift"] = shifted
 
@@ -2727,7 +2763,7 @@ def multi_diff(
     # pass flagged -- the count of hypotheses it rejected, not the safer/worse sum, which drops a
     # rejected cell whose delta is exactly zero. On one real sweep under log-rank those two
     # differed by 196 to 88. Every row carries its interval, flagged or not.
-    n_rejected = sum(1 for r in rows if r["q"] < q)
+    n_rejected = sum(1 for r in rows if below(r["q"], q))
     intervals, interval_level, alpha_star, n_interval_only, n_verdict_only = _build_intervals(
         rows, groups_a, groups_b, method=method, q=q, n_rejected=n_rejected, n_tests=m
     )
@@ -2756,6 +2792,9 @@ def multi_diff(
         ]
         return _verdict.fragility(candidates, q=q, threshold=threshold, events=len(event_set))
 
+    unanswered = _no_answers(
+        event_set, (a, manifest_a), (b, manifest_b), paired=method == "mcnemar_bh"
+    )
     return MultiDiffResult(
         events=event_set,
         by_event=by_event,
@@ -2785,17 +2824,16 @@ def multi_diff(
         threshold_source=threshold_source,
         word=decided.word,
         verdict_limit=decided.verdict_limit,
-        n_flagged_only=sum(1 for r in rows if r["q"] < q and not r["holm_one_sided"]),
+        n_flagged_only=sum(1 for r in rows if below(r["q"], q) and not r["holm_one_sided"]),
         n_approximate_level=sum(1 for r in rows if r["holm_one_sided_note"] is not None),
         peeking=tuple(_peeking(manifest_a, manifest_b)),
         errors_differ=tuple(errors_differ),
         horizon_a=float(horizon_a) if reached else None,
         horizon_b=float(horizon_b) if reached else None,
         partial_a=manifest_a is not None and manifest_a.status == "partial",
-        no_answers=_no_answers(
-            event_set, (a, manifest_a), (b, manifest_b), paired=method == "mcnemar_bh"
-        ),
+        no_answers=unanswered,
         never_succeeded=_never_succeeded(event_kinds, (manifest_a, manifest_b), (a, b)),
+        ended_neither=_ended_neither(event_kinds, (manifest_a, manifest_b), (a, b), unanswered),
         fragility_search=search,
     )
 
@@ -2850,6 +2888,28 @@ def _never_succeeded(
             names += manifest.declared.successes
     held = {str(name) for frame in frames for name in frame["outcome"].dropna().unique()}
     return tuple(sorted({str(name) for name in names} - held))
+
+
+def _ended_neither(
+    kinds: Mapping[str, str | None],
+    manifests: Sequence[RunManifest | None],
+    frames: Sequence[pd.DataFrame],
+    unanswered: Sequence[Mapping[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    """How each run's episodes ended in an outcome neither run declares a failure or a success, nor
+    the command line gave a kind. Nothing where a run does not declare both, as nothing then says
+    which other endings are answers."""
+    declared = [_answers.answers_of(manifest) for manifest in manifests]
+    if not all(declared):
+        return ()
+    answers = {name for name, kind in kinds.items() if kind is not None}.union(*declared)
+    dead: dict[str, set[str]] = {"a": set(), "b": set()}
+    for row in unanswered:
+        if "pairs" not in row:
+            dead[str(row["run"])].add(str(row["config_hash"]))
+    return tuple(
+        _answers.neither(frame, answers, dead[run]) for run, frame in zip("ab", frames, strict=True)
+    )
 
 
 def outcomes_left_out(

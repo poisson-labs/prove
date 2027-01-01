@@ -61,6 +61,7 @@ POWER: float = 0.8
 from poisson_prove.diff import (  # noqa: E402
     _fisher,
     _logrank,
+    _p_values,
     _whole,
     bh,
     holm,
@@ -164,8 +165,7 @@ def holm_directional(
     chance that any row is counted in a direction it did not move in is at most ``q``. ``q`` is
     taken, as ``holm`` takes it, and not used. A p-value that is not a number from 0 to 1 is
     refused with ``ValueError``, as are inputs that do not match."""
-    rise = np.asarray(p_rise, dtype=np.float64)
-    fall = np.asarray(p_fall, dtype=np.float64)
+    rise, fall = _p_values(p_rise), _p_values(p_fall)
     if rise.ndim != 1 or fall.ndim != 1 or rise.size != fall.size:
         raise ValueError(
             "the rises and the falls must each be one-dimensional and of one length, "

@@ -59,6 +59,7 @@ from poisson_prove.executor import (
     _storable,
     _sweep_line,
     _with_capture_envelope,
+    finish_stored,
 )
 from poisson_prove.store import EpisodeRecord, RunManifest, Store, StoreError
 
@@ -1318,6 +1319,18 @@ class _ModalMapper:
                 yield k, exc
 
 
+def _telling(mapper: Mapper, on_start: Callable[[], None]) -> Mapper:
+    """The mapper, with ``on_start`` called as each round of batches is about to be sent."""
+
+    def call(
+        batches: Sequence[Sequence[Job]],
+    ) -> Iterator[tuple[int, list[Result] | BaseException]]:
+        on_start()
+        return mapper(batches)
+
+    return call
+
+
 def run_modal(
     p: Plan,
     target: ModalTarget,
@@ -1325,6 +1338,7 @@ def run_modal(
     *,
     options: ModalOptions = _DEFAULT_OPTIONS,
     on_progress: Callable[[int, int], None] | None = None,
+    on_start: Callable[[], None] | None = None,
 ) -> RunSummary:
     """Run the plan on Modal. Imports ``modal`` here and nowhere else.
 
@@ -1333,8 +1347,13 @@ def run_modal(
     counted and recorded), ``max_containers=concurrency`` and the named secrets of
     ``options.secrets`` mounted on that function; then ``run_with_mapper`` does the rest. The
     cost guard fires before the app starts. A secret is looked up by name in the caller's Modal
-    workspace: no value is read on this machine, and none is attached to the image.
+    workspace: no value is read on this machine, and none is attached to the image. A resume with
+    nothing left to run marks the run complete and opens no app. ``on_start`` is called when the
+    app is up, before each round of batches is sent.
     """
+    stored = finish_stored(p, store)
+    if stored is not None:
+        return stored
     try:
         import modal
     except ImportError as exc:
@@ -1366,7 +1385,12 @@ def run_modal(
     with app.run():
         finished.append(
             run_with_mapper(
-                p, mapper, store, options=options, image=target.image, on_progress=on_progress
+                p,
+                mapper if on_start is None else _telling(mapper, on_start),
+                store,
+                options=options,
+                image=target.image,
+                on_progress=on_progress,
             )
         )
     if not finished:

@@ -113,9 +113,18 @@ def reading(read: Any, *, n_a: int | None = None, power: float = POWER) -> Any:
     )
 
 
+def assert_same(now: dict[str, Any], then: dict[str, Any], where: Any) -> None:
+    """Every field the very one 0.7.5 gives here, but Fisher's smallest p: 0.7.5 worked it out from
+    logarithms, which round otherwise from one machine to the next. It is held to one part in 1e11."""
+    now, then = dict(now), dict(then)
+    smallest, was = now.pop("p_min"), then.pop("p_min")
+    assert smallest == (pytest.approx(was, rel=1e-11, abs=0) if now["test"] == "fisher" else was), where
+    assert now == then, where
+
+
 def assert_reads_as_before(read: Any, *, n_a: int | None = None, power: float = POWER) -> None:
     now = printed.answer(_limits, read, n_a=n_a, power=power)
-    assert now == printed.answer(before, read, n_a=n_a, power=power), (read, n_a, power)
+    assert_same(now, printed.answer(before, read, n_a=n_a, power=power), (read, n_a, power))
 
 
 # ---------- the start: scipy.stats is not loaded ----------
@@ -233,15 +242,16 @@ def test_the_kept_answers_are_of_every_design() -> None:
 
 @pytest.mark.parametrize("rows", list(_blocks()))
 def test_a_design_reads_as_0_7_5_read_it(rows: list[dict[str, Any]]) -> None:
-    """Every field but ``worst_power``. The last digit of the smallest p is the machine's, so it is held
-    to one part in 1e9 of the kept one and to the very value 0.7.5 gives here; every other field is the
+    """Every field but ``worst_power``. The last digit of the smallest p was the machine's, so it is held
+    to one part in 1e9 of the kept one and closer to the value 0.7.5 gives here; every other field is the
     kept value itself."""
     for row in rows:
         read = Read(*row["read"])
         now, then = printed.answer(_limits, read), dict(row["answer"])
         smallest = now.pop("p_min")
         assert smallest == pytest.approx(then.pop("p_min"), rel=1e-9, abs=0), read
-        assert smallest == (before.paired_p_min(read.n) if read.test == "mcnemar" else before.fisher_p_min(read.n, read.n)), read
+        here = before.paired_p_min(read.n) if read.test == "mcnemar" else before.fisher_p_min(read.n, read.n)
+        assert smallest == pytest.approx(here, rel=1e-11 if read.test == "fisher" else 0, abs=0), read
         assert now == then, read
 
 
@@ -354,7 +364,7 @@ def test_a_target_on_the_power_at_a_rows_limit_moves_no_row(test: str, events: i
     rise = np.array([row(before, POWER)["rise"]["value"]])
     power = before.paired_power(share, n, level, rise, True) if test == "mcnemar" else before.fisher_power(share, n, n, level, rise, True)
     for target in either_side(float(power[0])):
-        assert row(_limits, target) == row(before, target), target
+        assert_same(row(_limits, target), row(before, target), target)
 
 
 # ---------- the quick chances ----------
@@ -457,13 +467,13 @@ def test_a_rows_limits_are_the_ones_0_7_5_gave(test: str, tests: int) -> None:
                 else module.fisher_limits(events, n, n, Q / tests, POWER)
                 for module in (_limits, before)
             )
-            assert dataclasses.asdict(now) == dataclasses.asdict(then), (events, n)
+            assert_same(dataclasses.asdict(now), dataclasses.asdict(then), (events, n))
 
 
 def test_a_rows_limits_with_arms_of_two_sizes_are_the_ones_0_7_5_gave() -> None:
     for events in (0, 1, 13, 39, 40):
         now, then = (module.fisher_limits(events, 40, 77, Q / 4, POWER) for module in (_limits, before))
-        assert dataclasses.asdict(now) == dataclasses.asdict(then), events
+        assert_same(dataclasses.asdict(now), dataclasses.asdict(then), events)
 
 
 def test_a_design_with_arms_of_two_sizes_reads_as_0_7_5_read_it(fresh: None) -> None:
