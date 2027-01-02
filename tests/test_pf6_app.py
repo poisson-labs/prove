@@ -175,14 +175,12 @@ VIEW_OF = {
 
 
 @pytest.fixture(autouse=True)
-def _empty_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
-    home = tmp_path_factory.mktemp("home")
-    monkeypatch.setenv("HOME", str(home))
-    for name in ("POISSON_PROVE_STORE", "PROOFLOAD_STORE", "XDG_CACHE_HOME", "NO_COLOR", "CI", "TEXTUAL"):
+def _empty_home(home_of_its_own: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    for name in ("NO_COLOR", "CI", "TEXTUAL"):
         monkeypatch.delenv(name, raising=False)
     for k, v in PLANTED_KEYS.items():
         monkeypatch.setenv(k, v)
-    return home
+    return home_of_its_own
 
 
 @pytest.fixture(scope="session")

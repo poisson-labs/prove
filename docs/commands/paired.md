@@ -179,7 +179,12 @@ under cap  0 input tokens recorded; no cap declared
 
 `intervals_by_cut.json` holds the answer: the share of pairs whose decision at 0.60 flipped
 (`flip_rate`, with an interval from a bootstrap over the six answers), and the net swing between
-the arms (`net_swing`), which is near zero when the flips cancel out:
+the arms (`net_swing`), which is near zero when the flips cancel out. When fewer than five items
+flip, a bootstrap has too little to draw on, and `flip_rate` has an exact 95% upper bound in its
+place (`basis` is `exact_upper_one_sided`) and `net_swing` no interval. That bound is on how many
+items flip. Where some items have more pairs than others, it takes those to be the items with the
+most pairs, so it holds for the share of pairs whichever items flip, and is wider the more uneven
+the counts are:
 
 <!-- docs-check: run -->
 ```python

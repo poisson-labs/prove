@@ -96,15 +96,6 @@ class Result:
     err: str
 
 
-@pytest.fixture(autouse=True)
-def _empty_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    home = tmp_path_factory.mktemp("home")
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("POISSON_PROVE_STORE", raising=False)
-    monkeypatch.delenv("PROOFLOAD_STORE", raising=False)
-    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-
-
 def _norm(text: str) -> str:
     return " ".join(re.sub(r"[-\u2010-\u2015]", " ", text.lower()).split())
 
