@@ -14,7 +14,10 @@ review.
 A rollout is `rollout(cfg, seed) -> Episode`, a plain function of `(cfg, seed)`. Prove passes the
 two by position, in that order, so your parameters can have other names, such as
 `rollout(config, seed)`. Keep `seed` as the second one's name if you use the Python lines
-[`inspect`](commands/inspect.md) prints, which pass it by name:
+[`inspect`](commands/inspect.md) prints, which pass it by name. Under a decorator that uses
+`functools.wraps`, the order Prove checks is that of the decorator's own function when one of its
+two parameters is named `seed`. Otherwise, as with `*args` or `(a, b)`, it is that of the function
+it wraps:
 
 - `cfg` is the condition: a dictionary with one value per axis of the sweep spec, such as
   `{"ticket": "refund", "temperature": 0.7}`. Each rollout gets its own copy of it, so your agent

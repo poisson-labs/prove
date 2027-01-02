@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poisson_prove import _prices_cloud, _reason, _session
+from poisson_prove import _cloud_record, _look, _passed, _prices_cloud, _reason, _session
 
 INSTALL = 'pip install "poisson-prove[cloud]"'
 INSTALL_MODAL = 'pip install "poisson-prove[modal]"'
@@ -34,6 +35,11 @@ _AWS_CLI_DOCS = "https://docs.aws.amazon.com/cli/latest/userguide/getting-starte
 _QUOTA_CODE = "L-1216C47A"
 #: How long one call of the cloud's CLI may take.
 _CLI_S = 120.0
+#: How long the look at the cloud extra may take.
+_PROBE_S = 300.0
+#: What to do when the cluster software itself refuses to be imported: at the pin it does so over
+#: these two variables alone, and its own words do not always name the one.
+_UNSET = "unset BURLA_ENVIRONMENT and BURLA_BACKEND_URL where this shell sets them"
 
 
 @dataclass(frozen=True)
@@ -60,6 +66,9 @@ def refuse_on_windows() -> None:
 
 
 def _probe(provider: str, region: str) -> dict[str, Any]:
+    """What the launcher's ``probe`` answered, or ``unanswered``: why it did not. It is given this
+    shell's variables as they are, since the sweep's own processes get them too: one that keeps the
+    cluster software from importing would stop the sweep as well."""
     from poisson_prove import executor_cloud
 
     try:
@@ -68,10 +77,12 @@ def _probe(provider: str, region: str) -> dict[str, Any]:
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=300,
+            timeout=_PROBE_S,
         )
-    except (OSError, subprocess.SubprocessError):
-        return {"missing": True}
+    except subprocess.TimeoutExpired:
+        return {"unanswered": f"no answer in {_PROBE_S:g} s"}
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"unanswered": f"{type(exc).__name__}: {exc}"}
     for line in reversed(done.stdout.splitlines()):
         if line.strip().startswith("{"):
             try:
@@ -80,7 +91,66 @@ def _probe(provider: str, region: str) -> dict[str, Any]:
                 continue
             if isinstance(loaded, dict):
                 return loaded
-    return {"missing": True}
+    said = _unvalued(done.stderr)  # before it is cut to its last line
+    last = [line for line in said.splitlines() if line.strip()][-1:]
+    return {"unanswered": ": ".join([f"it ended with code {done.returncode}", *last])}
+
+
+def _unvalued(text: str) -> str:
+    """``text`` with the value of each of this shell's variables in it replaced by its name."""
+    return _passed.Passed(dict(os.environ)).mask(text)
+
+
+def _told(text: str) -> str:
+    """What a program that is not Prove's said, as part of one printed line, with no variable's
+    value in it."""
+    return _look.cut(_look.one_line(_unvalued(text)))
+
+
+def _refuse_unusable(probe: dict[str, Any]) -> None:
+    """Refuse a cloud extra that is not there, could not be looked at or does not import, each in
+    its own words: only the first is mended by installing it."""
+    if probe.get("missing"):
+        raise _refuse("the cloud extra is not installed", (INSTALL,))
+    if "unanswered" in probe:
+        raise _refuse(f"the cloud extra could not be checked: {_told(probe['unanswered'])}")
+    refused = probe.get("refused")
+    if not refused:
+        return
+    kind = refused["kind"]
+    nexts: tuple[str, ...] = ()
+    if kind == "ModuleNotFoundError":
+        nexts = (INSTALL,)
+    elif kind in ("RuntimeError", "ValueError"):
+        nexts = (_UNSET,)
+    raise _refuse(
+        "the cloud extra is installed, but its cluster software does not import: "
+        + _told(f"{kind}: {refused['message']}"),
+        nexts,
+    )
+
+
+def _refuse_damaged(probe: dict[str, Any], provider: str, account: str) -> None:
+    """Refuse while the cluster software's own record of this account's coordinator cannot be read:
+    every start of it would fail. Prove did not write the file, so moving it is the person's.
+    While a sweep runs on the account nothing is said of it here: that sweep still needs the file,
+    and the refusal of a second sweep comes before anything starts."""
+    path = (probe.get("damaged") or {}).get(f"{provider}-{account}")
+    found = _cloud_record.Record(provider, account).read()
+    if path is None or _cloud_record.held_by(found) is not None:
+        return
+    left = ""
+    if found and found.get("state") != "stopped":
+        left = (
+            f"; an earlier sweep's nodes may still be running in {found.get('region')}, and the "
+            "next cloud sweep sees to them once the file is moved"
+        )
+    shown = _look.visible(path)
+    raise _refuse(
+        f"the file the cluster software keeps about its coordinator is damaged, so no cluster can "
+        f"start: {shown}{left}",
+        (f"mv {shlex.quote(path)} {shlex.quote(path + '.damaged')}",),
+    )
 
 
 def _sso_profile() -> bool:
@@ -152,8 +222,7 @@ def check_cloud(options: Any) -> CloudReady:
     name = _prices_cloud.NAMES.get(provider, provider)
     notes: list[str] = []
     probe = _probe(provider, options.region)
-    if probe.get("missing"):
-        raise _refuse("the cloud extra is not installed", (INSTALL,))
+    _refuse_unusable(probe)
     if probe.get("software") != _PIN:
         raise _refuse(
             f"the cloud extra installed the cluster software at {probe.get('software')}, and Prove "
@@ -186,6 +255,7 @@ def check_cloud(options: Any) -> CloudReady:
             "this machine is not signed in to AWS",
             ("aws sso login" if _sso_profile() else "aws login",),
         )
+    _refuse_damaged(probe, provider, account)
     with _reason.about("spec"):
         resolved = resolve(options)
     minor = f"3.{sys.version_info.minor}"
